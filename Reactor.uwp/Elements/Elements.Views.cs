@@ -201,12 +201,17 @@ public sealed record ParallaxViewElement(Element? Child = null) : Element
     /// <c>VerticalShift</c> 是"整段滚动全程错开这么多"还是"每滚一屏错开这么多"
     /// （官方 <c>VerticalSourceOffsetKind</c>：<c>Absolute</c> / <c>Relative</c>）。
     /// </summary>
+    /// <remarks>
+    /// 默认 <c>Relative</c>，对齐 WinUI：官方 idl 的 <c>MUX_DEFAULT_VALUE</c> 是
+    /// <c>Relative</c>，且 <c>ParallaxView</c> 在 <c>Generic.xaml</c> 里<b>连默认 Style
+    /// 都没有</b>，所以这个默认值不会被样式盖掉。之前用 <c>Absolute</c>。
+    /// </remarks>
     public MuxControls.ParallaxSourceOffsetKind VerticalSourceOffsetKind { get; init; } =
-        MuxControls.ParallaxSourceOffsetKind.Absolute;
+        MuxControls.ParallaxSourceOffsetKind.Relative;
 
-    /// <summary>横向同上（官方 <c>HorizontalSourceOffsetKind</c>）。</summary>
+    /// <summary>横向同上（官方 <c>HorizontalSourceOffsetKind</c>），默认同样是 <c>Relative</c>。</summary>
     public MuxControls.ParallaxSourceOffsetKind HorizontalSourceOffsetKind { get; init; } =
-        MuxControls.ParallaxSourceOffsetKind.Absolute;
+        MuxControls.ParallaxSourceOffsetKind.Relative;
 
     /// <summary>竖向错开量相对自身高度的上限（官方 <c>MaxVerticalShiftRatio</c>，0~1）。</summary>
     public double MaxVerticalShiftRatio { get; init; } = 1.0;

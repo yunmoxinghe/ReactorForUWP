@@ -85,6 +85,18 @@ internal sealed class RefHookState<T> : HookState
     public RefHookState(T initialValue) => Ref = new Ref<T>(initialValue);
 }
 
+/// <summary>
+/// 导航生命周期 hook 的槽位（移植自官方 <c>RenderContext.NavigationLifecycleHookState</c>）。
+/// 四个回调每次渲染都刷新到最新引用，闭包因此总能读到当前 state。
+/// </summary>
+internal sealed class NavigationLifecycleHookState : HookState
+{
+    public Action<Navigation.NavigatingToContext>? OnNavigatingTo;
+    public Action<Navigation.NavigatedToContext>? OnNavigatedTo;
+    public Action<Navigation.NavigatingFromContext>? OnNavigatingFrom;
+    public Action<Navigation.NavigatedFromContext>? OnNavigatedFrom;
+}
+
 /// <summary>Hook 调用顺序错误：每次渲染必须以相同顺序调用 hook。</summary>
 public sealed class HookOrderException : InvalidOperationException
 {

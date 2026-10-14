@@ -22,6 +22,9 @@ internal static class Program
         // 重渲染批处理 → 面板重排。新增分组往这里加一行即可。
         HookTests.Run();
         ContextTests.Run();
+        NavigationStackTests.Run();
+        NavigationLifecycleHookTests.Run();
+        NavigationHandleTests.Run();
         EchoGuardTests.Run();
         ReadyArmTests.Run();
         EchoLifetimeTests.Run();

@@ -298,6 +298,10 @@ internal static class ElementHandlerRegistry
         Register<FrameElement, FrameHandler>();
         Register<VirtualizingListElement, VirtualizingListHandler>();
 
+        // 自包含导航栈路线（对齐官方 NavigationHost）：路由状态住在 NavHandle 里，
+        // 宿主只做"路由 → 界面"的投影，不碰 XAML Frame，所以框架里只有一套栈。
+        Register<NavigationHostElement, NavigationHostHandler>();
+
         // 页签容器 / 富文本：页签条与语法高亮代码块（Gallery 的源码展示要用）
         Register<TabViewElement, TabViewHandler>();
         Register<PivotElement, PivotHandler>();

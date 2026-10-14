@@ -116,6 +116,19 @@ public static partial class ElementExtensions
     public static T Background<T>(this T el, Color color) where T : Element =>
         Set(el, m => m with { BackgroundColor = color });
 
+    /// <summary>
+    /// 官方写法的主题令牌背景：<c>Button("Go").Background(Theme.Accent)</c>。
+    /// </summary>
+    /// <remarks>
+    /// <see cref="ThemeRef"/> 是从官方 <c>Theme.cs</c> 字节移植的记录（令牌表与官方
+    /// 逐一同名），这里按本框架机制桥接：取 <see cref="ThemeResource.Brush(string)"/>
+    /// 的<b>活引用</b>画笔——同一个 key 复用同一个 <c>SolidColorBrush</c>、切主题只改
+    /// <c>Color</c>，所以不依赖重渲染就跟随主题（官方是每次渲染重新解一次）。
+    /// 资源键不存在时 <see cref="ThemeResource.Brush"/> 退化为透明，不抛。
+    /// </remarks>
+    public static T Background<T>(this T el, ThemeRef themeRef) where T : Element =>
+        Set(el, m => m with { Background = ThemeResource.Brush(themeRef.ResourceKey) });
+
     public static T BorderBrush<T>(this T el, Brush brush) where T : Element =>
         Set(el, m => m with { BorderBrush = brush });
 
@@ -138,6 +151,13 @@ public static partial class ElementExtensions
 
     public static T Foreground<T>(this T el, Color color) where T : Element =>
         Set(el, m => m with { ForegroundColor = color });
+
+    /// <summary>
+    /// 官方写法的主题令牌前景：<c>TextBlock("hi").Foreground(Theme.PrimaryText)</c>。
+    /// 桥接机制同 <see cref="Background{T}(T, ThemeRef)"/>：活引用画笔，切主题即跟随。
+    /// </summary>
+    public static T Foreground<T>(this T el, ThemeRef themeRef) where T : Element =>
+        Set(el, m => m with { Foreground = ThemeResource.Brush(themeRef.ResourceKey) });
 
     public static T IsEnabled<T>(this T el, bool enabled = true) where T : Element =>
         Set(el, m => m with { IsEnabled = enabled });

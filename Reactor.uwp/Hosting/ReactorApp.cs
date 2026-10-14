@@ -24,6 +24,21 @@ public static class ReactorApp
 
     internal static double? PreferredHeight => _preferredHeight;
 
+    /// <summary>
+    /// UI 线程的 dispatcher，供跨线程导航 marshal 使用（对齐官方同名成员）。
+    /// </summary>
+    /// <remarks>
+    /// 由 <c>ReactorHost</c> 在 UI 线程构造时捕获（<c>GetForCurrentThread</c> 在非 UI
+    /// 线程返回 <see langword="null"/>）。导航句柄的改栈 API（<c>Navigate</c> /
+    /// <c>GoBack</c> / …）在检测到调用方不在 UI 线程时，靠它把整次变更 marshal 回去，
+    /// 避免"栈编辑 + 事件触发 + 重渲染"三方同时各跑各的。
+    /// <para>
+    /// 为 <see langword="null"/> 时（尚未启动，或无头测试环境）跨线程调用会
+    /// <b>抛异常</b>而非静默降级 —— 这是官方的刻意选择，别改成静默失败。
+    /// </para>
+    /// </remarks>
+    public static Windows.System.DispatcherQueue? UIDispatcher { get; internal set; }
+
     /// <summary>启动一个以 <typeparamref name="TRoot"/> 为根组件的 Reactor 应用。</summary>
     public static void Run<TRoot>(
         string title = "Reactor App",

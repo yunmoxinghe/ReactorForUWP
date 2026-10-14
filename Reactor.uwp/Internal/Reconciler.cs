@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Microsoft.UI.Reactor.Core;
+using Microsoft.UI.Reactor.Navigation;
 using Microsoft.UI.Reactor;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Automation;
@@ -42,6 +43,24 @@ internal sealed class Reconciler
     private readonly Dictionary<CheckBox, RoutedEventHandler> _checkBoxChecked = new();
     private readonly Dictionary<CheckBox, RoutedEventHandler> _checkBoxUnchecked = new();
     private readonly Dictionary<Slider, RangeBaseValueChangedEventHandler> _sliderValueChanged = new();
+
+    /// <summary>
+    /// 已挂载的 NavigationHost（按宿主 Grid 记）的 per-instance 状态表
+    /// （对齐官方 <c>Reconciler._navigationHostNodes</c>）：
+    /// 上次渲染的路由、当前子元素/控件、路由订阅、缓存、过渡。
+    /// <c>NavigationHostLifecycle</c> 读写它；<see cref="CleanupNavigationHostNode"/> 在卸载时清理。
+    /// </summary>
+    internal readonly Dictionary<UIElement, NavigationHostNode> _navigationHostNodes = new();
+
+    /// <summary>
+    /// 宿主级重渲染入口，由 <see cref="Reactor.Uwp.Hosting.ReactorHost"/> 构造时注入
+    /// （对齐官方传给 <c>Reconcile</c> 的 <c>requestRerender</c>：整树重渲染）。
+    /// NavigationHost 订阅路由变更后走这里——即使中间组件的 props 没变也不漏切换。
+    /// </summary>
+    internal Action? HostRerender { get; set; }
+
+    /// <summary>正在渲染的组件节点（供 NavigationHost 捕获"拥有它的组件"的重渲染入口）。</summary>
+    private ComponentNode? _renderingNode;
 
     /// <summary>
     /// 构建失败占位块的标记（打在 <see cref="Border.Tag"/> 上）。
@@ -477,6 +496,10 @@ internal sealed class Reconciler
         component.Context.RequestRerender = RequestComponentRerender;
         component.Context.IsMountedCheck = () => node.IsMounted;
 
+        // NavigationHost 捕获用：让挂在子树里的导航宿主能戳本组件重渲染
+        // （对齐官方 nav host 自订阅 RouteChanged 的语义，见 NavigationHostLifecycle 适配说明）。
+        node.RequestRerender = RequestComponentRerender;
+
         // 首次渲染子组件：先把祖先提供的 Context 固化到节点上，
         // 之后（可能异步）重渲染时仍然能读到。
         node.ContextScope.ReplaceWith(_contextScope);
@@ -487,6 +510,22 @@ internal sealed class Reconciler
 
     /// <summary>渲染（或重渲染）一个组件的子树，并把结果落到 wrapper.Child。</summary>
     private void RenderComponentTree(ComponentNode node, Border wrapper)
+    {
+        // 记录"正在渲染的组件"：挂载期创建的 NavigationHost 据此拿到本组件的
+        // 重渲染入口（官方等价物是 Mount 时传下来的 requestRerender）。
+        var previousRenderingNode = _renderingNode;
+        _renderingNode = node;
+        try
+        {
+            RenderComponentTreeCore(node, wrapper);
+        }
+        finally
+        {
+            _renderingNode = previousRenderingNode;
+        }
+    }
+
+    private void RenderComponentTreeCore(ComponentNode node, Border wrapper)
     {
         node.Instance.BeginRender(node.ContextScope);
         var nextElement = node.Instance.Render();
@@ -1113,6 +1152,262 @@ internal sealed class Reconciler
         RoutedEventHandler handler = (_, _) => onClick();
         button.Click += handler;
         _buttonClicks[button] = handler;
+    }
+
+    // ════════════════════════════════════════════════════════
+    //  NavigationHost 基础设施（移植自官方 Reconciler 同名成员）
+    // ════════════════════════════════════════════════════════
+
+    /// <summary>正在渲染的组件节点（挂载期可读）。供 <c>NavigationHostLifecycle</c> 捕获重渲染入口。</summary>
+    internal ComponentNode? RenderingNode => _renderingNode;
+
+    /// <summary>
+    /// 一个已挂载 NavigationHost 的 per-instance 状态（对齐官方
+    /// <c>Reconciler.NavigationHostNode</c>，字段同名同义）。
+    /// </summary>
+    internal sealed class NavigationHostNode
+    {
+        /// <summary>擦掉泛型的导航句柄（内部实现 <see cref="INavigationHandle"/>）。</summary>
+        public INavigationHandle Handle { get; set; } = null!;
+
+        /// <summary>上次渲染进界面的路由。</summary>
+        public object LastRenderedRoute { get; set; } = null!;
+
+        /// <summary>当前路由经 routeMap 得到的元素。</summary>
+        public Element? CurrentChildElement { get; set; }
+
+        /// <summary>当前路由挂载出来的原生控件。</summary>
+        public UIElement? CurrentChildControl { get; set; }
+
+        /// <summary>路由 → 页面元素（已擦掉泛型）。</summary>
+        public Func<object, Element> RouteMap { get; set; } = null!;
+
+        /// <summary>路由变更时戳重渲染用的委托（拥有本宿主的组件的入口，见 Mount 的适配说明）。</summary>
+        public Action? RequestRerender { get; set; }
+
+        /// <summary>挂在 <see cref="INavigationHandle.RouteChanged"/> 上的委托，卸载时要摘。</summary>
+        public Action? RouteChangedHandler { get; set; }
+
+        /// <summary>生命周期守卫在栈变更前记下的导航模式。</summary>
+        public NavigationMode? PendingNavigationMode { get; set; }
+
+        /// <summary>生命周期守卫在栈变更前记下的来源路由。</summary>
+        public object? PendingPreviousRoute { get; set; }
+
+        /// <summary>宿主级默认过渡。</summary>
+        public NavigationTransition HostTransition { get; set; } = NavigationTransition.Default;
+
+        /// <summary>是否正在播过渡动画。</summary>
+        public bool TransitionInProgress { get; set; }
+
+        /// <summary>宿主级缓存模式。</summary>
+        public NavigationCacheMode CacheMode { get; set; } = NavigationCacheMode.Disabled;
+
+        /// <summary>页面缓存（CacheMode 为 Disabled 时为 null）。</summary>
+        public NavigationCache? Cache { get; set; }
+    }
+
+    /// <summary>
+    /// 拆掉一个 NavigationHost 的 per-instance 状态（对齐官方
+    /// <c>Reconciler.CleanupNavigationHostNode</c>）：摘路由订阅、detach 句柄、
+    /// 清缓存、卸载当前子控件。未登记的控件是 no-op。
+    /// </summary>
+    internal void CleanupNavigationHostNode(UIElement control)
+    {
+        if (!_navigationHostNodes.TryGetValue(control, out var navNode))
+        {
+            return;
+        }
+
+        if (navNode.RouteChangedHandler is not null)
+        {
+            navNode.Handle.RouteChanged -= navNode.RouteChangedHandler;
+        }
+
+        navNode.Handle.Detach();
+        navNode.Cache?.Clear();
+        if (navNode.CurrentChildControl is not null)
+        {
+            UnmountNative(navNode.CurrentChildControl, navNode.CurrentChildElement ?? EmptyElement.Instance);
+        }
+
+        _navigationHostNodes.Remove(control);
+    }
+
+    // ── 供 NavigationHostLifecycle 使用的子控件原语 ─────────
+    // 官方这里是 Mount(element, requestRerender) / UnmountChild(control) /
+    // UpdateChild(oldEl, newEl, control, requestRerender)；本框架的 Build/Patch
+    // 自己管组件重渲染接线，且卸载必须带元素才能递归（见 UnmountTree），
+    // 故签名按本框架原语适配，语义与官方一一对应。
+
+    /// <summary>挂载一个页面元素（对应官方 <c>Mount(element, requestRerender)</c>）。</summary>
+    internal UIElement MountChild(Element element) => Build(element);
+
+    /// <summary>卸载一个页面控件（对应官方 <c>UnmountChild(control)</c>；本框架需带元素才能递归卸载）。</summary>
+    internal void UnmountChildControl(UIElement control, Element? element) =>
+        UnmountNative(control, element ?? EmptyElement.Instance);
+
+    /// <summary>
+    /// 就地更新一个页面控件（对应官方 <c>UpdateChild</c>）。同类型就地 patch 返回 null；
+    /// 类型变了则卸载旧的、构建新的，把新控件交还调用方换进容器。
+    /// </summary>
+    internal UIElement? UpdateChildControl(Element? oldElement, Element? newElement, UIElement control)
+    {
+        if (oldElement is not null && newElement is not null && CanPatch(oldElement, newElement))
+        {
+            Patch(control, oldElement, newElement);
+            return null;
+        }
+
+        if (oldElement is not null)
+        {
+            UnmountNative(control, oldElement);
+        }
+
+        return newElement is null ? null : Build(newElement);
+    }
+
+    // ── 导航生命周期 hook 遍历（移植自官方 Reconciler 同名成员） ──
+
+    /// <summary>收集 <paramref name="root"/> 组件子树里全部导航生命周期 hook。</summary>
+    internal List<NavigationLifecycleHookState> CollectLifecycleHooks(UIElement? root)
+    {
+        var hooks = new List<NavigationLifecycleHookState>();
+        CollectLifecycleHooksRecursive(root, hooks);
+        return hooks;
+    }
+
+    private void CollectLifecycleHooksRecursive(UIElement? control, List<NavigationLifecycleHookState> hooks)
+    {
+        if (control is null)
+        {
+            return;
+        }
+
+        // 组件节点只挂在 Border 锚点上（见 BuildComponent），所以先认 Border 再查表。
+        if (control is Border wrapper && _componentNodes.TryGetValue(wrapper, out var node))
+        {
+            var hook = node.Instance.Context.GetNavigationLifecycleHook();
+            if (hook is not null)
+            {
+                hooks.Add(hook);
+            }
+        }
+
+        ForEachReactorChildControl(control, child =>
+        {
+            CollectLifecycleHooksRecursive(child, hooks);
+            return true;
+        });
+    }
+
+    /// <summary>
+    /// 导航完成后的回调：先新页 <c>onNavigatedTo</c>，再旧页 <c>onNavigatedFrom</c>
+    /// （旧页 hook 在切换前已收集好）。
+    /// </summary>
+    internal void InvokePostNavigationLifecycle(
+        UIElement? newChildControl,
+        List<NavigationLifecycleHookState>? oldHooks,
+        object currentRoute, object? previousRoute, NavigationMode mode)
+    {
+        var newHooks = CollectLifecycleHooks(newChildControl);
+        var navigatedToCtx = new NavigatedToContext(currentRoute, previousRoute, mode);
+        foreach (var hook in newHooks)
+        {
+            hook.OnNavigatedTo?.Invoke(navigatedToCtx);
+        }
+
+        if (oldHooks is not null)
+        {
+            var navigatedFromCtx = new NavigatedFromContext(previousRoute!, currentRoute, mode);
+            foreach (var hook in oldHooks)
+            {
+                hook.OnNavigatedFrom?.Invoke(navigatedFromCtx);
+            }
+        }
+    }
+
+    /// <summary>
+    /// 在新页子树里调用 <c>onNavigatingTo</c>（目的地侧守卫）。任一回调 Cancel 即返回 false。
+    /// </summary>
+    internal bool InvokeNavigatingTo(
+        UIElement? newChildControl,
+        object currentRoute, object? previousRoute, NavigationMode mode)
+    {
+        var hooks = CollectLifecycleHooks(newChildControl);
+        var ctx = new NavigatingToContext(currentRoute, previousRoute, mode);
+        foreach (var hook in hooks)
+        {
+            hook.OnNavigatingTo?.Invoke(ctx);
+            if (ctx.IsCancelled)
+            {
+                NavigationDiagnostics.OnNavigationCancelled(
+                    previousRoute ?? currentRoute, currentRoute, mode, "destination guard");
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>在子树里调用 <c>onNavigatingFrom</c>；任一回调 Cancel 即停止向下。</summary>
+    internal void InvokeNavigatingFrom(UIElement? root, NavigatingFromContext ctx)
+    {
+        if (root is null)
+        {
+            return;
+        }
+
+        if (root is Border wrapper && _componentNodes.TryGetValue(wrapper, out var node))
+        {
+            var hook = node.Instance.Context.GetNavigationLifecycleHook();
+            hook?.OnNavigatingFrom?.Invoke(ctx);
+            if (ctx.IsCancelled)
+            {
+                return;
+            }
+        }
+
+        ForEachReactorChildControl(root, child =>
+        {
+            InvokeNavigatingFrom(child, ctx);
+            return !ctx.IsCancelled;
+        });
+    }
+
+    /// <summary>
+    /// 遍历一个原生控件的 Reactor 子控件（对齐官方 <c>ForEachReactorChildControl</c>，
+    /// 按本框架的容器形状收敛）：Panel 的 Children、Border / ContentControl /
+    /// ScrollViewer 的唯一子内容，以及登记进 <see cref="SingleChildAccessor"/> 的第三方容器。
+    /// </summary>
+    private static void ForEachReactorChildControl(UIElement control, Func<UIElement, bool> visit)
+    {
+        if (control is Panel panel)
+        {
+            foreach (var child in panel.Children)
+            {
+                if (!visit(child))
+                {
+                    return;
+                }
+            }
+        }
+        else if (control is Border border && border.Child is UIElement borderChild)
+        {
+            visit(borderChild);
+        }
+        else if (control is ContentControl content && content.Content is UIElement contentChild)
+        {
+            visit(contentChild);
+        }
+        else if (control is ScrollViewer scroller && scroller.Content is UIElement scrollerChild)
+        {
+            visit(scrollerChild);
+        }
+        else if (SingleChildAccessor.TryGetSlot(control, out var getter, out _) && getter() is UIElement slot)
+        {
+            visit(slot);
+        }
     }
 
     // ── 修饰符 ──────────────────────────────────────────────────

@@ -1951,9 +1951,7 @@ internal sealed class NavigationViewHandler : ElementHandler<NavigationViewEleme
             Header = element.Header,
             IsPaneOpen = element.IsPaneOpen,
             IsSettingsVisible = element.IsSettingsVisible,
-            IsBackButtonVisible = element.IsBackButtonVisible
-                ? MuxControls.NavigationViewBackButtonVisible.Visible
-                : MuxControls.NavigationViewBackButtonVisible.Collapsed,
+            IsBackButtonVisible = ToBackButtonVisible(element.IsBackButtonVisible),
             IsBackEnabled = element.IsBackEnabled,
             AlwaysShowHeader = element.AlwaysShowHeader,
             IsPaneToggleButtonVisible = element.IsPaneToggleButtonVisible,
@@ -2023,9 +2021,7 @@ internal sealed class NavigationViewHandler : ElementHandler<NavigationViewEleme
 
         if (oldElement.IsBackButtonVisible != newElement.IsBackButtonVisible)
         {
-            control.IsBackButtonVisible = newElement.IsBackButtonVisible
-                ? MuxControls.NavigationViewBackButtonVisible.Visible
-                : MuxControls.NavigationViewBackButtonVisible.Collapsed;
+            control.IsBackButtonVisible = ToBackButtonVisible(newElement.IsBackButtonVisible);
         }
 
         if (oldElement.IsBackEnabled != newElement.IsBackEnabled)
@@ -2317,6 +2313,22 @@ internal sealed class NavigationViewHandler : ElementHandler<NavigationViewEleme
             NavPaneDisplayMode.Top => MuxControls.NavigationViewPaneDisplayMode.Top,
             NavPaneDisplayMode.Auto => MuxControls.NavigationViewPaneDisplayMode.Auto,
             _ => MuxControls.NavigationViewPaneDisplayMode.LeftCompact,
+        };
+
+    /// <summary>
+    /// 返回按钮可见性：三值全量映射（<c>Auto</c> 不能再被压成二值）。
+    /// </summary>
+    /// <remarks>
+    /// <c>Auto</c> 的语义由控件自己决定（<c>NavigationView.cpp</c> 的
+    /// <c>ShouldShowBackOrCloseButton</c>：<c>Visible || (Auto &amp;&amp; !IsOnXbox())</c>），
+    /// 所以只要原样传下去就行——丢掉这一档，就等于在 Xbox 上多出一个本不该出现的返回按钮。
+    /// </remarks>
+    private static MuxControls.NavigationViewBackButtonVisible ToBackButtonVisible(NavBackButtonVisible mode) =>
+        mode switch
+        {
+            NavBackButtonVisible.Collapsed => MuxControls.NavigationViewBackButtonVisible.Collapsed,
+            NavBackButtonVisible.Visible => MuxControls.NavigationViewBackButtonVisible.Visible,
+            _ => MuxControls.NavigationViewBackButtonVisible.Auto,
         };
 
     private static void Rebind(

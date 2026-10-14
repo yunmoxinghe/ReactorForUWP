@@ -309,6 +309,12 @@ internal sealed class AutoSuggestBoxHandler : ElementHandler<AutoSuggestBoxEleme
             text = (_, _) =>
             {
                 var value = control.Text;
+
+                // 三件套（Consume / Expect / Forget）必须作用在**同一个** UIElement 上。
+                // 官方 ChangeEchoSuppressor 的五个方法签名一律是 (UIElement control)，
+                // 从头到尾不接 sender —— 因为它们靠"同一个控件"作键查表；一旦某处传了
+                // sender（WinRT 交回的可能是另一个 RCW 包装），键就对不上，表里永远查不到，
+                // 框架自己写入触发的回声就会被当成用户输入回调出去（官方 issue #86 同源问题）。
                 if (TextEcho.Consume(control, value))
                 {
                     return;

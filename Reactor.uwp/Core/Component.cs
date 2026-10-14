@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 
+using Microsoft.UI.Reactor.Navigation;
+
 namespace Microsoft.UI.Reactor.Core;
 
 /// <summary>
@@ -43,6 +45,79 @@ public abstract class Component
     /// <summary>读取祖先元素 Provide 的 Context 值。</summary>
     protected T UseContext<T>(Context<T> context) =>
         Context.UseContext(context);
+
+    /// <summary>
+    /// 创建（或首次渲染时初始化）一个导航栈，返回跨渲染稳定的
+    /// <see cref="NavHandle{TRoute}"/>（对齐官方 <c>UseNavigation&lt;TRoute&gt;(initial)</c>）。
+    /// </summary>
+    /// <remarks>
+    /// 栈变更（<c>Navigate</c>/<c>GoBack</c>…）会自动触发本组件重渲染——这是自包含栈
+    /// 能"自动切页"的全部机制：状态变了 → 重渲染 → 协调器重新 diff
+    /// <see cref="NavHostElement"/>，发现路由快照变了就换内容。
+    /// <para>
+    /// 这里用<b>版本号 bump</b> 而不是直接 <c>SetState(handle)</c>：栈变的是 handle
+    /// <i>内部</i>的状态，而 handle 引用没变，写回同一个值会被当成"没变化"而跳过重渲染。
+    /// </para>
+    /// <para>
+    /// 跨组件共享：元素上加 <c>Provide(NavContext&lt;TRoute&gt;.Slot, nav)</c>，
+    /// 后代用<b>无参重载</b>取同一个实例。
+    /// </para>
+    /// </remarks>
+    /// <param name="initial">起始路由。</param>
+    protected NavigationHandle<TRoute> UseNavigation<TRoute>(TRoute initial)
+        where TRoute : notnull
+    {
+        var holder = Context.UseRef<NavigationHandle<TRoute>?>(null);
+
+        // 只用来"戳一下"触发重渲染，不承载业务状态。函数式更新保证每次都是新值，
+        // 所以哪怕上一轮已经通知过，这一轮仍然会真的重渲染。
+        var (_, bump) = Context.UseReducer(0);
+
+        if (holder.Current is null)
+        {
+            var handle = new NavigationHandle<TRoute>(new NavigationStack<TRoute>(initial));
+
+            // RouteChanged 是官方特意留给"框架触发重渲染"的钩子（internal，所以只在程序集内可见）：
+            // 每次成功导航后触发；跨线程调用会自动 marshal 到 UI 线程（对齐 UseState/UseReducer 契约）。
+            handle.RouteChanged += () => bump(version => version + 1);
+
+            holder.Current = handle;
+        }
+
+        return holder.Current;
+    }
+
+    /// <summary>取祖先通过 <c>Provide(NavigationContext&lt;TRoute&gt;.Instance, …)</c> 发布的导航句柄。</summary>
+    /// <remarks>
+    /// 找不到祖先提供的句柄时<b>抛异常</b>（对齐官方 <c>UseNavigation&lt;TRoute&gt;()</c>：
+    /// *"Throws if no ancestor provides one"*）。静默回退到默认值会给出
+    /// 一个"存在但没人管"的栈——它不会报错，只会让导航悄悄失灵，那比抛异常难查得多。
+    /// </remarks>
+    protected NavigationHandle<TRoute> UseNavigation<TRoute>()
+        where TRoute : notnull =>
+        Context.UseContext(NavigationContext<TRoute>.Instance)
+        ?? throw new InvalidOperationException(
+            $"UseNavigation<{typeof(TRoute).Name}>() 找不到祖先提供的导航句柄。" +
+            "请确认：上层有 root 模式的 UseNavigation(initial)，" +
+            $"且子树用 Provide(NavigationContext<{typeof(TRoute).Name}>.Instance, handle) 发布过。");
+
+    /// <summary>
+    /// 注册导航生命周期回调（对齐官方 <c>UseNavigationLifecycle</c>）：
+    /// <c>onNavigatingTo</c>（目的地守卫，可 Cancel）、<c>onNavigatedTo</c>、
+    /// <c>onNavigatingFrom</c>（离开前守卫，可 Cancel）、<c>onNavigatedFrom</c>。
+    /// </summary>
+    /// <remarks>
+    /// 由 <c>NavigationHost</c> 在切页时按官方顺序调用：先旧页 <c>onNavigatingFrom</c>
+    /// （栈变更之前），再新页 <c>onNavigatingTo</c>（挂载之后、切换之前），
+    /// 过渡完成后旧页 <c>onNavigatedFrom</c> + 新页 <c>onNavigatedTo</c>。
+    /// 任何一侧 Cancel 都会中止本次导航并回滚。
+    /// </remarks>
+    protected void UseNavigationLifecycle(
+        Action<NavigatingToContext>? onNavigatingTo = null,
+        Action<NavigatedToContext>? onNavigatedTo = null,
+        Action<NavigatingFromContext>? onNavigatingFrom = null,
+        Action<NavigatedFromContext>? onNavigatedFrom = null) =>
+        Context.UseNavigationLifecycle(onNavigatingTo, onNavigatedTo, onNavigatingFrom, onNavigatedFrom);
 
     /// <summary>声明一个状态槽，setter 支持函数式更新（接收旧值返回新值）。</summary>
     protected (T Value, Action<Func<T, T>> Update) UseReducer<T>(

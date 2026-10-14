@@ -62,7 +62,29 @@
          这两条路径上 WinRT 交回的是同一个 RCW —— 修复是按构造正确的防御性
          改动，真机验不出来；守它的是 DetachedContractTests 的源码级契约
          （全目录扫描 + 三形态识别 + 变异验证）。详见 release-notes/alpha.9.md。 -->
-    <PackageVersion>0.1.0-alpha.9</PackageVersion>
+    <!-- alpha.10：移植版。官方 microsoft-ui-reactor 的导航族（栈 / 句柄 / 缓存 /
+         TransitionEngine / DeepLinkMap）、诊断族（ETW provider Microsoft-UI-Reactor
+         + DiagnosticLog）、Theme 解析缓存（含官方 issue #660）落地，但**协调器还不认识
+         NavigationHostElement** —— 这一版切页仍走 Frame。逐文件带适配清单（相对官方的
+         全部差异，NavigationHostLifecycle.cs:9-31 共 8 条）。三条行为变更：
+         ParallaxView 两个 SourceOffsetKind 默认 Absolute→Relative（对齐 MUX_DEFAULT_VALUE，
+         且 Generic.xaml 没有默认 Style 盖它）；NavigationView.IsBackButtonVisible 改三值含 Auto；
+         Frame 的"没栈可退就退化成 Navigate 模拟返回"删掉，改官方 Pop 空转 + Warn，
+         连带删 PlayGoBackSound / fallbackBackSound。DeepLinkMap、UiSettingsCapabilities、
+         ReactorDiagnostics 一族与 NavigationDiagnostics 的 7 个事件是**零引用**，
+         登记在契约的豁免表里但不等于可用。详见 release-notes/alpha.10.md。 -->
+    <!-- alpha.11：接线版。Reconciler 加 NavigationHostNode + MountChild/UnmountChildControl
+         （:1166 起 +295 行）、ElementHandler:303 注册 NavigationHostHandler、
+         Handlers.Template.cs:1460 实现；UseNavigation / UseNavigation<TRoute>() 无参重载
+         找不到句柄直接抛（对齐官方 "Throws if no ancestor provides one"）、
+         UseNavigationLifecycle 四段回调按官方顺序触发。ThemeRef 把主题画笔做成活引用
+         （官方每次渲染重解，这里切主题不用重渲染 —— 比官方多做，写清楚免得被当抄）。
+         两个示例（Gallery SampleShell / Template MainPage）从 Frame 迁到 NavigationHost，
+         仓库内 Frame 用户归零。收尾修掉一次变异遗留：ToolTips.cs:214 被留在
+         `tip.Closed /*drop*/ closed;` 导致框架编不过，已还原并给 MutateCounted 补
+         "变异后逐字节还原"自检（第十二道订阅点契约是抓到它的那一道）。
+         测试 763 通过 / 0 失败。详见 release-notes/alpha.11.md。 -->
+    <PackageVersion>0.1.0-alpha.11</PackageVersion>
     <Authors>云漠星</Authors>
     <Copyright>Copyright © 2026 云漠星</Copyright>
     <Description>UWP + WinUI 2 的声明式 UI 框架：用 C# 描述界面，不写 XAML。映射 WinUI 2 控件（不是内置控件树），带自实现的虚拟列表与 ItemsRepeater 原生工厂桥。</Description>

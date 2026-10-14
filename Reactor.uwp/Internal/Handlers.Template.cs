@@ -3,10 +3,12 @@ using System.Collections.Generic;
 using System.Linq;
 using Microsoft.UI.Reactor;
 using Microsoft.UI.Reactor.Core;
+using Microsoft.UI.Reactor.Navigation;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Media;
 using Windows.UI.Xaml.Media.Animation;
+using Windows.UI.Xaml.Navigation;
 using Windows.UI.Xaml.Media.Imaging;
 using MuxControls = Microsoft.UI.Xaml.Controls;
 using Reactor.Uwp.Hosting;
@@ -1097,10 +1099,18 @@ internal sealed class FrameHandler : ElementHandler<FrameElement, Frame>
     {
         var frame = new Frame();
 
-        // 显式写死为 0（也就是 XAML 的默认值）：GoBack 走的是"重建页面"路径，
-        // 不是"恢复缓存的那个实例"。不写死的话一旦有人改了 CacheSize，
-        // GoBack 会把上一轮的 Page 原样端回来——那棵树我们已经卸载过了，
+        // 显式写死为 0：GoBack 走的是"重建页面"路径，不是"恢复缓存的那个实例"。
+        // 不写死的话一旦有人把 CacheSize 调大、而 Page.NavigationCacheMode 又不是
+        // Disabled，GoBack 会把上一轮的 Page 原样端回来——那棵树我们已经卸载过了，
         // 端回来就是个空壳。
+        // <para>
+        // <b>注意 0 不是 XAML 的默认值</b>（旧注释写错过）：官方默认是 <b>10</b>
+        // （微软性能文档原文 "By default, the cache size is 10 pages"）。这里之所以
+        // 和官方行为一致，靠的不是这个 0，而是 <b>Page.NavigationCacheMode 默认就是
+        // Disabled</b>——缓存压根不生效，CacheSize 填多少都一样。真要对齐得连
+        // NavigationCacheMode 一起管；否则一旦有人给 Page 设了 Enabled/Required，
+        // 官方缓存 10 页而我们缓存 0 页，行为就分叉了。
+        // </para>
         frame.CacheSize = 0;
 
         // XAML 里 <c>&lt;Frame.ContentTransitions&gt;</c> 就是这一层；模板没写，
@@ -1112,6 +1122,9 @@ internal sealed class FrameHandler : ElementHandler<FrameElement, Frame>
             var page = reconciler.Build(content);
             Navigate(frame, element.Transition, page, element.StackDepth >= 0);
         }
+
+        // 首次挂载也回报一次：应用拿它初始化"返回按钮该不该亮"，不必自己猜起始栈有多深。
+        ReportState(frame, element.OnNavigated);
 
         return frame;
     }
@@ -1168,22 +1181,109 @@ internal sealed class FrameHandler : ElementHandler<FrameElement, Frame>
 
         var isBack = IsBackNavigation(oldElement, newElement);
 
-        // 返回走官方 Frame.GoBack()：和模板 ContentFrame.GoBack() 同一条路径，
-        // 反向过渡、返回音效、BackStack 出栈全都由 XAML 自己驱动，不用我们模拟。
-        if (isBack && control.CanGoBack)
+        // 诊断：这次走哪条路。注意"是不是返回"<b>只看组件栈深度</b>（单一真相源），
+        // <c>CanGoBack</c> 只回答"能不能退"，不参与方向裁决。
+        ReactorLog.Info(
+            ReactorLogChannel.Patch,
+            $"Frame.Update: 组件栈 {oldElement.StackDepth}->{newElement.StackDepth}, " +
+            $"isBack={isBack}, CanGoBack={control.CanGoBack}, BackStack={control.BackStackDepth}, " +
+            $"路径={(isBack
+                ? (control.CanGoBack ? "GoBack" : "栈空·不动(同官方Pop)")
+                : "前进Navigate")}");
+
+        if (isBack)
         {
-            GoBack(control, reconciler.Build(newContent));
+            // 返回走官方 Frame.GoBack()：和模板 ContentFrame.GoBack() 同一条路径，
+            // 反向过渡、BackStack 出栈全由 XAML 自己驱动，不用我们模拟。
+            //
+            // 守卫<b>只有"能不能退"一条</b>，对齐官方 <c>NavigationStack.Pop</c>：
+            // <code>public bool Pop() { if (_backStack.Count == 0) return false; ... }</code>
+            // 栈空就什么都不做（同 return false），<b>不再退化成 Navigate 去模拟返回</b>——
+            // 那条兜底是"方向靠猜 + 多压一条 BackStack"的错路，官方结构里根本不存在。
+            //
+            // 声音：<c>Frame.GoBack()</c> 自己不响，返回只有按钮那声 Invoke
+            // （NavigationView.cpp 里零 ElementSound 代码，OnBackButtonClicked 只抛事件）。
+            if (control.CanGoBack)
+            {
+                GoBack(control, reconciler.Build(newContent));
+            }
+            else
+            {
+                ReactorLog.Warn(
+                    ReactorLogChannel.Patch,
+                    "Frame: 组件说在返回但 Frame 无栈可退——按官方 Pop 语义不动，不模拟返回");
+            }
+
+            // 无论退没退成都回报：栈空时状态没变，回报同一个值不会触发多余渲染，
+            // 但保证"应用看到的永远是 Frame 的真实能力"。
+            ReportState(control, newElement.OnNavigated);
             return;
         }
 
-        // 前进（或"说是返回但 Frame 没有可回退的栈"——两套栈不同步时的兜底）：
-        // 走官方 Frame.Navigate，导航过渡只由 Navigate 驱动，直接改 Content 不播。
+        // 前进：走官方 Frame.Navigate，导航过渡只由 Navigate 驱动，直接改 Content 不播。
         Navigate(
             control,
-            isBack ? PageTransition.SlideFromLeft : newElement.Transition,
+            newElement.Transition,
             reconciler.Build(newContent),
-            preserveBackStack: newElement.StackDepth >= 0,
-            fallbackBackSound: isBack);
+            preserveBackStack: newElement.StackDepth >= 0);
+
+        ReportState(control, newElement.OnNavigated);
+    }
+
+    /// <summary>
+    /// 把 <c>Frame</c> 的真实栈状态回报给应用（对齐官方 <c>NavigationHandle</c> 的
+    /// <c>CanGoBack</c> 只读属性 + <c>Navigated</c> 事件）。
+    /// </summary>
+    /// <remarks>
+    /// 只读不猜：<c>CanGoBack</c>、<c>ForwardStack.Count</c>、<c>BackStackDepth</c>
+    /// 全是 Frame 自己维护的，框架不去推算。应用据此驱动
+    /// <c>NavigationView.IsBackEnabled</c>，按钮的可用性就等于真实能力。
+    /// </remarks>
+    private static void ReportState(Frame frame, Action<FrameNavState>? onNavigated)
+    {
+        onNavigated?.Invoke(
+            new FrameNavState(
+                frame.CanGoBack,
+                frame.ForwardStack.Count > 0,
+                frame.BackStackDepth + 1));
+    }
+
+    /// <summary>
+    /// 导航失败降级：绝不让异常冒泡出 reconcile 循环。
+    /// </summary>
+    /// <remarks>
+    /// 官方 Reactor 在 <c>src/Reactor/Hosting/FrameNavigation.cs</c> 里对
+    /// <c>Frame.Navigate</c> 做了 fail-safe-to-default 的宽捕获，元素侧再订阅
+    /// <c>NavigationFailed</c> 标记 <c>Handled</c>，目的只有一个：一次导航失败不该
+    /// 把整轮 reconcile 带走。
+    /// <para>
+    /// 这里用 <b>try/catch</b> 而不是"标 Handled"，是平台差异导致的合理偏离：
+    /// WinUI 3 的 <c>NavigationFailedEventArgs</c> 带 <c>Exception</c>，标了 Handled
+    /// 还能拿到详情；而 <b>UWP 的 <c>NavigationFailedEventArgs</c> 是个空壳</b>——
+    /// 只有无参构造（见 SDK <c>generated/winrt/impl/Windows.UI.Xaml.Navigation.0.h</c>，
+    /// <c>INavigationFailedEventArgs</c> 一个成员都没有）。标了 Handled 就等于
+    /// 把错误详情全丢掉，只剩一条没内容的日志。
+    /// </para>
+    /// <para>
+    /// 不标 Handled 时 <c>Frame.Navigate</c> 会抛 <c>InvalidOperationException</c>，
+    /// 捕获它既拿到了真实原因，也达成了"不冒泡"的同一个目标。
+    /// </para>
+    /// </remarks>
+    private static bool TryNavigate(Frame frame, NavigationTransitionInfo info)
+    {
+        try
+        {
+            frame.Navigate(typeof(Page), null, info);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            ReactorLog.Warn(
+                ReactorLogChannel.Patch,
+                $"Frame.Navigate 失败（已降级，未冒泡出 reconcile）: [{ex.GetType().Name}] {ex.Message}");
+
+            return false;
+        }
     }
 
     /// <summary>
@@ -1191,13 +1291,14 @@ internal sealed class FrameHandler : ElementHandler<FrameElement, Frame>
     /// </summary>
     /// <remarks>
     /// 这才是与 XAML 模板一致的做法——<c>ContentFrame.GoBack()</c> 与
-    /// <c>ContentFrame.Navigate(...)</c> 是两条不同的官方路径：返回会播反向过渡，
-    /// 并且（按官方设计）播 <c>ElementSoundKind.GoBack</c>。之前一律用
-    /// <c>Navigate</c> 模拟，等于把"返回"做成"进入下一页"，观感和声音都对不上。
+    /// <c>ContentFrame.Navigate(...)</c> 是两条不同的官方路径：返回有独立的过渡方向
+    /// （<c>NavigationThemeTransition</c> 据导航类型选）和真正的 Back 栈语义。
+    /// 之前一律用 <c>Navigate</c> 模拟，等于把"返回"做成"进入下一页"。
     /// <para>
-    /// <b>为什么可以用真 GoBack</b>：<c>Frame.CacheSize</c> 默认是 0，官方的
-    /// <c>GoBack()</c> 本来就是<b>重建</b>页面，不是恢复缓存实例。所以不需要把上一页
-    /// 的原生控件树留着——重建出来的新 Page 直接注入当前元素树即可。
+    /// <b>为什么可以用真 GoBack</b>：我们挂载时把 <c>Frame.CacheSize</c> 写死为 0，
+    /// 而 <c>Page.NavigationCacheMode</c> 默认就是 <c>Disabled</c>（官方默认），缓存
+    /// 压根不生效——所以 <c>GoBack()</c> 走的是<b>重建</b>页面，不是恢复缓存实例。
+    /// 不需要把上一页的原生控件树留着：重建出来的 Page 直接注入当前元素树即可。
     /// </para>
     /// </remarks>
     private static void GoBack(Frame frame, UIElement? content)
@@ -1218,6 +1319,14 @@ internal sealed class FrameHandler : ElementHandler<FrameElement, Frame>
     /// <remarks>
     /// 两边深度都传了（<c>&gt;= 0</c>）才判断；任一侧是默认值 <c>-1</c> 说明上层
     /// 没参与方向标记，一律按前进处理（行为与改动前一致）。
+    /// <para>
+    /// <b>这是方向裁决的唯一真相源</b>——只看组件栈深度，<b>不看</b>
+    /// <c>Frame.CanGoBack</c>。拿后者当闸门会出现"说是返回却没栈可退"的中间态，
+    /// 只能靠兜底路径硬撑，而兜底把返回做成"前进式 Navigate"（方向靠猜、
+    /// BackStack 还多压一条）。现在方向在这里判死，"能不能退"退化成守卫问题，
+    /// 兜底分支因此可以整个删掉——对照官方 <c>NavigationStack.Pop</c>：
+    /// 唯一的条件就是"栈空就 return false"，没有第二条路。
+    /// </para>
     /// </remarks>
     private static bool IsBackNavigation(FrameElement oldElement, FrameElement newElement) =>
         oldElement.StackDepth >= 0 &&
@@ -1236,15 +1345,26 @@ internal sealed class FrameHandler : ElementHandler<FrameElement, Frame>
     /// "切页没动画"的根因。导航基类型用 <c>Page</c> 本身——它是 WinRT 投影类型，
     /// 不依赖应用自己的 XAML 元数据，纯代码应用也能解析（自建的 Page 子类则不行）。
     /// 建好的页面元素树注入这次导航创建的 <c>Page.Content</c>。
+    /// <para>
+    /// 这里<b>不播任何声音</b>：官方整条返回链路（按钮 Invoke 之外）都是静音的——
+    /// <c>NavigationView.cpp</c> 里零 <c>ElementSound</c> 代码，<c>OnBackButtonClicked</c>
+    /// 只抛 <c>BackRequested</c>，官方模板的 handler 也只调 <c>ContentFrame.GoBack()</c>。
+    /// 以前在这条兜底上补过一次 <c>GoBack</c> 音，和按钮自动的 <c>Invoke</c> 叠成"两个声音"。
+    /// </para>
     /// </remarks>
     private static void Navigate(
         Frame frame,
         PageTransition transition,
         UIElement? content,
-        bool preserveBackStack,
-        bool fallbackBackSound = false)
+        bool preserveBackStack)
     {
-        frame.Navigate(typeof(Page), null, CreateTransitionInfo(transition));
+        // 导航失败就地降级（理由见 TryNavigate 的注释）：后面每一步都建立在
+        // "新页面已经建出来"这个前提上，失败时继续往下走只会去操作上一页，
+        // 反而把状态搅得更乱，所以直接收手。
+        if (!TryNavigate(frame, CreateTransitionInfo(transition)))
+        {
+            return;
+        }
 
         // preserveBackStack=false（上层没传 StackDepth）：返回不由 Frame 管，
         // 每次 Navigate 都会往 BackStack 压一条而我们从不 GoBack——切页 N 次就攒
@@ -1263,13 +1383,6 @@ internal sealed class FrameHandler : ElementHandler<FrameElement, Frame>
         {
             ApplyPageHost(page, content);
         }
-
-        // 兜底：说是返回但 Frame 没栈可退（两套栈没同步上），退化成了 Navigate——
-        // 这条路径上官方不会播返回音，手动补一次。
-        if (fallbackBackSound)
-        {
-            PlayGoBackSound();
-        }
     }
 
     /// <summary>把页面元素树挂进这次导航/回退产出的 <c>Page</c>。</summary>
@@ -1278,44 +1391,6 @@ internal sealed class FrameHandler : ElementHandler<FrameElement, Frame>
         page.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         page.VerticalContentAlignment = VerticalAlignment.Stretch;
         page.Content = content;
-    }
-
-    /// <summary>
-    /// 返回导航的提示音（<b>兜底</b>：正常路径由 <c>Frame.GoBack()</c> 自己播）。
-    /// </summary>
-    /// <remarks>
-    /// 官方设计文档「返回导航（Back Navigation）」一节：从当前页面导航到应用内前一个
-    /// 页面时，应调用 <c>ElementSoundPlayer.Play(ElementSoundKind.GoBack)</c>。
-    /// 系统里确实有这个专属音效资源（<c>Windows.UI.Xaml.dll</c> 里的
-    /// <c>GoBack_48000Hz</c>），音色与 <c>Invoke</c> 不同——XAML 版点返回听到的
-    /// "不一样的音效"就是它。
-    /// <para>
-    /// 正常路径是 <see cref="GoBack"/> 里的 <c>Frame.GoBack()</c>，音效由官方路径
-    /// 驱动。只有"说是返回但 Frame 没栈可退、退化成 Navigate"时才调这里补一次。
-    /// </para>
-    /// <para>
-    /// <b>坑</b>：<c>ElementSoundPlayer</c> 在 <c>Windows.UI.Xaml</c> 命名空间，
-    /// 不在 <c>Windows.UI.Xaml.Controls</c>——写成后者报 CS0234，报错信息容易被
-    /// 误读成"这个投影程序集里没有该类型"。
-    /// </para>
-    /// <para>
-    /// 不用自己判断开关：<c>Play</c> 内部会看 <c>ElementSoundPlayer.State</c>，
-    /// 不是 <c>On</c> 时它自己就不发声。
-    /// </para>
-    /// </remarks>
-    private static void PlayGoBackSound()
-    {
-        try
-        {
-            Windows.UI.Xaml.ElementSoundPlayer.Play(Windows.UI.Xaml.ElementSoundKind.GoBack);
-
-            ReactorLog.Trace(ReactorLogChannel.Host, $"返回导航: 播 GoBack 音效（State={Windows.UI.Xaml.ElementSoundPlayer.State}）");
-        }
-        catch (Exception ex)
-        {
-            // 音效不是关键路径：播不出来也不能把导航拖崩。
-            ReactorLog.Warn(ReactorLogChannel.Host, $"返回音效播放失败: [{ex.GetType().Name}] {ex.Message}");
-        }
     }
 
     /// <summary>构造官方过渡集合（<c>Frame.ContentTransitions</c>）。</summary>
@@ -1353,4 +1428,52 @@ internal sealed class FrameHandler : ElementHandler<FrameElement, Frame>
             },
             _ => new EntranceNavigationTransitionInfo(),
         };
+}
+
+/// <summary>
+/// 导航宿主的 handler：Mount / Update 全部委托给 <see cref="NavigationHostLifecycle"/>
+/// （对齐官方 <c>NavigationHostHandler</c> 的 Path B 委派结构），Unmount 摘 per-instance 状态。
+/// </summary>
+/// <remarks>
+/// 路由状态全部住在 <see cref="NavigationHandle{TRoute}"/> 里，本 handler 只做"路由 → 界面"的投影，
+/// <b>完全不碰 XAML <c>Frame</c></b>——所以框架里只有一套栈，不存在"两套栈对不上"。
+/// <para>
+/// <b>切页为什么能自动发生</b>：<c>UseNavigation</c> 与 lifecycle 各自订阅路由变更
+/// （前者戳拥有句柄的组件，后者戳拥有宿主的组件 + 宿主整树，见
+/// <see cref="NavigationHostLifecycle"/> 文件头适配清单第 6 条）；协调器走到
+/// <see cref="Update"/> 时现读 <c>handle.CurrentRoute</c> 与节点里记的
+/// <c>LastRenderedRoute</c> 一比，不同才换页，相同则退化成就地 patch。
+/// </para>
+/// <para>
+/// 官方用 Grid 而不是 ContentPresenter，是为了给过渡预留<b>重叠子元素</b>的空间
+/// （新页淡入、旧页淡出需要同时在场）——这里沿用同样的容器形状。
+/// </para>
+/// <para>
+/// <b>不向引擎暴露子元素</b>（<see cref="ElementHandler{TElement, TControl}.ChildrenOf"/> /
+/// <see cref="ElementHandler{TElement, TControl}.SingleChildOf"/> 全返回 null，对齐官方
+/// <c>Children =&gt; null</c>）：页面内容由 lifecycle 自己在 Grid 里挂载/换页，引擎不递归进来；
+/// 相应地卸载也必须由本 handler 自己收——<see cref="Unmount"/> 调
+/// <see cref="Reconciler.CleanupNavigationHostNode"/>（摘路由订阅、detach 句柄、
+/// 清缓存、卸载当前页）。
+/// </para>
+/// </remarks>
+internal sealed class NavigationHostHandler : ElementHandler<NavigationHostElement, Grid>
+{
+    protected override Grid Mount(Reconciler reconciler, NavigationHostElement element) =>
+        NavigationHostLifecycle.Mount(reconciler, element);
+
+    protected override void Update(
+        Reconciler reconciler,
+        NavigationHostElement oldElement,
+        NavigationHostElement newElement,
+        Grid control) =>
+        NavigationHostLifecycle.Update(reconciler, oldElement, newElement, control);
+
+    protected override void Unmount(Reconciler reconciler, Grid control) =>
+        reconciler.CleanupNavigationHostNode(control);
+
+    // 页面子元素由 lifecycle 自管，引擎既不 patch 也不递归卸载（对齐官方 Children = null）。
+    protected override IReadOnlyList<Element?>? ChildrenOf(NavigationHostElement element) => null;
+
+    protected override Element? SingleChildOf(NavigationHostElement element) => null;
 }

@@ -4,6 +4,8 @@ using Microsoft.UI.Reactor.Core;
 using Windows.UI.Xaml.Controls;
 using MuxControls = Microsoft.UI.Xaml.Controls;
 
+using Microsoft.UI.Reactor.Navigation;
+
 namespace Microsoft.UI.Reactor;
 
 /// <summary>
@@ -208,15 +210,60 @@ public static partial class Factories
     /// </summary>
     /// <param name="transition">页面切换过渡（默认淡入上移）。</param>
     /// <param name="stackDepth">
-    /// 当前页面栈深度（<c>1</c> = 只有起始页）。传了它，返回时会走返回方向的过渡
-    /// 并播 <c>ElementSoundKind.GoBack</c> 音效，与 XAML 的 <c>Frame.GoBack()</c>
-    /// 对齐；不传（默认 <c>-1</c>）则一律按前进处理。
+    /// 当前页面栈深度（<c>1</c> = 只有起始页）。它只用来判断**方向**：深度比上一次小
+    /// 就是返回，走官方 <c>Frame.GoBack()</c>（反向过渡 + 真正的 Back 栈语义）；
+    /// 否则走 <c>Frame.Navigate(...)</c>。不传（默认 <c>-1</c>）则一律按前进处理。
+    /// </param>
+    /// <param name="onNavigated">
+    /// 每次导航完成后回报 <see cref="Frame"/> 的<b>真实</b>栈状态（含首次挂载那一次）。
+    /// 拿它驱动 <c>NavigationView.IsBackEnabled</c>，按钮的可用性就等于真实能力，
+    /// 而不是"组件以为栈有多深"——对齐官方 <c>NavigationHandle</c> 的
+    /// <c>CanGoBack</c> 只读属性 + <c>Navigated</c> 事件。
     /// </param>
     public static FrameElement Frame(
         Element? content,
         PageTransition transition = PageTransition.Entrance,
-        int stackDepth = -1) =>
-        new(content) { Transition = transition, StackDepth = stackDepth };
+        int stackDepth = -1,
+        Action<FrameNavState>? onNavigated = null) =>
+        new(content)
+        {
+            Transition = transition,
+            StackDepth = stackDepth,
+            OnNavigated = onNavigated,
+        };
+
+    // ── 导航宿主（自包含栈路线）──────────────────────────────
+
+    /// <summary>
+    /// 导航宿主：按 <paramref name="nav"/> 的<b>当前路由</b>渲染 <paramref name="routeMap"/>
+    /// 对应的页面（逐字对齐官方 <c>NavigationHost&lt;TRoute&gt;(nav, routeMap)</c>）。
+    /// </summary>
+    /// <remarks>
+    /// 路由状态全部在 <paramref name="nav"/> 里，宿主只负责"把当前路由变成界面"，
+    /// 不碰 XAML <c>Frame</c>——所以框架里只有<b>一套</b>栈。
+    /// <para>
+    /// 典型用法：<c>NavigationHost(nav, r => r switch { "home" =&gt; HomePage(), ... })</c>，
+    /// 外层再把 <c>nav.CanGoBack</c> 喂给 <c>NavigationView</c> 的 <c>IsBackEnabled</c>、
+    /// <c>nav.GoBack()</c> 挂到 <c>OnBackRequested</c>。
+    /// </para>
+    /// <para>
+    /// <b>过渡与缓存</b>：与官方一致，工厂只收两个参数，<c>Transition</c> /
+    /// <c>CacheMode</c> / <c>CacheSize</c> 用 <c>with { }</c> 设置，例如
+    /// <c>NavigationHost(nav, map) with { CacheMode = NavigationCacheMode.Enabled, CacheSize = 5 }</c>。
+    /// </para>
+    /// </remarks>
+    /// <param name="nav">导航句柄（由 <c>UseNavigation</c> 创建）。</param>
+    /// <param name="routeMap">路由 → 页面元素。</param>
+    public static NavigationHostElement NavigationHost<TRoute>(
+        NavigationHandle<TRoute> nav,
+        Func<TRoute, Element> routeMap)
+        where TRoute : notnull =>
+        new NavigationHostElement(nav, route => routeMap((TRoute)route))
+        // 与官方工厂末尾的 .Provide(...) 同一件事：把句柄发布到 Context，
+        // 否则子组件里无参的 UseNavigation<TRoute>() 找不到祖先句柄会直接抛异常，
+        // 而"子组件取祖先句柄"正是官方文档给的主用法。缺这一行，
+        // 从官方搬过来的组件树会在第一次跨组件导航时崩。
+        .Provide(NavigationContext<TRoute>.Instance, nav);
 
     // ── 导航视图（模板向重载）─────────────────────────────────
 
@@ -232,7 +279,7 @@ public static partial class Factories
         Action<int>? onSelectedIndexChanged = null,
         Action<int>? onItemInvoked = null,
         Action? onBackRequested = null,
-        bool isBackButtonVisible = false,
+        NavBackButtonVisible isBackButtonVisible = NavBackButtonVisible.Auto,
         bool isBackEnabled = false,
         bool isSettingsVisible = true,
         string? header = null,

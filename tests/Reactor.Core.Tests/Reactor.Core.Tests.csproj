@@ -6,10 +6,18 @@
     这样 hook / context 层可以在没有 UWP 运行时、没有 UI 线程的环境下被断言。
     依赖 Windows.UI.Xaml 的部分（元素记录、协调器）不适合这里，
     它们的回归由 UwpApp 内的自检页 + 手工回归页覆盖。
+    <para>
+    TFM 是 <c>net10.0-windows10.0.26100.0</c> 而不是裸 <c>net10.0</c>：导航句柄族
+    （NavigationHandle / NavigationCache / NavigationState / NavigationDiagnostics /
+    DeepLinkMap）间接引用 <c>Windows.UI.Composition</c> 与 <c>Windows.UI.Xaml</c>
+    的**投影类型**，需要 Windows SDK 引用装配才能编译。这只是编译期能力——
+    运行期仍然不起 UWP：测试从不实例化 WinRT 对象，那些类型只以
+    "可空字段 / 对象槽"的形态出现（详见 PlatformStubs.cs 与各测试的注释）。
+    </para>
   -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <RootNamespace>Reactor.Core.Tests</RootNamespace>
@@ -20,6 +28,8 @@
 
   <ItemGroup>
     <Compile Include="Program.cs" />
+    <Compile Include="NavigationStackTests.cs" />
+    <Compile Include="NavigationLifecycleHookTests.cs" />
     <Compile Include="HookTests.cs" />
     <Compile Include="ContextTests.cs" />
     <Compile Include="EchoGuardTests.cs" />
@@ -107,6 +117,41 @@
     <!-- 诊断页那块「计数增量」显示屏：纯字符串算法，但它现在是人判定
          "这一发事件被谁吞了"的唯一依据，仪器本身也得有哨兵（见 DiagnosticsCountersTests） -->
     <Compile Include="..\..\samples\Reactor.Gallery\Pages\DiagnosticsCounters.cs" Link="Gallery\DiagnosticsCounters.cs" />
+  </ItemGroup>
+
+  <!-- 自包含导航族（官方源码移植）。分两层：
+       · 纯逻辑层（NavigationStack / NavigationLifecycle）：零平台依赖，无头完整断言。
+       · 句柄层（NavigationHandle / NavigationState / NavigationDiagnostics /
+         DeepLinkMap / NavigationTransition / UIThreadMarshal）：需要 Windows SDK
+         投影才能编译（Transition 持 CompositionEasingFunction），所以本项目的
+         TFM 带 windows；运行期照样不碰 WinRT——组合类型只以"可空字段"出现，
+         测试从不实例化它们，UI 线程锚点由 PlatformStubs.cs 的桩（恒 null）提供。
+         栈语义由 NavigationStackTests 全覆盖；句柄的事件 / 快照 / 深链 /
+         跨线程闸门由 NavigationHandleTests 全覆盖。
+         ReactorEventSource 是 NavigationDiagnostics 的打点出口（ETW，纯 BCL）。
+       · NavigationCache【刻意不链】：它持 UIElement（Windows.UI.Xaml），
+         与元素树同一条边界——本项目设计上就不把 XAML 依赖编进来
+         （裸 net10.0-windows 不给 Windows.UI.Xaml，要给得引 Contracts 包，
+         那会破坏"无 NuGet 依赖"这条性质）。LRU 语义目前没有自动化断言，
+         别在注释里谎称有；补它要么给缓存加一次"只存路由键"的重构，
+         要么等一个合理的 XAML 投影方案。 -->
+  <ItemGroup>
+    <Compile Include="..\..\Reactor.uwp\Core\Navigation\NavigationStack.cs" Link="Reactor\NavigationStack.cs" />
+    <Compile Include="..\..\Reactor.uwp\Core\Navigation\NavigationLifecycle.cs" Link="Reactor\NavigationLifecycle.cs" />
+    <Compile Include="..\..\Reactor.uwp\Core\Navigation\NavigationTransition.cs" Link="Reactor\NavigationTransition.cs" />
+    <Compile Include="..\..\Reactor.uwp\Core\Navigation\NavigationHandle.cs" Link="Reactor\NavigationHandle.cs" />
+    <Compile Include="..\..\Reactor.uwp\Core\Navigation\NavigationState.cs" Link="Reactor\NavigationState.cs" />
+    <Compile Include="..\..\Reactor.uwp\Core\Navigation\NavigationDiagnostics.cs" Link="Reactor\NavigationDiagnostics.cs" />
+    <Compile Include="..\..\Reactor.uwp\Core\Navigation\DeepLinkMap.cs" Link="Reactor\DeepLinkMap.cs" />
+    <Compile Include="..\..\Reactor.uwp\Core\UIThreadMarshal.cs" Link="Reactor\UIThreadMarshal.cs" />
+    <Compile Include="..\..\Reactor.uwp\Core\Diagnostics\ReactorEventSource.cs" Link="Reactor\ReactorEventSource.cs" />
+    <!-- 宿主锚点桩：UIThreadMarshal.cs 唯一引用的 ReactorApp 成员在这里给同形实现。
+         真身是 Reactor.uwp 的 ReactorApp（UWP 应用模型，进不了无头项目）。 -->
+    <Compile Include="PlatformStubs.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="NavigationHandleTests.cs" />
   </ItemGroup>
 
 </Project>

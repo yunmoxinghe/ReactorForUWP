@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Microsoft.UI.Reactor.Navigation;
 
 namespace Microsoft.UI.Reactor.Core;
 
@@ -444,6 +445,70 @@ public sealed class RenderContext
     {
         get => _contextScope;
         set => _contextScope = value;
+    }
+
+    // ════════════════════════════════════════════════════════
+    //  导航生命周期 hooks（移植自官方 RenderContext）
+    // ════════════════════════════════════════════════════════
+
+    /// <summary>
+    /// 注册导航生命周期回调（对齐官方 <c>RenderContext.UseNavigationLifecycle</c>）：
+    /// <list type="bullet">
+    /// <item><c>onNavigatingTo</c> — 目的地侧守卫：新页面挂载后、切换前调用，<c>ctx.Cancel()</c> 可拒绝本次导航；</item>
+    /// <item><c>onNavigatedTo</c> — 本页面成为活动页之后调用；</item>
+    /// <item><c>onNavigatingFrom</c> — 导航离开本页面前调用（栈变更之前），<c>ctx.Cancel()</c> 可阻止；</item>
+    /// <item><c>onNavigatedFrom</c> — 本页面不再是活动页之后调用。</item>
+    /// </list>
+    /// 回调每次渲染都刷新到最新引用，闭包因此总能读到当前 state。
+    /// </summary>
+    public void UseNavigationLifecycle(
+        Action<NavigatingToContext>? onNavigatingTo = null,
+        Action<NavigatedToContext>? onNavigatedTo = null,
+        Action<NavigatingFromContext>? onNavigatingFrom = null,
+        Action<NavigatedFromContext>? onNavigatedFrom = null)
+    {
+        if (!_isRendering)
+        {
+            throw new InvalidOperationException("UseNavigationLifecycle 只能在 Render() 中调用。");
+        }
+
+        if (_hookIndex >= _hooks.Count)
+        {
+            _hooks.Add(new NavigationLifecycleHookState());
+        }
+
+        if (_hooks[_hookIndex] is not NavigationLifecycleHookState hook)
+        {
+            throw new HookOrderException(
+                $"Hook 类型不匹配：第 {_hookIndex} 个 hook 期望 NavigationLifecycleHookState，" +
+                $"但实际是 {_hooks[_hookIndex].GetType().Name}。Hook 必须在每次渲染中以相同顺序调用。");
+        }
+
+        _hookIndex++;
+
+        // 与官方一致：无条件刷新到最新回调（不比较新旧），
+        // 这样渲染期新建的闭包（捕获了最新 state）当帧即生效。
+        hook.OnNavigatingTo = onNavigatingTo;
+        hook.OnNavigatedTo = onNavigatedTo;
+        hook.OnNavigatingFrom = onNavigatingFrom;
+        hook.OnNavigatedFrom = onNavigatedFrom;
+    }
+
+    /// <summary>
+    /// 取本组件注册过的导航生命周期 hook（没有则返回 null）。
+    /// 供协调器在页面子树里收集回调（对齐官方 <c>GetNavigationLifecycleHook</c>）。
+    /// </summary>
+    internal NavigationLifecycleHookState? GetNavigationLifecycleHook()
+    {
+        for (var i = 0; i < _hooks.Count; i++)
+        {
+            if (_hooks[i] is NavigationLifecycleHookState hook)
+            {
+                return hook;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>执行所有待处理的 effect（在渲染完成后调用）。</summary>

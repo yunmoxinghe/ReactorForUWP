@@ -910,6 +910,12 @@ internal static class EchoContractTests
         // 声明了却没人抛），用户点击走的是 xaml:263 的 TwoWay 绑定，只冒到
         // SettingsExpander.cs:69 的 OnIsExpandedChanged，而那里只抛 automation peer 事件。
         ("IsExpanded", "工厂没有展开回调参数；且 SettingsExpander 的 Expanded/Collapsed 是死事件，订阅也收不到回执"),
+        // NavigationHandle.RouteChanged 是 UseNavigation 订阅的"框架内部重渲染信号"，
+        // 不是往控件上写用户可改属性：官方把它定义成 internal 事件，专供宿主挂重渲染
+        // （见官方 src/Reactor/Core/Navigation/NavigationHandle.cs 与 UIThreadMarshal
+        // 的 issue #212/#234 契约）。它既不抛"用户改了控件"的事件，也不存在回执通道，
+        // 所以"被当成用户输入"这条风险在这条路径上不成立。
+        ("RouteChanged", "官方 internal 事件，专供框架挂重渲染用；不写控件、不抛用户事件，无回执通道"),
     };
 
     /// <summary>
@@ -2841,6 +2847,10 @@ internal static class EchoContractTests
     private static readonly (string Class, string Property, string Reason)[] InertCollectionByDesign =
     {
         ("Reconciler", "Children", "布局面板的子元素：Panel 没有选中类回执通道，改 Children 不抛 SelectionChanged"),
+        ("NavigationHostLifecycle", "Children",
+            "导航宿主的 Grid：与 Reconciler.Children 同形的纯布局面板，没有选中类回执通道；"
+            + "Children 的增删就是页面切换本身（旧页卸、新页挂、过渡期两页重叠），"
+            + "由 per-instance 状态机驱动，不存在\"改集合被当成用户操作\"的回路"),
         ("ExpanderHandler", "Children", "表头里的图标 + 文本：同上"),
         ("VirtualizingListHandler", "Children", "虚拟化画布：Canvas 没有选中通道"),
         ("SettingsExpanderHandler", "Items", "展开区卡片容器：SettingsExpander 不是 Selector，Items 变动不抛选中类事件"),
@@ -3755,6 +3765,17 @@ internal static class EchoContractTests
             $"变异：拆掉真源码里的配对退订（{pairJobs.Count} 处）都必须多报违约",
             pairJobs.Count >= 6 && pairMissed.Count == 0,
             pairMissed.Count == 0 ? null : string.Join(Environment.NewLine, pairMissed));
+
+        // 变异完必须**真的还原**，这不是洁癖：本仓库出现过一次"跑到一半被打断，
+        // 拆掉的 `-=` 留在真源码里"——`Internal/ToolTips.cs` 被写成
+        // `tip.Closed /*drop*/ closed;`，于是整个框架编不过（`-=` 是这一行的全部语法作用，
+        // 注释掉它等于连语句一起废掉）。第十二道后来靠"订阅点没人认领"把它报了，
+        // 但那是**下一次跑测试**才知道的事；而它报的是"违约"，不是"这里曾被变异过"。
+        // 所以还原这一头必须自己证明自己干净。
+        Program.Check(
+            $"变异结束后真源码逐字节还原（本轮改写 {MutatedPaths} 次）",
+            RestoreFailures.Count == 0,
+            RestoreFailures.Count == 0 ? null : string.Join(Environment.NewLine, RestoreFailures));
     }
 
     /// <summary>
@@ -3776,6 +3797,12 @@ internal static class EchoContractTests
     /// 计数器<b>可以有多个</b>：一条新契约要证明自己不是重复防线，
     /// 就得拿老契约去量同一批变异（见第十四道）。
     /// </remarks>
+    /// <summary>本进程里变异 helpers 改写过真源码的次数（只为把话说清：还原检查覆盖了多少次）。</summary>
+    private static int MutatedPaths;
+
+    /// <summary>改写之后没能逐字节还原的文件。应为空；非空就是真源码被留在了变异态。</summary>
+    private static readonly List<string> RestoreFailures = new();
+
     private static int[] MutateCounted(
         string path, Func<int, string, string?> rewrite, params Func<int>[] counters)
     {
@@ -3786,6 +3813,8 @@ internal static class EchoContractTests
         var original = File.ReadAllBytes(path);
         var eol = original.AsSpan().IndexOf((byte)'\r') >= 0 ? "\r\n" : "\n";
         var lines = File.ReadAllLines(path);
+
+        MutatedPaths++;
 
         try
         {
@@ -3802,6 +3831,15 @@ internal static class EchoContractTests
         finally
         {
             File.WriteAllBytes(path, original);
+
+            // 自己复核还原：跑中断（Ctrl+C / 进程被杀）时这段不会执行，那一路由第十二道
+            // （"没有幂等保护的订阅点必须有人认领"）在下一轮兜住——它真兜过一次
+            // （`Internal/ToolTips.cs` 被留在 `tip.Closed /*drop*/ closed;`，框架编不过）。
+            // 这里守的是另一类：还原写的不是同一份字节。
+            if (!File.ReadAllBytes(path).SequenceEqual(original))
+            {
+                RestoreFailures.Add($"{Relative(path)}：变异后没能逐字节还原");
+            }
         }
     }
 
@@ -3843,6 +3881,21 @@ internal static class EchoContractTests
     /// </remarks>
     private static readonly (string File, string Event, string Reason)[] SubscribeOnce =
     {
+        ("Core/Navigation/TransitionEngine.cs", "Completed",
+            "官方 TransitionEngine 的 CompositionScopedBatch.Completed —— 一次性对象"
+            + "（每个 batch 只触发一次），每次过渡建一个 batch 订一次。"
+            + "且官方在订阅前已判定「batch 是否已完成」，因为无动画时 batch 会立即完成，"
+            + "事后再挂的处理器永不执行，那会让旧页永不卸载、生命周期钩子永不触发（导航卡死）"),
+        ("Core/Component.cs", "RouteChanged",
+            "UseNavigation 的 root 模式：订阅写在 `if (holder.Current is null)` 分支里，"
+            + "handle 一旦建好就不再进那个分支，所以每个组件实例最多订一次；"
+            + "而且它是官方 internal 事件（专供宿主挂重渲染），不是控件事件"),
+        ("Core/Navigation/NavigationHostLifecycle.cs", "RouteChanged",
+            "导航宿主（官方 NavigationHostLifecycle 的移植）：+= 在 MountIntoGrid，"
+            + "每个宿主 Grid 实例只挂一次、随 Grid 一生；换句柄时先 -= 旧的再挂新的"
+            + "（Update 的 handle 变更分支），卸载经 Reconciler.CleanupNavigationHostNode 摘掉。"
+            + "与 BreadcrumbBar 同形（Mount 订 / Unmount 摘，安全靠 Mount 每实例只跑一次）；"
+            + "且订阅的是框架自己的路由事件，不是控件事件"),
         ("Hosting/ReactorApplication.cs", "Closed",
             "应用级：OnLaunched 里订一次，生命周期与进程同长，没有 Patch 路径"),
         ("Hosting/ReactorApplication.cs", "LayoutMetricsChanged",

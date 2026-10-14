@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Microsoft.UI.Reactor.Core;
+using Microsoft.UI.Reactor.Navigation;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using MuxControls = Microsoft.UI.Xaml.Controls;
@@ -269,12 +270,72 @@ public enum PageTransition
 }
 
 /// <summary>
+/// <see cref="Frame"/> 每次导航完成后回报的<b>真实</b>栈状态。
+/// </summary>
+/// <remarks>
+/// 抄的是微软官方 Reactor 的 <c>NavigationHandle&lt;TRoute&gt;</c> 契约：那边
+/// <c>CanGoBack</c> / <c>CanGoForward</c> / <c>Depth</c> 是<b>只读属性</b>，
+/// 导航完由 <c>Navigated</c> 事件把新值推给应用——所以它只有一套栈，
+/// 应用读到的永远是真实能力。
+/// <para>
+/// 我们没有命令式句柄（声明式元素树是纯函数快照，拿不到"这次是第几次操作"），
+/// 于是把同一个契约落成"框架读 <c>Frame</c> 的真实状态 → 回调给应用"。应用拿它
+/// 驱动 <c>NavigationView.IsBackEnabled</c>，按钮的可用性就<b>永远等于 Frame 的真实
+/// 能力</b>，不会再出现"按钮亮着、点了没反应"。
+/// </para>
+/// </remarks>
+public sealed record FrameNavState(bool CanGoBack, bool CanGoForward, int Depth)
+{
+    /// <summary>还没导航过时的初始状态（对齐"只有起始页"）。</summary>
+    public static readonly FrameNavState Initial = new(false, false, 1);
+}
+
+/// <summary>
+/// 页面缓存模式（对齐官方 <c>NavigationCacheMode</c>）。
+/// </summary>
+/// <summary>
+/// 导航宿主：按 <see cref="NavigationHandle{TRoute}"/> 的当前路由渲染对应页面
+/// （逐字对齐官方 <c>NavigationHostElement</c>，含三个可调属性）。
+/// </summary>
+/// <remarks>
+/// 它是"栈（数据）"与"界面（元素）"之间唯一的桥：整个导航状态只存在于
+/// <see cref="NavigationHandle{TRoute}"/> 里，不碰 XAML <c>Frame</c>，所以不存在第二套栈。
+/// <para>
+/// <b>第一个位置参数是句柄本体，不是路由快照</b>（与官方一致）。协调器侧由
+/// <c>NavigationHostLifecycle</c> 按 <see cref="Reconciler"/> 的 per-instance 表
+/// （<c>_navigationHostNodes</c>）记住"上次渲染的路由"，diff 时现读
+/// <c>handle.CurrentRoute</c> 与它比较，不同才换页——所以元素本身不需要固化路由。
+/// </para>
+/// </remarks>
+/// <param name="NavigationHandle">导航句柄（由 <c>UseNavigation</c> 创建，经工厂 Provide 给后代）。</param>
+/// <param name="RouteMap">路由 → 页面元素。</param>
+public sealed record NavigationHostElement(
+    object NavigationHandle,
+    Func<object, Element> RouteMap) : Element
+{
+    /// <summary>切页过渡，默认 <see cref="NavigationTransition.Default"/>（对齐官方）。</summary>
+    public NavigationTransition Transition { get; init; } = NavigationTransition.Default;
+
+    /// <summary>页面缓存模式，默认 <see cref="NavigationCacheMode.Disabled"/>（对齐官方）。</summary>
+    public NavigationCacheMode CacheMode { get; init; } = NavigationCacheMode.Disabled;
+
+    /// <summary>LRU 缓存上限（仅 <see cref="NavigationCacheMode.Enabled"/> 时有效，对齐官方）。</summary>
+    public int CacheSize { get; init; } = 10;
+}
+
+/// <summary>
 /// 内容页容器，对应 XAML 的 <see cref="Frame"/>。
 /// </summary>
 /// <remarks>
 /// 这里的定位是"内容区宿主"而非真正的导航栈：页面切换由组件状态驱动
 /// （<c>UseState</c> 存当前页），协调器负责把新的页面元素树 patch 进去。
 /// 视觉上与模板的 <c>ContentFrame</c> 一致（Frame 本身没有外观）。
+/// <para>
+/// <b>新代码请走 <see cref="NavigationHostElement"/></b>：那才是与官方
+/// <c>NavigationHost</c> 逐字对齐的自包含路径（句柄持栈、过渡按导航模式选方向）。
+/// 本元素保留是为兼容已有用法——仓库内所有示例（TestShell / SampleShell /
+/// BlankTemplateApp / Template MainPage）已全部迁到 NavigationHost。
+/// </para>
 /// <para>
 /// <b>过渡动画</b>：页面切换走官方 <c>Frame.Navigate(typeof(Page), null, infoOverride)</c>，
 /// 与模板 <c>ContentFrame.Navigate(typeof(HomePage))</c> 完全同一条路径——
@@ -291,18 +352,50 @@ public sealed record FrameElement(Element? Content) : Element
     public PageTransition Transition { get; init; } = PageTransition.Entrance;
 
     /// <summary>
+    /// 每次导航完成后，框架把 <see cref="Frame"/> 的<b>真实</b>栈状态回报给你
+    /// （含首次挂载时那一次）。
+    /// </summary>
+    /// <remarks>
+    /// 拿它驱动 <c>NavigationView.IsBackEnabled</c> 之类的界面状态，按钮的可用性
+    /// 就等于 Frame 的真实能力，而不是"组件自己以为栈有多深"。
+    /// <para>
+    /// 为什么需要这条回调：方向裁决看组件栈（声明式框架拿不到操作类型，只能从两次
+    /// 渲染的差异推断），而按钮该不该亮是<b>能力问题</b>，只能问 Frame 自己。两者是
+    /// 不同的问题，就该有不同的答案来源——这也是官方 Reactor 只有一套栈所以不必纠结
+    /// 的原因，这里用"回报"把两边的信息补齐。
+    /// </para>
+    /// </remarks>
+    public Action<FrameNavState>? OnNavigated { get; init; }
+
+    /// <summary>
     /// 当前页面栈的深度（<c>1</c> = 只有起始页）。
     /// </summary>
     /// <remarks>
     /// 传了它（<c>&gt;= 0</c>）就启用<b>官方导航栈</b>：深度比上一次小就是返回，
     /// 走官方 <c>Frame.GoBack()</c>；否则走 <c>Frame.Navigate(...)</c>——
     /// 与 XAML 模板的 <c>ContentFrame.GoBack()</c> / <c>Navigate()</c> 完全同构，
-    /// 反向过渡、返回音效、BackStack 出栈全由 XAML 自己驱动。
+    /// 反向过渡、BackStack 出栈全由 XAML 自己驱动。
     /// <para>
     /// <b>为什么不一律走 Navigate 来"模拟"返回</b>：<c>GoBack()</c> 与
-    /// <c>Navigate()</c> 在 XAML 里是两条不同路径，返回有独立的过渡方向和
-    /// <see cref="Windows.UI.Xaml.ElementSoundKind.GoBack"/> 音效（设计文档
-    /// 「返回导航」一节明写）。用 Navigate 模拟的话，这些差异一个都拿不到。
+    /// <c>Navigate()</c> 在 XAML 里是两条不同路径，返回有独立的过渡方向
+    /// （<c>NavigationThemeTransition</c> 据导航类型选方向）和真正的 Back 语义
+    /// （BackStack 出栈，而不是往前再压一页）。用 Navigate 模拟的话，这些差异一个都拿不到。
+    /// <para>
+    /// <b>声音：返回本身是静音的</b>，除了按钮那声自动的 <c>Invoke</c>。
+    /// <c>Frame.GoBack()</c> 自己不播 <c>GoBack</c> 音——查 WinUI 2 源码可证：
+    /// <c>NavigationView.cpp</c> 里 <c>ElementSound</c> 零命中，<c>OnBackButtonClicked</c>
+    /// 只抛 <c>BackRequested</c>，官方模板 handler 也只调 <c>ContentFrame.GoBack()</c>。
+    /// <b>微软官方的 Reactor 同样零声音</b>（<c>src/Reactor/Core/Element.NavigationView.cs</c>
+    /// 的 <c>__BackRequestedTrampoline</c> 只有一行转发，不碰 <c>ElementSound</c>），
+    /// 所以框架层面不该替应用代播。
+    /// <para>
+    /// 应用若要跟进官方声音指南（返回时出一声 <c>GoBack</c>），自己显式播一次即可，
+    /// 但有两个坑：<c>ElementSoundPlayer</c> 在 <c>Windows.UI.Xaml</c> 命名空间，
+    /// <b>不在</b> <c>Windows.UI.Xaml.Controls</c>（写成后者报 CS0234，报错容易被误读成
+    /// "这个投影程序集里没有该类型"）；另外不用自己判开关，<c>Play</c> 内部会看
+    /// <c>ElementSoundPlayer.State</c>，不是 <c>On</c> 时它自己不发声。
+    /// </para>
+    /// </para>
     /// </para>
     /// <para>
     /// 负数（默认 <c>-1</c>）表示"不参与导航栈"：一律走 Navigate，且每次都会清掉

@@ -82,6 +82,13 @@ public sealed record InfoBarElement(
     /// <b>不该</b>把它重新打开——那不是"状态同步"，那是把用户的操作撤回。
     /// 因此这里<b>不进 <c>Update</c></b>（见 <c>InfoBarHandler</c> 的注释）。
     /// 默认 <c>true</c>：不给就是"显示出来"。
+    /// <para>
+    /// <b>有意偏离官方默认</b>：官方 <c>IsOpen</c> 的默认值是 <c>false</c>——idl 的
+    /// <c>MUX_DEFAULT_VALUE</c> 写死 false，而 <c>Generic.xaml</c> 的默认 Style 只覆盖了
+    /// <c>IsTabStop</c> / <c>CloseButtonStyle</c> / 背景边框那些，没碰它，所以真值就是 false
+    /// （信息条默认收起）。这里让它开箱即展开：<c>InfoBar</c> 存在的意义就是把一条信息摆出来，
+    /// 默认收起等于什么都没说。要还原官方行为显式传 <c>IsOpen: false</c>。
+    /// </para>
     /// </remarks>
     public bool IsOpen { get; init; } = true;
 

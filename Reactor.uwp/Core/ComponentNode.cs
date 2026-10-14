@@ -44,4 +44,10 @@ internal sealed class ComponentNode
 
     /// <summary>是否仍挂载（卸载后 setter 不再触发重渲染）。</summary>
     public bool IsMounted { get; set; } = true;
+
+    /// <summary>
+    /// 本组件的重渲染入口（由协调器在 <c>BuildComponent</c> 时注入）。
+    /// NavigationHost 订阅路由变更时用它——见 <c>NavigationHostLifecycle</c> 的适配说明。
+    /// </summary>
+    public Action? RequestRerender { get; set; }
 }

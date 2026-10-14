@@ -72,6 +72,17 @@ public sealed class ReactorHost
         _root = root ?? throw new ArgumentNullException(nameof(root));
         _root.Context.RequestRerender = RequestRerender;
 
+        // NavigationHost 订阅路由变更后走这里（对齐官方传给 Reconcile 的 requestRerender：
+        // 整树重渲染）。必须在任何渲染之前接上，否则首个 NavigationHost 挂载时还是 null。
+        _reconciler.HostRerender = RequestRerender;
+
+        // 跨线程导航 marshal 用的 dispatcher 槽位。必须在 **UI 线程**捕获——
+        // DispatcherQueue.GetForCurrentThread() 在非 UI 线程上返回 null，
+        // 而本构造函数正是从 OnLaunched（UI 线程）调进来的，时机刚好。
+        // 官方 UIThreadMarshal 靠 ReactorApp.UIDispatcher 工作，见该文件注释。
+        Microsoft.UI.Reactor.ReactorApp.UIDispatcher ??=
+            Windows.System.DispatcherQueue.GetForCurrentThread();
+
         // Frame：既是 Control（Mica 附加属性可用），模板又绑定了 Background（亚克力可见）。
         Root = new Frame
         {
@@ -88,6 +99,11 @@ public sealed class ReactorHost
             // 活引用画笔（{ThemeResource} 语义）要在材质之前刷：材质那一步会读
             // 主题算 tint，两边都依赖"本轮的主题已经生效"这一前提。
             ThemeResource.RefreshLive();
+
+            // 官方 ThemeRef 的解析缓存（Theme.cs，Issue #660）：直接走
+            // ThemeRef.Resolve 的调用方（非 ThemeResource 桥接路径）靠这里失效。
+            Microsoft.UI.Reactor.Core.ThemeRef.InvalidateResolutionCache();
+
             RefreshBackdropForTheme();
         };
 

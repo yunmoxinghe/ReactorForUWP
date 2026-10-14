@@ -206,6 +206,34 @@ public enum NavPaneDisplayMode
     Auto = 4,
 }
 
+/// <summary>
+/// 返回按钮的显示方式（对齐 WinUI 的 <c>NavigationViewBackButtonVisible</c>）。
+/// </summary>
+/// <remarks>
+/// 数值与官方 idl 逐字一致：<c>Collapsed = 0, Visible = 1, Auto = 2</c>；
+/// 属性默认值也是官方那个 <c>Auto</c>（idl 里
+/// <c>[MUX_DEFAULT_VALUE("winrt::NavigationViewBackButtonVisible::Auto")]</c>）。
+/// 之前这里是 <c>bool</c>，只能表达"显示/不显示"，<c>Auto</c> 这一档被抹掉了。
+/// </remarks>
+public enum NavBackButtonVisible
+{
+    /// <summary>始终不显示返回按钮（注意：官方默认值是 <see cref="Auto"/>，不是这个）。</summary>
+    Collapsed = 0,
+
+    /// <summary>始终显示返回按钮，不看平台。</summary>
+    Visible = 1,
+
+    /// <summary>
+    /// 平台自决（<b>官方默认</b>）：Xbox 上隐藏、其余设备显示。
+    /// </summary>
+    /// <remarks>
+    /// 依据 <c>NavigationView.cpp</c> 的 <c>ShouldShowBackOrCloseButton</c>：
+    /// <c>Visible || (Auto &amp;&amp; !IsOnXbox())</c>——Xbox 用手柄 B 键返回，
+    /// 所以控件在 Xbox 上不占那块位置。
+    /// </remarks>
+    Auto = 2,
+}
+
 /// <summary>WinUI 2 的 NavigationView：左侧菜单 + 内容区。</summary>
 public sealed record NavigationViewElement(
     Element? Content,
@@ -213,7 +241,8 @@ public sealed record NavigationViewElement(
 {
     public string? Header { get; init; }
     public bool IsPaneOpen { get; init; } = true;
-    public bool IsBackButtonVisible { get; init; }
+    /// <summary>返回按钮的显示方式。默认 <see cref="NavBackButtonVisible.Auto"/>（对齐 WinUI 默认）。</summary>
+    public NavBackButtonVisible IsBackButtonVisible { get; init; } = NavBackButtonVisible.Auto;
     public bool IsSettingsVisible { get; init; } = true;
     public int SelectedIndex { get; init; }
     public Action<int>? OnSelectedIndexChanged { get; init; }
@@ -234,8 +263,14 @@ public sealed record NavigationViewElement(
     /// </summary>
     public Action<int>? OnItemInvoked { get; init; }
 
-    /// <summary>是否始终显示页头（Header）。</summary>
-    public bool AlwaysShowHeader { get; init; }
+    /// <summary>是否始终显示页头（Header）。默认 <c>true</c>（对齐 WinUI 默认）。</summary>
+    /// <remarks>
+    /// 官方 idl 的 <c>MUX_DEFAULT_VALUE</c> 就是 <c>true</c>，而 <c>Generic.xaml</c>
+    /// 的默认 Style 只覆盖了 <c>PaneToggleButtonStyle</c> / <c>IsTabStop</c> /
+    /// <c>CompactPaneLength</c> 三项，<b>没有</b>覆盖它——所以真值就是 true。
+    /// 之前默认 false，等于把"设了 Header 却看不见"写进了框架的默认行为。
+    /// </remarks>
+    public bool AlwaysShowHeader { get; init; } = true;
 
     /// <summary>
     /// 汉堡键在不在（官方 <c>IsPaneToggleButtonVisible</c>）。
