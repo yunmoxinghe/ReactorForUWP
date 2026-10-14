@@ -92,6 +92,7 @@ internal static class EchoContractTests
         SuppressionCoversItsOwnControl();
         SilenceWindowsUseTheirOwnTable();
         GateVerdictIsEnforced();
+        GateJudgedFromOneSource();
         CallbackRebindComparesBeforeAssign();
     }
 
@@ -6962,7 +6963,11 @@ internal static class EchoContractTests
             "{",
             "    private static void Dispatch(DemoCombo control, Action<int>? callback)",
             "    {",
-            "        var verdict = SelectionGate.Decide(true, true, false);",
+            // 出处写全：这样这份样本同时是第二十五道的健康样本（判据见那条）。
+            "        var verdict = SelectionGate.Decide(",
+            "            SelectionArgs.SelectedSomething(args),",
+            "            ReadyGate.IsReady(control),",
+            "            Rebuilding.TryGetValue(control, out var busy) && busy);",
             string.Empty,
         };
 
@@ -7016,6 +7021,619 @@ internal static class EchoContractTests
 
         return block;
     }
+
+    // ── 第二十五道：这一发该不该放行，只能问那一份判据 ──────────────
+
+    /// <summary>第二十五道用：不许直接拿就绪 / 重建状态做分支的<b>分支行</b>形状。</summary>
+    private static readonly Regex BranchOnReadiness =
+        new(@"^\s*(?:\}\s*)?(?:else\s+)?(?:if|while|for)\s*\(", RegexOptions.Compiled);
+
+    /// <summary>第二十五道用：共用判据的调用点。</summary>
+    private static readonly Regex DecideCall =
+        new(@"SelectionGate\.Decide\(", RegexOptions.Compiled);
+
+    /// <summary>第二十五道用：<c>SelectionGate.Suppress(&lt;变量&gt;)</c>，取出那个变量名。</summary>
+    private static readonly Regex SuppressOnVerdict =
+        new(@"SelectionGate\.Suppress\(\s*([A-Za-z_]\w*)\s*\)", RegexOptions.Compiled);
+
+    private const string ReadyQuery = "ReadyGate.IsReady(";
+    private const string RebuildQuery = "Rebuilding.TryGetValue(";
+
+    /// <summary>
+    /// 第二十五道契约：事件侧"该不该放行"这一问，<b>只许出自 <c>SelectionGate.Decide</c></b>。
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>这一道盯的不是"拦没拦"，是"依据谁判的"。</b>第二十道要求闸门块必须退出，
+    /// 它对"闸门凭什么说该吞"完全无感——手写三行 <c>if</c> 链、只要最后一行是
+    /// <c>return</c>，第二十道就一路绿灯。而漂移恰恰长在这种地方：
+    /// 同一套判据在两处手写，一处补了 <c>CancelTransient</c>、另一处没补，
+    /// 表现就是"ComboBox 上点了没反应已经修好了，NavigationView 上周复现"。
+    /// 本仓库真有过这一份（<c>official-parity.md</c> §C3）：
+    /// <c>NavigationView</c> 的两个 trampoline 各手写一条链，比共用路径少了
+    /// <c>Reason</c> 归因、少了 <c>ReadyStats.Suppressed</c> 计数，
+    /// 也少接了 <c>ShouldRestoreAfterSuppress</c> 那一套。
+    /// </para>
+    /// <para>
+    /// <b>三条判据，都是形状判据，都能被变异自证：</b>
+    /// </para>
+    /// <list type="number">
+    ///   <item><b>不许手写分支。</b>分支行（<c>if (</c> / <c>while (</c> …）里出现
+    ///           <c>ReadyGate.IsReady(</c> 或 <c>Rebuilding.TryGetValue(</c> 就是违约。
+    ///           这两问只有作为 <c>Decide</c> 的<b>实参</b>出现才合法。</item>
+    ///   <item><b>实参不许是常量。</b>每个 <c>Decide</c> 调用必须看得见那两问
+    ///           （<c>ReadyGate.IsReady(</c> 或具名豁免 <c>isReady:</c>；重建同理），
+    ///           且位置实参里不许把"就绪 / 重建"那两格写成裸 <c>true</c> / <c>false</c>。
+    ///           <b>豁免必须写明是豁免</b>——<c>isReady: true</c> 这种具名写法放行
+    ///           （<c>Handlers.Selectors.cs</c> 就靠它：泛型 <c>Selector</c> 没有
+    ///           模板闸门，"未就绪"在那儿不是一个可问的问题），
+    ///           而把位置实参悄悄换成 <c>true</c> 是"摘掉这一问"，不是豁免。</item>
+    ///   <item><b>判定结果只能出自 <c>Decide</c>。</b>每个
+    ///           <c>if (SelectionGate.Suppress(v))</c> 上方必须有
+    ///           <c>v = SelectionGate.Decide(</c>；每个 <c>Suppress</c> 站点配一个
+    ///           <c>Decide</c> 站点（按文件对）。绕过它直接
+    ///           <c>verdict = SelectionVerdict.Xxx</c> 拼结果，等于把判据 fork 出去。</item>
+    /// </list>
+    /// <para>
+    /// 口径只取 <c>Internal/Handlers.*.cs</c>：这三条说的是<b>事件侧</b>的放行判断。
+    /// 判据本体（<c>SelectionGate.cs</c>）与 <c>ReadyGate</c> 内部当然要看状态，
+    /// 把它们卷进来只会让这条契约第一天就红着。
+    /// </para>
+    /// </remarks>
+    private static void GateJudgedFromOneSource()
+    {
+        var files = SourceFiles();
+
+        if (files.Count == 0)
+        {
+            Program.Check("定位到 handler 源码（第二十五道）", false, "找不到 Reactor.uwp/Internal/Handlers.*.cs");
+            return;
+        }
+
+        var parsed = files
+            .Select(p => (Path: p, Lines: StripComments(File.ReadAllLines(p))))
+            .ToList();
+
+        var decided = parsed.Sum(f => f.Lines.Count(l => DecideCall.IsMatch(l)));
+        var gated = parsed.Sum(f => GateBlockStarts(f.Lines).Count);
+
+        var violations = new List<string>();
+
+        foreach (var f in parsed)
+        {
+            foreach (var v in VerdictSourceViolations(f.Lines))
+            {
+                violations.Add($"{Relative(f.Path)}  {v}");
+            }
+
+            // 按文件配对：只看全树相等会被两处反向误差抵掉。
+            var d = f.Lines.Count(l => DecideCall.IsMatch(l));
+            var s = GateBlockStarts(f.Lines).Count;
+
+            if (d != s)
+            {
+                violations.Add($"{Relative(f.Path)}  共用判据调用 {d} 次、闸门块 {s} 处对不上"
+                    + " —— 有一处的判定结果不是出自 SelectionGate.Decide");
+            }
+        }
+
+        Program.Check(
+            $"定位到事件侧放行判断（扫描 {files.Count} 个文件：判据 {decided} 处 / 闸门 {gated} 处）",
+            decided >= 6 && decided == gated,
+            "命中数骤降或两半对不上 = 有人绕开了共用判据，或这条契约正在悄悄失聪");
+
+        Program.Check(
+            $"“该不该放行”全部出自同一份判据（实测 {violations.Count} 处违约）",
+            violations.Count == 0,
+            violations.Count == 0
+                ? null
+                : string.Join(Environment.NewLine, violations));
+
+        Program.Check(
+            "合成样本：判据走共用路径 → 不报警",
+            VerdictSourceViolations(GateSource(GateSourceFlaw.None)).Count == 0,
+            "健康写法也被判违约 → 这条契约会在下一次改 handler 时挡住所有人");
+
+        Program.Check(
+            "合成样本：手写 if 链判就绪 → 必须报警",
+            VerdictSourceViolations(GateSource(GateSourceFlaw.InlineBranch)).Count == 1,
+            "手写链也照样绿 —— 判据分叉从此无人知晓");
+
+        Program.Check(
+            "合成样本：具名豁免 isReady: true → 不报警",
+            VerdictSourceViolations(GateSource(GateSourceFlaw.NamedExemption)).Count == 0,
+            "把写明了的豁免也判成违约 → Handlers.Selectors.cs 立刻红，"
+            + "而它的豁免是有理由的（泛型 Selector 没有模板闸门）");
+
+        Program.Check(
+            "合成样本：就绪那一格换成裸 true → 必须报警",
+            VerdictSourceViolations(GateSource(GateSourceFlaw.ConstantReady)).Count == 1,
+            "悄悄摘掉一问（位置实参写成常量）与写明豁免长得一样，但后果相反："
+            + "未就绪期间的事件会原样回调出去");
+
+        Program.Check(
+            "合成样本：判定结果自己拼枚举 → 必须报警",
+            VerdictSourceViolations(GateSource(GateSourceFlaw.VerdictHandRolled)).Count == 1,
+            "Suppress 吃的值没有出处 —— 这就是把判据 fork 到 handler 里");
+
+        Program.Check(
+            "合成样本：两处闸门、只坏一处 → 只报一次（按站点算）",
+            VerdictSourceViolations(GateSource(GateSourceFlaw.TwoBlocksOneBroken)).Count == 1,
+            "按方法算会把好的那处一起数进去 —— 违约数对不上就说明判据糊了");
+
+        MutationsOfRealVerdictSources();
+    }
+
+    /// <summary>第二十五道用：闸门块起始行（<c>if (</c> 起头且调用 <c>SelectionGate.Suppress</c>）。</summary>
+    private static List<int> GateBlockStarts(IReadOnlyList<string> lines)
+    {
+        var result = new List<int>();
+
+        for (var i = 0; i < lines.Count; i++)
+        {
+            if (SuppressCall.IsMatch(lines[i]) &&
+                lines[i].TrimStart().StartsWith("if (", StringComparison.Ordinal))
+            {
+                result.Add(i);
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// 第二十五道用：列出"放行判断不再出自那一份判据"的地方。
+    /// </summary>
+    private static List<string> VerdictSourceViolations(IReadOnlyList<string> lines)
+    {
+        var result = new List<string>();
+
+        for (var i = 0; i < lines.Count; i++)
+        {
+            var line = lines[i];
+
+            // 判据一：状态查询只许当实参，不许当分支条件。
+            if (BranchOnReadiness.IsMatch(line) &&
+                (line.Contains(ReadyQuery, StringComparison.Ordinal) ||
+                 line.Contains(RebuildQuery, StringComparison.Ordinal)))
+            {
+                result.Add($"第 {i + 1} 行  手写状态分支（{line.Trim()}）"
+                    + " —— 该不该放行只能问 SelectionGate.Decide；Reason 归因、Suppressed 计数、"
+                    + "ShouldRestoreAfterSuppress 都只长在共用路径上");
+                continue;
+            }
+
+            if (!DecideCall.IsMatch(line))
+            {
+                continue;
+            }
+
+            var end = CallEndLine(lines, i);
+
+            if (end < 0)
+            {
+                result.Add($"第 {i + 1} 行  SelectionGate.Decide( 的括号在本文件里没闭合（第 25 道读不动它）");
+                continue;
+            }
+
+            var span = string.Concat(lines.Skip(i).Take(end - i + 1));
+            var args = TopLevelArguments(lines, i, end);
+
+            foreach (var (query, label, exemption, slot) in new[]
+            {
+                (ReadyQuery, "未就绪", "isReady:", 1),
+                (RebuildQuery, "items 重建中", "isRebuilding:", 2),
+            })
+            {
+                // 这一问必须<b>看得见</b>：真查询，或者写明了的具名豁免。
+                if (!span.Contains(query, StringComparison.Ordinal) &&
+                    !span.Contains(exemption, StringComparison.Ordinal))
+                {
+                    result.Add($"第 {i + 1} 行  Decide 里没有“{label}”这一问"
+                        + $"（既没有 {query}，也没有具名豁免 {exemption}）"
+                        + " —— 这一类的中间态会原样回调给用户");
+                    continue;
+                }
+
+                // `isReady: true` 这种具名豁免是有意的写法，放行；
+                // 而位置实参里凭空出现一个裸 true / false，就是把那一问摘掉了。
+                // 只看<b>自己那一格</b>：把两格都扫一遍会让"摘掉就绪"这一处
+                // 同时被"重建中"那一栏报第二次（合成样本 ConstantReady 真红过一次）。
+                if (span.Contains(exemption, StringComparison.Ordinal) ||
+                    slot >= args.Count ||
+                    args[slot] is not ("true" or "false"))
+                {
+                    continue;
+                }
+
+                result.Add($"第 {i + 1} 行  Decide 的位置实参里“{label}”那一格写成了裸 {args[slot]}"
+                    + $" —— 要豁免就写成具名 {exemption} {args[slot]}，别把这一问悄悄摘掉");
+            }
+        }
+
+        // 判据三：Suppress 吃的那个值必须有出处。
+        foreach (var start in GateBlockStarts(lines))
+        {
+            var name = SuppressOnVerdict.Match(lines[start]).Groups[1].Value;
+
+            if (name.Length == 0)
+            {
+                // 不是 `Suppress(变量)` 的形状（例如整段内联），交给判据一/二去看。
+                continue;
+            }
+
+            var source = new Regex($@"(?:var|SelectionVerdict)\s+{Regex.Escape(name)}\s*=");
+            var assigned = -1;
+
+            // 窗口 25 行：实测 8 处站点里最远的一跳是 10 行，而 NavigationView 两个
+            // trampoline 相隔 34 行。窗口给到 40 就会摸到<b>上一个</b>站点那条 Decide，
+            // "把这一处的出处摘掉"这种变异会被上一处的赋值顶掉，报不出来。
+            for (var j = start - 1; j >= Math.Max(0, start - 25); j--)
+            {
+                if (source.IsMatch(lines[j]))
+                {
+                    assigned = j;
+                    break;
+                }
+            }
+
+            if (assigned < 0 || !DecideCall.IsMatch(lines[assigned]))
+            {
+                result.Add($"第 {start + 1} 行  闸门吃的 {name} 上方没有 {name} = SelectionGate.Decide("
+                    + " —— 判定结果自己拼，等于把判据 fork 进 handler");
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// 第 <paramref name="index"/> 行那个调用的收尾行号（括号回到 0 的那一行；-1 = 120 行内没闭合）。
+    /// </summary>
+    private static int CallEndLine(IReadOnlyList<string> lines, int index)
+    {
+        var depth = 0;
+
+        for (var j = index; j < Math.Min(lines.Count, index + 120); j++)
+        {
+            depth += lines[j].Count(c => c == '(') - lines[j].Count(c => c == ')');
+
+            if (depth <= 0)
+            {
+                // 单行调用（括号就地闭合）也算找到了。
+                return j;
+            }
+        }
+
+        return -1;
+    }
+
+    /// <summary>把一个多行调用的实参按<b>顶层逗号</b>切开（嵌套括号里的逗号不算分隔）。</summary>
+    private static List<string> TopLevelArguments(IReadOnlyList<string> lines, int head, int end)
+    {
+        var args = new List<string>();
+        var current = new System.Text.StringBuilder();
+        var depth = 0;
+        var seenOpen = false;
+
+        for (var j = head; j <= end; j++)
+        {
+            foreach (var c in lines[j])
+            {
+                if (!seenOpen)
+                {
+                    if (c == '(')
+                    {
+                        seenOpen = true;
+                    }
+
+                    continue;
+                }
+
+                if (c == '(')
+                {
+                    depth++;
+
+                    if (depth > 1)
+                    {
+                        current.Append(c);
+                    }
+
+                    continue;
+                }
+
+                if (c == ')')
+                {
+                    depth--;
+
+                    if (depth < 0)
+                    {
+                        args.Add(current.ToString().Trim());
+                        return args;
+                    }
+
+                    current.Append(c);
+                    continue;
+                }
+
+                if (c == ',' && depth == 0)
+                {
+                    args.Add(current.ToString().Trim());
+                    current.Clear();
+                    continue;
+                }
+
+                current.Append(c);
+            }
+        }
+
+        var tail = current.ToString().Trim();
+
+        if (tail.Length > 0)
+        {
+            args.Add(tail);
+        }
+
+        return args;
+    }
+
+    /// <summary>第二十五道用：合成样本的几种坏法。</summary>
+    private enum GateSourceFlaw
+    {
+        /// <summary>判据全部走共用路径（正确写法）。</summary>
+        None,
+
+        /// <summary>另外手写一条就绪 <c>if</c> 链。</summary>
+        InlineBranch,
+
+        /// <summary>就绪那一格写成具名豁免 <c>isReady: true</c>（合法的豁免写法）。</summary>
+        NamedExemption,
+
+        /// <summary>就绪那一格悄悄换成裸 <c>true</c>（摘掉这一问）。</summary>
+        ConstantReady,
+
+        /// <summary>判定结果自己拼枚举，不问 <c>Decide</c>。</summary>
+        VerdictHandRolled,
+
+        /// <summary>方法里两处闸门，只有第二处坏。</summary>
+        TwoBlocksOneBroken,
+    }
+
+    /// <summary>第二十五道用：一段共用判据 + 闸门，按 <paramref name="flaw"/> 让它分叉。</summary>
+    private static List<string> GateSource(GateSourceFlaw flaw)
+    {
+        List<string> Gate(string name) =>
+        [
+            $"        if (SelectionGate.Suppress({name}))",
+            "        {",
+            "            ReadyStats.Suppressed++;",
+            "            ReactorLog.Gate(\"吞\");",
+            "            return;",
+            "        }",
+            string.Empty,
+        ];
+
+        var lines = new List<string>
+        {
+            "internal sealed class DemoVerdictHandler",
+            "{",
+            "    private static void Dispatch(DemoCombo control, DemoArgs args, Action<int>? callback)",
+            "    {",
+        };
+
+        lines.AddRange(flaw == GateSourceFlaw.VerdictHandRolled
+            ? new[]
+            {
+                "        var verdict = args.AddedItems.Count == 0",
+                "            ? SelectionVerdict.CancelTransient",
+                "            : SelectionVerdict.Pass;",
+            }
+            : new[] { "        var verdict = SelectionGate.Decide(" });
+
+        if (flaw != GateSourceFlaw.VerdictHandRolled)
+        {
+            lines.Add("            SelectionArgs.SelectedSomething(args),");
+
+            lines.Add(flaw switch
+            {
+                GateSourceFlaw.NamedExemption => "            isReady: true,",
+                GateSourceFlaw.ConstantReady => "            true,",
+                _ => "            ReadyGate.IsReady(control),",
+            });
+
+            lines.Add("            Rebuilding.TryGetValue(control, out var busy) && busy);");
+        }
+
+        lines.Add(string.Empty);
+        lines.AddRange(Gate("verdict"));
+
+        if (flaw == GateSourceFlaw.InlineBranch)
+        {
+            // 手写链：最后一行是 return，所以第二十道看不见它——这一道必须看见。
+            lines.AddRange(new[]
+            {
+                "        if (!ReadyGate.IsReady(control))",
+                "        {",
+                "            return;",
+                "        }",
+                string.Empty,
+            });
+        }
+
+        if (flaw == GateSourceFlaw.TwoBlocksOneBroken)
+        {
+            // 第二处坏：判定结果直接抄上一次的枚举，不再问 Decide。
+            lines.AddRange(new[]
+            {
+                "        var again = SelectionVerdict.NotReady;",
+                string.Empty,
+            });
+            lines.AddRange(Gate("again"));
+        }
+
+        lines.AddRange(new[]
+        {
+            "        callback?.Invoke(control.SelectedIndex);",
+            "    }",
+            "}",
+        });
+
+        return lines;
+    }
+
+    /// <summary>
+    /// 变异：把真源码里共用判据的某一格摘掉 / 换成手写分支，第二十五道必须报，
+    /// 而第二十道（只看闸门块退没退）必须<b>无反应</b>。
+    /// </summary>
+    private static void MutationsOfRealVerdictSources()
+    {
+        var files = SourceFiles();
+        var jobs = new List<(string Path, int Head, int Ready, int Rebuild, int Suppress, string Label)>();
+
+        foreach (var path in files)
+        {
+            var lines = StripComments(File.ReadAllLines(path));
+
+            for (var i = 0; i < lines.Count; i++)
+            {
+                if (!DecideCall.IsMatch(lines[i]))
+                {
+                    continue;
+                }
+
+                var end = CallEndLine(lines, i);
+
+                if (end < 0)
+                {
+                    continue;
+                }
+
+                var ready = -1;
+                var rebuild = -1;
+
+                for (var j = i; j <= end; j++)
+                {
+                    if (ready < 0 && (lines[j].Contains(ReadyQuery, StringComparison.Ordinal) ||
+                                      lines[j].Contains("isReady:", StringComparison.Ordinal)))
+                    {
+                        ready = j;
+                    }
+
+                    if (rebuild < 0 && (lines[j].Contains(RebuildQuery, StringComparison.Ordinal) ||
+                                        lines[j].Contains("isRebuilding:", StringComparison.Ordinal)))
+                    {
+                        rebuild = j;
+                    }
+                }
+
+                var suppress = -1;
+
+                foreach (var s in GateBlockStarts(lines))
+                {
+                    if (s > i)
+                    {
+                        suppress = s;
+                        break;
+                    }
+                }
+
+                jobs.Add((
+                    path, i, ready, rebuild, suppress,
+                    $"{Relative(path)}:{i + 1}"));
+            }
+        }
+
+        var missed = new List<string>();
+        var baseline = GateSourceViolationCount(SourceFiles());
+        var verdictBaseline = VerdictBlockViolationCount(SourceFiles());
+
+        foreach (var job in jobs)
+        {
+            // 方向一：就绪那一格换成裸 true —— 括号还在、闸门还会退，只有判据少了一问。
+            var dropped = MutateCounted(
+                job.Path,
+                (i, l) => i == job.Ready ? Indent(l) + "true," : null,
+                () => GateSourceViolationCount(SourceFiles()),
+                () => VerdictBlockViolationCount(SourceFiles()));
+
+            if (dropped[0] <= baseline)
+            {
+                missed.Add($"{job.Label}：摘掉“未就绪”后违约数 {baseline} → {dropped[0]}");
+            }
+
+            if (dropped[1] != verdictBaseline)
+            {
+                missed.Add($"{job.Label}：第二十道这次有反应（它盯的是拦没拦，不是依据谁判）");
+            }
+
+            // 方向二：重建那一格换成裸 false（那一格以 `);` 收尾，替换也要带上收尾）。
+            var blind = MutateCounted(
+                job.Path,
+                (i, l) => i == job.Rebuild ? Indent(l) + "false);" : null,
+                () => GateSourceViolationCount(SourceFiles()),
+                () => VerdictBlockViolationCount(SourceFiles()));
+
+            if (blind[0] <= baseline)
+            {
+                missed.Add($"{job.Label}：摘掉“重建中”后违约数 {baseline} → {blind[0]}");
+            }
+
+            if (blind[1] != verdictBaseline)
+            {
+                missed.Add($"{job.Label}：第二十道这次有反应（同上）");
+            }
+
+            // 方向三：闸门那一行改成手写分支 —— 判据分叉，而第二十道的站点自己消失了。
+            if (job.Suppress >= 0)
+            {
+                var forked = MutateCounted(
+                    job.Path,
+                    (i, l) => i == job.Suppress
+                        ? Indent(l) + "if (!ReadyGate.IsReady(control))"
+                        : null,
+                    () => GateSourceViolationCount(SourceFiles()),
+                    () => VerdictBlockViolationCount(SourceFiles()));
+
+                if (forked[0] <= baseline)
+                {
+                    missed.Add($"{job.Label}：闸门换成手写分支后违约数 {baseline} → {forked[0]}");
+                }
+            }
+
+            // 方向四：判定结果不再出自 Decide —— 出处（判据三）必须断。
+            var handRolled = MutateCounted(
+                job.Path,
+                (i, l) => i == job.Head ? Indent(l) + "var verdict = SelectionVerdict.Pass;" : null,
+                () => GateSourceViolationCount(SourceFiles()),
+                () => VerdictBlockViolationCount(SourceFiles()));
+
+            if (handRolled[0] <= baseline)
+            {
+                missed.Add($"{job.Label}：Decide 换成手拼枚举后违约数 {baseline} → {handRolled[0]}");
+            }
+
+            if (handRolled[1] != verdictBaseline)
+            {
+                missed.Add($"{job.Label}：第二十道这次有反应（它不看出处）");
+            }
+        }
+
+        Program.Check(
+            $"变异：把真源码里的共用判据一处一处做废（{jobs.Count} 处 × 4 个方向）都必须多报违约，" +
+            "且第二十道无反应",
+            jobs.Count >= 6 && missed.Count == 0,
+            (missed.Count == 0 ? null : string.Join(Environment.NewLine, missed) + Environment.NewLine) +
+            "进视野的：" + string.Join("、", jobs.Select(j => j.Label)));
+
+        Program.Check(
+            $"变异结束后第二十五道重新变绿（基线 {baseline} 处违约）",
+            baseline == 0 && GateSourceViolationCount(SourceFiles()) == 0,
+            "基线本身就不为 0 —— 这条契约现在没有鉴别力");
+    }
+
+    /// <summary>第二十五道用：<b>全树</b>（口径同 <see cref="SourceFiles"/>）的违约数。</summary>
+    private static int GateSourceViolationCount(IReadOnlyList<string> files) =>
+        files.Sum(p => VerdictSourceViolations(StripComments(File.ReadAllLines(p))).Count);
 
     /// <summary>合成样本：一段静默窗，按 <paramref name="flaw"/> 让它开在别人的表上。</summary>
     private static List<string> DemoSilence(DemoSilenceFlaw flaw)

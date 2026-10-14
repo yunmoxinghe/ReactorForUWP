@@ -2347,32 +2347,36 @@ internal sealed class NavigationViewHandler : ElementHandler<NavigationViewEleme
                     MuxControls.NavigationView,
                     MuxControls.NavigationViewSelectionChangedEventArgs>((_, args) =>
             {
-                // 菜单重建期间的事件作者是我们（依据见 Rebuilding 那段注释）。
-                // 受控不是送达：有没有人挂回调，这一道都得拦。
+                // 四道判据改走 SelectionGate 这个纯函数——与 ComboBox / RadioButtons
+                // **同一份**代码。原来这里手写两遍 if 链（本文件另有 ItemInvoked 一份），
+                // 后果不是判错，是判据演进时三份会各自漂移：Reason 归因、
+                // ReadyStats.Suppressed 计数、ShouldRestoreAfterSuppress 那套
+                // 都只长在共用路径上。漂移的现场版见 official-parity.md §C3。
                 //
-                // 判据零那一半由下面那句 container 守卫天然兑现：源码
-                // RaiseSelectionChangedEvent 在 nextItem 为 nullptr 时**不设**
-                // SelectedItemContainer，于是"取消选中"那一发的容器是 null，
-                // 走不到回调——等价于 SelectionArgs.SelectedSomething 为假。
-                if (Rebuilding.TryGetValue(control, out var busy) && busy)
+                // 判据零在这里由 container 守卫兑现：源码 RaiseSelectionChangedEvent
+                // 在 nextItem 为 nullptr 时**不设** SelectedItemContainer，于是
+                // "取消选中"那一发的容器是 null——等价于 SelectedSomething 为假。
+                //
+                // **顺序换了，结果没换**：旧写法是先问"重建中"再问"未就绪"，
+                // Decide 的因果序是判据零在最前。此刻两问的落点还是同一个 return，
+                // 差别只在归因（Reason 报"取消选中"而不是"重建中"）。但**这里一旦接上
+                // ShouldRestoreAfterSuppress 那一层，这一序就变成语义差**——
+                // 重建中会先被判据零认领并排一次纠正。届时要重新判，别照抄 ComboBox。
+                var item = args.SelectedItemContainer as MuxControls.NavigationViewItem;
+                var verdict = SelectionGate.Decide(
+                    item is not null && item.Tag is int,
+                    ReadyGate.IsReady(control),
+                    Rebuilding.TryGetValue(control, out var busy) && busy);
+
+                if (SelectionGate.Suppress(verdict))
                 {
+                    ReadyStats.Suppressed++;
+                    ReactorLog.Gate(
+                        $"NavigationView{CtlId.Tag(control)} {SelectionGate.Reason(verdict)}，吞一发");
                     return;
                 }
 
-                // 判据一（未就绪）：模板没套好期间控件一条都不抛
-                // （<c>!m_appliedTemplate</c> 那条早退），挂载期写下去的受控值要等
-                // <b>repeater 加载完</b>才补抛——而 repeater 是模板子树的一部分，
-                // 它的 <c>Loaded</c> 早于控件自己的 <c>Loaded</c>，所以那一发回来时
-                // <c>IsReady</c> 仍是 false。它的作者是我们，不是用户。
-                // 缺这一问，启动瞬间会凭空回调一次（模板常用它切页 → 初始页被改掉）。
-                // 行为模型见 <c>RebuildEchoSim.MountDefersRestore</c>。
-                if (!ReadyGate.IsReady(control))
-                {
-                    return;
-                }
-
-                if (args.SelectedItemContainer is MuxControls.NavigationViewItem item &&
-                    item.Tag is int index &&
+                if (item is not null && item.Tag is int index &&
                     Callbacks.TryGetValue(control, out var current))
                 {
                     current.Selection?.Invoke(index);
@@ -2386,16 +2390,23 @@ internal sealed class NavigationViewHandler : ElementHandler<NavigationViewEleme
                     MuxControls.NavigationView,
                     MuxControls.NavigationViewItemInvokedEventArgs>((_, args) =>
             {
-                // 重建同样会走 ChangeSelection → RaiseItemInvoked，那一发也不是用户。
-                if (Rebuilding.TryGetValue(control, out var busy) && busy)
-                {
-                    return;
-                }
+                // 同一套判据，同一个纯函数，但<b>判据零在这里必须让路</b>：
+                // ItemInvoked 回答的是"被点了一下"，不是"选中值变了"。容器为 null 的
+                // 两种情形都仍有意义——back 按钮压根没有 item container，Settings 项有容器
+                // 但没有我们写入的 Tag。若按"参数里没真东西=取消选中"去判，
+                // 这两类点击会被当成取消吞掉（旧代码是把 -1 发给回调的）。
+                // 所以这里固定 hasRealItem=true，只用判据一（未就绪）与判据二（重建中）。
+                var item = args.InvokedItemContainer as MuxControls.NavigationViewItem;
+                var verdict = SelectionGate.Decide(
+                    true,
+                    ReadyGate.IsReady(control),
+                    Rebuilding.TryGetValue(control, out var busy) && busy);
 
-                // 与 SelectionChanged 同一条：repeater 加载完补抛的那一发同样
-                // 落在控件 Loaded 之前，<c>ChangeSelection</c> 也会顺手抛 ItemInvoked。
-                if (!ReadyGate.IsReady(control))
+                if (SelectionGate.Suppress(verdict))
                 {
+                    ReadyStats.Suppressed++;
+                    ReactorLog.Gate(
+                        $"NavigationView{CtlId.Tag(control)} Invoked {SelectionGate.Reason(verdict)}，吞一发");
                     return;
                 }
 
@@ -2404,10 +2415,7 @@ internal sealed class NavigationViewHandler : ElementHandler<NavigationViewEleme
                     return;
                 }
 
-                var index = args.InvokedItemContainer is MuxControls.NavigationViewItem item &&
-                            item.Tag is int tagged
-                    ? tagged
-                    : -1; // Settings 项没有我们写入的 Tag
+                var index = item?.Tag is int tagged ? tagged : -1; // Settings 项没有我们写入的 Tag
 
                 current.Invoked?.Invoke(index);
             });

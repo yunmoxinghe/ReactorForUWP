@@ -84,7 +84,19 @@
          `tip.Closed /*drop*/ closed;` 导致框架编不过，已还原并给 MutateCounted 补
          "变异后逐字节还原"自检（第十二道订阅点契约是抓到它的那一道）。
          测试 763 通过 / 0 失败。详见 release-notes/alpha.11.md。 -->
-    <PackageVersion>0.1.0-alpha.11</PackageVersion>
+    <!-- alpha.12：机制对齐版，无新增公开 API。NavigationView 的 SelectionChanged / ItemInvoked
+         两个 trampoline 原来各手写一条"重建中 / 未就绪"的判断链，现在改走
+         SelectionGate.Decide → Suppress → Reason + return，与 ComboBox / RadioButtons /
+         泛型 Selector / Pivot / Tabs 同一份判据（8 处站点）。行为等价，代价是差点改错一次：
+         ItemInvoked 的判据零必须写 true —— back 按钮没有 item container、Settings 项有容器
+         但没有我们写的 Tag，旧代码这两发都回调 -1，用"容器有没有 Tag"当判据零会吞掉模板
+         的"再点一次主页"。新增第二十五道 GateJudgedFromOneSource（三条形状判据 +
+         8 站点 × 4 方向变异全报、第二十道全程无反应），把"手写就绪链"钉死。
+         台账三条欠账被实测推翻并改写（official-parity.md §C1 退订走的是 Loaded -=，
+         6 处订阅 5 处已成对；§C2 EchoGuard.Silence 就是官方那个批量消音作用域，现用 19 处；
+         §C3 剩下的是覆盖度：NavigationView 没有排队纠正与未就绪补发，未取证是否发作）。
+         测试 773 通过 / 0 失败（基线 763，第二十五道 +10）。详见 release-notes/alpha.12.md。 -->
+    <PackageVersion>0.1.0-alpha.12</PackageVersion>
     <Authors>云漠星</Authors>
     <Copyright>Copyright © 2026 云漠星</Copyright>
     <Description>UWP + WinUI 2 的声明式 UI 框架：用 C# 描述界面，不写 XAML。映射 WinUI 2 控件（不是内置控件树），带自实现的虚拟列表与 ItemsRepeater 原生工厂桥。</Description>

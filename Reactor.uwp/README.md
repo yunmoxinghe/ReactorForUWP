@@ -75,8 +75,13 @@ IME / selection replacement 会连发多个 `TextChanged`，无条件删除登�
 ## 安装
 
 ```xml
-<PackageReference Include="Reactor.Uwp" Version="0.1.0-alpha.11" />
+<PackageReference Include="Reactor.Uwp" Version="0.1.0-alpha.9" />
 ```
+
+> `alpha.9` 是 **nuget.org 上目前最新可安装**的版本（实测
+> `curl -sL https://api.nuget.org/v3-flatcontainer/reactor.uwp/index.json`；
+> CI 只在 **打 tag** 时才打包推送，`alpha.10`–`alpha.12` 还没有 tag）。
+> 要用这几版的内容，得从仓库自己 `dotnet pack Reactor.uwp/Reactor.uwp.csproj -c Release -o artifacts`。
 
 消费方项目要求（与本机工程一致）：
 
@@ -226,7 +231,8 @@ manifest 里把入口指向这个类：
 
 ## 状态
 
-`0.1.0-alpha.11`。已验证的核心链路：纯 C# 启动与 WinUI 2 资源加载、元素 diff/patch、
+源码版本 `0.1.0-alpha.12`（**未打 tag，nuget.org 上最新仍是 `alpha.9`**，见上面"安装"）。
+已验证的核心链路：纯 C# 启动与 WinUI 2 资源加载、元素 diff/patch、
 Frame 导航与过渡（alpha.7 真机验过的那条路）、设置页（SettingsCard / SettingsExpander）、
 ItemsRepeater 虚拟化（含回收不变量校验）、
 受控属性闭环（回声抑制 / 吞后纠正 / 越界守卫 / 就绪闸，逐条有仿真与反向对照）。
@@ -234,7 +240,7 @@ ItemsRepeater 虚拟化（含回收不变量校验）、
 导航在 alpha.10 / alpha.11 多了一条**自包含路径**（`UseNavigation` 给句柄持栈、
 `NavigationHost` 按路由投影、`TransitionEngine` 走合成层），移植自官方
 `microsoft-ui-reactor` 并逐文件带适配清单。**状态要如实**：它过了框架编译
-（0 警告 0 错误）与 763 项单测，仓库内两个示例已迁到这条路上——但**真机没跑过**，
+（0 警告 0 错误）与当时的 763 项单测（alpha.12 起为 773 项），仓库内两个示例已迁到这条路上——但**真机没跑过**，
 切页手感、过渡观感、回退栈与 `NavigationView` 选中态联动都还没有取证。
 `DeepLinkMap`、能力探针与缓存/过渡的诊断事件是零引用（登记在契约豁免表里，
 不等于可用）。逐条清单见 `docs/release-notes/alpha.10.md` §3 与 `alpha.11.md` §7。

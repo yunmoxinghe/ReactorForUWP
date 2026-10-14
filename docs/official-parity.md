@@ -241,46 +241,49 @@ WinUI 自己也正是在这一刻解禁。
 
 ## C. 欠账（想对齐但没做）
 
-### C1. 订阅挂在 `Loaded` 上，且**一个 `Unloaded` 都没有** 【事实，仓库内可自证】
+### C1. 订阅挂在 `Loaded` 上（6 处订阅 / 7 处退订）【事实·仓库内可自证】
 
-> 标题一度写成"挂 `Loaded`/`Unloaded`"，**不准**。实跑 `grep` 的结果是：
-> **`Loaded +=` 共 6 处，`Unloaded +=` 共 0 处。** 从来没有成对的退订。
+> ⚠ **本条原来的结论"退订路径根本不存在"是错的，错在取证命令搜错了事件名。**
+> 台账当时跑的是 `grep "Unloaded +="` → 0 命中，就当成"只进不退"。
+> 但这个仓库的退订**一律走 `Loaded -=`**（订阅要的就是那一次 `Loaded`，
+> 拿到就把自己的 handler 摘掉），`Unloaded` 从来不在方案里。
+> **这正是本文件 §E 规矩 6 写的那个陷阱**：得数是 0 的时候先问是不是搜错了名字。
+> 规矩写下来了，第一条违反它的就是我自己这条。
 
-**官方**：完全不用 `Loaded`/`Unloaded` 管理订阅。做法是**订阅一次 + 静态 trampoline**，
-状态走 attached DP（`docs/release-notes/alpha.8.md` §9）【转述】。
+**逐站点配对情况**（行号会漂，复核请跑下面的命令，不要对行号）：
 
-**我们**：全仓库 6 处订阅，全部只进不退：
+| 订阅点 | 退订点 | 状态 |
+|---|---|---|
+| `Internal/ReadyGate.cs` `control.Loaded += Handler` | 同文件 3 处 `Loaded -=`（handler 自摘 / `Settle` / `Forget`） | ✅ 成对 |
+| `Internal/InputApplier.cs` `framework.Loaded += once` | 同文件 `framework.Loaded -= once` | ✅ 成对 |
+| `Internal/Handlers.Overlays.cs`（两处） | 同文件两处 `control.Loaded -= loaded` | ✅ 成对 |
+| `Internal/Handlers.Views.cs` | 同文件 `control.Loaded -= loaded` | ✅ 成对 |
+| `Internal/Handlers.Virtual.cs` `scroll.Loaded += (_, _) => Refresh(scroll)` | **无** | ⚠ 唯一一处，见下 |
 
-| 位置 | 干什么 |
-|---|---|
-| `Internal/ReadyGate.cs:127` | `control.Loaded += Handler`（就绪闸） |
-| `Internal/InputApplier.cs:391` | `framework.Loaded += once` |
-| `Internal/Handlers.Overlays.cs:78` | `control.Loaded += loaded` |
-| `Internal/Handlers.Overlays.cs:340` | `control.Loaded += loaded` |
-| `Internal/Handlers.Views.cs:534` | `control.Loaded += loaded` |
-| `Internal/Handlers.Virtual.cs:144` | `scroll.Loaded += (_, _) => Refresh(scroll)` |
-
-**一键复核**（这条是全仓库可自证的，跑一下就知道表有没有过期）：
+**一键复核**（正向、反向都要跑；只跑正向会把"别人替他退的"漏掉）：
 
 ```bash
 cd /d/fluentapps/repos/test/ReactorForUWP
-grep -rn "Loaded +="   --include=*.cs Reactor.uwp/ | wc -l   # 当前 6
-grep -rn "Unloaded +=" --include=*.cs Reactor.uwp/ | wc -l   # 当前 0
+grep -rn "Loaded += " --include=*.cs Reactor.uwp/    # 当前 6
+grep -rn "Loaded -= " --include=*.cs Reactor.uwp/    # 当前 7
+grep -rn "Unloaded" --include=*.cs Reactor.uwp/      # 当前 0 —— 这不是欠账，是方案
 ```
 
-> 这张表会漂移。**行号比标识符容易漂，标识符比命令容易漂**——
-> 所以复核请跑上面的命令，不要逐个去对行号。
+**`Handlers.Virtual.cs` 那一处为什么现在不发作**：它在 `Mount` 里，而 `Mount` 每次
+`new ScrollViewer`（Canvas 兜底路径），控件不池化、不复用，所以"重新挂载会挂第二遍"
+这条最常见的失效模式在这里够不着；闭包捕获的是 `scroll` 自己，构成一个自引用环，
+回收时整体一起走，`Unmount` 已经把 `States[control]` 摘掉。
 
-**两件事要分开看**，别混成一条：
+**它成立的前提是"这个 ScrollViewer 永远是一次性的"** —— 将来若给虚拟化列表加
+控件池 / 复用（官方 `microsoft-ui-reactor` 就有这套：`src/Reactor/Core/ElementPool.cs`
+与 `PoolPolicy.cs`），这一处会立刻变成"一次滚动触发 N 次 `Refresh`"。
+**所以它是排期项，不是免责项。**
 
-1. **UWP/WinUI `Loaded`/`Unloaded` 本身乱序且不配对**（Win2D#954、XamlBehaviors#251）【转述】
-   —— 这是平台侧的已知问题。
-2. **我们连 `Unloaded` 都没订阅**，所以"不配对"在我们这儿**还没机会发生**；
-   真正的现状是**退订路径根本不存在**，清理全靠 `WeakTable` 的弱键
-   （如 `ReadyGate.Subs` 的注释所述：`Ready` / `Subs` / `OnReady` 三张表都是弱键）。
+**仍未对齐官方的是做法本身**，不是退订：官方完全不用 `Loaded`/`Unloaded` 管订阅，
+它是**订阅一次 + 静态 trampoline + attached DP 存状态**（`docs/release-notes/alpha.8.md` §9）【转述】。
+我们用 `Loaded` 是为了等模板套好（判据一的那一发就是这么来的），
+这条差异属于 §D 的结构性选择，不在"补一行退订"就能收敛的范围里。
 
-**已缓解的部分**（alpha.8 §3.2）：`ReadyGate.IsReady` 现在会**或上控件此刻的 `IsLoaded`**，
-"Loaded 事件不来就永久未就绪"这条失效模式已消除。但整套做法仍在。
 
 ### C2. `EchoGuard` 与官方的差不在"计数器 vs 值比对"，而在少了"批量消音作用域" 【原文·本地有副本】
 
@@ -318,83 +321,110 @@ grep -rn "Unloaded +=" --include=*.cs Reactor.uwp/ | wc -l   # 当前 0
 （实测 `Handlers.Basic.cs:127` 的 `Expect(control, …)` 与 `:143` 的 `Consume(control, …)`
 是同一个局部变量），不再经 `sender` 查表。
 
-**所以真正剩下的欠账只有一条**：官方第 2/3 条那种**批量写入期间整体消音、且不消耗 token**
-的作用域。我们的 `Expect` 要求写入侧先知道"这一发会抛几发事件"，
-`Consume` 在不匹配时**保留登记**（与官方"无条件清臂"方向相反）。改它得先回答：
-我们的保留登记在"读数恰好相等"的场合会不会 strand——`Consume` 那条已有窗口兜底，
-但窗口是 1 秒，不是"下一发就作废"。
+> ⚠ **本条原来"真正剩下的欠账只有一条：没有批量消音作用域"这句话也是错的。**
+> `EchoGuard.Silence`（`EchoGuard.cs:100`）**就是**官方第 2 条那个 setter 作用域，
+> 而且三条特征都对得上：
 
-> 一键复核（原文与我们的两端都用同一条命令）：
+| 官方 `EchoSuppressScopeDepth` | 我们的 `Silence` / `SilentWindow` |
+|---|---|
+| 深度计数，嵌套进出各加减 | `_silenced[control] + 1`（`:102`）/ `EndSilence` 减到 0 才 `Remove`（`:121-133`） |
+| **不消耗** token | `Consume` 的窗内分支只 `return true`，不碰 `_pending`（`:151-153`） |
+| 作用域**赢在臂之前** | 同一条顺序：先查 `_silenced`，再查 `_pending`（`Consume` 的两行先后） |
+| 有计数可查 | `EchoStats.Silenced`（`:154` 自增，`:257` 定义，诊断串 `sealed=… silenced=…`） |
+
+现用的地方有 **19 处**（`using (ValueEcho.Silence(control))` 这种形状，
+`Handlers.Basic.cs` / `Handlers.Buttons.cs` / `Handlers.Controls.cs` / `Handlers.DateTime.cs` …；
+下面那条命令的原始命中是 20，多出来的 1 处在 `EchoGuard.cs:87` 的用法示例**注释**里，
+数的时候把它剔掉——数字对不上就先看命中的是哪一行，别直接抄 `wc -l`），
+用途和官方那条注释讲的一样：写入侧**事先不知道会回读出什么值**（区间夹取、整批换 items），
+一次 `Expect` 装不下两发。
+
+**所以这条欠账要重新表述，剩下的差异只有两处，而且都不对称**：
+
+1. **臂的处置方向相反。** 官方是"作用域/计数器触发 → **无条件清掉**还挂着的臂"
+   （`:155-172`，宁可清臂不许 strand）；我们**保留登记**，等下一次事件或 TTL。
+   但**这条差异在我们的链路里够不着官方担心的那个场景**，因为我们的每个 `Expect`
+   站点后面都跟着同表的 `CancelIfUnconsumed`（契约里那条 `EveryRegistrationIsAnswered`
+   就是守这一对的：登记之后 25 行内必须撤销；全仓库两个数现在都是 **30**），
+   写完没回声就当场撤销登记——臂压根活不到"将来一发读数恰好相等的真实事件"。
+   `Silence` 罩住的窗内更压根不会去查 `_pending`。
+2. **作用域的粒度不同。** 官方的 scope 挂在**控件**的那份 state 上，一次罩住这个控件
+   所有带值的 DP；我们的窗挂在**每张守卫表**上（`ValueEcho` / `TextEcho` / `CheckEcho` …），
+   一个批里若同时写了两张表管的属性，就得开两个嵌套窗。形状不同，语义等价，
+   **不必为此改表的结构**——真要合并，代价是所有 handler 的登记/摘除配对都要重写。
+
+> 一键复核（原文与我们的三条特征，各自一条命令）：
 > ```bash
-> grep -n "counter remains\|EchoSuppressScopeDepth\|ConditionalWeakTable" \
+> grep -n "counter remains\|EchoSuppressScopeDepth\|cleared unconditionally" \
 >   /d/fluentapps/repos/test/microsoft-ui-reactor/src/Reactor/Core/ChangeEchoSuppressor.cs
-> grep -rn "Echo.Consume(\|\.Consume(control" --include=*.cs Reactor.uwp/Internal | head
+> grep -n "_silenced\|Silenced++\|public SilentWindow Silence" Reactor.uwp/Internal/EchoGuard.cs
+> grep -rn "using (.*\.Silence(" --include=*.cs Reactor.uwp/Internal | grep -vc "///"   # 当前 19
 > ```
 
-### C3. `ReadyGate` 在「写入侧」和「事件侧」的用法不一致 【事实，仓库内可自证】
+### C3. 同一个判据被手写三遍（**本轮已改**）；剩下的不齐是"额外层的覆盖度" 【事实·仓库内可自证】
 
-> ⚠ **这条一度被写成"NavigationView 不吞未就绪、另两个吞"，方向对但太粗**，
-> 而且我第一次找证据找错了文件（去 `Handlers.Shell.cs` 里 grep，那里压根没有
-> NavigationView，得到"0 处引用"差点当成证据）。真相在中间，见下。
+> ⚠ **本条前两次都写偏了。**
+> 第一版写成"NavigationView 不吞未就绪、另两个吞"——**方向对但太粗**，
+> 而且取证时去 `Handlers.Shell.cs` 里 grep，那里压根没有 NavigationView，
+> 拿到"0 处引用"差点当成结论（§E 规矩 6 的第一次翻车就是这里）。
+> 第二版改成"事件侧只有回声一道、写入侧却用了 `ReadyGate`"——**这句到本轮为止也不成立了**：
+> 事件侧两个 trampoline 各手写了一条 `Rebuilding` + `IsReady` 的链，
+> 台账没抄下来，所以看代码的人会以为没有。真相见下。
 
-** NavigationView 的 `Guard`（事件侧）确实只有回声一道**（`Handlers.Controls.cs:1972-1982`，逐字）：
+**本轮改的是什么**：`NavigationView` 的 `SelectionChanged` / `ItemInvoked` 两个 trampoline
+原来**各手写一遍**四道判据里的两道（重建中、未就绪），比 ComboBox / RadioButtons 少了
+`Reason` 归因、少了 `ReadyStats.Suppressed` 计数，也没接 `ShouldRestoreAfterSuppress`。
+现在两处都改成调同一个纯函数 `SelectionGate.Decide(...)` → `SelectionGate.Suppress(verdict)`
+→ 记日志 + `return`。**判错的概率本来就不高，代价在演进时三份会各自漂**——
+这正是 §B 那类"我们比官方多的东西"最容易烂掉的地方。
 
-```csharp
-private static Action<int>? Guard(MuxControls.NavigationView control, Action<int> callback) =>
-    value =>
-    {
-        if (SelectionEcho.Consume(control, value))
-        {
-            return;
-        }
+**现在的全景（六件套在 `Reactor.uwp/Internal/` 里的落点数）**：
 
-        callback(value);
-    };
-```
+| 判据 | 落点数 | 说明 |
+|---|---|---|
+| `SelectionGate.Decide(` | **8** | 事件侧"该不该放行"的唯一出处 |
+| `SelectionGate.Suppress(` | **8** | 与上一行一一对上（8 处闸门块） |
+| `SelectionGate.Reason(` | **8** | 每一处吞掉都有归因，不再有"吞了不知道为什么" |
+| `SelectionGate.ShouldExpectEcho(` | 7 | 写入侧登记回声期望 |
+| `SelectionGate.ShouldRestoreAfterSuppress(` | 6 | **吞掉后排除纠正** —— NavigationView 两处没有 |
+| `ShouldDeferNotReady(` / `ShouldFlushDeferred(` | 2 / 2 | **未就绪补发** —— 只有 ComboBox / RadioButtons |
 
-**但 `ReadyGate` 它并非不用**——用在**写入侧**，决定"这笔受控写入要不要登记回声期望"
-（`Handlers.Controls.cs:2014-2017`，逐字）：
-
-```csharp
-if (SelectionGate.ShouldExpectEcho(
-        index,
-        ReadyGate.IsReady(control),
-        Rebuilding.TryGetValue(control, out var busy) && busy))
-{
-    SelectionEcho.Expect(control, index);
-}
-```
-
-**一键复核**（两个方向都要跑——只跑正向会把"另一个文件里也有"漏掉）：
+**一键复核**（正向 + 反向 + 计数三个方向都要跑）：
 
 ```bash
 cd /d/fluentapps/repos/test/ReactorForUWP
-# 正向：NavigationView 的闸门到底在哪
-grep -rn "class NavigationViewHandler" --include=*.cs Reactor.uwp/
-# 反向：Handlers.Shell.cs 里到底有没有 NavigationView（本轮就是栽在这一步）
+# 判据落点数（应得 8 / 8 / 8 / 7 / 6 / 2 / 2）
+grep -rhoP "SelectionGate\.\w+(?=\()" --include=*.cs Reactor.uwp/Internal/ | sort | uniq -c
+# 反向：手写链有没有长回来（必须为空）
+grep -rn "if (!ReadyGate.IsReady(" --include=*.cs Reactor.uwp/Internal/
+# 正向：NavigationView 的闸门到底在哪（不在 Handlers.Shell.cs）
+grep -n "class NavigationViewHandler" Reactor.uwp/Internal/Handlers.Controls.cs
 grep -c "NavigationView" Reactor.uwp/Internal/Handlers.Shell.cs   # 当前 0
 ```
 
-> **这条的教训是方法论级的**：第一次取证时只跑了反向 grep，拿到"0 处引用"
-> 就当成"NavigationView 不用闸"的证据——**而它只是找错了文件**。
-> 得数是 0 的时候，先问"我是不是搜错地方了"，再问"结论是不是成立"。
+> **这条的教训仍然是方法论级的**：得数是 0 的时候，先问"我是不是搜错地方了"，
+> 再问"结论是不是成立"。同一轮里我又踩了一次第二次——复核 emoji 时用 `bash grep`
+> 返回空，一度以为编辑没生效，实际是 Git Bash 对 emoji 匹配失效（见 §E 规矩 6）。
 
-**所以真实的不一致是这样的**：
+**契约上锁**：新增 **第二十五道**（`EchoContractTests.GateJudgedFromOneSource`），
+三条形状判据：① 分支行里不许出现 `ReadyGate.IsReady(` / `Rebuilding.TryGetValue(`
+（只能当实参）；② 每个 `Decide` 调用必须看得见那两问——真查询，或**写明了的**具名豁免
+`isReady: true`（`Handlers.Selectors.cs` 用这条：泛型 `Selector` 没有模板闸门，
+"未就绪"在那儿不是可问的问题；把位置实参悄悄换成裸 `true` 就是摘掉这一问，报）；
+③ 每个 `if (SelectionGate.Suppress(v))` 上方 25 行内必须有 `v = SelectionGate.Decide(`，
+且按文件"判据数 == 闸门块数"配对。
+变异自证：8 处站点 × 4 个方向（就绪格换 `true`、重建格换 `false`、闸门行换成手写 `if`、
+`Decide` 换成手拼枚举）**全部必须多报违约**，而第二十道（只问闸门退没退）**全程无反应**——
+这两条的分工就是"拦没拦"与"依据谁判"。
 
-| handler | 事件侧（放不放行给用户回调） | 写入侧（要不要登记回声） |
-|---|---|---|
-| `ComboBoxHandler` / `RadioButtonsHandler` | `SelectionGate` 四道判据齐（含 `NotReady`） | 走 `ShouldExpectEcho`，同一套判据 |
-| `NavigationViewHandler` | **只有回声一道**，未就绪事件直接放行 | **走 `ShouldExpectEcho`，用了 `ReadyGate.IsReady` 与 `Rebuilding`** |
-
-**精化后的结论**：不是"一个用闸一个不用闸"，而是
-**同一个 `ReadyGate`，在 ComboBox/RadioButtons 上管"事件能不能出去"，在 NavigationView 上只管"回声要不要登记"**。
-它还有自己一套 `Rebuilding` **持续标记**（而非时间窗，因为菜单项要等 repeater 加载完才到位，
-源码原文见 `NavigationView.cpp` `OnSelectionModelSelectionChanged`：
-*"Template has not been applied yet. SelectionModel's selectedIndex state will get properly
-updated after the repeater finishes loading."*）。
-
-**都不是本轮病源**，但同一个 `ReadyGate` 在两种控件上承担不同职责，迟早会再出一次
-"同一个控件换个写法就好了"。
+**真正还没对齐的部分**（本轮没动，因为动它要先有真机证据）：
+`NavigationView` 的闸门**没有排队纠正**（`ShouldRestoreAfterSuppress` 那一层），
+也**没有未就绪补发**（`ShouldDeferNotReady` / `ShouldFlushDeferred` 那一层）。
+这两层是我们比官方多的（官方靠下一轮渲染收敛，`PropEntry.Update`；见 `SelectionGate.cs`
+里那两段"官方没有这一道"的注释），所以缺它们**不等于偏离官方**，
+而是**我们自家五张受控选中表之间的覆盖度不齐**。会不会因此在 NavigationView 上
+复现"点已选中项后停在无选中"那一类症状，**未取证**——它需要真机
+（VS 里 Ctrl+Shift+B 跑示例，看切页与回退栈手感），控制台契约测碰不到 `Windows.UI.Xaml`。
 
 > 排查提示：想找 NavigationView 的闸门逻辑，去 `Handlers.Controls.cs`（不是
 > `Handlers.Shell.cs`）。`Handlers.Shell.cs` 与 NavigationView 无关。
@@ -491,7 +521,7 @@ updated after the repeater finishes loading."*）。
 |---|---|---|
 | A 已对齐 | 4（Core 形状、写入三档、回调取值、回声抑制的存在） | 稳定 |
 | B 有意偏离 | 4（多两道闸、排队纠正、补发、ReadyGate） | **有取舍依据，不要盲目"对齐回去"** |
-| C 欠账 | 4（Loaded 订阅只进不退、EchoGuard 少"批量消音作用域"、策略不一致、面包屑） | 可排期 |
+| C 欠账 | 4（虚拟化路径那一处 `Loaded` 没退订、回声作用域的粒度与清臂方向、受控选中五张表额外层覆盖不齐、面包屑病因未明） | 可排期；**C1、C2、C3 三条的原表述都在本轮复核中被推翻并改写，动手前先读条首的 ⚠** |
 | D 天花板 | 1（WinUI 3 vs UWP+WinUI 2 双层） | 不可消除 |
 
 **B 类是"我们主动选的"，C 类是"我们欠的"。** 这两件事的处理方式完全不同：
@@ -513,3 +543,13 @@ updated after the repeater finishes loading."*）。
 本轮实测：揪出的 4 处不准全在当时的后 4 条所在的区域，前 8 条零修订；
 其中 C2 在复核后升到了【原文】（补了 `ChangeEchoSuppressor.cs` 的 `:6`、`:41-47`、
 `:89`、`:106`、`:108`、`:155-172` 逐行摘录），剩下的 A2、A3、B3 仍未见过官方原文。
+
+> ⚠ **同一天的后一批复核，把这张表自己的结论也推翻了，要点记在这里**：
+> 又被揪出 3 处不准——C1 的"退订路径根本不存在"、C2 的"没有批量消音作用域"、
+> C3 的"事件侧只有回声一道"，**三条全在【事实·自证】和【原文】这两类里**，
+> 也就是"可信度最高"的那 9 条里。
+> 病因不是素材不可信，是**取证命令本身用错了**：C1 搜 `Unloaded +=` 而退订写的是 `Loaded -=`；
+> C2、C3 是**代码变了、文档没跟着变**（`Silence` 和第二十五道之前不存在）。
+> 所以这条表的可信度切片只回答"这句话有没有出处"，**不回答"出处现在还在不在"**——
+> 后者只有 §E 规矩 5 那种"附一条能跑的命令"能兜住，而命令也得真的跑过才行。
+
