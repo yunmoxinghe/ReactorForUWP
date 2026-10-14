@@ -25,14 +25,14 @@ namespace Reactor.Gallery.Samples;
 /// </remarks>
 public sealed class ImageBasic : Component
 {
-    // 官方用 treetops.jpg（横向照片）；本地素材由 tools/parity/make_sample_media.py 生成。
+    // 官方 Image 那一页（BasicImageLocalFile）用的就是 treetops.jpg，400×265。
     // 故意用非正方形的图：正方形源图在 100×100 的框里看不出三档 Stretch 的差别。
-    private const string Source = "ms-appx:///Assets/SampleMedia/treetops.png";
+    private const string Source = "ms-appx:///Assets/SampleMedia/treetops.jpg";
 
     public override Element Render()
     {
         return VStack(12,
-            TextBlock("源图 400×267，框 100×100（官方那一档，图是本地生成的替代素材）").Caption().Subtle(),
+            TextBlock("源图 400×265，框 100×100（与官方同一张图）").Caption().Subtle(),
 
             HStack(12,
                 Cell("None", "原图尺寸溢出", Image(Source, stretch: "None")),

@@ -75,6 +75,28 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- 图片资源必须显式登记：SDK 的默认 Content glob **不收图片**
+         （实测构建时 <c>@(Content)</c> 是空的；Assets 下那几个 logo 能进 AppX
+         是因为它们被 AppxManifest 引用，由打包流程自己带过去，不是因为默认 glob）。
+         少了这一段的后果是 <c>ms-appx:///Assets/…</c> 全部解析失败，而
+         <c>PackUri</c> 对拿不到的 URI 是<b>静默失败</b>（图标空白，不抛异常），
+         从现象上很难反推到"资源没进包"——所以这里逐组写清楚，不靠默认。
+
+         只登记画得出来的图片：官方 SampleMedia 里那两个 wmv 与 Contacts.txt 没搬进来
+         （画廊没有 MediaPlayerElement 那一页），<c>*.gif</c> 与 <c>*.svg</c> 同样不登记——
+         <c>BitmapImage</c> 只解 gif 的第一帧（不动画），而框架没有 <c>SvgImageSource</c>
+         这条加载路径。取舍与理由都写在 tools/parity/sync_official_assets.py 的
+         MEDIA_SUFFIX 注释里，那边不搬、这边不登记，两处必须一致。 -->
+    <Content Include="Assets\ControlImages\**\*.png" />
+    <Content Include="Assets\HomeHeaderTiles\**\*.png" />
+    <Content Include="Assets\SampleMedia\**\*.png" />
+    <Content Include="Assets\SampleMedia\**\*.jpg" />
+    <Content Include="Assets\GalleryHeaderImage.png" />
+    <Content Include="Assets\NoResults.dark.png" />
+    <Content Include="Assets\NoResults.light.png" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- 示例源码<b>本身</b>也是画廊的一份展品：SampleCodePresenter 展示的那段代码，
          读的就是这里嵌进包里的文件，而不是在别处另抄一份字符串。
          这样"看到的代码"与"跑起来的代码"同源 —— 复制出去能编译，

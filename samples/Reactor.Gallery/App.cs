@@ -1,3 +1,4 @@
+using System;
 using Reactor.Uwp.Hosting;
 using Windows.ApplicationModel.Activation;
 
@@ -35,7 +36,35 @@ public sealed partial class App : ReactorApplication<SampleShell>
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
         SoundService.Apply(SettingsStore.LoadSound());
+        ApplyWindowProperties();
 
         base.OnLaunched(args);
+    }
+
+    /// <summary>
+    /// 窗口级的两件事：标题与最小尺寸。
+    /// </summary>
+    /// <remarks>
+    /// 官方把它放在 <c>MainWindow</c> 构造函数里（<c>SetWindowProperties()</c>：
+    /// Title / MinWidth 640 / MinHeight 500）。UWP 没有 <c>Window.MinWidth</c>，
+    /// 对应的是 <c>ApplicationView.SetPreferredMinSize</c>——注意它是"首选"：
+    /// 系统仍可按显示器缩放往下压，别当成硬约束。
+    /// <para>
+    /// 用 <c>try</c> 包住：这是"锦上添花"，拿到不到当前视图时不该让示例起不来
+    /// （与 <see cref="SettingsStore"/> 退到内存的道理一样）。
+    /// </para>
+    /// </remarks>
+    private static void ApplyWindowProperties()
+    {
+        try
+        {
+            var view = Windows.UI.ViewManagement.ApplicationView.GetForCurrentView();
+            view.Title = "Reactor.Uwp 示例画廊";
+            view.SetPreferredMinSize(new Windows.Foundation.Size(640, 500));
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine("ApplyWindowProperties failed: " + ex.Message);
+        }
     }
 }

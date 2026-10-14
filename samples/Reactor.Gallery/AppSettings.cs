@@ -24,11 +24,23 @@ internal sealed class AppSettings
     /// <summary>控件音效开关，落到 <see cref="SoundService"/>。</summary>
     public bool Sound { get; init; }
 
+    /// <summary>
+    /// 窗口背景材质：0 云母 / 1 桌面亚克力，对应
+    /// <see cref="Microsoft.UI.Reactor.Core.BackdropKind"/> 的两个值。
+    /// </summary>
+    /// <remarks>
+    /// 它是<b>宿主窗口</b>的材质，不是某个控件上的刷子——所以必须由外壳挂在根元素上，
+    /// 页面里改不动（<c>BackdropMaterial</c> 只对宿主认定的那个根生效）。
+    /// </remarks>
+    public int Material { get; init; }
+
     public Action<int> SetTheme { get; init; } = _ => { };
 
     public Action<bool> SetAutoUpdate { get; init; } = _ => { };
 
     public Action<bool> SetSound { get; init; } = _ => { };
+
+    public Action<int> SetMaterial { get; init; } = _ => { };
 }
 
 /// <summary>
@@ -114,6 +126,18 @@ internal static class SettingsStore
     public static void SaveSound(bool on) => Put(KeySound, on);
 
     /// <summary>
+    /// 没设过返回 <c>0</c>（云母）——与模板 <c>AppMaterial.Mica</c> 的默认值一致，
+    /// 两个示例对同一件事不该给出相反的默认。
+    /// </summary>
+    public static int LoadMaterial() =>
+        TryGet(KeyMaterial, out var raw) && raw is int value && value is >= 0 and <= 1
+            ? value
+            : 0;
+
+    public static void SaveMaterial(int material) =>
+        Put(KeyMaterial, material is >= 0 and <= 1 ? material : 0);
+
+    /// <summary>
     /// 清掉应用自己的临时文件夹。
     /// </summary>
     /// <returns>删掉的文件数。</returns>
@@ -159,4 +183,6 @@ internal static class SettingsStore
     private const string KeyAutoUpdate = "autoUpdate";
 
     private const string KeySound = "sound";
+
+    private const string KeyMaterial = "material";
 }

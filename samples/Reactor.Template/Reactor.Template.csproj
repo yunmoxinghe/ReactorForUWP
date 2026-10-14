@@ -54,9 +54,16 @@
     <HoursBetweenUpdateChecks>0</HoursBetweenUpdateChecks>
   </PropertyGroup>
 
+  <PropertyGroup>
+    <!-- 本地包的额外源：改了 Reactor.uwp 的公开 API 之后，在推 nuget.org 之前也要能
+         编译得过，否则这个"新项目起点"示例会一直卡在旧包的 API 上。
+         指向仓库根的 artifacts\（dotnet pack -o artifacts 的产物就落在那里）。 -->
+    <RestoreAdditionalProjectSources>$(MSBuildThisFileDirectory)..\..\artifacts</RestoreAdditionalProjectSources>
+  </PropertyGroup>
+
   <ItemGroup>
     <!-- 新项目的起点：装包，然后把 App.cs / MainPage.cs 改成自己的。 -->
-    <PackageReference Include="Reactor.Uwp" Version="0.1.0-alpha.9" />
+    <PackageReference Include="Reactor.Uwp" Version="0.1.0-alpha.11" />
     <!-- 与 UWP-Blank-Template 一样把 WinUI 2 显式写出来：版本由项目自己钉，
          不依赖 Reactor.Uwp 传过来的那个。升级时改这里。 -->
     <PackageReference Include="Microsoft.UI.Xaml" Version="2.8.7" />

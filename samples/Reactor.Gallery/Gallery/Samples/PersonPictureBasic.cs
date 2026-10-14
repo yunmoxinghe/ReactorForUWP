@@ -21,7 +21,15 @@ namespace Reactor.Gallery.Samples;
 /// </remarks>
 public sealed class PersonPictureBasic : Component
 {
-    /// <summary>生成的头像替代图（avatar.png，透明背景，见 tools/parity/make_sample_media.py）。</summary>
+    /// <summary>
+    /// 头像图（avatar.png，透明背景，由 tools/parity/make_sample_media.py 生成）。
+    /// </summary>
+    /// <remarks>
+    /// 这是 SampleMedia 里<b>唯一一张不是官方原图的素材</b>：官方这一页的
+    /// ProfilePicture 指向 learn.microsoft.com 上的一个远程 URL，离线跑画廊时
+    /// 拿不到，而头像这一格必须有张图才演得出 BadgeImageSource / PreferSmallImage。
+    /// 官方仓库的 SampleMedia 里也没有头像类的图（那一格本来就走远程）。
+    /// </remarks>
     private const string Source = "ms-appx:///Assets/SampleMedia/avatar.png";
 
     public override Element Render()

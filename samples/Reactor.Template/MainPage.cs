@@ -1,5 +1,4 @@
 using System;
-using System.Linq;
 using Microsoft.UI.Reactor;
 using Microsoft.UI.Reactor.Core;
 using Windows.ApplicationModel;
@@ -21,7 +20,9 @@ namespace Reactor.Template;
 /// 与 XAML 版本的对应关系：
 /// <list type="bullet">
 /// <item>页面切换：XAML 用 <c>Frame.Navigate(typeof(Page))</c> + 返回栈，
-///       这里用 <see cref="UseState{T}"/> 保存页面栈，等价且可回溯。</item>
+///       这里用 <c>UseNavigation</c> 的自包含导航句柄——路由与回退栈都住在
+///       句柄里，界面由 <c>NavigationHost</c> 按路由投影，<c>CanGoBack</c>
+///       直接问句柄（栈的事实来源），不再有第二套栈状态。</item>
 /// <item>标题栏：<c>CoreApplicationView.TitleBar.ExtendViewIntoTitleBar</c> +
 ///       <c>Window.Current.SetTitleBar</c> → 元素上的 <c>.TitleBar()</c>，
 ///       扩展开关在 <see cref="App"/> 里打开。</item>
@@ -106,34 +107,35 @@ public sealed class MainPage : Component
         // 把 SettingsManager 的值读回控件——只留在内存里的话，重启就打回默认值。
         var saved = AppSettings.Current;
 
-        // 页面栈（XAML 版本是 Frame 的 BackStack）
-        var (stack, setStack) = UseState(new[] { PageHome });
+        // 自包含导航：路由就是页面名（"home" / "settings"），回退栈住在句柄里。
+        // 旧写法在此处放了一份 UseState 页面栈 + 一份 FrameNavState（Frame 回报的
+        // 真实栈）——两套状态各管一件事（方向 / 能力），现在都由句柄一家提供。
+        var nav = UseNavigation(PageHome);
         var (themeIndex, setThemeIndex) = UseState((int)saved.Theme);
         var (materialIndex, setMaterialIndex) = UseState((int)saved.Material);
         var (paneIndex, setPaneIndex) = UseState((int)saved.Pane);
         var (soundOn, setSoundOn) = UseState(saved.Sound);
         var (windowActive, setWindowActive) = UseState(true);
 
-        var current = stack[^1];
-        var canGoBack = stack.Length > 1;
+        var current = nav.CurrentRoute;
+
+        // 返回按钮能力问句柄：栈里有没有东西它自己最清楚（官方 NavigationHandle
+        // 的语义），不再需要"组件以为栈有多深"与"Frame 回报"两边对账。
+        var canGoBack = nav.CanGoBack;
 
         void Navigate(string target)
         {
-            if (string.Equals(stack[^1], target, StringComparison.Ordinal))
+            // 与当前同页不进栈：句柄的 Push 不做去重，重复目标会攒出
+            // 一连串要按多次才能出去的回退条目。
+            if (string.Equals(nav.CurrentRoute, target, StringComparison.Ordinal))
             {
                 return;
             }
 
-            setStack(stack.Append(target).ToArray());
+            nav.Navigate(target);
         }
 
-        void GoBack()
-        {
-            if (stack.Length > 1)
-            {
-                setStack(stack[..^1].ToArray());
-            }
-        }
+        void GoBack() => nav.GoBack();
 
         // 改一项 = 改 UI state + 落盘（模板是 SettingsManager 的 setter 里直接 Save）。
         // 这里不需要额外通知外壳：state 就在本组件里，改了自然会重渲染整棵树，
@@ -211,18 +213,16 @@ public sealed class MainPage : Component
                 .IsVisible(current == PageSettings)
                 .Grid(row: 0),
             // 传进去的是"改 state + 落盘"的版本，不是裸 setter。
-            Frame(current == PageSettings
-                    ? SettingsBody(themeIndex, ChangeTheme, materialIndex, ChangeMaterial,
-                        paneIndex, ChangePane, soundOn, ChangeSound, ExpandForSelfTest)
-                    : HomeBody(),
-                // 模板的 ContentFrame 用 Frame.Navigate 的默认过渡；这里是换 Content，
-                // 过渡由 Frame.ContentTransitions 提供（见 FrameElement 注释）。
-                transition: PageTransition.Entrance,
-                // 页面栈深度：返回时（深度变小）走返回方向的过渡，并播
-                // ElementSoundKind.GoBack——XAML 版本返回是 ContentFrame.GoBack()，
-                // 有反向过渡 + 专属返回音；不传这个就一律按"进入下一页"处理，
-                // 返回的观感和声音都跟 XAML 对不上。
-                stackDepth: stack.Length)
+            NavigationHost(nav,
+                    page => page == PageSettings
+                        ? SettingsBody(themeIndex, ChangeTheme, materialIndex, ChangeMaterial,
+                            paneIndex, ChangePane, soundOn, ChangeSound, ExpandForSelfTest)
+                        : HomeBody())
+                // 默认过渡即 EntranceTransition（NavigationTransition.Default），
+                // 与模板 ContentFrame 的 Frame.Navigate 默认过渡同款；返回走句柄的
+                // GoBack()，过渡引擎按 NavigationMode.Pop 自己选反向，与 XAML 的
+                // ContentFrame.GoBack() 观感对得上——不再需要手工传 stackDepth 猜方向，
+                // 也没有 onNavigated 回执要对账（CanGoBack 直接问句柄）。
                 .Grid(row: 1));
 
         return Group(
@@ -260,7 +260,7 @@ public sealed class MainPage : Component
                     selectedIndex: current == PageSettings ? -1 : 0,
                     onItemInvoked: index => Navigate(index < 0 ? PageSettings : PageHome),
                     onBackRequested: GoBack,
-                    isBackButtonVisible: true,
+                    isBackButtonVisible: NavBackButtonVisible.Auto,
                     isBackEnabled: canGoBack,
                     isSettingsVisible: true
                 ).AutomationId("MainNavigationView")

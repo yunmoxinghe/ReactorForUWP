@@ -43,22 +43,29 @@ public sealed class ItemPage : Component<ItemPageProps>
         // 官方对应那张卡是<b>可选的</b>：没登记过就不显示，而不是显示一张空卡。
         var api = ApiMap.Find(item.Id);
 
+        // 排版对齐官方 ItemPage：PageHeader Margin="36,24,36,0"，
+        // 其内第二行上下各 12；内容区 contentRoot Padding="36,0,36,36"。
+        // 之前是 24 那套自定数字，与官方 36 的页面网格差一档。
+        // 样例之间的间距照官方 ControlExample：Margin="0,16,0,0"。
         return ScrollViewer(
-            VStack(18,
+            VStack(16,
                 BreadcrumbBar(
                     new[] { category?.Title ?? "全部示例", item.Title },
                     onItemClicked: index => { if (index == 0) { Props.Back(); } }),
 
                 VStack(4,
-                    TextBlock(item.Title).TitleLarge(),
+                    // 官方 PageHeader 那一行是 TitleTextBlockStyle（28），不是 TitleLarge（20）。
+                    TextBlock(item.Title).Title(),
+                    // 官方 descriptionText 是 Body（14）+ MaxWidth 1064，
+                    // 不是 Subtitle（20）：它只是"这一页讲什么"，不是标题的一部分。
                     When(item.Description is not null,
-                        () => TextBlock(item.Description!).Wrap().Subtitle())),
+                        () => TextBlock(item.Description!).Wrap().Body().MaxWidth(1064))),
 
                 When(api is not null, () => ApiCard(api!)),
 
                 ForEach(item.Samples,
                     sample => Component<SampleSection, SampleSectionProps>(new SampleSectionProps(sample))))
-                .Padding(24, 20, 24, 32));
+                .Padding(36, 24, 36, 36));
     }
 
     /// <summary>
@@ -157,8 +164,12 @@ internal sealed class SampleSection : Component<SampleSectionProps>
             Grid(
                 new[] { "*", "Auto" },
                 new[] { "Auto" },
+                // 官方 ControlExample 的 HeaderTextPresenter 是 BodyStrong（14 加粗）
+                // + HeadingLevel=Level3，不是页面标题那一档：样例标题是"这一块叫什么"，
+                // 与页面标题（Title 28）差两级。之前用 .Title() 把两者拉成一样大，
+                // 一页里三个样例就是三个"页面标题"。
                 VStack(2,
-                    TextBlock(sample.Title).Title(),
+                    TextBlock(sample.Title).BodyStrong(),
                     When(sample.Description is not null,
                         () => TextBlock(sample.Description!).Wrap().Caption().Subtle()))
                     .Grid(column: 0),
@@ -171,9 +182,10 @@ internal sealed class SampleSection : Component<SampleSectionProps>
                     .Grid(column: 1)),
 
             // 预览区：给一张带边框的底，让"这是真在运行的控件"这件事看得出来。
+            // Padding 12 照官方 ControlPresenter（Padding="12"）。
             Border(
                     ScrollViewer(sample.Build())
-                        .Padding(16)
+                        .Padding(12)
                         .MinHeight(120))
                 .WithBorder(ThemeResource.Brush("CardStrokeColorDefaultBrush"), 1)
                 .Background(PreviewBackgroundOf(mode))

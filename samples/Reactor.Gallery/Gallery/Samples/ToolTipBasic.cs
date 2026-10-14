@@ -35,8 +35,8 @@ namespace Reactor.Gallery.Samples;
 /// </remarks>
 public sealed class ToolTipBasic : Component
 {
-    // 官方引用 SampleMedia 照片；本地用生成的横向替代图（见 tools/parity/make_sample_media.py）。
-    private const string Source = "ms-appx:///Assets/SampleMedia/treetops.png";
+    // 官方 ToolTip 那一页（ImageTooltipPlacementrect）用的是 cliff.jpg，400×266。
+    private const string Source = "ms-appx:///Assets/SampleMedia/cliff.jpg";
 
     /// <summary>
     /// <c>PlacementMode</c> 有五档；<c>Mouse</c> 是官方默认值（跟着指针、在指针上方居中），

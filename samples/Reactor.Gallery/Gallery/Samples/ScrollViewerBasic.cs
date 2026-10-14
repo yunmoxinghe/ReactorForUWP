@@ -66,9 +66,10 @@ public sealed class ScrollViewerBasic : Component
 
             TextBlock("缩放（ZoomMode）").Caption().Subtle(),
             // 缩放演示要用一张真的比视口大的图——应用 logo 150×150 放在这儿
-            // 太小，放大缩小都看不出名堂；本地生成的高图 240×720 才演得起来。
+            // 太小，放大缩小都看不出名堂。官方这一页（ScrollViewerControl 400×266）
+            // 用的就是 cliff.jpg，图高 266 比下面的 180 高，竖直方向滚得起来。
             ScrollViewer(
-                    child: Image("ms-appx:///Assets/SampleMedia/tall-cliff.png"),
+                    child: Image("ms-appx:///Assets/SampleMedia/cliff.jpg"),
                     horizontalScrollBar: ScrollBarVisibility.Auto,
                     verticalScrollBar: ScrollBarVisibility.Auto,
                     zoom: ZoomMode.Enabled)

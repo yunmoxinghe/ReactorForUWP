@@ -33,7 +33,7 @@ namespace Reactor.Gallery.Samples;
 /// </remarks>
 public sealed class ViewboxBasic : Component
 {
-    // 官方复合内容里是一张小图；本地用生成的扇叶图标（透明背景，见 tools/parity/make_sample_media.py）。
+    // 官方 Viewbox 复合内容里那张小图就是 Slices.png（90×90，透明背景）。
     private const string Source = "ms-appx:///Assets/SampleMedia/slices.png";
 
     // ── 刷子做成静态字段 ───────────────────────────────────────

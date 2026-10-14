@@ -882,10 +882,17 @@ internal static class SampleIndex
             }),
 
         // ── Styles ──────────────────────────────────────────────────────
-        // 官方这一组还有 AnimatedIcon / Compact Sizing / RadialGradientBrush /
-        // System Backdrops (Mica/Acrylic) / SystemBackdropElement / ThemeShadow：
-        // 都是 WinUI 3 / Windows App SDK 的（Mica 与 DesktopAcrylic 需要
-        // 宿主窗口配合），UWP + WinUI 2 这一侧没有，不占条目。
+        // 官方这一组还有 AnimatedIcon / Compact Sizing / System Backdrops /
+        // SystemBackdropElement / ThemeShadow 没占条目，原因各不相同，
+        // 别笼统归成"WinUI 3 独有"——那句话当初是凭印象写的，是错的：
+        //   · System Backdrops（Mica / DesktopAcrylic）—— UWP 侧**有**这个效果，
+        //     只是它属于宿主窗口而不是某个控件：框架走
+        //     BackdropMaterial.ApplyToRootOrPageBackground（Win11 22000+）。
+        //     所以它不占示例条目，而是画廊整窗的材质，在设置页里切
+        //     （见 SampleShell 的 .Backdrop 与 AppSettings.Material）。
+        //   · SystemBackdropElement —— 才是真的 WASDK 类型，本机没有。
+        //   · ThemeShadow / AnimatedIcon —— 类型本机有，框架未暴露工厂（见台账 §5.5）。
+        //   · Compact Sizing —— 官方那页是密度主题资源，没有对应控件类型。
         new GalleryCategory(
             "styles",
             "样式与材质",
@@ -1004,6 +1011,12 @@ internal static class SampleIndex
     /// <remarks>
     /// 只搜标题会让人很困惑：明明在这个示例里见过的写法，搜它的关键词却什么都
     /// 没有。对一个目的是"查某种写法该怎么写"的应用，这比多列出几条冗余结果严重。
+    /// <para>
+    /// <b>按空格分词，每个词都要命中</b>（官方 <c>OnControlsSearchBoxTextChanged</c>
+    /// 就是这么做的：query.Split(" ")，任一 token 不在标题与标签里就排除）。
+    /// 于是"split button"只出 SplitButton，而不是把所有含 button 的都列出来——
+    /// 多打一个词应该是<b>收窄</b>结果，不是放宽。
+    /// </para>
     /// </remarks>
     public static IReadOnlyList<GalleryItem> Search(string query)
     {
@@ -1012,15 +1025,43 @@ internal static class SampleIndex
             return Array.Empty<GalleryItem>();
         }
 
-        var needle = query.Trim();
+        var tokens = query.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+        if (tokens.Length == 0)
+        {
+            return Array.Empty<GalleryItem>();
+        }
 
         return AllItems
-            .Select(item => (Item: item, Rank: RankOf(item, needle)))
+            .Select(item => (Item: item, Rank: RankOfAll(item, tokens)))
             .Where(pair => pair.Rank > 0)
             .OrderByDescending(pair => pair.Rank)
             .ThenBy(pair => pair.Item.Title, StringComparer.CurrentCultureIgnoreCase)
             .Select(pair => pair.Item)
             .ToArray();
+    }
+
+    /// <summary>
+    /// 每个词都要命中，总 rank 是各词之和——于是"标题 + 标题"排在"标题 + 描述"前面。
+    /// </summary>
+    private static int RankOfAll(GalleryItem item, string[] tokens)
+    {
+        var total = 0;
+
+        foreach (var token in tokens)
+        {
+            var rank = RankOf(item, token);
+
+            // 有一个词没命中就整条排除（AND 语义）。
+            if (rank == 0)
+            {
+                return 0;
+            }
+
+            total += rank;
+        }
+
+        return total;
     }
 
     /// <summary>

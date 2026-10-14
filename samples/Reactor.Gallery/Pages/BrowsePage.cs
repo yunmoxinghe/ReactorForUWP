@@ -18,8 +18,9 @@ public sealed record BrowsePageProps(string? CategoryId, Action<string> OpenItem
 /// 键盘方向键在卡片间移动、UIA 上的 item 结构，全由官方那套给出。自己用一堆
 /// Button 拼会得到"外表一样、念出来完全不同"的东西。
 /// <para>
-/// 每张卡片用 <c>SettingsCard</c>（它自带可点击形态 + 图标 + 描述），
-/// 而不是自制卡片——这也是 WinUI 自身设置页的写法。
+    /// 每张卡片用 <c>SettingsCard</c>（它自带可点击形态 + 图标 + 描述），
+    /// 而不是自制卡片——这也是 WinUI 自身设置页的写法。左侧那张示意图来自官方
+    /// <c>Assets/ControlImages</c>，见 <see cref="ItemCard"/>。
 /// </para>
 /// </remarks>
 public sealed class BrowsePage : Component<BrowsePageProps>
@@ -31,7 +32,8 @@ public sealed class BrowsePage : Component<BrowsePageProps>
 
         return ScrollViewer(
             VStack(20, ForEach(categories, CategorySection))
-                .Padding(24, 24, 24, 32));
+                // 官方 AllControlsPage / SectionPage 的页面网格是 36，不是 24。
+                .Padding(36, 24, 36, 36));
     }
 
     /// <summary>一个分类：标题 + 它的条目网格。</summary>
@@ -46,44 +48,19 @@ public sealed class BrowsePage : Component<BrowsePageProps>
                     TextBlock(category.Title).Title()),
                 When(note is not null, () => TextBlock(note!).Caption().Subtle())),
 
-            GridView(ForEach(category.Items, ItemCard)));
+            GridView(ForEach(category.Items, Card)));
     }
 
     /// <summary>一张条目卡：点了就钻进它的详情页。</summary>
     /// <remarks>
-    /// <c>AutomationName</c> 是给<b>项容器</b>用的：卡片本身是 <c>SettingsCard</c>
-    /// （一个自成 peer 的控件），UWP 不会把它内部那段标题文本推到外层
-    /// <c>GridViewItem</c> 上，于是读屏在列表里念出来是空白。
-    /// 框架侧把项元素的这个名字转给容器（见 <c>ItemsViewHandler.Initialize</c>），
-    /// 这里负责把名字写下来。
+    /// 卡片本身（含官方缩略图、尺寸、读屏名）在 <see cref="ItemCard"/> 里，
+    /// 与搜索结果页共用——改一处两边都跟着。
     /// </remarks>
-    private Element ItemCard(GalleryItem item) =>
-        SettingsCard(
-                header: item.Title,
-                description: Shorten(item.Description),
-                contentAlignment: SettingsCardContentAlignment.Left,
-                onClick: () => Props.OpenItem(item.Id))
-            .MinWidth(280)
-            .MaxWidth(320)
-            .AutomationName(item.Title);
+    private Element Card(GalleryItem item) =>
+        ItemCard.Build(item, () => Props.OpenItem(item.Id));
 
     private static IReadOnlyList<GalleryCategory> VisibleCategories(string? categoryId) =>
         string.IsNullOrEmpty(categoryId)
             ? SampleIndex.Categories
             : SampleIndex.Categories.Where(c => c.Id == categoryId).ToArray();
-
-    /// <summary>
-    /// 卡片描述只用第一句：卡片大小固定，写长了会被截断成一个"…"，
-    /// 而完整说明在点进去的那一页上——信息不丢，只是分层。
-    /// </summary>
-    private static string? Shorten(string? text)
-    {
-        if (string.IsNullOrEmpty(text))
-        {
-            return null;
-        }
-
-        var dot = text.IndexOf('。');
-        return dot > 0 ? text.Substring(0, dot + 1) : text;
-    }
 }

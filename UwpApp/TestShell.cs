@@ -85,17 +85,49 @@ public sealed class TestShellApp : Component
         // <c>InitialIndex()</c> 要读一次 <c>LocalState\probe-mode.txt</c>。直接写
         // <c>UseState(InitialIndex())</c> 的话实参<b>每帧都会求值</b>，而 use state
         // 只在挂载那一帧认它——每点一次菜单就白读一次文件（还裹着 try/catch）。
-        // 用 <c>UseMemo</c> 把种子钉成"进程生命周期一次"，再交给 use state。
+        // 用 <c>UseMemo</c> 把种子钉成"进程生命周期一次"，再交给导航句柄。
         var seed = UseMemo(InitialIndex);
-        var (index, setIndex) = UseState(seed);
+
+        // 自包含导航：路由（用例名）住在句柄里，NavigationHost 只负责
+        // "当前路由 → 界面"的投影，框架里不再有 Frame 那套第二栈。
+        // 菜单选中态从当前路由反推——旧写法里 index 是单独一份 state，
+        // 一旦有别处改路由（比如以后挂返回按钮）高亮就会跟丢。
+        var nav = UseNavigation(Cases[seed].Name);
+        var index = IndexOfRoute(nav.CurrentRoute);
 
         return NavigationView(
-            content: Frame(Cases[index].Build()),
+            content: NavigationHost(nav, name => Cases[IndexOfRoute(name)].Build()),
             menuItems: MenuItems,
             paneDisplayMode: NavPaneDisplayMode.Left,
             selectedIndex: index,
-            onSelectedIndexChanged: i => setIndex(i),
+            // 与当前同页就不再进栈：句柄的 Push 不做去重，连点同一个菜单项
+            // 会攒出一串重复的回退条目（旧写法 setIndex 是幂等的，没这一坑）。
+            onSelectedIndexChanged: i =>
+            {
+                if (i >= 0 && i < Cases.Length &&
+                    !string.Equals(nav.CurrentRoute, Cases[i].Name, StringComparison.Ordinal))
+                {
+                    nav.Navigate(Cases[i].Name);
+                }
+            },
             header: "Reactor · 手动测试");
+    }
+
+    /// <summary>
+    /// 路由（用例名）→ 菜单下标。找不到就回落缺省页，与 <see cref="InitialIndex"/>
+    /// 的越界策略一致——本页的导航入口只有菜单，正常永远走得通这一支。
+    /// </summary>
+    private static int IndexOfRoute(string route)
+    {
+        for (var i = 0; i < Cases.Length; i++)
+        {
+            if (string.Equals(Cases[i].Name, route, StringComparison.Ordinal))
+            {
+                return i;
+            }
+        }
+
+        return DefaultIndex;
     }
 
     /// <summary>

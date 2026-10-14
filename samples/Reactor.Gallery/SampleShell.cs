@@ -6,22 +6,24 @@ using Microsoft.UI.Reactor.Core;
 using Reactor.Gallery.Pages;
 using Windows.System;
 using Windows.UI.Xaml;
+using Windows.UI.Xaml.Controls;
 using static Microsoft.UI.Reactor.Factories;
 
 namespace Reactor.Gallery;
 
 /// <summary>
-/// 外壳：<c>NavigationView</c>（左侧菜单 + 顶部搜索框）+ <c>Frame</c>（内容区）。
+/// 外壳：<c>NavigationView</c>（左侧菜单 + 顶部搜索框）+ <c>NavigationHost</c>（内容区）。
 /// </summary>
 /// <remarks>
 /// 这一层的职责只有三件：<b>持有导航状态</b>、<b>持有应用设置</b>、
 /// <b>把它俩分发下去</b>。页面长什么样不归它管。
 /// <para>
-/// <b>为什么页面切换一定走 <c>Frame</c>。</b>直接换 Content 也能用，但官方的页面过渡
-/// 只由 <c>Frame.Navigate</c> / <c>GoBack</c> 驱动——更重要的是它们本来就是两条路径：
-/// 返回有独立的过渡方向和一个专属的返回音效。之前一律用 Navigate 模拟返回，
-/// 等于把"返回"做成"进入下一页"，观感和声音都对不上。
-/// 所以这里给 <c>Frame</c> 传 <c>stackDepth</c>，由它来决定这一次该走哪条路。
+/// <b>页面切换为什么走 <c>NavigationHost</c> 自包含路径。</b>路由与回退栈全部住在
+/// <c>UseNavigation</c> 给出的句柄里：<c>Navigate</c> 进栈、<c>GoBack</c> 出栈，
+/// 过渡引擎按导航模式（Push / Pop）自己选方向——返回因此有独立的过渡方向和真正的
+/// Back 栈语义，而不是"用 Navigate 模拟返回"。旧写法要在本组件里维护一份页面栈
+/// （判断方向）再收一份 <c>FrameNavState</c> 回执（判断能力），两套状态对账；
+/// 现在 <c>CanGoBack</c> 直接问句柄，一家说话。
 /// </para>
 /// <para>
 /// <b>搜索框挂在 <c>NavigationView.AutoSuggestBox</c> 上</b>，而不是自己拼一个 header：
@@ -45,13 +47,9 @@ public sealed class SampleShell : Component
     private sealed record Route(View View = View.Home, string? CategoryId = null, string? ItemId = null, string? Query = null);
 
     /// <summary>
-    /// 起始栈：只有首页一层。
+    /// 搜不到时塞进候选列表的那一条（官方的 "No results found"）。
     /// </summary>
-    /// <remarks>
-    /// 用 <c>static readonly</c> 而不是每帧 <c>new[]{ new Route() }</c>：后者每帧都造一个
-    /// 新数组，而数组按引用比较——于是"当前栈"永远不等于上次那个，每帧都判定成变了。
-    /// </remarks>
-    private static readonly Route[] RootStack = { new() };
+    private const string NoResults = "没有找到结果";
 
     /// <summary>左侧菜单里的一项。</summary>
     private sealed record Entry(string Label, string Icon, Route Route);
@@ -63,14 +61,14 @@ public sealed class SampleShell : Component
 
     public override Element Render()
     {
-        // ── 导航栈 ────────────────────────────────────────────────────────
-        // 存的是"整条历史"而不是"当前一页"：返回要能回到<b>你来的那一页</b>，
+        // ── 导航句柄 ────────────────────────────────────────────────────────
+        // 整条历史住在句柄里（而不是本组件的一份栈）：返回要能回到<b>你来的那一页</b>，
         // 而不是写死的某个目的地。之前 Back() 一律回 Browse，于是
         // 「首页 → 搜索 → 条目」按返回会掉到"全部示例"，而不是搜索结果页——
-        // 历史里根本没记这一层，观感是"返回键在乱跳"。
-        // 栈深同时就是 Frame 的 stackDepth（见类注释）：变浅 = GoBack，变深 = Navigate。
-        var (stack, setStack) = UseState(RootStack);
-        var route = stack[^1];
+        // 历史里根本没记这一层，观感是"返回键在乱跳"。句柄的 GoBack() 出栈即回上一页，
+        // 过渡方向由它带的 NavigationMode.Pop 决定（见类注释）。
+        var nav = UseNavigation(new Route());
+        var route = nav.CurrentRoute;
 
         // 这些回调被当作 props 传给页面组件。props 是 record，按结构相等比较，
         // 而 lambda 每次重渲染都是新引用——好在只有下面这几种情况会让外壳重渲染：
@@ -82,36 +80,21 @@ public sealed class SampleShell : Component
 
         void OpenItem(string itemId) => Push(new Route(View.Item, null, itemId));
 
-        void Back() => Pop();
+        void Back() => nav.GoBack();
 
         /// <summary>
         /// 进栈。<b>落到与当前相同的一页时不进</b>——否则连点同一个菜单项五次，
         /// 返回键就要按五次才出得去，而用户看到的是"页面没变化，返回却按不动"。
+        /// 句柄的 Push 不做这个去重，所以在调用侧挡掉。
         /// </summary>
         void Push(Route target)
         {
-            if (stack[^1] == target)
+            if (nav.CurrentRoute == target)
             {
                 return;
             }
 
-            var next = new Route[stack.Length + 1];
-            Array.Copy(stack, next, stack.Length);
-            next[^1] = target;
-            setStack(next);
-        }
-
-        /// <summary>出栈。已在根层就没有可返回的了（此时返回按钮本来也是禁用的）。</summary>
-        void Pop()
-        {
-            if (stack.Length <= 1)
-            {
-                return;
-            }
-
-            var next = new Route[stack.Length - 1];
-            Array.Copy(stack, next, next.Length);
-            setStack(next);
+            nav.Navigate(target);
         }
 
         var (query, setQuery) = UseState(string.Empty);
@@ -119,7 +102,14 @@ public sealed class SampleShell : Component
         // 候选列表要留着<b>条目本身</b>（不只是标题）：点候选是要直接进那一项的详情页，
         // 而 <c>SuggestionChosen</c> 只把字符串送回来，靠文本去反查会撞上"两个条目同名"。
         var hits = UseMemo(() => SampleIndex.Search(query).Take(8).ToArray(), query);
-        var suggestions = UseMemo(() => hits.Select(i => i.Title).ToArray(), hits);
+
+        // 官方在没有任何命中时也要给一条候选（"No results found"）：空列表会让
+        // AutoSuggestBox 整个收起，用户分不清"还在算"和"确实没有"。
+        var suggestions = UseMemo(
+            () => hits.Length > 0
+                ? hits.Select(i => i.Title).ToArray()
+                : new[] { NoResults },
+            hits);
 
         // 官方选中候选后会<b>再抛一次</b> QuerySubmitted（ChosenSuggestion 非空）。
         // 想做到"点候选直接详情页、回车才看结果列表"，就得认出这一发并跳过。
@@ -151,10 +141,12 @@ public sealed class SampleShell : Component
         var themeSeed = UseMemo(SettingsStore.LoadTheme);
         var autoUpdateSeed = UseMemo(SettingsStore.LoadAutoUpdate);
         var soundSeed = UseMemo(SettingsStore.LoadSound);
+        var materialSeed = UseMemo(SettingsStore.LoadMaterial);
 
         var (theme, setTheme) = UseState(themeSeed);
         var (autoUpdate, setAutoUpdate) = UseState(autoUpdateSeed);
         var (sound, setSound) = UseState(soundSeed);
+        var (material, setMaterial) = UseState(materialSeed);
 
         UseEffect(() => SoundService.Apply(sound), sound);
 
@@ -164,20 +156,21 @@ public sealed class SampleShell : Component
                 Theme = theme,
                 AutoUpdate = autoUpdate,
                 Sound = sound,
+                Material = material,
                 SetTheme = Persist(setTheme, SettingsStore.SaveTheme),
                 SetAutoUpdate = Persist(setAutoUpdate, SettingsStore.SaveAutoUpdate),
                 SetSound = Persist(setSound, SettingsStore.SaveSound),
+                SetMaterial = Persist(setMaterial, SettingsStore.SaveMaterial),
             },
-            theme, autoUpdate, sound);
+            theme, autoUpdate, sound, material);
 
-        // 页面栈深度：1 = 顶层页（首页 / 浏览）；2 = 从浏览钻进去的一层（条目 / 搜索结果）。
-        // 给 Frame 是为了让它知道这一次该走 Navigate 还是 GoBack（见类注释）。
-        var stackDepth = stack.Length;
-
+        // 方向与能力现在全问句柄：GoBack() 出栈即返回（过渡引擎按 NavigationMode.Pop
+        // 选反向），CanGoBack 决定返回按钮该不该亮——不再需要把 stackDepth 喂给 Frame
+        // 猜方向，也不收 Frame 的 onNavigated 回执（见类注释）。
         return NavigationView(
-                content: Frame(
-                    ContentOf(route, OpenBrowse, OpenCategory, OpenItem, Back),
-                    stackDepth: stackDepth),
+                content: NavigationHost(
+                    nav,
+                    r => ContentOf(r, OpenBrowse, OpenCategory, OpenItem, Back)),
                 menuItems: MenuItems,
                 paneDisplayMode: NavPaneDisplayMode.Left,
                 selectedIndex: SelectedIndexOf(route),
@@ -198,13 +191,17 @@ public sealed class SampleShell : Component
                     }
                 },
                 onBackRequested: Back,
-                isBackButtonVisible: true,
-                isBackEnabled: stackDepth > 1,
+                isBackButtonVisible: NavBackButtonVisible.Auto,
+                isBackEnabled: nav.CanGoBack,
                 header: "Reactor.Uwp 示例画廊",
+                // 对齐官方 TitleBar 里那个搜索框：QueryIcon="Find"、MaxWidth=580、
+                // 占位文案 "Search controls and samples..."。Ctrl+F 那条提示挪到
+                // 设置页的「键盘快捷键」卡里（官方不写在占位符上，占位符是给搜索用的）。
                 searchBox: AutoSuggestBox(
                     Optional<string>.Of(query),
                     suggestions,
-                    placeholderText: "搜索示例（Ctrl+F 直接过来，回车看命中）",
+                    placeholderText: "搜索控件与示例…",
+                    queryIcon: SymbolIcon(Symbol.Find),
                     onTextChanged: setQuery,
                     onSuggestionChosen: OpenByTitle,
                     onQuerySubmitted: text =>
@@ -221,6 +218,7 @@ public sealed class SampleShell : Component
 
                         Push(new Route(View.Search, null, null, text));
                     })
+                    .MaxWidth(580)
                     .AutomationName("搜索示例")
                     .AutomationAcceleratorKey("Ctrl+F")
                     .FocusToken(searchFocus))
@@ -229,9 +227,15 @@ public sealed class SampleShell : Component
                 () => setSearchFocus(searchFocus + 1))
             .KeyboardAccelerator(
                 VirtualKey.Left, VirtualKeyModifiers.Menu,
-                Back, isEnabled: stackDepth > 1)
+                Back, isEnabled: nav.CanGoBack)
             .Provide(SettingsStore.Settings, settings)
-            .Theme(ToElementTheme(theme));
+            .Theme(ToElementTheme(theme))
+            // 背景材质：官方画廊整窗就是这一层云母，缺了它整个观感对不上。
+            // UWP 侧不是"没有 Mica"，只是路径不同——框架走
+            // BackdropMaterial.ApplyToRootOrPageBackground（Win11 22000+），
+            // 模板 MainPage 已经这么挂了，这里照同一套接上。
+            // 0 = 云母 / 1 = 桌面亚克力，与模板的 AppMaterial 两个值一一对应。
+            .Backdrop(material == 1 ? BackdropKind.DesktopAcrylic : BackdropKind.Mica);
     }
 
     /// <summary>当前 route 对应的内容页。</summary>

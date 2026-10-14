@@ -32,7 +32,9 @@ namespace Reactor.Gallery.Samples;
 /// </remarks>
 public sealed class IconsBasic : Component
 {
-    // 官方用 Slices.png（透明小图标）；本地由 tools/parity/make_sample_media.py 生成。
+    // 官方 IconElement 那一页用的就是 Slices.png（90×90 的透明小图标）：
+    // 由 tools/parity/sync_official_assets.py 从官方仓库搬进来，不用本地生成的替代图。
+    // 文件名沿用磁盘上那个小写（Windows 不区分大小写，AppX 里两条路都走得通）。
     // 别拿应用 logo 当"随便一个图标"——那是应用的身份标识，示例语义会跑偏。
     private const string Source = "ms-appx:///Assets/SampleMedia/slices.png";
 
