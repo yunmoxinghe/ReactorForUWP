@@ -1,22 +1,30 @@
-"""生成本画廊示例用的替代素材，输出到 `samples/Reactor.Gallery/Assets/SampleMedia/`。
+"""补一张官方没有的示例素材，输出到 `samples/Reactor.Gallery/Assets/SampleMedia/`。
 
-## 为什么自己生成
+## 现在只剩一张
 
-官方 WinUI 3 Gallery 的示例引了一整套 `/Assets/SampleMedia/*`（treetops.jpg、
-valley.jpg、Slices.png、ninegrid.gif、animated.gif …），这些内容**不在本地仓库**，
-也不适合直接搬。缺素材的直接后果不是"少个文件"，而是**六个示例全指着同一个
-应用 logo**（`Square150x150Logo.scale-100.png`）——于是 Stretch 三档、滚动、
-头像、图标这几档的差别全部看不出来，对齐到 pixels 也没意义。
+官方那一整套 `/Assets/SampleMedia/*`（treetops.jpg、cliff.jpg、Slices.png、
+ninegrid.gif、animated.gif …）已经由 `sync_official_assets.py` 从 WinUI Gallery
+仓库搬进来了，示例直接引官方原图——**本脚本不再生成它们的替代品**。
 
-所以这里按需求"造"几张图，只求三件事：
-1. **形状对**——横图 / 高图 / 方头像 / 透明小图标，比例照官方那几档；
-2. **一眼看得出**——Stretch 差别、滚动是否真的溢出，靠它们才看得出来；
-3. **可复现**——每张图都由这个脚本按固定算法生成，不是从哪拷来的不明二进制。
+留下来的是 `avatar.png`：官方 PersonPicture 那一页的 ProfilePicture 指向
+learn.microsoft.com 上的一个远程 URL，离线跑画廊时拿不到，而官方的 SampleMedia
+里也没有头像类的图（那一格本来就走远程）。所以这一张仍然本地生成。
+
+生成它只求三件事：
+1. **形状对**——正方形头像，比例照官方那一档；
+2. **一眼看得出**——PreferSmallImage / BadgeImageSource 的差别靠它才看得出来；
+3. **可复现**——由这个脚本按固定算法生成，不是从哪拷来的不明二进制。
 
 只用标准库：手写 PNG（zlib + struct），**不依赖 pillow**。
 UWP 的 `Image` 对 PNG 支持完整（含 alpha），不需要 JPEG。
 
     python tools/parity/make_sample_media.py
+
+## 别再往这里加图
+
+新增示例需要素材时，先去 `references/WinUI-Gallery/WinUIGallery/Assets` 里找
+官方那一张，并在 `sync_official_assets.py` 的 `CARRY` 里登记；
+只有确认官方确实没有（且不适合用现有图代替）时才加到这里。
 """
 
 from __future__ import annotations
@@ -195,11 +203,10 @@ def slices_icon(path: Path, size: int = 48) -> None:
 
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
+    # 只补官方没有的那一张（见文件头）。treetops / cliff / Slices 都是官方原图，
+    # 由 sync_official_assets.py 搬进来——在这里再生成一次会把官方图覆盖掉。
     jobs = [
-        ("treetops.png", lambda p: landscape_photo(p)),
-        ("tall-cliff.png", lambda p: tall_photo(p)),
         ("avatar.png", lambda p: avatar(p)),
-        ("slices.png", lambda p: slices_icon(p)),
     ]
     for name, job in jobs:
         target = OUT / name

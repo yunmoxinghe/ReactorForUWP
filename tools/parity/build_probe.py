@@ -28,7 +28,11 @@ FRAMEWORK_PROJ = ROOT / "Reactor.uwp" / "Reactor.uwp.csproj"
 PROBE_NAME = "reactor-parity-build"
 
 # 要搬过去的顶层条目：非 Source/Assets 的一律带上，否则编译会因为缺文件失败。
+# 工程文件<b>必须</b>在里面：漏了它，副本里那份会永远停在第一次拷贝时的样子，
+# 而它恰好不报错——于是"改了 csproj 再跑 build_probe 验证"这条链路是<b>静默失效</b>的
+# （最典型的就是加了 Content 项却验证不到资源有没有被收进去）。
 COPY_ITEMS = [
+    "Reactor.Gallery.csproj",
     "Gallery",
     "Pages",
     "Assets",

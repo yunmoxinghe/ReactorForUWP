@@ -276,26 +276,54 @@ grep -rn "Unloaded +=" --include=*.cs Reactor.uwp/ | wc -l   # 当前 0
 **已缓解的部分**（alpha.8 §3.2）：`ReadyGate.IsReady` 现在会**或上控件此刻的 `IsLoaded`**，
 "Loaded 事件不来就永久未就绪"这条失效模式已消除。但整套做法仍在。
 
-### C2. `EchoGuard` 仍是计数器式，官方已迁到值比对 【转述】
+### C2. `EchoGuard` 与官方的差不在"计数器 vs 值比对"，而在少了"批量消音作用域" 【原文·本地有副本】
 
-> 🚧 **【转述】——"官方已迁到值比对"这句没有原文，来自对 spec-047 §8.3 的转述。**
-> 我们手上有的是 `ArmExpectedEcho` / `ShouldSuppressEcho` 这两个**函数名**（A1 的官方原文里出现过
-> `ShouldSuppressEcho` 的调用，那是【原文】），但"整个机制已从计数器迁到值比对"这个**判断**是转述。
-> 要按这条动手改 `EchoGuard`，**先把 spec-047 §8.3 原文找出来**。
-> 注意 A4 那条【原文】已经证明官方自己也是 counter-echo 起步的，所以"官方现在的形状"
-> 是个会变的目标，转述更容易过期。
+> ✅ **本条的前提已被原文推翻**（2026-10-15 复核）。原文现在本地可读，不必再靠转述：
+> `D:\fluentapps\repos\test\microsoft-ui-reactor\src\Reactor\Core\ChangeEchoSuppressor.cs`（181 行）。
+> 旧标题"官方已迁到值比对"是**错的**，错在把"加了一层"读成"换掉了"。
 
-**官方**：spec-047 §8.3 已把它迁移到**值比对**臂（`ArmExpectedEcho` / `ShouldSuppressEcho`）。
+**官方**（逐条可核对，括号里是行号）：
 
-**我们**：仍是 `Expect`/`Consume` 计数器式（`EchoGuard.cs:44` 起）。
-有一层兜底：期望回声有 1 秒有效期（`EchoGuard.cs:54` `WindowMs = 1000`），
-超过窗口还没等到的登记值直接作废——宁可多回调一次，也不能丢事件。
+1. 这个类型的自我描述仍是 **counter**（`:6` *"Per-control 'suppress next change event' **counter**"*），
+   值比对臂是**后加的一层**，注释原话（`:106`）：
+   *"the counter remains the mechanism everywhere else"* ——
+   臂只用于 *"migrated single-value, exact-comparable, synchronous controlled round-trips"*。
+   **不存在一个"迁移完成态"要我们追。**
+2. 一共**三种**机制并存：计数器 `EchoSuppressCount`（`BeginSuppress` `:57` /
+   `ShouldSuppress` `:68`，一发事件消耗一个 token）；**setter 作用域**
+   `EchoSuppressScopeDepth`（`:89`，包 `ApplySetters`，**不消耗** token，因为引擎无法预判
+   用户 `.Set(...)` 会写哪几个带值的 DP，见 `:86-88` §8.2）；值比对臂
+   `PendingEchoMatch`（`ArmExpectedEcho` `:108`，是 `Func<object?, bool>` 谓词而不是"存的期望值"）。
+3. **优先级与 strand 的处置写死了**（`:155-172`）：作用域/计数器**赢在臂之前**；
+   它们触发时把还挂着的臂**无条件清掉**——注释给的正当理由是"这条臂属于同步回声控件，
+   它自己的回声要么已经消费掉了、要么这是一发永不回声的空写，没有未来要漏；
+   留着它，将来一发**读数恰好相等**的真实事件就会被吞"。
+   这正是我们 §风险面（`alpha.8.md` §9）担心的那件事，官方选择的答案是"宁可清臂，不许 strand"。
+4. 存储是 **attached DP（`ReactorAttached.StateProperty`）而不是 CWT**（`:41-47`），
+   理由就是本仓库 alpha.9 打的那一类：WinRT 会把同一个原生 `DependencyObject` 交成
+   **两个托管 RCW**（官方 issues #86 / #114），CWT 按 RCW 键存 token，
+   事件那一侧跑在另一个包装上就查不到。
+5. 延迟回声（deferred）的控件**不用**这条臂：`ControlledPropEntry` 自己带
+   per-payload 的臂与 drain-on-match 语义（`:165-166` 注释）——与我们 B3 那条"补发"同族。
 
-**风险面**（`alpha.8.md` §9）：计数器一旦配对错位就会 **strand**，把下一次真实事件判成回声吞掉。
-`Consume` 在"不匹配时保留登记"这条有同样的风险面。
+**我们**：`Expect` / `Consume`（`EchoGuard.cs:64` / `:149`）已经是**值比对 + 1 秒窗口**
+（`:54` `WindowMs = 1000`，超窗作废，宁可多回调不可丢事件），比"纯计数器"离官方更远的那一半已经补齐。
+第 4 条的 RCW 坑在 alpha.9 之后**按构造不成立**：两端都用订阅时捕获的 `control`
+（实测 `Handlers.Basic.cs:127` 的 `Expect(control, …)` 与 `:143` 的 `Consume(control, …)`
+是同一个局部变量），不再经 `sender` 查表。
 
-> 再次强调 A4 那条：**官方自己也是 counter-echo 起步的**，
-> 所以这是"没跟上官方的演进"，不是"我们选错了路线"。
+**所以真正剩下的欠账只有一条**：官方第 2/3 条那种**批量写入期间整体消音、且不消耗 token**
+的作用域。我们的 `Expect` 要求写入侧先知道"这一发会抛几发事件"，
+`Consume` 在不匹配时**保留登记**（与官方"无条件清臂"方向相反）。改它得先回答：
+我们的保留登记在"读数恰好相等"的场合会不会 strand——`Consume` 那条已有窗口兜底，
+但窗口是 1 秒，不是"下一发就作废"。
+
+> 一键复核（原文与我们的两端都用同一条命令）：
+> ```bash
+> grep -n "counter remains\|EchoSuppressScopeDepth\|ConditionalWeakTable" \
+>   /d/fluentapps/repos/test/microsoft-ui-reactor/src/Reactor/Core/ChangeEchoSuppressor.cs
+> grep -rn "Echo.Consume(\|\.Consume(control" --include=*.cs Reactor.uwp/Internal | head
+> ```
 
 ### C3. `ReadyGate` 在「写入侧」和「事件侧」的用法不一致 【事实，仓库内可自证】
 
@@ -432,7 +460,7 @@ updated after the repeater finishes loading."*）。
 |---|---|---|
 | A 已对齐 | 4（Core 形状、写入三档、回调取值、回声抑制的存在） | 稳定 |
 | B 有意偏离 | 4（多两道闸、排队纠正、补发、ReadyGate） | **有取舍依据，不要盲目"对齐回去"** |
-| C 欠账 | 4（Loaded 订阅、EchoGuard 值比对、策略不一致、面包屑） | 可排期 |
+| C 欠账 | 4（Loaded 订阅只进不退、EchoGuard 少"批量消音作用域"、策略不一致、面包屑） | 可排期 |
 | D 天花板 | 1（WinUI 3 vs UWP+WinUI 2 双层） | 不可消除 |
 
 **B 类是"我们主动选的"，C 类是"我们欠的"。** 这两件事的处理方式完全不同：

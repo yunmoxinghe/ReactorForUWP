@@ -267,7 +267,15 @@ app 会起不来；验收请在 VS 里 Ctrl+Shift+B。
 ### 3.3 WinUI 3 / Windows App SDK 才有（UWP 侧没有对应类型）
 
 `ItemsView`、`TableView`、`SelectorBar`、`AnnotatedScrollBar`、`WrapPanel`、
-`SystemBackdrops`（Mica / DesktopAcrylic）、`RichEditBox` 的 Math API。
+`SystemBackdropElement`、`RichEditBox` 的 Math API。
+
+> **修正**：原先这里把「SystemBackdrops（Mica / DesktopAcrylic）」整条归到
+> "UWP 侧没有"，**不对**。UWP 侧没有的是 **WASDK 的 `SystemBackdrops` 类型**
+> （`MicaController` / `SystemBackdropConfiguration` / `MicaBackdrop`），
+> 但**效果**有：`BackdropMaterial.ApplyToRootOrPageBackground`（Win11 22000+），
+> 框架已封装为 `BackdropKind.Mica` / `DesktopAcrylic`，模板 `MainPage` 早就挂着。
+> 差别在于它是**宿主窗口**的材质，不是控件属性，所以它不是"示例条目"，
+> 而是画廊整窗那一层——画廊此前漏挂，已在设置页补上开关。
 另：官方没有 `TwoPaneView` 页、没有 `TextCommandBarFlyout` 的 Example 段、
 CommandBarFlyout 页仅 1 例且示例本体在 code-behind。
 
@@ -431,7 +439,7 @@ FAIL 只在 Mount 里被读的旋钮都登记过（扫了 73 个 handler） — 
 
 ### 改完的验证
 
-* 单测 **607 通过 / 0 失败**（顺带证明 `GalleryIndexTests` 那组"索引与源文件对得上"仍成立）
+* 单测 **763 通过 / 0 失败**（顺带证明 `GalleryIndexTests` 那组"索引与源文件对得上"仍成立）
 * 隔离编译 **0 警告 0 错误**
 * 三重静态检查全绿——其中 `check_params.py` 正好覆盖新加的形参名
 
@@ -441,7 +449,155 @@ FAIL 只在 Mount 里被读的旋钮都登记过（扫了 73 个 handler） — 
 `PasswordBox.PasswordRevealMode`、`ColorPicker` 那两个可见性开关等。
 它们都是"元素类还没有这个属性"，要动三处，风险比这一批略高，按需再推。
 
+## 5.7 外壳与页面层逐行对照（MainWindow / Pages / Controls）
+
+前面几节对的是**示例**（80 个文件的排版参数）。这一节对的是**壳**——
+一个画廊"看起来像不像官方"，第一眼决定的其实是这一层：背景材质、页面网格、
+标题层级、卡片尺寸。
+
+**基准**：`references/WinUI-Gallery`（`microsoft/WinUI-Gallery`，commit `c644320`），
+对照的是 `WinUIGallery/MainWindow.xaml(.cs)`、`WinUIGallery/Pages/*.xaml`、
+`WinUIGallery/Controls/ControlExample.xaml`、`Styles/ItemTemplates.xaml`。
+
+| 官方 | 画廊 | 这一轮改了什么 |
+|---|---|---|
+| `MainWindow.xaml:13` `Window.SystemBackdrop = MicaBackdrop` | `SampleShell.cs` | 补 `.Backdrop(Mica)`，设置页可切桌面亚克力（详见 §3.3 的修正） |
+| `MainWindow.xaml:43` 搜索框 `MaxWidth=580` / `QueryIcon="Find"` | `SampleShell.cs` | 补 `.MaxWidth(580)` 与 `SymbolIcon(Symbol.Find)`；占位文案改「搜索控件与示例…」 |
+| `MainWindow.xaml.cs:458` 搜索按空格分词、逐词 AND | `SampleIndex.Search` | 改成分词 AND（`RankOfAll`）：多打一个词是收窄，不是放宽 |
+| `MainWindow.xaml.cs:492` 无命中时给一条候选 `"No results found"` | `SampleShell.cs` | 补「没有找到结果」：空候选会让 `AutoSuggestBox` 整个收起 |
+| `MainWindow.xaml.cs:140` 窗口标题 + `MinWidth 640 / MinHeight 500` | `App.cs` | 补 `ApplyWindowProperties()`：`ApplicationView.SetPreferredMinSize(640,500)` |
+| `ItemPage.xaml:45` `PageHeader Margin="36,24,36,0"` + `contentRoot Padding="36,0,36,36"` | `ItemPage.cs` 等五个页面 | 24 → **36**（页面网格差一档是"没排齐"的主要来源） |
+| `PageHeader.xaml:38` 页头标题 `TitleTextBlockStyle`（28） | `ItemPage.cs` | `.TitleLarge()`（20）→ `.Title()`（28） |
+| `PageHeader.xaml:62` 描述 `BodyTextBlockStyle` + `MaxWidth 1064` | `ItemPage.cs` | `.Subtitle()`（20）→ `.Body()`（14）+ `.MaxWidth(1064)` |
+| `ControlExample.xaml:76` 样例标题 `BodyStrongTextBlockStyle` | `ItemPage.cs` | `.Title()`（28）→ `.BodyStrong()`（14）：样例标题不该与页面标题同级 |
+| `ControlExample.xaml:10` 样例之间 `Margin="0,16,0,0"` | `ItemPage.cs` | `VStack(18)` → `VStack(16)` |
+| `ControlExample.xaml:142` 示例区 `Padding="12"` | `ItemPage.cs` | 预览区 16 → **12** |
+| `ItemTemplates.xaml:10` 条目卡 `Width="300" Height="96"` | `BrowsePage.cs` / `SearchPage.cs` | `MinWidth 280 / MaxWidth 320` → `.Size(300, 96)`；搜索结果也改卡片网格 |
+| `SettingsPage.xaml:31` 页头 `Title` + 内容 `MaxWidth 1064` + 分节标题 | `AppSettingsPage.cs` | 补「外观与行为」「关于」两个分节标题、内容限宽 1064、页头改 `.Title()` |
+| `HomePageHeader.xaml:95` hero 是「副标题 18 在上 + 主标题 TitleLarge 在下」 | `HomePage.cs` | 顺序调成一致（副标题放元信息：分类数 / 条目数） |
+
+### 改不了的四条（都写过为什么，别再当"没做"）
+
+| 官方 | 为什么搬不过来 |
+|---|---|
+| `TitleBar` 控件（`MainWindow.xaml:24`，带 BackRequested / PaneToggle / IconSource） | 它是 **WASDK 1.5+** 的类型，UWP 侧没有（§5.5 的编译器实测也把它列在 WinUI 3 独有）。画廊用 `NavigationView` 自带的返回按钮 + header，标题栏的延伸由宿主 `ReactorApplication.ExtendIntoTitleBar` 处理——**材质铺满整窗这件事是做到了的**，只是"可拖动的那条"长在导航条上而不是顶栏 |
+| `SelectorBar`（首页 Recent/Favorites 筛选、`ControlExample` 里的 XAML/C# 切换） | 同上，WASDK 类型。首页筛选与源码语言切换都因此没有对应物 |
+| 鼠标侧键返回（`MainWindow.xaml.cs:122` XButton1/XButton2） | 框架没有 `PointerPressed` 修饰器（全库 `grep` 无 `onPointerPressed`），要加得动框架 |
+| 示例区与源码区拼成一张上/下圆角卡片（`ControlExample.xaml` 的 `CornerRadius="8,8,0,0"` + `"0,0,8,8"`） | 框架没有通用的 `CornerRadius` 修饰器（只有 `Rectangle` 的 `RadiusX/Y`）。现在是两个独立的 `Border` + `Expander` |
+
+### 有理由保留的两处差异
+
+- **主题卡用 `RadioButtons` 而不是官方的 `ComboBox`**：画廊这一页的基准是 UWP 模板
+  （三档同屏可见），官方 Gallery 用 ComboBox。三档而已，点开再选不如一眼看到。
+- **源码只有 C#，没有 XAML/C# 切换**：框架本身就是 C# 表达的，没有 XAML 那一侧可展示。
+
+## 5.8 图片资源：整包照搬官方 `Assets`
+
+上一节对的是结构与排版。这一节对的是**图**——之前示例里那几张是本地生成的
+替代素材（`make_sample_media.py`），首页则根本没有 hero。现在改成搬官方原图。
+
+**怎么搬的**：`tools/parity/sync_official_assets.py` 一条命令，从
+`references/WinUI-Gallery/WinUIGallery/Assets` 复制并生成映射表。写成脚本而不是
+手工拷，是因为那份官方仓库是 **partial clone**（`blob:none`，只有 checkout 某个
+路径时才去远端取 blob）——换机器、换 commit 之后目录内容会变，手工拷一份就再也
+说不清"这一版对的是官方哪一版"。
+
+### 搬了什么
+
+| 官方 | 画廊 | 用在哪 |
+|---|---|---|
+| `Assets/ControlImages/*.png`（113 张，72×72 控件示意图） | 同名 | 条目卡左侧缩略图（浏览页 + 搜索结果页） |
+| `Assets/GalleryHeaderImage.png`（1920×1280） | 同名 | 首页 hero 底图 |
+| `Assets/HomeHeaderTiles/Header-WinUI.png` / `Header-WindowsDesign.png` / `Header-Toolkit.png` | 同名 | 首页那排横向入口卡 |
+| `Assets/NoResults.dark.png` / `NoResults.light.png` | 同名 | 搜索无结果那一屏 |
+| `Assets/SampleMedia/*`（32 个文件） | 同名 | 示例里的图（`Image` / `Viewbox` / `IconElement` / `ScrollViewer` / `ToolTip`） |
+
+**没搬**：`Design/`（官方 Design 指南页用，画廊没有那一页）、`SceneNode/*.bmp`
+（3D 场景示例）、`AnimatedVisuals/`（Lottie 源码）、`SampleMedia` 里那两个
+`wmv` 与 `Contacts.txt`（画廊没有 `MediaPlayerElement` 那一页，2.5 MB 白占包体积）。
+搬过来只是占体积。
+
+`SampleMedia` 里的 `animated.gif` / `ninegrid.gif` / `MirrorPCConsent.svg` **同样不搬**，
+理由是**画不出来**而不是占体积：`Handlers.Controls.cs:1531` 只走
+`new BitmapImage(uri)`，UWP 的 `BitmapImage` 解 gif 只出**第一帧**（不动画），
+而全仓库没有 `SvgImageSource`（grep 为空）——svg 连加载路径都不存在。
+上一轮这三张被搬进来过：gif 还进了 `Content`（包里两张永远不动的图），
+svg 连 `Content` 都没登记（只在仓库里制造"官方有"的错觉）。两头现在一致了：
+`sync_official_assets.py` 的 `MEDIA_SUFFIX` 不认这两个后缀，csproj 也不登记。
+> 这一条的教训不是"要删掉"，而是**搬之前先问框架能不能画**——
+> 静默失败的资源（`PackUri` 拿不到 URI 时不抛异常，只是空白）从现象反推不回"资源没进包"。
+
+### 光复制不够：还得在 csproj 里显式登记
+
+**SDK 的默认 `Content` glob 不收图片。** 实测把 `@(Content)` 打出来是**空的**
+（在项目里挂一个 `<Message Text="@(Content)"/>` 的 target 就能看到）；
+`Assets` 下那几个 logo 之所以出现在 AppX 里，是因为它们被 `AppxManifest` 引用、
+由打包流程自己带过去——不是因为默认 glob 命中。
+
+所以 `Reactor.Gallery.csproj` 里新增了一组显式 `<Content Include="Assets\…" />`。
+少了这一段的后果是 `ms-appx:///Assets/…` **全部解析失败**，而 `PackUri` 对拿不到的
+URI 是**静默失败**（图标空白、不抛异常），从现象上极难反推到"资源没进包"。
+顺带说明：在补这一段之前，示例里那几张 `SampleMedia` 的图一直是加载不出来的。
+
+> 这个坑顺手暴露了 `build_probe.py` 的一处缺陷：`COPY_ITEMS` 里漏了
+> `Reactor.Gallery.csproj`，副本里那份工程文件会永远停在第一次拷贝时的样子，
+> **而且不报错**——于是"改了 csproj 再跑隔离编译验证"这条链路是静默失效的。
+> 已把工程文件加进 `COPY_ITEMS`。
+
+### 条目缩略图的覆盖率：71 / 83
+
+映射规则是 **`kebab → PascalCase`**（`app-bar-button` → `AppBarButton.png`），
+由脚本跑出来、落进生成物 `Gallery/ControlImages.cs`，不在代码里手抄。
+重跑脚本就会跟着 `SampleIndex` 重新对齐——不会出现"新增了示例但图没跟上"。
+
+12 个没有官方图的条目，每一个都写了为什么：
+
+| 条目 | 为什么没有 |
+|---|---|
+| `guide-*` / `diagnostics` / `component-props` / `native-interop`（9 个） | 对应官方 Fundamentals 那一组，`ControlImages` 里本来就没有图 |
+| `list-box` | WinUI 3 没有 ListBox 这一页，官方没图。**故意不拿 `ListView.png` 顶上**：那等于宣称"这两个是同一个控件" |
+| `two-pane-view` / `text-command-bar-flyout` | 官方 `ControlImages` 里也没有这两个 |
+
+无图的卡片放一个中性图标（`\uE943`）把左列尺寸顶住——**排齐，而不是假装它有示意图**。
+另外两条靠 `ALIASES` 表兜（`check-box` → `Checkbox.png`、`acrylic-brush` → `Acrylic.png`）：
+官方文件名与 id 差一个字母/一个词，规则推不出来。
+
+### 示例素材：改用官方原图
+
+| 示例 | 之前（本地生成） | 现在（官方） |
+|---|---|---|
+| `ImageBasic` | `treetops.png` | `treetops.jpg`（400×265，官方 `BasicImageLocalFile` 同一张） |
+| `ScrollViewerBasic` | `tall-cliff.png`（240×720） | `cliff.jpg`（400×266，官方 `ScrollViewerControl` 同一张） |
+| `ToolTipBasic` | `treetops.png` | `cliff.jpg`（官方 `ImageTooltipPlacementrect` 同一张） |
+| `IconsBasic` / `ViewboxBasic` | `slices.png` | `Slices.png`（90×90，官方 `IconElement` / `Viewbox` 同一张） |
+| `PersonPictureBasic` | `avatar.png` | **仍是 `avatar.png`**——见下 |
+
+`make_sample_media.py` 因此改造成"只补官方没有的那一张"，并在文件头写明
+**别再往这里加图**：需要素材先去官方 `Assets` 找，只有确认官方确实没有才生成。
+否则重跑脚本会把官方图覆盖成自绘图，而且看不出来。
+
+### 唯一自留的一张，以及为什么
+
+`avatar.png`：官方 `PersonPicture` 那一页的 `ProfilePicture` 指向
+**learn.microsoft.com 上的远程 URL**，离线跑画廊时拿不到；而官方的 `SampleMedia`
+里也没有头像类的图（那一格本来就走远程）。这一格必须有张图才演得出
+`BadgeImageSource` / `PreferSmallImage`，所以仍然本地生成。
+
+### 改不了的三条
+
+| 官方 | 为什么 |
+|---|---|
+| hero 的 `OpacityMaskView` + `OverlayRadialGradient`（边缘渐隐的径向遮罩） | WASDK 自绘控件。用一层半透明黑底（`#99000000`）顶上——目的只是让压在图上的白字读得清 |
+| `GridViewItemCornerRadius = 8`（`SearchResultsPage.xaml:49`） | 框架没有通用 `CornerRadius` 修饰器（与 §5.7 那条同源） |
+| 无结果那三条提示装在 `InfoBar.Content` 里（`RichTextBlock`） | 框架的 `InfoBarElement` 只收 message / title / severity，不收内容元素；提示退化成三条 `Caption` 文本 |
+
 ## 6. 怎么复现
+
+> ⚠ **先确认有真 Python**：这台机器上的 `python` 是商店占位符
+> （`WindowsApps\python.exe`，`python --version` 直接 exit 49 且不输出任何东西），
+> 下面这些脚本一条都跑不了。没有 Python 时按 `build_probe.py` 的注释手工复现
+> （复制工程到临时目录 + 改 `ProjectReference` 为绝对路径 + `dotnet build`），
+> 本轮的隔离编译就是这么做的，过程与结果记在 `docs/release-notes/alpha.11.md` §6。
 
 ```bash
 # 1) 拉官方源码（浅克隆 + 稀疏检出，几分钟而不是几 GB）
@@ -458,6 +614,14 @@ python tools/parity/extract_official.py
 # 4) 覆盖面：官方 121 个控件里本地差哪些、为什么（§5.5 那张矩阵）
 python tools/parity/coverage.py       # 读 type-probe.json；没有就退回 winmd 线索
 python tools/parity/probe_types.py    # 先跑这个：编译器判定，结果落 type-probe.json
+
+# 5) 图片资源：从官方仓库搬 Assets + 生成条目缩略图映射（§5.8）
+git -C /d/fluentapps/repos/references/WinUI-Gallery sparse-checkout add WinUIGallery/Assets
+python tools/parity/sync_official_assets.py          # 直接同步
+python tools/parity/sync_official_assets.py --report # 只看覆盖率，不写文件
+
+# 6) 唯一一张本地生成的素材（官方没有头像图，见 §5.8）
+python tools/parity/make_sample_media.py
 ```
 
 `extract_official.py` 的两个坑已经写在脚本注释里了：**只抽 Page.xaml 的 Example 段**
