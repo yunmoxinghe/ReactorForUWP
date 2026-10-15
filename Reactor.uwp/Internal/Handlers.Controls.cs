@@ -17,11 +17,24 @@ namespace Reactor.Uwp.Internal;
 /// 受控 <c>SelectedIndex</c> 的目标值。弱表的值必须是引用类型，<c>int</c> 装不进去，
 /// 所以套一层盒子。
 /// </summary>
+/// <remarks>
+/// <b><see cref="Tag"/> 只有 <c>NavigationView</c> 会填</b>（另外三个受控控件
+/// 只有下标通道）。它存的是<b>声明值</b>而不是解析结果：补发的时候要按此刻的
+/// <c>MenuItems</c> 重新解析一次——菜单在 <c>Loaded</c> 之前可能是空的，
+/// 事先解析成下标会解析出"越界"这个假结论。
+/// </remarks>
 internal sealed class SelectedTarget
 {
-    public SelectedTarget(int index) => Index = index;
+    public SelectedTarget(int index, string? tag = null)
+    {
+        Index = index;
+        Tag = tag;
+    }
 
     public int Index { get; }
+
+    /// <summary>tag 通道的声明值；<c>null</c> = 这次是按 <see cref="Index"/> 寻址。</summary>
+    public string? Tag { get; }
 }
 
 /// <summary>
@@ -1905,9 +1918,24 @@ internal sealed class GridViewHandler : ItemsViewHandler<GridViewElement, GridVi
 /// <summary>WinUI 2 的 NavigationView：左侧菜单 + 内容区 + 返回按钮。</summary>
 internal sealed class NavigationViewHandler : ElementHandler<NavigationViewElement, MuxControls.NavigationView>
 {
+    /// <summary>
+    /// 回调槽。前三个是<b>同一次放行判断的三个出口</b>（下标通道 / 身份通道 / 设置项）。
+    /// </summary>
+    /// <remarks>
+    /// <b>这里存的是原始委托，不带回声包装。</b>回声登记只有一份，
+    /// 而 <c>EchoGuard.Consume</c> 匹配成功即删除登记（非破坏性语义见那个方法），
+    /// 两个通道各包一层就会各问一次：第一问消费掉登记，第二问变成"没登记 →
+    /// 按用户输入处理" → 同一次写入回调出去半套、吞掉半套。所以判定必须在
+    /// trampoline 里做一次，做完把三个出口一起放行。
+    /// 原先那个 <c>Guard(control, callback)</c> 因此被拆掉了——它包不动三个出口。
+    /// </remarks>
     private static readonly WeakTable<
         MuxControls.NavigationView,
-        (Action<int>? Selection, Action<int>? Invoked, Action? Back)> Callbacks = new();
+        (Action<int>? Selection,
+         Action<string?>? SelectionTag,
+         Action? Settings,
+         Action<int>? Invoked,
+         Action? Back)> Callbacks = new();
 
     /// <summary>SelectedItem 受控：写回会触发 SelectionChanged，需要回声抑制。</summary>
     private static readonly EchoGuard SelectionEcho = new();
@@ -1978,8 +2006,14 @@ internal sealed class NavigationViewHandler : ElementHandler<NavigationViewEleme
 
         // 顺序不能反：先把带闸的事件处理器挂上，再写受控值——
         // 与 ItemsViewHandler.Initialize 那条同一个道理。
-        Rebind(nav, element.OnSelectedIndexChanged, element.OnItemInvoked, element.OnBackRequested);
-        ApplySelectedItem(nav, element.SelectedIndex);
+        Rebind(
+            nav,
+            element.OnSelectedIndexChanged,
+            element.OnSelectedTagChanged,
+            element.OnSettingsSelected,
+            element.OnItemInvoked,
+            element.OnBackRequested);
+        ApplySelection(nav, element.SelectedTag, element.SelectedIndex);
 
         nav.Content = element.Content is null ? null : reconciler.Build(element.Content);
 
@@ -1989,7 +2023,7 @@ internal sealed class NavigationViewHandler : ElementHandler<NavigationViewEleme
         {
             if (Targets.TryGetValue(ctl, out var target))
             {
-                ApplySelectedItem(ctl, target.Index);
+                ApplySelection(ctl, target.Tag, target.Index);
             }
         });
 
@@ -2095,7 +2129,7 @@ internal sealed class NavigationViewHandler : ElementHandler<NavigationViewEleme
 
             // 重建过就必须重新落一次受控值：控件里的 SelectedItem 可能已经被清空，
             // 而 element 侧的下标往往压根没变——那就是"丢状态"，不是假回调。
-            ApplySelectedItem(control, newElement.SelectedIndex);
+            ApplySelection(control, newElement.SelectedTag, newElement.SelectedIndex);
         }
         finally
         {
@@ -2109,9 +2143,9 @@ internal sealed class NavigationViewHandler : ElementHandler<NavigationViewEleme
         ApplySearchBox(reconciler, control, oldElement.SearchBox, newElement.SearchBox);
         Rebind(
             control,
-            newElement.OnSelectedIndexChanged is null
-                ? null
-                : Guard(control, newElement.OnSelectedIndexChanged),
+            newElement.OnSelectedIndexChanged,
+            newElement.OnSelectedTagChanged,
+            newElement.OnSettingsSelected,
             newElement.OnItemInvoked,
             newElement.OnBackRequested);
     }
@@ -2164,45 +2198,94 @@ internal sealed class NavigationViewHandler : ElementHandler<NavigationViewEleme
         SearchBoxes[control] = native;
     }
 
-    /// <summary><see cref="SelectionChanged"/> 回调包装：回读下标 == 框架刚写入的下标 → 是回声，不回调。</summary>
-    private static Action<int>? Guard(MuxControls.NavigationView control, Action<int> callback) =>
-        value =>
-        {
-            if (SelectionEcho.Consume(control, value))
-            {
-                return;
-            }
-
-            callback(value);
-        };
-
     protected override Element? SingleChildOf(NavigationViewElement element) => element.Content;
 
     /// <summary>
-    /// 把受控选中项落到控件上。
+    /// 控件这条菜单当前的身份表（<c>keys[i]</c> 就是 <c>MenuItems[i]</c> 的身份）。
+    /// </summary>
+    /// <remarks>
+    /// 身份从<b>控件</b>读，不从元素读：这样 <c>Loaded</c> 之后的补发与 <c>Update</c>
+    /// 用的是同一份真相，不必把元素存进弱表（存了就是一份会过期的副本）。
+    /// <para>
+    /// <c>ApplyMenuItems</c> 给每一项都写入了 <c>string</c> 的 <c>Tag</c>，所以这里
+    /// 按构造不会有洞。真出现洞（将来支持分隔线、自定义项容器）时，跳过会让后面
+    /// 的下标整体错位——那是"元素侧先支持这些项类型"的改动，不该在这里悄悄兜住。
+    /// </para>
+    /// </remarks>
+    private static List<string> KeysOf(MuxControls.NavigationView control)
+    {
+        var keys = new List<string>(control.MenuItems.Count);
+
+        foreach (var raw in control.MenuItems)
+        {
+            if (raw is MuxControls.NavigationViewItem { Tag: string key })
+            {
+                keys.Add(key);
+            }
+        }
+
+        return keys;
+    }
+
+    /// <summary>
+    /// 把受控选中项落到控件上。两条通道（<c>SelectedTag</c> / <c>SelectedIndex</c>）
+    /// 先合成一个落点，再下发。
     /// </summary>
     /// <remarks>
     /// <b><c>NavigationView</c> 没有 <c>SelectedIndex</c> 属性</b>，当前值只能从
-    /// <c>MenuItems.IndexOf(SelectedItem)</c> 反查（<c>-1</c> = 没有选中）。
+    /// <c>MenuItems.IndexOf(SelectedItem)</c> 反查（<c>-1</c> = 没有选中，
+    /// <b>也 = 选中了内置设置项</b>——它在 settings 那条 repeater 里，不在这条集合里）。
     /// 这是它与 <c>ComboBox</c> 那三个 <c>Selector</c> 唯一的结构差别，
-    /// 判据本身照旧共用 <see cref="SelectionPolicy"/>。
+    /// 判据本身照旧共用 <see cref="SelectionPolicy"/>；"一个整数压不下两种状态"
+    /// 的代价在下面那个清空分支里单独立了一条处理。
     /// </remarks>
-    private static void ApplySelectedItem(MuxControls.NavigationView control, int index)
+    private static void ApplySelection(
+        MuxControls.NavigationView control,
+        string? selectedTag,
+        int selectedIndex)
     {
-        Targets.Set(control, new SelectedTarget(index));
+        Targets.Set(control, new SelectedTarget(selectedIndex, selectedTag));
+
+        var resolution = NavIdentity.Resolve(selectedTag, selectedIndex, KeysOf(control));
+        var currentIsSettings = ReferenceEquals(control.SelectedItem, control.SettingsItem);
+
+        if (resolution.Kind == NavTargetKind.OutOfRange)
+        {
+            ReactorLog.Gate(
+                $"NavigationView{CtlId.Tag(control)} 受控值 {selectedIndex} 越界" +
+                $"（MenuItems.Count={control.MenuItems.Count}），不下发");
+            return;
+        }
+
+        if (resolution.Kind == NavTargetKind.Settings)
+        {
+            // 官方 ApplyMenuAndSelection（:290-293）的最后一档：SelectedTag == SettingsTag
+            // → SelectedItem = SettingsItem。不登记回声：ShouldExpectEcho 要求下标 >= 0，
+            // 而设置项不在这条集合里；况且经由 API 写入 SelectedItem 本来就不抛事件
+            // （早退条件逐字核对过，见下面 Clear / Menu 两档的注释）。
+            if (!currentIsSettings)
+            {
+                control.SelectedItem = control.SettingsItem;
+            }
+
+            return;
+        }
+
+        var index = resolution.Index;
+
+        // 清空这一档必须绕一次 ShouldApply：设置项的下标反查也是 -1，
+        // 拿 -1 与目标 -1 一比就成"值已经对了"，于是选中设置项之后再也清不掉。
+        if (index < 0 && currentIsSettings)
+        {
+            control.SelectedItem = null;
+            return;
+        }
 
         if (!SelectionPolicy.ShouldApply(
                 control.MenuItems.Count,
                 control.MenuItems.IndexOf(control.SelectedItem),
                 index))
         {
-            if (SelectionPolicy.IsOutOfRange(control.MenuItems.Count, index))
-            {
-                ReactorLog.Gate(
-                    $"NavigationView{CtlId.Tag(control)} 受控值 {index} 越界" +
-                    $"（MenuItems.Count={control.MenuItems.Count}），不下发");
-            }
-
             return;
         }
 
@@ -2271,7 +2354,14 @@ internal sealed class NavigationViewHandler : ElementHandler<NavigationViewEleme
             var item = new MuxControls.NavigationViewItem
             {
                 Content = data.Content,
-                Tag = i,
+
+                // 这里写的是<b>身份</b>，不是下标（官方 CreateNavItem :406 同一条：
+                // <c>Tag = data.Tag ?? data.Content</c>）。原先写 <c>i</c>，把作者给的
+                // <c>Tag</c> 整个覆盖掉，后果是选中只能按下标寻址——菜单一变
+                // （增删、换数据源、分类折叠）下标就换了主人，身份不会。
+                // 下标现在是反查出来的：见 SelectionChanged / ItemInvoked 里的
+                // <c>MenuItems.IndexOf(container)</c>。
+                Tag = NavIdentity.Key(data.Tag, data.Content),
             };
 
             if (data.Icon is { } glyph)
@@ -2334,12 +2424,14 @@ internal sealed class NavigationViewHandler : ElementHandler<NavigationViewEleme
     private static void Rebind(
         MuxControls.NavigationView control,
         Action<int>? selection,
+        Action<string?>? selectionTag,
+        Action? settings,
         Action<int>? invoked,
         Action? back)
     {
         if (!Handlers.ContainsKey(control))
         {
-            Callbacks[control] = (null, null, null);
+            Callbacks[control] = (null, null, null, null, null);
 
             // 三个委托都留一份：Unmount 要拿它们真的 -=（否则重新挂载会挂第二遍）。
             var selectionHandler =
@@ -2357,6 +2449,12 @@ internal sealed class NavigationViewHandler : ElementHandler<NavigationViewEleme
                 // 在 nextItem 为 nullptr 时**不设** SelectedItemContainer，于是
                 // "取消选中"那一发的容器是 null——等价于 SelectedSomething 为假。
                 //
+                // **但设置项要算"真选中"。**它的容器在，只是容器上的 Tag 不是我们写的
+                // （那条项是 NavigationView 自己造的）。旧判据 item.Tag is int 把它
+                // 归进"取消选中"吞掉，于是选中设置项在这条通道上永远没有回执：
+                // 官方另走 OnSettingsSelected（DispatchSelectionChanged，
+                // Element.NavigationView.cs:216-226），我们以前两边都没有。
+                //
                 // **顺序换了，结果没换**：旧写法是先问"重建中"再问"未就绪"，
                 // Decide 的因果序是判据零在最前。此刻两问的落点还是同一个 return，
                 // 差别只在归因（Reason 报"取消选中"而不是"重建中"）。但**这里一旦接上
@@ -2364,7 +2462,7 @@ internal sealed class NavigationViewHandler : ElementHandler<NavigationViewEleme
                 // 重建中会先被判据零认领并排一次纠正。届时要重新判，别照抄 ComboBox。
                 var item = args.SelectedItemContainer as MuxControls.NavigationViewItem;
                 var verdict = SelectionGate.Decide(
-                    item is not null && item.Tag is int,
+                    item is not null && (args.IsSettingsSelected || item.Tag is string),
                     ReadyGate.IsReady(control),
                     Rebuilding.TryGetValue(control, out var busy) && busy);
 
@@ -2376,11 +2474,42 @@ internal sealed class NavigationViewHandler : ElementHandler<NavigationViewEleme
                     return;
                 }
 
-                if (item is not null && item.Tag is int index &&
-                    Callbacks.TryGetValue(control, out var current))
+                if (!Callbacks.TryGetValue(control, out var current))
                 {
-                    current.Selection?.Invoke(index);
+                    return;
                 }
+
+                // 身份从容器上的 Tag 读（那就是作者给的 Tag ?? Content）；下标反过来查：
+                // MenuItems 里没有这个容器时是 -1，设置项正是这一档。
+                var isSettings = args.IsSettingsSelected;
+                var key = NavIdentity.ReportKey(isSettings, item?.Tag as string);
+                var index = isSettings
+                    ? -1
+                    : control.MenuItems.IndexOf(item!);
+
+                if (isSettings)
+                {
+                    // 不消费回声：登记值恒 >= 0（ShouldExpectEcho 要求下标 >= 0），
+                    // 拿 -1 去问不可能匹配，只会白记一次 mismatch 计数。
+                    // 下标通道也不报：-1 在这条通道早就被"取消选中"占用了，
+                    // 报出去等于让既有 app 收到一个它区分不了的新值——
+                    // "选中设置项"与"什么都没选"分不开，正是官方开 OnSettingsSelected
+                    // 的理由，我们照官方分两条通道，而不是把 -1 一值两用。
+                    current.SelectionTag?.Invoke(key);
+                    current.Settings?.Invoke();
+                    return;
+                }
+
+                // 判据三（回声）：一次判定，两个出口一起放行。
+                // 原来这一问包在 Guard 里、只喂下标那一个出口；三个出口各自问一次
+                // 会把同一份登记消费两遍（第二遍已经没了 → 当成用户输入）。
+                if (SelectionEcho.Consume(control, index))
+                {
+                    return;
+                }
+
+                current.Selection?.Invoke(index);
+                current.SelectionTag?.Invoke(key);
             });
 
             // ItemInvoked 与 SelectionChanged 的区别：点已选中项也会触发，
@@ -2415,7 +2544,12 @@ internal sealed class NavigationViewHandler : ElementHandler<NavigationViewEleme
                     return;
                 }
 
-                var index = item?.Tag is int tagged ? tagged : -1; // Settings 项没有我们写入的 Tag
+                // 下标由容器反查——控件 Tag 里装的是身份（data.Tag ?? data.Content），
+                // 不再是下标。反查不到就是 -1：设置项，以及任何不是我们造的那条项，
+                // 都落到这一档，与旧行为同值。
+                var index = args.IsSettingsInvoked || item is null
+                    ? -1
+                    : control.MenuItems.IndexOf(item);
 
                 current.Invoked?.Invoke(index);
             });
@@ -2437,6 +2571,6 @@ internal sealed class NavigationViewHandler : ElementHandler<NavigationViewEleme
             Handlers.Set(control, (selectionHandler, invokedHandler, backHandler));
         }
 
-        Callbacks[control] = (selection, invoked, back);
+        Callbacks[control] = (selection, selectionTag, settings, invoked, back);
     }
 }

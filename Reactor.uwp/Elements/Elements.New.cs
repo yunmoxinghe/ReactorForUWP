@@ -185,6 +185,21 @@ public sealed record GridViewElement(IReadOnlyList<Element?> Items) : Element
 }
 
 /// <summary>导航视图的菜单项数据（对齐官方 NavigationViewItemData）。</summary>
+/// <remarks>
+/// <para>
+/// <b><see cref="Tag"/> 是这一项的选中身份，不是装饰。</b>控件侧的
+/// <c>NavigationViewItem.Tag</c> 写的就是 <c>Tag ?? Content</c>（官方
+/// <c>Element.NavigationView.cs:406</c> 同一条），所以
+/// <see cref="Reactor.Uwp.Internal.NavIdentity"/> 能按它反查选中项。
+/// 不给 <c>Tag</c> 时用 <paramref name="Content"/> 兜底——于是<b>两条同文字、
+/// 又都没给 Tag 的项会撞成同一个身份</b>，反查只命中第一个。官方的键就是这么拼的，
+/// 要区分就自己给一个稳定的 <c>Tag</c>。
+/// </para>
+/// <para>
+/// 别把 <see cref="NavigationViewElement.SettingsTag"/> 用作这里的 <c>Tag</c>：
+/// 它能选中（作者项优先于哨兵），但那是保留值，语义会变成"内置设置项"。
+/// </para>
+/// </remarks>
 public sealed record NavigationViewItemData(string Content, string? Icon = null, string? Tag = null);
 
 /// <summary>菜单显示方式（对齐 WinUI 的 <c>NavigationViewPaneDisplayMode</c>）。</summary>
@@ -244,8 +259,61 @@ public sealed record NavigationViewElement(
     /// <summary>返回按钮的显示方式。默认 <see cref="NavBackButtonVisible.Auto"/>（对齐 WinUI 默认）。</summary>
     public NavBackButtonVisible IsBackButtonVisible { get; init; } = NavBackButtonVisible.Auto;
     public bool IsSettingsVisible { get; init; } = true;
+
+    /// <summary>
+    /// 内置设置项的保留身份串，与官方 <c>NavigationViewElement.SettingsTag</c> 逐字一致。
+    /// </summary>
+    /// <remarks>
+    /// 设置项是 <c>NavigationView</c> 自己造的唯一一条菜单项：它没有
+    /// <see cref="NavigationViewItemData"/>，所以没法用作者给的 <c>Tag</c> 寻址，
+    /// 只能靠这个哨兵。<b>别拿它当普通项的 tag 用</b>——它排在作者项之后被查
+    /// （<c>Internal/NavIdentity.cs</c> 的 <c>Resolve</c>，官方同序），
+    /// 所以这样一个项照样能选中，只是官方那条 <c>WithNavigation</c> 会跳过它、
+    /// 让它"选中而不导航"。
+    /// </remarks>
+    public const string SettingsTag = "__reactor.navigationview.settings__";
+
+    /// <summary>受控选中项，按<b>身份</b>寻址（官方 <c>SelectedTag</c>）。</summary>
+    /// <remarks>
+    /// 身份就是 <c>data.Tag ?? data.Content</c>；<c>SettingsTag</c> 选中内置设置项。
+    /// <para>
+    /// 与 <see cref="SelectedIndex"/> <b>两条通道并存时本属性优先</b>——因为下标的默认值
+    /// 是 <c>0</c>，反过来定会让"只写了 tag"的作者被一个自己没打算用的默认值盖掉。
+    /// 代价：只用本属性表达不了"什么都不选"（<c>null</c> 会落回下标通道），
+    /// 要清空得把 <see cref="SelectedIndex"/> 一起写成负数。
+    /// </para>
+    /// <para>查不到的身份落到<b>清空选中</b>（官方 <c>FindItemByTag</c> 查不到就是
+    /// <c>null</c>），这与下标通道越界"不下发、留痕"相反——两条通道各自的旧行为都保留。</para>
+    /// </remarks>
+    public string? SelectedTag { get; init; }
+
+    /// <summary>受控选中项，按 <c>MenuItems</c> 下标寻址（<b>既有通道</b>）。</summary>
     public int SelectedIndex { get; init; }
+
+    /// <summary>选中项变化，下标通道（<b>既有通道</b>）。</summary>
     public Action<int>? OnSelectedIndexChanged { get; init; }
+
+    /// <summary>
+    /// 选中项变化，身份通道（官方 <c>OnSelectedTagChanged</c>）。
+    /// </summary>
+    /// <remarks>
+    /// <b>选中内置设置项时这一通道报 <c>null</c></b>，与"什么都没选中"同一个值——
+    /// 这不是笔误，是官方一直如此的契约（<c>DispatchSelectionChanged</c> 的注释原话
+    /// <c>"OnSelectedTagChanged has always reported null for settings"</c>）。
+    /// 要区分这两者用 <see cref="OnSettingsSelected"/>。
+    /// </remarks>
+    public Action<string?>? OnSelectedTagChanged { get; init; }
+
+    /// <summary>
+    /// 内置设置项被选中（由用户点，或把 <see cref="SelectedTag"/> 写成
+    /// <see cref="SettingsTag"/>）。
+    /// </summary>
+    /// <remarks>
+    /// 它存在的唯一理由就是 <see cref="OnSelectedTagChanged"/> 分不开"选中设置项"与
+    /// "什么都没选中"（两种都报 <c>null</c>），而 <see cref="OnSelectedIndexChanged"/>
+    /// 更表达不了设置项——它压根不在 <c>MenuItems</c> 里，下标反查恒为 <c>-1</c>。
+    /// </remarks>
+    public Action? OnSettingsSelected { get; init; }
 
     /// <summary>菜单显示方式。默认 <see cref="NavPaneDisplayMode.Left"/>（对齐 WinUI 模板）。</summary>
     public NavPaneDisplayMode PaneDisplayMode { get; init; } = NavPaneDisplayMode.Left;

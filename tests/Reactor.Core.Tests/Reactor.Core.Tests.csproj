@@ -43,6 +43,8 @@
     <Compile Include="RenderBatcherTests.cs" />
     <Compile Include="ReorderTests.cs" />
     <Compile Include="SelectionGateTests.cs" />
+    <!-- NavigationView 的选中身份（tag 寻址）：纯换算，能脱离 UWP 运行时穷举 -->
+    <Compile Include="NavIdentityTests.cs" />
     <!-- 一次手势不得回调两次：真机日志里 RadioButtons#5 落过两条同值回调。
          终态不变量抓不到它（重复不改变终态），所以单独一组、只查过程。 -->
     <Compile Include="DoubleCallbackTests.cs" />
@@ -102,6 +104,9 @@
     <!-- 受控下标的写回策略（"越界不许下发"那一条）：纯整数判据，
          能脱离 UWP 运行时被穷举 -->
     <Compile Include="..\..\Reactor.uwp\Internal\SelectionPolicy.cs" Link="Reactor\SelectionPolicy.cs" />
+    <!-- NavigationView 的身份换算（控件 Tag = data.Tag ?? data.Content、tag <-> 下标、
+         两条受控通道的优先级）：纯字符串与整数，同样脱离 WinRT 断言 -->
+    <Compile Include="..\..\Reactor.uwp\Internal\NavIdentity.cs" Link="Reactor\NavIdentity.cs" />
     <!-- 受控数值的夹取判据（"登记回声该用哪个值"）：纯 double 运算 -->
     <Compile Include="..\..\Reactor.uwp\Internal\RangePolicy.cs" Link="Reactor\RangePolicy.cs" />
     <!-- 序列 diff：handler 判"内容有没有变"用的就是这一份 -->

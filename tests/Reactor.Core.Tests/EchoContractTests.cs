@@ -93,6 +93,7 @@ internal static class EchoContractTests
         SilenceWindowsUseTheirOwnTable();
         GateVerdictIsEnforced();
         GateJudgedFromOneSource();
+        NavIdentityIsTheOnlyTag();
         CallbackRebindComparesBeforeAssign();
     }
 
@@ -8559,6 +8560,273 @@ internal static class EchoContractTests
             "char", "double", "float", "decimal", "Type", "Guid", "DateTime", "ResourceKey",
             "object", "Enum",
         };
+
+    // ── 第二十六道：NavigationView 的身份只出自那一份 NavIdentity ────
+
+    /// <summary>第二十六道用：往控件项 <c>Tag</c> 写的初始化器行（顶格缩进也算）。</summary>
+    private static readonly Regex NavTagWrite =
+        new(@"^\s*Tag\s*=", RegexOptions.Compiled);
+
+    /// <summary>第二十六道用：旧形状——把下标当成身份（写进 <c>Tag</c> 或从 <c>Tag</c> 读）。</summary>
+    private static readonly Regex NavIndexAsIdentity =
+        new(@"\bTag is int\b|\bis int tagged\b", RegexOptions.Compiled);
+
+    /// <summary>第二十六道用：同一次放行的三个出口（下标 / 身份 / 设置项）。</summary>
+    private static readonly string[] NavOutlets =
+    {
+        "current.Selection?.Invoke(",
+        "current.SelectionTag?.Invoke(",
+        "current.Settings?.Invoke(",
+    };
+
+    /// <summary>第二十六道用：类的收尾括号在文件级作用域里必然顶格。</summary>
+    private static bool IsClassClose(string line) =>
+        line.Length > 0 && line[0] != ' ' && line.TrimEnd() == "}";
+
+    /// <summary>
+    /// 第二十六道契约：<c>NavigationView</c> 的选中<b>身份</b>只有一个出处。
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>它守的是"两套身份并存"。</b>这条链上有两处会把身份写错、且都不报错：
+    /// 一是往 <c>NavigationViewItem.Tag</c> 里写下标（<c>Tag = i,</c>）——作者给的
+    /// <c>Tag</c> 被整条覆盖，<c>SelectedTag</c> 从此只能按位置猜；
+    /// 二是事件侧从 <c>Tag</c> 里读下标（<c>item.Tag is int</c>）——读不到就把这一发
+    /// 判成"取消选中"吞掉，表现是"点了设置项没反应"。两处都在同一个 handler 区域内，
+    /// 所以这一道按<b>区域</b>扫：<c>NavigationViewHandler</c> 的类体。
+    /// </para>
+    /// <para>
+    /// 官方口径（<c>Element.NavigationView.cs</c>）：写身份在 <c>:406</c>
+    /// （<c>Tag = data.Tag ?? data.Content</c>），合成落点在 <c>:288-293</c>，
+    /// 事件侧回读在 <c>:25-27</c>。三处各自只有一个出处，翻成我们这边的形状就是
+    /// <c>NavIdentity.Key</c> / <c>NavIdentity.Resolve</c> / <c>NavIdentity.ReportKey</c>。
+    /// </para>
+    /// <para>
+    /// <b>还有一条不是身份、是记账：回声登记只有一份。</b>放行之后有三个出口
+    /// （下标通道、身份通道、设置项），而 <c>EchoGuard.Consume</c> 匹配成功即删登记
+    /// ——出口各问一次，第二问就已经查不到登记，会被当成用户输入。
+    /// 所以这一道要求区域内 <c>SelectionEcho.Consume(</c> 恰好一处，
+    /// 三个出口一处都不能少（少了就是"某条通道静悄悄地不再回执"）。
+    /// </para>
+    /// <para>
+    /// 与第二十五道的分工：那道管"该不该放行只能问 <c>SelectionGate.Decide</c>"，
+    /// 这道管"放行之后交给谁、用什么身份交"。两道都是形状判据、都能变异自证。
+    /// </para>
+    /// </remarks>
+    private static void NavIdentityIsTheOnlyTag()
+    {
+        var (path, region) = NavHandlerRegion();
+
+        Program.Check(
+            $"定位到 NavigationViewHandler 的类体（第二十六道，实测 {region.Count} 行）",
+            region.Count > 100,
+            "区域行数骤降 = 类名变了或那个 handler 被拆开，这条契约从此什么都看不见");
+
+        if (region.Count > 100)
+        {
+            var violations = NavIdentityViolations(region);
+
+            Program.Check(
+                $"控件 Tag 只写身份、落点只由一份 Resolve 合成（{Relative(path)} 实测 {violations.Count} 处违约）",
+                violations.Count == 0,
+                violations.Count == 0 ? null : string.Join(Environment.NewLine, violations));
+        }
+
+        Program.Check(
+            "合成样本：身份写法 → 不报警",
+            NavIdentityViolations(NavRegionSample(NavRegionFlaw.None)).Count == 0,
+            "健康写法也被判违约 → 下一次改这个 handler 时它会挡住所有人");
+
+        foreach (var flaw in new[]
+                 {
+                     NavRegionFlaw.IndexAsTag,
+                     NavRegionFlaw.IndexReadBack,
+                     NavRegionFlaw.DoubleEchoConsume,
+                     NavRegionFlaw.MissingSettingsOutlet,
+                     NavRegionFlaw.HandRolledResolve,
+                 })
+        {
+            var found = NavIdentityViolations(NavRegionSample(flaw));
+
+            Program.Check(
+                $"合成样本：{flaw} → 必须报警",
+                found.Count == 1,
+                $"实际报 {found.Count} 处（{string.Join(" / ", found)}）——按站点算，一处坏只该报一次");
+        }
+    }
+
+    /// <summary>第二十六道用：取 <c>NavigationViewHandler</c> 的类体（注释行已置空）。</summary>
+    private static (string Path, List<string> Lines) NavHandlerRegion()
+    {
+        var path = Path.Combine(RepoRoot() ?? string.Empty, "Reactor.uwp", "Internal", "Handlers.Controls.cs");
+        if (!File.Exists(path))
+        {
+            return (path, new List<string>());
+        }
+
+        var lines = StripComments(File.ReadAllLines(path));
+        var start = lines.FindIndex(l => l.Contains("internal sealed class NavigationViewHandler"));
+        if (start < 0)
+        {
+            return (path, new List<string>());
+        }
+
+        var end = start + 1;
+        while (end < lines.Count && !IsClassClose(lines[end]))
+        {
+            end++;
+        }
+
+        return (path, lines.GetRange(start, end - start));
+    }
+
+    /// <summary>第二十六道用：列出区域内"身份不再只出自 NavIdentity"的地方。</summary>
+    private static List<string> NavIdentityViolations(IReadOnlyList<string> lines)
+    {
+        var result = new List<string>();
+
+        var tagWrites = 0;
+        var resolves = 0;
+        var consumes = 0;
+
+        for (var i = 0; i < lines.Count; i++)
+        {
+            var line = lines[i];
+
+            if (NavTagWrite.IsMatch(line))
+            {
+                tagWrites++;
+
+                if (!line.Contains("NavIdentity.Key(", StringComparison.Ordinal))
+                {
+                    result.Add($"第 {i + 1} 行  往控件 Tag 写的不是身份（{line.Trim()}）"
+                        + " —— 写下标就把作者给的 Tag 覆盖掉了");
+                }
+            }
+
+            if (NavIndexAsIdentity.IsMatch(line))
+            {
+                result.Add($"第 {i + 1} 行  把下标当身份读回来（{line.Trim()}）"
+                    + " —— 读不到就判成\"取消选中\"吞掉，设置项那一发永远没有回执");
+            }
+
+            if (line.Contains("NavIdentity.Resolve(", StringComparison.Ordinal))
+            {
+                resolves++;
+            }
+
+            if (line.Contains("SelectionEcho.Consume(", StringComparison.Ordinal))
+            {
+                consumes++;
+            }
+        }
+
+        // 空转防护：一条都不写身份，等于这条契约什么都没盯。
+        if (tagWrites == 0)
+        {
+            result.Add("区域内一处控件 Tag 写入都没有 —— 身份写法不再由这里管，契约失聪");
+        }
+
+        if (resolves != 1)
+        {
+            result.Add($"两条受控通道的合成点应有且只有一处，实测 {resolves} 处"
+                + " —— 各写各的，\"作者项优先于哨兵\"这一序就会分叉");
+        }
+
+        if (consumes != 1)
+        {
+            result.Add($"回声登记只有一份，判定必须只做一次，实测 Consume {consumes} 处"
+                + " —— 出口各问一次时，第二问查不到登记，会被当成用户输入");
+        }
+
+        foreach (var outlet in NavOutlets)
+        {
+            if (!lines.Any(l => l.Contains(outlet, StringComparison.Ordinal)))
+            {
+                result.Add($"出口少了：{outlet}");
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>第二十六道用：合成样本的几种坏法。</summary>
+    private enum NavRegionFlaw
+    {
+        None,
+
+        /// <summary>把下标写进控件 <c>Tag</c>（旧形状，覆盖作者的 <c>Tag</c>）。</summary>
+        IndexAsTag,
+
+        /// <summary>事件侧从 <c>Tag</c> 里读下标（旧形状，设置项那发会被吞）。</summary>
+        IndexReadBack,
+
+        /// <summary>三个出口各问一次回声。</summary>
+        DoubleEchoConsume,
+
+        /// <summary>身份通道有了，设置项那个出口没了。</summary>
+        MissingSettingsOutlet,
+
+        /// <summary>落点在 handler 里手写一份查找。</summary>
+        HandRolledResolve,
+    }
+
+    /// <summary>第二十六道用：一个虚构的 <c>NavigationViewHandler</c>，按 <paramref name="flaw"/> 弄坏一处。</summary>
+    private static List<string> NavRegionSample(NavRegionFlaw flaw)
+    {
+        var lines = new List<string>
+        {
+            "internal sealed class FakeNavHandler",
+            "{",
+            "    private static void ApplyMenuItems(Nav control, IReadOnlyList<ItemData> items)",
+            "    {",
+            "        control.MenuItems.Add(new Item",
+            "        {",
+            "            Content = data.Content,",
+            "            Tag = NavIdentity.Key(data.Tag, data.Content),",
+            "        });",
+            "    }",
+            "",
+            "    private static void ApplySelection(Nav control, string? tag, int index)",
+            "    {",
+            "        var r = NavIdentity.Resolve(tag, index, KeysOf(control));",
+            "        control.SelectedItem = r.Index < 0 ? null : control.MenuItems[r.Index];",
+            "    }",
+            "",
+            "    private static void Rebind(Nav control)",
+            "    {",
+            "        control.SelectionChanged += (s, args) =>",
+            "        {",
+            "            if (SelectionEcho.Consume(control, index)) { return; }",
+            "            current.Selection?.Invoke(index);",
+            "            current.SelectionTag?.Invoke(key);",
+            "            current.Settings?.Invoke();",
+            "        };",
+            "    }",
+            "}",
+        };
+
+        switch (flaw)
+        {
+            case NavRegionFlaw.IndexAsTag:
+                lines[7] = "            Tag = i,";
+                break;
+            case NavRegionFlaw.IndexReadBack:
+                lines.Insert(21, "            var index = item.Tag is int tagged ? tagged : -1;");
+                break;
+            case NavRegionFlaw.DoubleEchoConsume:
+                lines.Insert(22, "            if (SelectionEcho.Consume(control, -1)) { return; }");
+                break;
+            case NavRegionFlaw.MissingSettingsOutlet:
+                lines.RemoveAt(24);
+                break;
+            case NavRegionFlaw.HandRolledResolve:
+                lines[13] = "        var r = IndexOfTag(KeysOf(control), tag);";
+                break;
+        }
+
+        return lines;
+    }
 
     private static List<string> SourceFiles()
     {

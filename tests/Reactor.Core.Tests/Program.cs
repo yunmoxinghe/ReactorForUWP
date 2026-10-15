@@ -36,6 +36,7 @@ internal static class Program
         RenderBatcherTests.Run();
         ReorderTests.Run();
         SelectionGateTests.Run();
+        NavIdentityTests.Run();
         DoubleCallbackTests.Run();
         DetachedContractTests.Run();
         ListViewSelectionTests.Run();
