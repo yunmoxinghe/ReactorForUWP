@@ -1,0 +1,65 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    ════════════════════════════════════════════════════════════════════
+    迁移探针（**不产出可运行程序，产出的是编译错误清单**）。
+    ════════════════════════════════════════════════════════════════════
+
+    它把官方仓库里**官方自己写的示例代码**原样编到我们的库上：
+    文件从 <c>$(OfficialRoot)</c> 直接 <c>Compile Include</c>（不拷进本仓库，
+    所以永远跟着官方 HEAD 走，也不引入第三方源码的许可负担），
+    引 <c>Reactor.uwp</c> 一个项目引用。编不过的每一条错误就是"搬不过来"的清单，
+    由 <c>tools/migration/run_probe.sh</c> 按缺的符号归类。
+
+    为什么用官方示例而不是我们写样例：我们写只会写"我们已经会的那部分"，
+    探针永远绿，缺口永远看不见。官方的 <c>samples/apps/</c> 是他们真实用法的全集
+    （354 个 .cs），拿它当语料才是反向证据。
+
+    为什么 OutputType 是 Library 而不是 WinExe：这个工程**不需要跑**，
+    也不要打包（打包示例禁止原地 CLI 构建，那条红线在这儿同样生效——
+    见 docs 与 UwpApp.csproj 注释）。Library 不会生成 AppX 布局，
+    也不碰 samples/ 下任何现有工程。
+
+    为什么 TFM 与 <c>Reactor.uwp</c> 逐字一致（net10.0-windows10.0.26100.0 + UseUwp）：
+    两条不一致就会出现"是投影不匹配还是 API 缺失"分不清的错误。
+    下限写 19041 也是同一句理由：库声明的下限会传给消费方。
+
+    <c>EmitCompilerGeneratedFiles</c> 等一律不开；这个工程的输出物只有错误列表。
+  -->
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
+    <UseUwp>true</UseUwp>
+    <Nullable>enable</Nullable>
+    <!-- 官方语料开了 ImplicitUsings；这里照它开，才不会被"少一个 using"这种
+         伪缺口污染读数（我们自己的库不开，见 Reactor.uwp.csproj）。 -->
+    <ImplicitUsings>enable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <!-- 官方语料的告警不该算我们的账：探针只认 error。 -->
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <NoWarn>$(NoWarn);CS1591;CS8618;CS8602;CS8604;CS8600;CS8601;CS8603;CS8625;CS0168;CS0219</NoWarn>
+    <AssemblyName>Reactor.Migration.Probe</AssemblyName>
+    <RootNamespace>Reactor.Migration.Probe</RootNamespace>
+    <!-- 官方克隆的位置：默认取本仓库的兄弟目录（与 tools/parity/*.sh 同一个约定，
+         两处口径要一致，别在这儿另立一个路径来源）。 -->
+    <OfficialRoot Condition="'$(OfficialRoot)' == ''">$(MSBuildThisFileDirectory)..\..\..\microsoft-ui-reactor\samples</OfficialRoot>
+  </PropertyGroup>
+
+  <!-- 语料清单：一行一个相对 $(OfficialRoot) 的路径（由 tools/migration/run_probe.sh
+       生成，所以它可以是"整个 apps 目录"这种展开结果）。刻意用 ReadLinesFromFile
+       而不是硬编码 ItemGroup：清单要能被脚本重算、能进 diff、能只改一行就换语料。 -->
+  <Target Name="LoadProbeManifest" BeforeTargets="BeforeCompile;CoreCompile">
+    <ReadLinesFromFile File="probe.manifest.txt">
+      <Output TaskParameter="Lines" ItemName="ProbeRelativePath" />
+    </ReadLinesFromFile>
+    <ItemGroup>
+      <Compile Include="@(ProbeRelativePath->'$(OfficialRoot)/%(Identity)')" />
+    </ItemGroup>
+  </Target>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\Reactor.uwp\Reactor.uwp.csproj" />
+  </ItemGroup>
+
+</Project>
