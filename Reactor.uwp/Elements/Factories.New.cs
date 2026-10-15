@@ -211,4 +211,57 @@ public static partial class Factories
         Element? content,
         params NavigationViewItemData[] menuItems) =>
         new(content, menuItems ?? Array.Empty<NavigationViewItemData>());
+
+    /// <summary>
+    /// NavigationView：<b>官方那条重载的原样副本</b>
+    /// （<c>Dsl.cs:833</c> 的 <c>NavigationView(NavigationViewItemData[] menuItems, Element? content = null)</c>）。
+    /// </summary>
+    /// <remarks>
+    /// 与本文件 <c>:210</c> 那条<b>不是重复</b>：那条把 <c>content</c> 放在第一位并收
+    /// <c>params</c>，是仓库沿用的既有写法；这一条把 <c>menuItems</c> 放在第一位、
+    /// <c>content</c> 命名可选，是官方的写法。两条并存才能让官方那页
+    /// <c>NavigationViewPage.cs</c> 原样搬进来编译，同时不改动我们已有的调用点。
+    /// <para>
+    /// <b>不会撞成歧义调用</b>：第一条要求首参是 <c>Element</c>，这一条要求首参是
+    /// <c>NavigationViewItemData[]</c>，两个类型互不相干，重载决议只可能选中一条。
+    /// </para>
+    /// <para>
+    /// <b>还剩一处搬不动：</b>官方是直接 <c>new NavigationViewElement(menuItems, content)</c>
+    /// ——它的记录构造子把 <c>MenuItems</c> 排在第一位（<c>Element.cs:4966-4969</c>），
+    /// 我们排的是 <c>Content</c> 在前。位置参数换不过去，只能走这条工厂。
+    /// 对齐它要把我们记录的形参顺序翻过来，那是破坏性改动，已登记在
+    /// <c>docs/parity/api-gap.md</c> 等一次统一的破坏性批次。
+    /// </para>
+    /// </remarks>
+    public static NavigationViewElement NavigationView(
+        NavigationViewItemData[] menuItems,
+        Element? content = null) =>
+        new(content, menuItems ?? Array.Empty<NavigationViewItemData>());
+
+    /// <summary>
+    /// 一条普通菜单项，官方 <c>Dsl.cs:838</c> 的逐字副本。
+    /// </summary>
+    /// <remarks>
+    /// 三个参数按官方的顺序与默认值：<c>content</c> 必填，<c>icon</c>（字形）与
+    /// <c>tag</c>（选中身份）都可省。<b>省掉 <c>tag</c> 时身份就是 <c>content</c></b>
+    /// （<c>NavIdentity.Key</c>，官方 <c>:406</c>），所以两条同文字的项会撞成同一个身份、
+    /// 只有第一条能被选中——要区分就显式给 <c>tag</c>。
+    /// </remarks>
+    public static NavigationViewItemData NavItem(
+        string content,
+        string? icon = null,
+        string? tag = null) =>
+        new(content, icon, tag);
+
+    /// <summary>
+    /// 一条分区标题，官方 <c>Dsl.cs:841</c> 的逐字副本。
+    /// </summary>
+    /// <remarks>
+    /// 只取 <c>content</c>：<b>标题不可选中、没有身份</b>，既不吃 <c>tag</c> 也不进
+    /// 寻址序列（官方 <c>FindItemByTag</c> 只匹配 <c>NavigationViewItem</c>），
+    /// 所以 <c>SelectedIndex</c> 数的也不是它——序列比集合短，见
+    /// <c>Internal/Handlers.Controls.cs</c> 的 <c>Selectables</c>。
+    /// </remarks>
+    public static NavigationViewItemData NavItemHeader(string content) =>
+        new(content) { IsHeader = true };
 }
