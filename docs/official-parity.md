@@ -28,6 +28,9 @@
 
 **本台账管"行为差"**；**API 形状差**（工厂/修饰符/钩子/主题/元素类型各差多少符号名）
 另有机械口径，见 `docs/parity/api-gap.md`（`bash tools/parity/api_gap.sh --lists` 重生成）。
+反向那半也有一把尺子：**我们自己声明了却没人读的属性**（`bash tools/parity/inert_props.sh`，
+结论在 `docs/parity/api-gap.md` §8：**540 项 init 属性里真空隙只有 1 项** —— `NavigationViewItemData.Tag`）。
+这一项是本台账少数"能机械判定、不靠手感"的行为欠账，因为它的形状就是"设了没反应"。
 两份不要混着读：那边说"缺 346 个修饰符"不代表行为不一致，这边说"C2 欠账"也不代表名字对不上。
 
 **两者的关系是正交的**，不要混着谈：

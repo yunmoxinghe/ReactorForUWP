@@ -1,6 +1,7 @@
 # API 形状差集：还有多少空子，以及"无缝互迁移"能兑现到哪一层
 
-> 生成方式：`bash tools/parity/api_gap.sh --lists`（逐条清单落在 `docs/parity/gap/`）。
+> 生成方式：`bash tools/parity/api_gap.sh --lists`（逐条清单落在 `docs/parity/gap/`），
+> 以及反向那把尺子 `bash tools/parity/inert_props.sh`（属性级空隙，见 §8）。
 > 基准是**官方自己生成的签名索引** `microsoft-ui-reactor/skills/reactor.api.txt`
 > （6,416 行，文件头写明 "Source of truth: Reactor.dll public surface"，
 > 用 `mur --regen-api` 重生成）。本文所有数字都是脚本产物，不靠印象。
@@ -11,6 +12,9 @@
 按符号名比，六个公开面里已经有两面接近或完全对齐（Theme 36/36、元素类型 68/98），
 真正的大口子只有一个：**fluent 修饰符**（官方 401 个名字，我们 89 个）。
 而 346 个缺口拆开看，**近三分之一是我们已经有了、只差一层 fluent 皮**。
+
+反过来量"我们自己声明了却没人读"的那一半（§8）：**540 个 init 属性里只有 1 个真空隙**
+（`NavigationViewItemData.Tag`），其余报警项逐条核下来都是口径产物。
 
 ## 1. 六个公开面的对齐度
 
@@ -129,3 +133,59 @@ Tab/WebView/动画族 14（`CanReorderTabs`/`CanDragTabs`/`TearoffTab*`/`CoreWeb
    下一轮要做得先决定"按类型逐个抽成员"还是"只抽元素记录的 init 属性"。
 5. 修饰符按**裸名字**去重了：官方 603 条具名修饰器条目 → 401 个不同名字，
    差异全在接收者不同（`AutoSuggestBoxElement.Header` 与 `ComboBoxElement.Header` 算一条）。
+
+## 8. 属性级空隙：540 个 init 属性里，只有 1 个"设了没反应"
+
+§1 那张表比的是**形状**（官方有的名字我们有没有）。它答不了另一半问题：
+**我们自己声明了、却从没读过的属性** —— 作者按字面意思设了、实际上什么都不发生。
+这一类才是"行为对齐"的直接欠账，所以另做了一把尺子：
+
+```
+bash tools/parity/inert_props.sh          # 约 2 分半
+```
+
+口径：以 `Elements/*.cs` 里每个 record 的 init 属性/位置参数为对象（**103 个 record / 540 项**），
+在**服务它的那个 handler 的整条继承链区域**里找消费点（`\.属性名`，尾巴是 `=` 的算写、是 `(` 的算调用）。
+消费点三类各有一条通道：属性读取、委托调用（`Func`/`Action` 只被调用）、附着属性 `Set/Get`。
+
+**结果（2026-10-16 跑）：**
+
+| 档 | 数量 | 处置 |
+|---|---|---|
+| 已接线 | 527 | — |
+| 已判成因（报警是口径产物，非空隙） | 12 | 逐条登记在 `tools/parity/inert-props-reviewed.tsv`，成因指到源码行 |
+| **真空隙：声明了、框架从不读** | **1** | `NavigationViewItemData.Tag` |
+| 新报警（未判过） | 0 | — |
+
+唯一的真空隙就是 §5 里点过的那条：官方用 `data.Tag ?? data.Content` 当选中身份，
+而我们把 **int 下标**写进控件的 `Tag`（`Internal/Handlers.Controls.cs:2274` `Tag = i,`），
+作者给的 `Tag` 直接被覆盖；回读处 `item?.Tag is int tagged`（同文件 :2418）读的是控件侧那个 int，
+不是 `data.Tag`。全仓库对 `data.Tag` 零读取。修法在下一批（SelectedTag 建模）。
+
+**这把尺子的两个已知盲区**（决定了为什么"0 项新报警"不等于"零空隙"）：
+
+1. **作用域只覆盖 `Reactor.uwp/Internal/`。** 导航那一族的接线在
+   `Core/Navigation/NavigationHostLifecycle.cs`（`NavigationHostElement` 的
+   `Transition`/`CacheMode`/`CacheSize`/`NavigationHandle`/`RouteMap` 全在那儿读），
+   所以它们报"归属内 0"是口径产物。要覆盖得把索引扩到 `Core/`，代价是全区扫描变慢。
+2. **认不出"没有显式类型名"的接收者。** `var data`、`list[i] is not { } data`
+   （`Handlers.Controls.cs:2266`）这类拿不到类型，所以弱归属档只能标"待人工判"。
+   `MenuBarItemData.Items/Title`、`NavigationViewItemData.Content/Icon` 就是这么误报的，
+   实际读点在 `Handlers.Shell.cs:462/464` 与 `Handlers.Controls.cs:2273/2277`。
+
+方向性：这两个盲区都只会**多报**（把已接线的报成待判），不会漏报；
+再加上"同名成员挡不住"（控件侧 `nav.Tag` 也算 `.Tag` 的读数）同样只会多报。
+所以 **527 项"已接线"是下界，1 项真空隙是上界** —— 真实空隙 ≤ 1。
+
+**这一轮从工具上翻掉的三个错**（都记在脚本文件头，别再改回去）：
+
+- 区域切分原来按"下一个 `public`/`internal` 声明行"收尾，把 handler 内部的
+  public 成员和嵌套类型（`VirtualizingListHandler.State.Element`）当成边界，
+  区域在类体中间断开 → 六个 `VirtualizingListElement.*` 假空隙。现在按**缩进**切。
+- 委托属性被"尾巴是 `(` 就不算读取"这条规则整批剔掉 → `NativeElement.Factory`
+  明明在 `Handlers.Native.cs:24` 被调用，却报"没接线"。现在读取/调用两条通道取并集。
+- 属性抽取器对 `public sealed record X(A a)` + 下一行 `{` 这种"头在本行闭合"的形状
+  当场结束区域，导致 **17 个 record 的属性从来没进过清单**（296 项 → 540 项）。
+  `FrameNavState.Initial` 那条"确证未接线"就是这个状态机漏子造出来的假属性
+  （它是个 `static readonly` 字段，本来就不该算配置属性）。
+
