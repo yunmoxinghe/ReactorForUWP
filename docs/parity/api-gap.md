@@ -13,8 +13,9 @@
 真正的大口子只有一个：**fluent 修饰符**（官方 401 个名字，我们 89 个）。
 而 346 个缺口拆开看，**近三分之一是我们已经有了、只差一层 fluent 皮**。
 
-反过来量"我们自己声明了却没人读"的那一半（§8）：**540 个 init 属性里只有 1 个真空隙**
-（`NavigationViewItemData.Tag`），其余报警项逐条核下来都是口径产物。
+反过来量"我们自己声明了却没人读"的那一半（§8）：**543 个 init 属性里 0 个真空隙**。
+曾经唯一的 `NavigationViewItemData.Tag` 在本批修掉了（官方那套 tag 寻址落地），
+其余报警项逐条核下来都是口径产物。
 
 ## 1. 六个公开面的对齐度
 
@@ -134,7 +135,7 @@ Tab/WebView/动画族 14（`CanReorderTabs`/`CanDragTabs`/`TearoffTab*`/`CoreWeb
 5. 修饰符按**裸名字**去重了：官方 603 条具名修饰器条目 → 401 个不同名字，
    差异全在接收者不同（`AutoSuggestBoxElement.Header` 与 `ComboBoxElement.Header` 算一条）。
 
-## 8. 属性级空隙：540 个 init 属性里，只有 1 个"设了没反应"
+## 8. 属性级空隙：543 个 init 属性里，0 个"设了没反应"（曾有的那 1 项已修）
 
 §1 那张表比的是**形状**（官方有的名字我们有没有）。它答不了另一半问题：
 **我们自己声明了、却从没读过的属性** —— 作者按字面意思设了、实际上什么都不发生。
@@ -144,23 +145,34 @@ Tab/WebView/动画族 14（`CanReorderTabs`/`CanDragTabs`/`TearoffTab*`/`CoreWeb
 bash tools/parity/inert_props.sh          # 约 2 分半
 ```
 
-口径：以 `Elements/*.cs` 里每个 record 的 init 属性/位置参数为对象（**103 个 record / 540 项**），
+口径：以 `Elements/*.cs` 里每个 record 的 init 属性/位置参数为对象（**103 个 record / 543 项**），
 在**服务它的那个 handler 的整条继承链区域**里找消费点（`\.属性名`，尾巴是 `=` 的算写、是 `(` 的算调用）。
 消费点三类各有一条通道：属性读取、委托调用（`Func`/`Action` 只被调用）、附着属性 `Set/Get`。
 
-**结果（2026-10-16 跑）：**
+**结果（2026-10-16 本日第二次跑；第一次跑在修 `Tag` 之前，数字见下面两段对照）：**
 
 | 档 | 数量 | 处置 |
 |---|---|---|
-| 已接线 | 527 | — |
-| 已判成因（报警是口径产物，非空隙） | 12 | 逐条登记在 `tools/parity/inert-props-reviewed.tsv`，成因指到源码行 |
-| **真空隙：声明了、框架从不读** | **1** | `NavigationViewItemData.Tag` |
+| 已接线 | 530 | — |
+| 已判成因（报警是口径产物，非空隙） | 13 | 逐条登记在 `tools/parity/inert-props-reviewed.tsv`，成因指到源码行 |
+| **真空隙：声明了、框架从不读** | **0** | 曾有的那 1 项见下 |
 | 新报警（未判过） | 0 | — |
 
-唯一的真空隙就是 §5 里点过的那条：官方用 `data.Tag ?? data.Content` 当选中身份，
-而我们把 **int 下标**写进控件的 `Tag`（`Internal/Handlers.Controls.cs:2274` `Tag = i,`），
-作者给的 `Tag` 直接被覆盖；回读处 `item?.Tag is int tagged`（同文件 :2418）读的是控件侧那个 int，
-不是 `data.Tag`。全仓库对 `data.Tag` 零读取。修法在下一批（SelectedTag 建模）。
+**这一档从 1 变 0 的过程**（数字对得上才敢写：540 → 543 是本批新增的 3 个加性属性
+`SelectedTag`/`OnSelectedTagChanged`/`OnSettingsSelected`，三者都有消费点，所以
+"已接线"同时 +3；12 → 13 是原来那条 gap 改判成"已判成因"里的 `wired:`）：
+
+那条唯一的真空隙（原文在这里写作"§5 里点过的那条"，**是个错的交叉引用**——§5 讲的是
+`*Data` / `*Element` 的类型名选择，跟 `Tag` 无关；正确去处是 `docs/official-parity.md` §A5）：
+官方用 `data.Tag ?? data.Content` 当选中身份，
+而我们把 **int 下标**写进控件的 `Tag`，作者给的 `Tag` 直接被覆盖；
+回读处读的是控件侧那个 int，不是 `data.Tag` —— 全仓库对 `data.Tag` 零读取。
+**本批改完了**，落点三处（行号为本次实测）：
+`Internal/Handlers.Controls.cs:2364` `Tag = NavIdentity.Key(data.Tag, data.Content)` 写入身份、
+`:2249` `NavIdentity.Resolve(...)` 设置项侧寻址、`:2485` 事件侧 `item?.Tag as string` 回读。
+判据与取舍记在 `docs/official-parity.md` §A5，机械护栏是 `EchoContractTests` 第二十六道
+（"handler 里除这一处外不许有任何 `Tag =` 写入"）。
+台账那一行随之从 `gap:` 改成 `wired:`，成因就指这三行。
 
 **这把尺子的两个已知盲区**（决定了为什么"0 项新报警"不等于"零空隙"）：
 
@@ -169,13 +181,15 @@ bash tools/parity/inert_props.sh          # 约 2 分半
    `Transition`/`CacheMode`/`CacheSize`/`NavigationHandle`/`RouteMap` 全在那儿读），
    所以它们报"归属内 0"是口径产物。要覆盖得把索引扩到 `Core/`，代价是全区扫描变慢。
 2. **认不出"没有显式类型名"的接收者。** `var data`、`list[i] is not { } data`
-   （`Handlers.Controls.cs:2266`）这类拿不到类型，所以弱归属档只能标"待人工判"。
+   （`Handlers.Controls.cs:2349`）这类拿不到类型，所以弱归属档只能标"待人工判"。
    `MenuBarItemData.Items/Title`、`NavigationViewItemData.Content/Icon` 就是这么误报的，
-   实际读点在 `Handlers.Shell.cs:462/464` 与 `Handlers.Controls.cs:2273/2277`。
+   实际读点在 `Handlers.Shell.cs:462/464` 与 `Handlers.Controls.cs:2356/2367`。
 
 方向性：这两个盲区都只会**多报**（把已接线的报成待判），不会漏报；
-再加上"同名成员挡不住"（控件侧 `nav.Tag` 也算 `.Tag` 的读数）同样只会多报。
-所以 **527 项"已接线"是下界，1 项真空隙是上界** —— 真实空隙 ≤ 1。
+但"同名成员挡不住"（控件侧 `nav.Tag` 也算 `.Tag` 的读数）是**反方向**的，
+它会把真空隙洗成"已接线"。所以 **530 项"已接线"是下界**，
+而 0 这个数不是尺子证明出来的——它是"台账里最后一条 `gap:` 被改判成 `wired:`、
+且成因能指到源码行"的结果。**这条改判值钱的地方在三行落点，不在那个 0。**
 
 **这一轮从工具上翻掉的三个错**（都记在脚本文件头，别再改回去）：
 

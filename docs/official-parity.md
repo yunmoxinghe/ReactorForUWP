@@ -29,8 +29,10 @@
 **本台账管"行为差"**；**API 形状差**（工厂/修饰符/钩子/主题/元素类型各差多少符号名）
 另有机械口径，见 `docs/parity/api-gap.md`（`bash tools/parity/api_gap.sh --lists` 重生成）。
 反向那半也有一把尺子：**我们自己声明了却没人读的属性**（`bash tools/parity/inert_props.sh`，
-结论在 `docs/parity/api-gap.md` §8：**540 项 init 属性里真空隙只有 1 项** —— `NavigationViewItemData.Tag`）。
-这一项是本台账少数"能机械判定、不靠手感"的行为欠账，因为它的形状就是"设了没反应"。
+结论在 `docs/parity/api-gap.md` §8：**543 项 init 属性里真空隙 0 项**）。
+曾经那 1 项是 `NavigationViewItemData.Tag`，本批随 §A5 的 tag 寻址落地一起修掉了——
+所以这一版的 0 不是尺子证明的，是"台账里最后一条 `gap:` 改判成 `wired:` 且指到了三行落点"。
+这一类是本台账少数"能机械判定、不靠手感"的行为欠账，因为它的形状就是"设了没反应"。
 两份不要混着读：那边说"缺 346 个修饰符"不代表行为不一致，这边说"C2 欠账"也不代表名字对不上。
 
 **两者的关系是正交的**，不要混着谈：
@@ -158,6 +160,48 @@ callback(control.Prop);
 > ⚠ 注意"**counter-echo**"这个词：官方**自己也是计数器式起步的**。
 > 所以下面 C2 那条欠账，不是"我们发明了落后的做法"，而是**官方后来迁走了、我们没跟上**。
 > 这个区别很重要，它决定了迁移的风险评估方式。
+
+### A5. NavigationView 的选中身份 = 作者的 Tag 【原文·本轮已改】
+
+官方那条链有四个读数点，本轮对着 `src/Reactor/Core/Element.NavigationView.cs` 逐字核过：
+
+| 官方在做什么 | 官方出处 | 我们现在的对应 |
+|---|---|---|
+| 控件项的 `Tag` 写的是**身份**：`data.Tag ?? data.Content` | `:406`（`CreateNavItem`） | `Handlers.Controls.cs:2364` `Tag = NavIdentity.Key(data.Tag, data.Content)` |
+| 受控值按身份反查；**作者项排在哨兵之前**；查不到就落到 `null`（清空） | `:288-293` + `:420-433`（`FindItemByTag`） | `NavIdentity.Resolve`（`Internal/NavIdentity.cs`），读点 `:2249` |
+| 事件侧回读 `args.IsSettingsSelected ? SettingsTag : (args.SelectedItem as NavigationViewItem)?.Tag as string` | `:25-27` | `:2485` `NavIdentity.ReportKey(isSettings, item?.Tag as string)` |
+| 选中设置项 → tag 通道报 **`null`**，"选中了设置项"这层意思另走 `OnSettingsSelected` | `:216-226`（`DispatchSelectionChanged`） | `:2498-2499` `OnSelectedTagChanged(null)` + `OnSettingsSelected()` |
+
+**改之前我们这一族是错的**，而且错在两处相互锁死的形状：控件 `Tag` 里写的是 **int 下标**
+（作者给的 `Tag` 被整条覆盖，全仓库对 `data.Tag` 零读取——就是
+`docs/parity/api-gap.md` §8 数出来的那条真空隙），事件侧再从 `Tag` 里读那个 int
+（`item.Tag is int`）。第二个后果当时没人记过：**选中设置项那一发永远没有回执**——
+设置项有容器、但容器上没有我们写的 int，于是它被判据零当"取消选中"吞掉，
+`ItemInvoked` 的 `-1` 成了唯一看得见设置项的地方。判据零现在放行它
+（`args.IsSettingsSelected || item.Tag is string`）。
+
+两处**刻意没跟官方**，都是为了既有的下标通道不改代码就能跑：
+
+1. **`SelectedIndex` / `OnSelectedIndexChanged` 保留**，与官方的 tag 通道并存，
+   优先级定成 **tag 赢**——下标通道的默认值是 `0`，反过来定会把"只写了 tag"的作者
+   用一个自己没打算用的默认值盖掉。代价：只用 tag 通道表达不了"什么都不选"。
+2. **下标通道不报设置项**（`-1` 不发）。官方没这一问（它只有一条通道）；我们要是把 `-1`
+   发给 `OnSelectedIndexChanged`，既有 app 收到的是一个它区分不了的**新的** `-1`
+   ——那一条早就被"取消选中"占用了。一个整数压不下两种状态，这正是官方另开
+   `OnSettingsSelected` 的理由；我们照它分两条通道，而不是把 `-1` 一值两用。
+   同一个坑在写入侧也补了一处：设置项的 `MenuItems` 下标反查也是 `-1`，
+   `SelectionPolicy.ShouldApply` 会把它当成"值已经对了"，于是选中设置项后再也清不掉。
+
+**还有一处比官方少**：官方 `NavigationViewItemData` 有 `Children`（层级子项），
+`FindItemByTag` 是深度优先的；我们的元素侧没有子项字段，`NavIdentity.IndexOf` 只能平铺查。
+补子项时要改 `IndexOf` 本体，别在 `Resolve` 上打补丁——那样"作者项优先于哨兵"
+这一序就散成两处了。
+
+> 这一族的形状判据钉在**第二十六道**（`tests/Reactor.Core.Tests/EchoContractTests.cs`）：
+> 控件 `Tag` 只许写 `NavIdentity.Key(`、落点只有一处 `NavIdentity.Resolve(`、
+> 回声判定只有一处 `SelectionEcho.Consume(`（放行之后三个出口共用同一次判定）、
+> 三个出口一处不许少；五种坏法各有合成样本自证它不聋。
+> 身份换算本身另有 `NavIdentityTests`（纯函数，能穷举，不需要 UWP 运行时）。
 
 ---
 
@@ -522,7 +566,7 @@ grep -c "NavigationView" Reactor.uwp/Internal/Handlers.Shell.cs   # 当前 0
 
 | 类 | 条数 | 性质 |
 |---|---|---|
-| A 已对齐 | 4（Core 形状、写入三档、回调取值、回声抑制的存在） | 稳定 |
+| A 已对齐 | 5（Core 形状、写入三档、回调取值、回声抑制的存在、NavigationView 的选中身份） | 稳定 |
 | B 有意偏离 | 4（多两道闸、排队纠正、补发、ReadyGate） | **有取舍依据，不要盲目"对齐回去"** |
 | C 欠账 | 4（虚拟化路径那一处 `Loaded` 没退订、回声作用域的粒度与清臂方向、受控选中五张表额外层覆盖不齐、面包屑病因未明） | 可排期；**C1、C2、C3 三条的原表述都在本轮复核中被推翻并改写，动手前先读条首的 ⚠** |
 | D 天花板 | 1（WinUI 3 vs UWP+WinUI 2 双层） | 不可消除 |
@@ -537,12 +581,12 @@ grep -c "NavigationView" Reactor.uwp/Internal/Handlers.Shell.cs   # 当前 0
 
 | 可信度 | 条数 | 条目 |
 |---|---|---|
-| 【原文】 | 7 | A1、A4、B1、B2、B4、C2、C4 |
+| 【原文】 | 8 | A1、A4、A5、B1、B2、B4、C2、C4 |
 | 【事实·自证】 | 2 | C1、C3（附复核命令） |
 | 【转述】 | 2 | A2、A3 |
 | 【推论】 | 1 | B3 |
 
-**可直接当判据的只有前两类（9/13）**，后 3 条读的时候要带着 🚧。
+**可直接当判据的只有前两类（10/14）**，后 3 条读的时候要带着 🚧。
 本轮实测：揪出的 4 处不准全在当时的后 4 条所在的区域，前 8 条零修订；
 其中 C2 在复核后升到了【原文】（补了 `ChangeEchoSuppressor.cs` 的 `:6`、`:41-47`、
 `:89`、`:106`、`:108`、`:155-172` 逐行摘录），剩下的 A2、A3、B3 仍未见过官方原文。
@@ -550,9 +594,14 @@ grep -c "NavigationView" Reactor.uwp/Internal/Handlers.Shell.cs   # 当前 0
 > ⚠ **同一天的后一批复核，把这张表自己的结论也推翻了，要点记在这里**：
 > 又被揪出 3 处不准——C1 的"退订路径根本不存在"、C2 的"没有批量消音作用域"、
 > C3 的"事件侧只有回声一道"，**三条全在【事实·自证】和【原文】这两类里**，
-> 也就是"可信度最高"的那 9 条里。
+> 也就是"可信度最高"的那 9 条里（A5 是本批新立的，不进这 9 条）。
 > 病因不是素材不可信，是**取证命令本身用错了**：C1 搜 `Unloaded +=` 而退订写的是 `Loaded -=`；
 > C2、C3 是**代码变了、文档没跟着变**（`Silence` 和第二十五道之前不存在）。
 > 所以这条表的可信度切片只回答"这句话有没有出处"，**不回答"出处现在还在不在"**——
 > 后者只有 §E 规矩 5 那种"附一条能跑的命令"能兜住，而命令也得真的跑过才行。
+>
+> 本批又踩到同一条坑的第三种形态：`docs/parity/api-gap.md` §8 里那句
+> "唯一的真空隙就是 **§5 里点过的**那条"，**§5 从头到尾没提过 `Tag`**（它讲 `*Data`/`*Element`）。
+> 一句话引用的落点也要跟着改判走——改的时候顺手把 §8 的 8 处行号（`Handlers.Controls.cs` 6 处
+> + `Handlers.Shell.cs` 2 处）全 `sed -n 'Np'` 复核了一遍，都对得上。
 
