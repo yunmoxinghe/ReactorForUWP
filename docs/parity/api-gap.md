@@ -249,3 +249,47 @@ bash tools/parity/migrate_priority.sh      # 约 20 秒，只读官方语料
 DSL 概念件与那 45 个钩子上；已经能原样搬的是 `NavigationView` 这一族
 （`NavItem`/`NavItemHeader`/跨族寻址本批落地），它还剩 16 个成员名与 4 处类型/签名差，
 记在 `docs/official-parity.md` §A5。
+
+## 10. 第四把尺子：让官方示例真编一次，卡点按"该谁改"分五桶
+
+§9 那张表再准也是**数名字**——同名不同义洗不掉（`Set`、`Grid`、`Content` 那一族）。
+第四把尺子不问名字，问编译器：把官方 `samples/` 的文件原样 `Compile Include`
+进一个只编译、不打包、不运行的 Library 工程，引用我们的 `Reactor.uwp`，
+读 csc 报出来的每一条。
+
+```
+bash tools/migration/run_probe.sh --full    # 约 60 秒（大头是编译）；读数写 docs/parity/migration-blockers.md
+bash tools/migration/run_probe.sh apps/chat # 也可以只取一个 app / 一个文件
+```
+
+**读数（2026-10-16 本批，全量 329 个文件）**：零错误 169 个文件（51%），
+去重后 736 条错、665 个独立卡点。五个桶按"这条该谁改"分：
+
+| 桶 | 调用点 | 名字 | 处置 |
+|---|---|---|---|
+| real | 217 | 37 | **补 API**：官方核心包 `src/Reactor` 声明过、我们编不出来 |
+| otherpkg | 203 | 14 | **范围决定**：官方放在核心包之外（`Reactor.Advanced` 的 Charting 154、`Reactor.Wrappers.Abstractions` 的作者向特性 25…） |
+| writestyle | 165 | 35 | **改引用**：UWP 元数据面上有（`SolidColorBrush` 45、`RoutedEventArgs` 12、`DependencyObject` 10…） |
+| external | 64 | 44 | 第三方包（`Microsoft.Data.Sqlite`、Copilot SDK、CommunityToolkit.WinUI.*） |
+| samples | 11 | 8 | 示例自己声明的类型，语料切片没带全 |
+
+分桶判据全部现场生成，没有白名单：**官方 src 里声明过这个 name 没有**（并记下它在哪个
+项目——核心包 `Reactor` 就是我们要对齐的那一个）、**samples 自己声明过没有**、
+**UWP 的编译面上有没有这个字符串**（平台 `UnionMetadata/Windows.winmd` +
+我们 csproj 里那版 `Microsoft.UI.Xaml` 的 winmd，版本号从 csproj 现读，尺子不会跟着包过期）。
+
+real 那 37 个名字就是队列，形状很清楚：**三个命名空间**（`Microsoft.UI.Reactor.Layout` 50、
+`.Controls` 31、`.Data` 21 —— 官方按分节放类型，我们集中在 `.Core`，CS0234 全在这一族）+
+**PropertyGrid 那套作者向特性**（`PropertyCategory` 18、`PropertyDescription` 8、
+`PropertyDisplayName` 5、`PropertyOrder` 4、`PropertyReadOnly` 3、`PropertyHidden` 1，共 39）+
+**数据族**（`IDataSource` / `RowKey` / `DataRequest` / `DataPage` / `Page` / `LoadState` /
+`AsyncValue` / `Callbacks` / `DataSourceCapabilities` / `FilterDescriptor` / `FilterOperator` /
+`IValidator` / `IKeyedDataSource` / `FieldDescriptor` / `TreeViewNodeData`，共 42）+
+`Command`(4)、`IReactorKeyed`(4)、`PinPosition`(2)、`Reconciler`(2)、`RichTextParagraph`(2)。
+
+读之前得知道的四条边界（详细版在 `docs/parity/migration-blockers.md` 末尾）：
+"次数"是**卡住的调用点数**不是缺口个数；特性的 `[X]` 简写会让编译器同位置报两条
+（`X` 与 `XAttribute`），按"只留长名"归并，不归并时 `GenerateReactorWrapper` 一族虚高到 50；
+泛型元数（`IDataSource<>`、`Page<,>`）在计数前剥掉，否则同一条缺口裂成两行、两行还落到不同的桶；
+元数据判据是"字符串在 winmd 里出现过"，极短的名字（`Page`、`Panel`）可能被无关同号字符串
+判进写法层——那两条本轮已经靠 src 归属优先判对了，但这类名字要人再看一眼。

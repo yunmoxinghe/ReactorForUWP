@@ -1,0 +1,222 @@
+# 迁移探针：官方示例原样搬到我们库上的真实卡点
+
+> 生成方式：`bash tools/migration/run_probe.sh`（默认小语料；`--full` 全量）。
+> 语料清单在 `tests/Reactor.Migration/probe.manifest.txt`，探针工程是
+> `tests/Reactor.Migration/Reactor.Migration.csproj`——**Library、不打包、不运行、只编译**，
+> 文件从官方克隆的 `samples/` 直接 `Compile Include`，不拷进本仓库
+> （所以它永远跟着官方 HEAD，也不引入第三方源码的许可负担）。本文是脚本产物，别手改。
+
+**为什么用官方示例而不是我们写样例**：自己写只会写「我们已经会的那部分」，
+探针永远绿、缺口永远看不见。`api_gap.sh` 那 471 个名义缺口回答的是"名字差集"，
+回答不了"搬一段真代码会卡在哪"。这张表回答后者，所以它是排期队列。
+
+## 本次读数
+
+- 语料文件：**329** 个（入口文件按 CS8802 规则只留第一个，移出 25 个）
+- 编译零错误的文件：**169** 个（其余 160 个至少有一处搬不过来）
+- 去重后的错误：**736** 条，落在 **665** 个独立卡点上
+- 分桶覆盖 **660** 个「名字 × 位置」对（与 665 不相等是预期的：一个卡点可以缺两个名字，
+  而没有名字可抽的诊断（CS0227 / CS0538 / CS8802 那一族）不进桶）
+- 判据可用性：UWP 元数据面 已加载（写法层判得动）
+
+## 按错误码分档
+
+| 错误码 | 条数 | 这一档是什么 |
+|---|---|---|
+| CS0234 | 367 | 命名空间下没有该子命名空间（**公开面的分法不同**：官方把类型分到 .Hooks/.Data/.Layout/.Controls，我们集中在 .Core） |
+| CS0246 | 361 | 类型或命名空间整段没有（缺元素类型 / 缺值类型 / 缺包装） |
+| CS0227 | 3 | 样本文本里有指针语法，需要 unsafe（编译选项问题，**不是缺口**） |
+| CS0538 | 2 | 接口列表里的名字不是接口（多为缺失类型的连带反应） |
+| CS8802 | 1 | 语料里带了两个顶层语句入口文件（语料切片问题，**不是缺口**） |
+| CS0260 | 1 | 同一名字既有声明又有类型（部分类 / 文件归属，语料切片问题） |
+| CS0103 | 1 | 这个名字在当前上下文不存在（缺工厂 / 缺静态成员） |
+
+## 卡点分桶（先问「这条该谁改」，再排队）
+
+判据全部现场从权威来源生成，不维护白名单：**官方 `src/<项目>` 里声明过这个 name 没有**、
+**`samples/` 里自己声明过没有**、**UWP 的编译面（平台 UnionMetadata + 我们引用的那版
+WinUI 2 winmd）里有这个字符串没有**。三问依次判，判到就停。
+
+| 桶 | 卡住的调用点数 | 名字条数 | 这一档怎么处理 |
+|---|---|---|---|
+| real | 217 | 37 | **补 API**：官方核心包 `src/Reactor` 里有、我们编不出来。这就是队列 |
+| otherpkg | 203 | 14 | **范围决定**：官方把它放在核心包之外的项目里（`Reactor.Advanced` 的 Charting/Docking、`Reactor.Wrappers.Abstractions` 的源码生成特性…），那一包我们没搬 |
+| writestyle | 165 | 35 | **改引用**：UWP 面上有这个类型，只是官方从 WinUI 3 合并后的 `Microsoft.UI.Xaml.*` 引用它（写法层，与补 API 分账） |
+| external | 64 | 44 | **不是缺口**：官方 src 与 samples 都没有、UWP 面上也没有 —— 示例引的第三方包（`Microsoft.Data.Sqlite`、Copilot SDK 那一族） |
+| samples | 11 | 8 | **不是缺口**：这个名字由示例自己声明，是语料切片/项目引用没带全（见边界 3） |
+
+### 真缺口（real）——排期就按这张表（按卡住的调用点数降序，全列）
+
+| 次数 | 名字 | 官方 src 里的位置 | 大致是什么 |
+|---|---|---|---|
+| 50 | `Microsoft.UI.Reactor.Layout` | Reactor | 布局分节 |
+| 31 | `Microsoft.UI.Reactor.Controls` | Reactor.Advanced,Reactor | 控件分节 |
+| 21 | `Microsoft.UI.Reactor.Data` | Reactor | 数据分节 |
+| 18 | `PropertyCategoryAttribute` | Reactor |  |
+| 8 | `PropertyDescriptionAttribute` | Reactor |  |
+| 7 | `Microsoft.UI.Reactor.Hooks` | Reactor | 钩子分节 |
+| 5 | `FieldDescriptor` | Reactor |  |
+| 5 | `PropertyDisplayNameAttribute` | Reactor |  |
+| 5 | `RowKey` | Reactor |  |
+| 4 | `Command` | Reactor | 命令族 |
+| 4 | `DataRequest` | Reactor |  |
+| 4 | `IDataSource` | Reactor |  |
+| 4 | `IReactorKeyed` | Reactor |  |
+| 4 | `Microsoft.UI.Reactor.Hosting` | Reactor |  |
+| 4 | `Page` | Reactor | 数据族（异步值 / 分页 / 加载态） |
+| 4 | `PropertyOrderAttribute` | Reactor |  |
+| 3 | `Callbacks` | Reactor |  |
+| 3 | `DataSourceCapabilities` | Reactor |  |
+| 3 | `IValidator` | Reactor |  |
+| 3 | `LoadState` | Reactor | 数据族（异步值 / 分页 / 加载态） |
+| 3 | `Microsoft.UI.Reactor.Input` | Reactor |  |
+| 3 | `PropertyReadOnlyAttribute` | Reactor |  |
+| 2 | `DataPage` | Reactor |  |
+| 2 | `Microsoft.UI.Reactor.Interop` | Reactor |  |
+| 2 | `PinPosition` | Reactor |  |
+| 2 | `Reconciler` | Reactor |  |
+| 2 | `RichTextParagraph` | Reactor |  |
+| 2 | `TreeViewNodeData` | Reactor |  |
+| 1 | `AsyncValue` | Reactor | 数据族（异步值 / 分页 / 加载态） |
+| 1 | `FilterDescriptor` | Reactor |  |
+| 1 | `FilterOperator` | Reactor |  |
+| 1 | `IKeyedDataSource` | Reactor |  |
+| 1 | `Microsoft.UI.Reactor.Animation` | Reactor |  |
+| 1 | `Microsoft.UI.Reactor.Diagnostics` | Reactor |  |
+| 1 | `Panel` | Reactor |  |
+| 1 | `PropertyHiddenAttribute` | Reactor |  |
+| 1 | `ReactorSourceTransparentAttribute` | Reactor |  |
+
+### 官方放在核心包之外（otherpkg）：搬不搬是范围决定，不是能力缺口
+
+| 次数 | 名字 | 官方项目 |
+|---|---|---|
+| 154 | `Microsoft.UI.Reactor.Charting` | Reactor.Advanced |
+| 25 | `GenerateReactorWrapperAttribute` | Reactor.Wrappers.Abstractions |
+| 11 | `Microsoft.UI.Reactor.Advanced` | Reactor.Advanced |
+| 3 | `Microsoft.UI.Reactor.Docking` | Reactor.Advanced |
+| 1 | `D3Color` | Reactor.Advanced |
+| 1 | `LinearScale` | Reactor.Advanced |
+| 1 | `Microsoft.UI.Reactor.Markdown` | Reactor.Advanced |
+| 1 | `Microsoft.UI.Reactor.Wrappers` | Reactor.Wrappers.Abstractions |
+| 1 | `TreeNode` | Reactor.Advanced,Reactor.Devtools |
+| 1 | `WrapControlledAttribute` | Reactor.Wrappers.Abstractions |
+| 1 | `WrapElementSlotAttribute` | Reactor.Wrappers.Abstractions |
+| 1 | `WrapEventAttribute` | Reactor.Wrappers.Abstractions |
+| 1 | `WrapLifecycleAttribute` | Reactor.Wrappers.Abstractions |
+| 1 | `XamlIslandControl` | Reactor.Interop.WinForms |
+
+### 写法层（writestyle）：改 using 就行，逐类型映射表另开
+
+| 次数 | 名字 |
+|---|---|
+| 45 | `SolidColorBrush` |
+| 19 | `Microsoft.UI.Xaml.Media.Animation` |
+| 12 | `RoutedEventArgs` |
+| 10 | `DependencyObject` |
+| 7 | `DependencyProperty` |
+| 7 | `DependencyPropertyChangedEventArgs` |
+| 7 | `Window` |
+| 6 | `Microsoft.UI.Text` |
+| 6 | `Microsoft.UI.Xaml.Media.Brush` |
+| 5 | `Brush` |
+| 5 | `Microsoft.UI.Xaml.Media.SolidColorBrush` |
+| 4 | `Label` |
+| 4 | `Microsoft.Windows` |
+| 3 | `Application` |
+| 3 | `LaunchActivatedEventArgs` |
+| 2 | `Button` |
+| 2 | `PermissionRequest` |
+| 1 | `AppInstance` |
+| 1 | `CommunityToolkit.WinUI.Controls.ColorPicker` |
+| 1 | `DispatcherQueue` |
+| 1 | `Form` |
+| 1 | `FrameworkElement` |
+| 1 | `Grid` |
+| 1 | `ListBox` |
+| 1 | `Microsoft.Data` |
+| 1 | `Microsoft.UI.Colors` |
+| 1 | `Microsoft.UI.Input` |
+| 1 | `Microsoft.UI.Xaml.Controls.Slider` |
+| 1 | `Microsoft.UI.Xaml.HorizontalAlignment` |
+| 1 | `NavigationTransitionInfo` |
+| 1 | `SelectionChangedEventArgs` |
+| 1 | `Symbol` |
+| 1 | `TextBlock` |
+| 1 | `TextBox` |
+| 1 | `UserControl` |
+
+### 不是我们的账（samples + external）：列出来是为了让上面两张表可信
+
+| 次数 | 名字 | 桶 |
+|---|---|---|
+| 5 | `SqliteParameter` | external |
+| 4 | `CopilotClient` | external |
+| 4 | `GitHub` | external |
+| 3 | `AppActivationArguments` | external |
+| 3 | `CommunityToolkit.WinUI.Controls.CameraPreview` | external |
+| 3 | `Microsoft.WindowsAppSDK` | external |
+| 3 | `WidgetApp` | samples |
+| 2 | `CanvasDevice` | external |
+| 2 | `CopilotSession` | external |
+| 2 | `InputSystemCursorShape` | external |
+| 2 | `Microsoft.UI.Dispatching` | external |
+| 2 | `PipelineResult` | samples |
+| 1 | `AppNotificationActivatedEventArgs` | external |
+| 1 | `AppNotificationManager` | external |
+| 1 | `CanvasDrawingSession` | external |
+| 1 | `CanvasRenderTarget` | external |
+| 1 | `CommunityToolkit.WinUI.Controls.ConstrainedBox` | external |
+| 1 | `CommunityToolkit.WinUI.Controls.ContentSizer` | external |
+| 1 | `CommunityToolkit.WinUI.Controls.DockPanel` | external |
+| 1 | `CommunityToolkit.WinUI.Controls.GridSplitter` | external |
+| 1 | `CommunityToolkit.WinUI.Controls.HeaderedContentControl` | external |
+| 1 | `CommunityToolkit.WinUI.Controls.HeaderedItemsControl` | external |
+| 1 | `CommunityToolkit.WinUI.Controls.HeaderedTreeView` | external |
+| 1 | `CommunityToolkit.WinUI.Controls.ImageCropper` | external |
+| 1 | `CommunityToolkit.WinUI.Controls.LayoutTransformControl` | external |
+| 1 | `CommunityToolkit.WinUI.Controls.MetadataControl` | external |
+| 1 | `CommunityToolkit.WinUI.Controls.PropertySizer` | external |
+| 1 | `CommunityToolkit.WinUI.Controls.RadialGauge` | external |
+| 1 | `CommunityToolkit.WinUI.Controls.RangeSelector` | external |
+| 1 | `CommunityToolkit.WinUI.Controls.RichSuggestBox` | external |
+| 1 | `CommunityToolkit.WinUI.Controls.Segmented` | external |
+| 1 | `CommunityToolkit.WinUI.Controls.StaggeredPanel` | external |
+| 1 | `CommunityToolkit.WinUI.Controls.SwitchPresenter` | external |
+| 1 | `CommunityToolkit.WinUI.Controls.TabbedCommandBar` | external |
+| 1 | `CommunityToolkit.WinUI.Controls.TokenizingTextBox` | external |
+| 1 | `CommunityToolkit.WinUI.Controls.UniformGrid` | external |
+| 1 | `CommunityToolkit.WinUI.Controls.WrapPanel` | external |
+| 1 | `CopilotSdkClient` | samples |
+| 1 | `GenerationPipeline` | samples |
+| 1 | `Microsoft.Graphics` | external |
+| 1 | `MxcSandbox` | samples |
+| 1 | `PermissionDecision` | external |
+| 1 | `PermissionInvocation` | external |
+| 1 | `ResumeSessionConfig` | external |
+| 1 | `SessionConfig` | external |
+| 1 | `Splitter` | external |
+| 1 | `SqliteConnection` | external |
+| 1 | `System.Windows.Forms` | external |
+| 1 | `WidgetBuilder` | samples |
+| 1 | `WidgetLibrary` | samples |
+| 1 | `WidgetWorkspace` | samples |
+| 1 | `WindowEventArgs` | external |
+
+## 边界（读之前先看）
+
+1. **`Microsoft.UI.Xaml` 那一族不是我们的 API 缺口。** 官方跑 WinUI 3，平台控件与 Mux 控件
+   同在 `Microsoft.UI.Xaml.Controls`；UWP 侧拆成 `Windows.UI.Xaml.Controls` 与
+   `Microsoft.UI.Xaml.Controls` 两半。这类要的是**逐类型改引用**（`Button` 归平台、
+   `NumberBox` 归 Mux），是"写法层"的活，与本文"补了就能搬"这张账分开算。
+   实测官方 354 个示例 `.cs` 里 263 个（74%）碰这一族。
+2. **"次数"是卡住的调用点数，不是缺口个数。** 一个缺失类型会让每个使用点各响一条 CS0246
+   （这正是它比名义缺口有用的地方：它衡量搬不动的代码量）；缺口个数看 `api-gap.md` §1。
+   特性的 `Attribute` 简写双报已按"同一位置只留长名"归并（`[X]` 会同时报 `X` 与 `XAttribute`，
+   实测不归并时 `GenerateReactorWrapper` 一族虚高到 50；留短名则查不到官方声明，会把作者向
+   特性误判成第三方包）。泛型的元数（`IDataSource<>`、`Page<,>`）也在计数前剥掉。
+3. 按目录整体取语料时文件之间互相引用，**漏一个文件会让它的引用方一起报错**，那一档落在
+   `samples` 桶里。逐 app 取目录、或取单文件，别取半个目录。
+4. 元数据面的判据是"字符串在 winmd 里出现过"，winmd 的字符串堆同时装**定义**与**引用**
+   （TypeRef），所以它回答的是"这个坐标在 UWP 上存在吗"，正好是写法层要问的；
+   代价是极短的名字（`Page`、`Item`）可能因为无关的同号字符串被判进写法层。读桶 3 时留意。
