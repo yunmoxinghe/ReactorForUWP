@@ -55,7 +55,6 @@ FocusMeta
 FocusTrap
 FontStretch
 FontStyle
-FooterMenuItems
 FullDescription
 GetFocus
 GetValidation

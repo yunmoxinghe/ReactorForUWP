@@ -29,7 +29,7 @@
 **本台账管"行为差"**；**API 形状差**（工厂/修饰符/钩子/主题/元素类型各差多少符号名）
 另有机械口径，见 `docs/parity/api-gap.md`（`bash tools/parity/api_gap.sh --lists` 重生成）。
 反向那半也有一把尺子：**我们自己声明了却没人读的属性**（`bash tools/parity/inert_props.sh`，
-结论在 `docs/parity/api-gap.md` §8：**543 项 init 属性里真空隙 0 项**）。
+结论在 `docs/parity/api-gap.md` §8：**546 项 init 属性里真空隙 0 项**）。
 曾经那 1 项是 `NavigationViewItemData.Tag`，本批随 §A5 的 tag 寻址落地一起修掉了——
 所以这一版的 0 不是尺子证明的，是"台账里最后一条 `gap:` 改判成 `wired:` 且指到了三行落点"。
 这一类是本台账少数"能机械判定、不靠手感"的行为欠账，因为它的形状就是"设了没反应"。
@@ -167,10 +167,10 @@ callback(control.Prop);
 
 | 官方在做什么 | 官方出处 | 我们现在的对应 |
 |---|---|---|
-| 控件项的 `Tag` 写的是**身份**：`data.Tag ?? data.Content` | `:406`（`CreateNavItem`） | `Handlers.Controls.cs:2364` `Tag = NavIdentity.Key(data.Tag, data.Content)` |
-| 受控值按身份反查；**作者项排在哨兵之前**；查不到就落到 `null`（清空） | `:288-293` + `:420-433`（`FindItemByTag`） | `NavIdentity.Resolve`（`Internal/NavIdentity.cs`），读点 `:2249` |
-| 事件侧回读 `args.IsSettingsSelected ? SettingsTag : (args.SelectedItem as NavigationViewItem)?.Tag as string` | `:25-27` | `:2485` `NavIdentity.ReportKey(isSettings, item?.Tag as string)` |
-| 选中设置项 → tag 通道报 **`null`**，"选中了设置项"这层意思另走 `OnSettingsSelected` | `:216-226`（`DispatchSelectionChanged`） | `:2498-2499` `OnSelectedTagChanged(null)` + `OnSettingsSelected()` |
+| 控件项的 `Tag` 写的是**身份**：`data.Tag ?? data.Content` | `:406`（`CreateNavItem`） | `Handlers.Controls.cs:2466` `Tag = NavIdentity.Key(data.Tag, data.Content)` |
+| 受控值按身份反查；**作者项排在哨兵之前**；查不到就落到 `null`（清空） | `:288-293` + `:420-433`（`FindItemByTag`） | `NavIdentity.Resolve`（`Internal/NavIdentity.cs`），读点 `:2314` |
+| 事件侧回读 `args.IsSettingsSelected ? SettingsTag : (args.SelectedItem as NavigationViewItem)?.Tag as string` | `:25-27` | `:2630` `NavIdentity.ReportKey(isSettings, item?.Tag as string)` |
+| 选中设置项 → tag 通道报 **`null`**，"选中了设置项"这层意思另走 `OnSettingsSelected` | `:216-226`（`DispatchSelectionChanged`） | `:2643-2644` `SelectionTag?.Invoke(key)` + `Settings?.Invoke()` |
 
 **改之前我们这一族是错的**，而且错在两处相互锁死的形状：控件 `Tag` 里写的是 **int 下标**
 （作者给的 `Tag` 被整条覆盖，全仓库对 `data.Tag` 零读取——就是
@@ -192,16 +192,47 @@ callback(control.Prop);
    同一个坑在写入侧也补了一处：设置项的 `MenuItems` 下标反查也是 `-1`，
    `SelectionPolicy.ShouldApply` 会把它当成"值已经对了"，于是选中设置项后再也清不掉。
 
-**还有一处比官方少**：官方 `NavigationViewItemData` 有 `Children`（层级子项），
-`FindItemByTag` 是深度优先的；我们的元素侧没有子项字段，`NavIdentity.IndexOf` 只能平铺查。
-补子项时要改 `IndexOf` 本体，别在 `Resolve` 上打补丁——那样"作者项优先于哨兵"
-这一序就散成两处了。
+**寻址族的覆盖面（本轮补齐）**：官方的 `FindItemByTag` 走的是一条**跨两族的前序深度优先**
+序列——先整棵 `MenuItems`（父项、然后它的子项），再整棵 `FooterMenuItems`，
+并且只匹配 `NavigationViewItem`（`Element.NavigationView.cs:420-433` + `SeedMenuItems :301-303`）。
+我们原来只平铺查顶层，等于把官方的三层语义压成一层。现在 `NavigationViewItemData`
+有了 `Children` 与 `IsHeader`（官方 `Element.cs:2736/2737`）、`NavigationViewElement` 有了
+`FooterMenuItems`（`:5065`），handler 侧由唯一一处遍历
+（`Handlers.Controls.cs` 的 `Selectables` / `CollectSelectables`）产出这条序列，
+**tag 通道与下标通道数的是同一条**：分区标题不进序列，所以 `SelectedIndex = 1`
+指的是第二个**可选中项**，不是第二个集合元素。
+菜单平铺时这条序列恰好等于旧的顶层下标——这是刻意选的落点，既有 app 一行不改。
+
+**还比官方少三处**，都不在这一族的判据里，分开记：
+
+1. **重建而非复用容器**。官方 `ReconcileMenuItems`（`:312-355`）先比 `StructureMatches`
+   走原地更新，不匹配时再按 tag 复用容器；我们只有整表重建。
+   可见后果是展开状态与动画归零，不是选中错乱——所以算欠账不算错位。
+2. **官方那套 `NavigationViewElement` 成员面还缺 19 个名字**
+   （对着 `Element.cs:4966-5075` 机械比出来的：`PaneHeader` / `PaneFooter` /
+   `PaneCustomContent` / `ContentOverlay` / `IsPaneVisible` / `OpenPaneLength` /
+   `CompactPaneLength` / `IsTitleBarAutoPaddingEnabled` / `IsBackButtonEnabled` /
+   `SelectionFollowsFocus` / `OverflowLabelMode` / `ShoulderNavigationEnabled` /
+   `AutoSuggestBox` / `Subtitle` / `OnPaneOpenChanged` / `OnPaneToggleRequested` /
+   `OnDisplayModeChanged` / `OnItemExpanding` / `OnItemCollapsed`）。
+   其中 `OnItemExpanding` / `OnItemCollapsed` 是子项那层的回调，
+   与本轮的 `Children` 直接相关，排在下一批。
+3. **四个类型/签名不一致**，每一条都是破坏性改动，还没动：`OnItemInvoked`
+   我们是 `Action<int>?`（官方 `Action<string?>`）、`PaneDisplayMode` 我们用自建
+   `NavPaneDisplayMode` 且默认 `Left`（官方用平台枚举且默认 `Auto`）、`Header`
+   我们是 `string?`（官方 `Element?`）、记录构造子我们把 `Content` 排在 `MenuItems`
+   前（官方相反）。前两条已经用**并存重载**顶住了调用点迁移
+   （`Factories.New.cs` 的 `NavigationView(NavigationViewItemData[], Element?)`），
+   位置参数那一条顶不住，只能翻形参顺序。
 
 > 这一族的形状判据钉在**第二十六道**（`tests/Reactor.Core.Tests/EchoContractTests.cs`）：
 > 控件 `Tag` 只许写 `NavIdentity.Key(`、落点只有一处 `NavIdentity.Resolve(`、
 > 回声判定只有一处 `SelectionEcho.Consume(`（放行之后三个出口共用同一次判定）、
-> 三个出口一处不许少；五种坏法各有合成样本自证它不聋。
-> 身份换算本身另有 `NavIdentityTests`（纯函数，能穷举，不需要 UWP 运行时）。
+> 三个出口一处不许少、序号不许取自顶层 `MenuItems`（`MenuItems.IndexOf` / `MenuItems[` 一律报警，
+> 反查恒为 -1 的那种失真就是这么漏掉的）；六种坏法各有合成样本自证它不聋，
+> 每条坏法只许响一次。
+> 身份换算本身另有 `NavIdentityTests`（纯函数，能穷举，不需要 UWP 运行时）——
+> 跨族顺序、子项紧随父项、标题不进序列这三条都在那里钉死。
 
 ---
 

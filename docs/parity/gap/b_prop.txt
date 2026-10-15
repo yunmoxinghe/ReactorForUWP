@@ -14,6 +14,7 @@ DisplayMode
 ExpandedModeThresholdWidth
 Expanding
 FontFamily
+FooterMenuItems
 Grid
 HorizontalAlignment
 Icon

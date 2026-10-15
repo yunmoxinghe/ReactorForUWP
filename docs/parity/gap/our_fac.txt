@@ -45,6 +45,8 @@ MenuBar
 MenuFlyout
 MenuItem
 MenuSeparator
+NavItem
+NavItemHeader
 NavigationView
 NumberBox
 Paragraph

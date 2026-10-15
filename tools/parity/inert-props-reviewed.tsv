@@ -34,12 +34,15 @@ FrameNavState	Depth	wired:同上
 # ── 弱归属口径认不出隐式类型接收者的那几条 ──
 MenuBarItemData	Items	wired:Handlers.Shell.cs:464 `foreach (var child in data.Items)`
 MenuBarItemData	Title	wired:Handlers.Shell.cs:462 `Title = data.Title`
-NavigationViewItemData	Content	wired:Handlers.Controls.cs:2356 `Content = data.Content`
-NavigationViewItemData	Icon	wired:Handlers.Controls.cs:2367 `if (data.Icon is { } glyph)`
+NavigationViewItemData	Content	wired:Handlers.Controls.cs:2459 `Content = data.Content`（第六批后又被 :2527 `SameItemData` 按类型读数，已从"弱归属存疑"升成直接接线）
+NavigationViewItemData	Icon	wired:Handlers.Controls.cs:2469 `if (data.Icon is { } glyph)`；:2528 `a.Icon != b.Icon`
 
 # ── 曾经唯一的真空隙，2026-10-16 这一批修掉了 ──
 # 官方用 `data.Tag ?? data.Content` 当选中身份（字符串键），我们却把 **int 下标**
 # 写进控件 Tag，作者的 Tag 被整条覆盖。修法见 Internal/NavIdentity.cs：
 # 控件 Tag 现在写身份，下标改成 MenuItems.IndexOf(container) 反查。
 # 读点有三处（写身份 / 合成落点 / 事件侧回读），所以这条从 gap 转 wired。
-NavigationViewItemData	Tag	wired:Handlers.Controls.cs:2364 `Tag = NavIdentity.Key(data.Tag, data.Content)`；:2249 `NavIdentity.Resolve` 按它反查；:2485 事件侧 `item?.Tag as string` 回读
+NavigationViewItemData	Tag	wired:Handlers.Controls.cs:2466 `Tag = NavIdentity.Key(data.Tag, data.Content)`；:2314 `NavIdentity.Resolve` 按它反查；:2630 事件侧 `item?.Tag as string` 回读
+NavigationViewItemData	Children	wired:Handlers.Controls.cs:2478 `FillMenuGroup(item.MenuItems, children)`（第六批新加，递归建子项）；:2541 `SameMenuItems(a.Children, b.Children)` 递归比子项
+NavigationViewItemData	IsHeader	wired:Handlers.Controls.cs:2448 `if (data.IsHeader)` → :2453 建 `NavigationViewItemHeader`；:2530 按值比较
+NavigationViewElement	FooterMenuItems	wired:Handlers.Controls.cs:2005/2136 `FillMenuGroup(control.FooterMenuItems, …)`；:2240 `CollectSelectables(control.FooterMenuItems, into)` 把它并进寻址序列
