@@ -210,3 +210,42 @@ bash tools/parity/inert_props.sh          # 约 2 分半
   `FrameNavState.Initial` 那条"确证未接线"就是这个状态机漏子造出来的假属性
   （它是个 `static readonly` 字段，本来就不该算配置属性）。
 
+
+## 9. 还差多少：把名义缺口按"官方自己的代码用过几次"排序
+
+§1 给的是**名义缺口**（按符号名比）：工厂 50、修饰符 346、钩子 45、元素类型 30，
+合计 **471 个名字**。这个数不能直接当排期——它既不区分"真缺"与"归属差"，
+也不区分"天天有人用"与"官方自己也几乎不写"。所以补了第三把尺子：
+
+```
+bash tools/parity/migrate_priority.sh      # 约 20 秒，只读官方语料
+```
+
+语料刻意只用官方的 `samples/` + `tests/`（不含 `docs/`：那是 API 参考，
+480 个 cs/md 把每个名字都列一遍，实测带上 docs 之后 346 个修饰符缺口 344 个都"命中"，
+排序信息被洗光）。读数：
+
+| 面 | 名义缺口 | 语料命中 | 出现次数 | 前几名 |
+|---|---|---|---|---|
+| 工厂 | 50 | 50 | 5,121 | `Title` 954、`Flex` 481、`Caption` 335、`FlexColumn` 329、`Icon` 282 |
+| 修饰符 | 346 | 339 | 16,573 | `Set` 1188、`Grid` 1156、`Content` 881、`CornerRadius` 636、`Command` 615 |
+| 钩子 | 45 | 45 | 1,121 | `UseCommand` 123、`UsePersisted` 109、`UseElementRef` 106、`UseResource` 90 |
+| 元素类型 | 30 | 30 | 439 | `FlexElement` 65、`PathElement` 60、`TitleBarElement` 45、`IconElement` 32 |
+
+三件读数之外必须说的话：
+
+1. **工厂那 50 个里有 7 个是归属差不是缺功能**：`Title` / `TitleLarge` /
+   `Subtitle` / `Body` / `BodyStrong` / `Caption` / `Heading` —— 官方把它们做成工厂
+   （返回 `TextBlockElement`），我们做成修饰符。名字换个地方挂就行，见 §7 边界 2。
+2. **修饰符那一列的次数不能当真**：`Set`、`Grid`、`Content` 这种全词命中里混着
+   同名不同义（XAML 属性名、局部变量）。它是排序线索，不是工作量。
+   真正的分档还是 §3 那三档（67 只差一层 fluent 皮 / 23 只差 `onX` 的皮 / 258 真名不见）。
+3. **钩子那 45 个一次不漏地全命中**，而且每个都对应一条运行期能力
+   （`UsePersisted` 要存储、`UseFocusTrap` 要焦点、`UseElementRef` 要引用句柄），
+   加个空壳等于埋一条"设了没反应"的新空隙。这一族得连着能力一起补，是真正的慢活。
+
+**所以"还差多少"的诚实回答是分层的**：名义 471 个名字；
+其中"官方自己的示例代码天天在用"的集中在 `Flex`/`Memo`/`TitleBar`/`Icon` 这几个
+DSL 概念件与那 45 个钩子上；已经能原样搬的是 `NavigationView` 这一族
+（`NavItem`/`NavItemHeader`/跨族寻址本批落地），它还剩 16 个成员名与 4 处类型/签名差，
+记在 `docs/official-parity.md` §A5。

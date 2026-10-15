@@ -208,13 +208,16 @@ callback(control.Prop);
 1. **重建而非复用容器**。官方 `ReconcileMenuItems`（`:312-355`）先比 `StructureMatches`
    走原地更新，不匹配时再按 tag 复用容器；我们只有整表重建。
    可见后果是展开状态与动画归零，不是选中错乱——所以算欠账不算错位。
-2. **官方那套 `NavigationViewElement` 成员面还缺 19 个名字**
-   （对着 `Element.cs:4966-5075` 机械比出来的：`PaneHeader` / `PaneFooter` /
-   `PaneCustomContent` / `ContentOverlay` / `IsPaneVisible` / `OpenPaneLength` /
-   `CompactPaneLength` / `IsTitleBarAutoPaddingEnabled` / `IsBackButtonEnabled` /
+2. **官方那套 `NavigationViewElement` 成员面还缺 16 个名字**
+   （机械比出来的：官方记录体是 `Element.cs:4966-5106`，共 34 个成员，我们同名 18 个。
+   缺的是 `PaneHeader` / `PaneFooter` / `PaneCustomContent` / `ContentOverlay` /
+   `IsPaneVisible` / `OpenPaneLength` / `CompactPaneLength` / `IsTitleBarAutoPaddingEnabled` /
    `SelectionFollowsFocus` / `OverflowLabelMode` / `ShoulderNavigationEnabled` /
-   `AutoSuggestBox` / `Subtitle` / `OnPaneOpenChanged` / `OnPaneToggleRequested` /
-   `OnDisplayModeChanged` / `OnItemExpanding` / `OnItemCollapsed`）。
+   `AutoSuggestBox` / `OnPaneOpenChanged` / `OnDisplayModeChanged` /
+   `OnItemExpanding` / `OnItemCollapsed`。
+   第一版这份清单写成"19 个"，多出来的 `Subtitle` / `IsBackButtonEnabled` /
+   `OnPaneToggleRequested` **是官方 `TitleBarElement` 的成员**——抽名字那段窗口
+   按固定行尾切，越过了记录的收尾 `}` 伸进下一个记录。已按边界重跑订正。）。
    其中 `OnItemExpanding` / `OnItemCollapsed` 是子项那层的回调，
    与本轮的 `Children` 直接相关，排在下一批。
 3. **四个类型/签名不一致**，每一条都是破坏性改动，还没动：`OnItemInvoked`
