@@ -2001,7 +2001,8 @@ internal sealed class NavigationViewHandler : ElementHandler<NavigationViewEleme
             nav.ExpandedModeThresholdWidth = expanded;
         }
 
-        ApplyMenuItems(nav, element.MenuItems);
+        FillMenuGroup(nav.MenuItems, element.MenuItems);
+        FillMenuGroup(nav.FooterMenuItems, element.FooterMenuItems);
         ApplySearchBox(reconciler, nav, null, element.SearchBox);
 
         // 顺序不能反：先把带闸的事件处理器挂上，再写受控值——
@@ -2096,7 +2097,8 @@ internal sealed class NavigationViewHandler : ElementHandler<NavigationViewEleme
         // 用 using 那种时间窗会在返回那一刻就关掉，而那一发事件还没到。
         var modeChanged = oldElement.PaneDisplayMode != newElement.PaneDisplayMode;
         var menuChanged = !SameMenuItems(oldElement.MenuItems, newElement.MenuItems);
-        var rebuild = modeChanged || menuChanged;
+        var footerChanged = !SameMenuItems(oldElement.FooterMenuItems, newElement.FooterMenuItems);
+        var rebuild = modeChanged || menuChanged || footerChanged;
 
         if (rebuild)
         {
@@ -2113,18 +2115,25 @@ internal sealed class NavigationViewHandler : ElementHandler<NavigationViewEleme
                 control.PaneDisplayMode = ToPaneMode(newElement.PaneDisplayMode);
             }
 
+            // MenuItems 是 Clear() 之后重新 Add 的。清空把选中容器一起带走了：
+            // SelectionModel 的 SelectedItem() 变 nullptr，而 NavigationView 自己的
+            // SelectedItem 依赖属性此刻还是旧值 —— 于是
+            // OnSelectionModelSelectionChanged 那条早退（selectedItem == SelectedItem()）
+            // 不成立，它会继续走 SetSelectedItemAndExpectItemInvoke… → ChangeSelection
+            // → RaiseSelectionChangedEvent。这一发的作者是我们，不是用户。
+            // （release/2.8 dev/NavigationView/NavigationView.cpp，函数体逐字核对过；
+            // 早退条件是 m_shouldIgnoreNextSelectionChange || selectedItem == SelectedItem()
+            // || !m_appliedTemplate。）
+            // 两族各自重建：只有底部那族变了就别动上面那族（官方的
+            // ApplyMenuAndSelection :275-278 也是逐族判引用、逐族 reconcile）。
             if (menuChanged)
             {
-                // MenuItems 是 Clear() 之后重新 Add 的。清空把选中容器一起带走了：
-                // SelectionModel 的 SelectedItem() 变 nullptr，而 NavigationView 自己的
-                // SelectedItem 依赖属性此刻还是旧值 —— 于是
-                // OnSelectionModelSelectionChanged 那条早退（selectedItem == SelectedItem()）
-                // 不成立，它会继续走 SetSelectedItemAndExpectItemInvoke… → ChangeSelection
-                // → RaiseSelectionChangedEvent。这一发的作者是我们，不是用户。
-                // （release/2.8 dev/NavigationView/NavigationView.cpp，函数体逐字核对过；
-                // 早退条件是 m_shouldIgnoreNextSelectionChange || selectedItem == SelectedItem()
-                // || !m_appliedTemplate。）
-                ApplyMenuItems(control, newElement.MenuItems);
+                FillMenuGroup(control.MenuItems, newElement.MenuItems);
+            }
+
+            if (footerChanged)
+            {
+                FillMenuGroup(control.FooterMenuItems, newElement.FooterMenuItems);
             }
 
             // 重建过就必须重新落一次受控值：控件里的 SelectedItem 可能已经被清空，
@@ -2201,27 +2210,77 @@ internal sealed class NavigationViewHandler : ElementHandler<NavigationViewEleme
     protected override Element? SingleChildOf(NavigationViewElement element) => element.Content;
 
     /// <summary>
-    /// 控件这条菜单当前的身份表（<c>keys[i]</c> 就是 <c>MenuItems[i]</c> 的身份）。
+    /// 控件当前的<b>可选中序列</b>：整棵 <c>MenuItems</c>（父项在前、子项紧随）
+    /// 接上整棵 <c>FooterMenuItems</c>，只收写了身份串的 <c>NavigationViewItem</c>。
+    /// </summary>
+    /// <remarks>
+    /// <b>这一条遍历就是"下标"与"身份"这对坐标的唯一出处</b>，因为官方也是这么走的：
+    /// <c>FindItemByTag</c>（<c>Element.NavigationView.cs:420-433</c>）先比本节点的
+    /// <c>Tag</c>、再递归进 <c>nvi.MenuItems</c>，命中即返回；
+    /// <c>ApplyMenuAndSelection</c>（<c>:290-292</c>）则是 <c>MenuItems</c> 整棵走完再走
+    /// <c>FooterMenuItems</c>，两棵都失败才轮到哨兵。于是<b>前序 + menu 先于 footer</b>
+    /// 就是官方的"同名谁赢"：先被走到者赢。
+    /// <para>
+    /// <c>IsHeader</c> 那类分区标题是 <c>NavigationViewItemHeader</c>，不是
+    /// <c>NavigationViewItem</c>，压根不进这条序列（官方同律：<c>if (item is
+    /// NavigationViewItem nvi)</c> 这一句就把标题与分隔线一起挡在外面）。所以
+    /// <b>"这一项的序号"不等于"它在控件集合里的位置"</b>——标题占着集合里的格子，
+    /// 却占不住身份序列里的序号。作者拿到的 <c>OnSelectedIndexChanged</c> 是后者。
+    /// </para>
+    /// <para>
+    /// 没有身份串的父项仍然往里走（官方的递归也一样：它只在自己身上比 <c>Tag</c>，
+    /// 不匹配照样进子节点）。真出现"父项无身份、子项有身份"只会是用户手塞进
+    /// <c>MenuItems</c> 的自定义容器——那时子项仍寻得到，这是官方的行为。
+    /// </para>
+    /// </remarks>
+    private static List<object> Selectables(MuxControls.NavigationView control)
+    {
+        var into = new List<object>();
+        CollectSelectables(control.MenuItems, into);
+        CollectSelectables(control.FooterMenuItems, into);
+        return into;
+    }
+
+    private static void CollectSelectables(
+        IList<object>? items,
+        List<object> into)
+    {
+        if (items is null)
+        {
+            return;
+        }
+
+        foreach (var raw in items)
+        {
+            if (raw is not MuxControls.NavigationViewItem item)
+            {
+                continue;
+            }
+
+            if (item.Tag is string)
+            {
+                into.Add(raw);
+            }
+
+            CollectSelectables(item.MenuItems, into);
+        }
+    }
+
+    /// <summary>
+    /// 身份表：<c>keys[i]</c> 就是 <see cref="Selectables"/> 里第 <c>i</c> 项的身份。
     /// </summary>
     /// <remarks>
     /// 身份从<b>控件</b>读，不从元素读：这样 <c>Loaded</c> 之后的补发与 <c>Update</c>
     /// 用的是同一份真相，不必把元素存进弱表（存了就是一份会过期的副本）。
-    /// <para>
-    /// <c>ApplyMenuItems</c> 给每一项都写入了 <c>string</c> 的 <c>Tag</c>，所以这里
-    /// 按构造不会有洞。真出现洞（将来支持分隔线、自定义项容器）时，跳过会让后面
-    /// 的下标整体错位——那是"元素侧先支持这些项类型"的改动，不该在这里悄悄兜住。
-    /// </para>
+    /// 序列的形状与访问顺序见 <see cref="Selectables"/>；这里只做一次取值。
     /// </remarks>
-    private static List<string> KeysOf(MuxControls.NavigationView control)
+    private static List<string> KeysOf(List<object> selectables)
     {
-        var keys = new List<string>(control.MenuItems.Count);
+        var keys = new List<string>(selectables.Count);
 
-        foreach (var raw in control.MenuItems)
+        foreach (var raw in selectables)
         {
-            if (raw is MuxControls.NavigationViewItem { Tag: string key })
-            {
-                keys.Add(key);
-            }
+            keys.Add((string)((MuxControls.NavigationViewItem)raw).Tag);
         }
 
         return keys;
@@ -2233,11 +2292,16 @@ internal sealed class NavigationViewHandler : ElementHandler<NavigationViewEleme
     /// </summary>
     /// <remarks>
     /// <b><c>NavigationView</c> 没有 <c>SelectedIndex</c> 属性</b>，当前值只能从
-    /// <c>MenuItems.IndexOf(SelectedItem)</c> 反查（<c>-1</c> = 没有选中，
-    /// <b>也 = 选中了内置设置项</b>——它在 settings 那条 repeater 里，不在这条集合里）。
+    /// <see cref="Selectables"/> 反查（<c>-1</c> = 没有选中，
+    /// <b>也 = 选中了内置设置项</b>——它在 settings 那条 repeater 里，不在这条序列里）。
     /// 这是它与 <c>ComboBox</c> 那三个 <c>Selector</c> 唯一的结构差别，
     /// 判据本身照旧共用 <see cref="SelectionPolicy"/>；"一个整数压不下两种状态"
     /// 的代价在下面那个清空分支里单独立了一条处理。
+    /// <para>
+    /// <b>落点是容器，不是 <c>MenuItems[index]</c></b>：序号现在跨子项与底部项，
+    /// 顶层集合根本装不下它（官方同一条：<c>:289-292</c> 一路 <c>??</c> 到最后
+    /// 赋给 <c>SelectedItem</c> 的都是<b>找到的那个容器</b>）。
+    /// </para>
     /// </remarks>
     private static void ApplySelection(
         MuxControls.NavigationView control,
@@ -2246,14 +2310,15 @@ internal sealed class NavigationViewHandler : ElementHandler<NavigationViewEleme
     {
         Targets.Set(control, new SelectedTarget(selectedIndex, selectedTag));
 
-        var resolution = NavIdentity.Resolve(selectedTag, selectedIndex, KeysOf(control));
+        var selectables = Selectables(control);
+        var resolution = NavIdentity.Resolve(selectedTag, selectedIndex, KeysOf(selectables));
         var currentIsSettings = ReferenceEquals(control.SelectedItem, control.SettingsItem);
 
         if (resolution.Kind == NavTargetKind.OutOfRange)
         {
             ReactorLog.Gate(
                 $"NavigationView{CtlId.Tag(control)} 受控值 {selectedIndex} 越界" +
-                $"（MenuItems.Count={control.MenuItems.Count}），不下发");
+                $"（可选中项 {selectables.Count} 条，MenuItems={control.MenuItems.Count}），不下发");
             return;
         }
 
@@ -2282,8 +2347,8 @@ internal sealed class NavigationViewHandler : ElementHandler<NavigationViewEleme
         }
 
         if (!SelectionPolicy.ShouldApply(
-                control.MenuItems.Count,
-                control.MenuItems.IndexOf(control.SelectedItem),
+                selectables.Count,
+                selectables.IndexOf(control.SelectedItem),
                 index))
         {
             return;
@@ -2297,7 +2362,7 @@ internal sealed class NavigationViewHandler : ElementHandler<NavigationViewEleme
             SelectionEcho.Expect(control, index);
         }
 
-        control.SelectedItem = index < 0 ? null : control.MenuItems[index];
+        control.SelectedItem = index < 0 ? null : selectables[index];
 
         // 这一发大概率**根本不会有回声**：API 写入 SelectedItem 会同步走到
         // OnSelectionModelSelectionChanged，而那里在 <c>selectedItem == SelectedItem()</c>
@@ -2337,17 +2402,55 @@ internal sealed class NavigationViewHandler : ElementHandler<NavigationViewEleme
         SearchBoxes.Remove(control);
     }
 
-    private static void ApplyMenuItems(
-        MuxControls.NavigationView nav,
-        IReadOnlyList<NavigationViewItemData> items)
+    /// <summary>
+    /// 事件侧：把容器换算成<b>可选中序列的序号</b>（与 <see cref="ApplySelection"/>
+    /// 下发时用的序号同一条序列，所以回声登记能对上）。
+    /// </summary>
+    /// <remarks>
+    /// 反查不到就是 <c>-1</c>：设置项、以及任何不是我们造出来的容器都落到这一档。
+    /// 注意这里<b>不能</b>用 <c>MenuItems.IndexOf</c>——子项与底部项不在那条集合里，
+    /// 用它会把它自己的项报成 -1，回声判定随即失真。
+    /// </remarks>
+    private static int OrdinalOf(MuxControls.NavigationView control, object? container) =>
+        container is null ? -1 : Selectables(control).IndexOf(container);
+
+    /// <summary>
+    /// 填一族菜单（<c>MenuItems</c> 或 <c>FooterMenuItems</c>）：清空后按数据重建，
+    /// 子项递归走这同一个函数，所以<b>身份写入仍然只有这一处</b>（第二十六道锁的就是这一点）。
+    /// </summary>
+    /// <remarks>
+    /// <b>这里刻意不做"一次填两族"的包装方法</b>：第九道契约对辅助方法是去查
+    /// <b>它的调用点</b>有没有被罩住（<c>AllCallSitesSilenced</c>），只认一层；
+    /// 中间再套一个"只在 Mount 里调"的 helper 就落在那一层的视野外，
+    /// 它会判集合里那句 <c>item.Icon =</c> 没罩窗——而罩窗只存在于真正的调用点上
+    /// （Mount 与 Update 的抑制块）。两个调用点各写各的，契约看得见，读代码的人也看得见。
+    /// <para>
+    /// <b>这一族与官方还差一档：官方复用菜单容器。</b><c>StructureMatches</c> 成立时
+    /// 原地改（<c>:312-329</c>），不成立时按 tag 复用容器再重建集合（<c>:331-355</c>）。
+    /// 我们只有"整族重建"这一档，那是 <c>docs/official-parity.md</c> 的欠账、不在这一批：
+    /// 复用省掉的是视觉态与动画的丢失，代价是两套结构必须逐字段对齐，风险在另一条线上。
+    /// </para>
+    /// </remarks>
+    private static void FillMenuGroup(
+        IList<object> target,
+        IReadOnlyList<NavigationViewItemData>? items)
     {
-        nav.MenuItems.Clear();
+        target.Clear();
 
         var list = items ?? Array.Empty<NavigationViewItemData>();
         for (var i = 0; i < list.Count; i++)
         {
             if (list[i] is not { } data)
             {
+                continue;
+            }
+
+            if (data.IsHeader)
+            {
+                // 分区标题：只取 Content（官方 SeedMenuItems :301-303 同一条）。
+                // 它不可选中、没有身份，于是也不进 Selectables——作者的 SelectedTag
+                // 命不中它，这是官方的行为，不是漏做。
+                target.Add(new MuxControls.NavigationViewItemHeader { Content = data.Content });
                 continue;
             }
 
@@ -2359,8 +2462,7 @@ internal sealed class NavigationViewHandler : ElementHandler<NavigationViewEleme
                 // <c>Tag = data.Tag ?? data.Content</c>）。原先写 <c>i</c>，把作者给的
                 // <c>Tag</c> 整个覆盖掉，后果是选中只能按下标寻址——菜单一变
                 // （增删、换数据源、分类折叠）下标就换了主人，身份不会。
-                // 下标现在是反查出来的：见 SelectionChanged / ItemInvoked 里的
-                // <c>MenuItems.IndexOf(container)</c>。
+                // 下标现在是反查出来的：见 Selectables / OrdinalOf。
                 Tag = NavIdentity.Key(data.Tag, data.Content),
             };
 
@@ -2369,10 +2471,27 @@ internal sealed class NavigationViewHandler : ElementHandler<NavigationViewEleme
                 item.Icon = new FontIcon { Glyph = glyph };
             }
 
-            nav.MenuItems.Add(item);
+            if (data.Children is { Count: > 0 } children)
+            {
+                // 递归在 Add 之前：父项先进集合、再挂子项，跟官方 CreateNavItem
+                // （:413-416 先建子项再 return）落成的树形状一致。
+                FillMenuGroup(item.MenuItems, children);
+            }
+
+            target.Add(item);
         }
     }
 
+    /// <summary>
+    /// 两族菜单是否逐字段等值（决定要不要重建）。
+    /// </summary>
+    /// <remarks>
+    /// <b>为什么不直接比 <c>element.MenuItems</c> 的引用</b>：每轮渲染都会
+    /// <c>params</c> 组一个新数组，引用比较等于"永远重建"。这里是<b>按值递归</b>比较，
+    /// 于是"文字没变的重复渲染"不再拆掉菜单——用户正在展开的二级菜单、正在按住的
+    /// 那一下 ripple 才不会被每一帧带走。<see cref="Children"/> 也走同一条递归，
+    /// 否则子项一写就退化成"永远重建"。
+    /// </remarks>
     private static bool SameMenuItems(
         IReadOnlyList<NavigationViewItemData>? a,
         IReadOnlyList<NavigationViewItemData>? b)
@@ -2386,13 +2505,39 @@ internal sealed class NavigationViewHandler : ElementHandler<NavigationViewEleme
 
         for (var i = 0; i < a.Count; i++)
         {
-            if (!Equals(a[i], b[i]))
+            if (!SameItemData(a[i], b[i]))
             {
                 return false;
             }
         }
 
         return true;
+    }
+
+    private static bool SameItemData(
+        NavigationViewItemData? a,
+        NavigationViewItemData? b)
+    {
+        if (ReferenceEquals(a, b))
+        {
+            return true;
+        }
+
+        if (a is null || b is null
+            || a.Content != b.Content
+            || a.Icon != b.Icon
+            || a.Tag != b.Tag
+            || a.IsHeader != b.IsHeader)
+        {
+            return false;
+        }
+
+        if (a.Children is null || b.Children is null)
+        {
+            return a.Children is null && b.Children is null;
+        }
+
+        return SameMenuItems(a.Children, b.Children);
     }
 
     private static MuxControls.NavigationViewPaneDisplayMode ToPaneMode(NavPaneDisplayMode mode) =>
@@ -2479,13 +2624,13 @@ internal sealed class NavigationViewHandler : ElementHandler<NavigationViewEleme
                     return;
                 }
 
-                // 身份从容器上的 Tag 读（那就是作者给的 Tag ?? Content）；下标反过来查：
-                // MenuItems 里没有这个容器时是 -1，设置项正是这一档。
+                // 身份从容器上的 Tag 读（那就是作者给的 Tag ?? Content）；序号反过来查：
+                // 序列里没有这个容器时是 -1，设置项正是这一档。
                 var isSettings = args.IsSettingsSelected;
                 var key = NavIdentity.ReportKey(isSettings, item?.Tag as string);
                 var index = isSettings
                     ? -1
-                    : control.MenuItems.IndexOf(item!);
+                    : OrdinalOf(control, item);
 
                 if (isSettings)
                 {
@@ -2549,7 +2694,7 @@ internal sealed class NavigationViewHandler : ElementHandler<NavigationViewEleme
                 // 都落到这一档，与旧行为同值。
                 var index = args.IsSettingsInvoked || item is null
                     ? -1
-                    : control.MenuItems.IndexOf(item);
+                    : OrdinalOf(control, item);
 
                 current.Invoked?.Invoke(index);
             });

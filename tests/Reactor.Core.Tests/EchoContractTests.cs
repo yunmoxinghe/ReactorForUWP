@@ -1688,6 +1688,17 @@ internal static class EchoContractTests
 
             var owner = EnclosingMethod(lines, i);
 
+            // <b>自递归不算一个新的调用点。</b>递归那一行发生在同一次调用的内部，
+            // "这一层有没有罩窗"早在外层那次调用就判过了；把它当成一处裸调用点，
+            // 等于要求所有递归辅助方法都在自己身上再开一道窗——而窗外的窗是空的。
+            // 官方那两条填菜单的路径也是递归形状（<c>CreateNavItem :413-416</c>、
+            // <c>ReconcileMenuItems :398-399</c>），所以这不是我们的发明。
+            // 牙齿由样本自证：递归 + 外层有窗 → 不报警；递归 + 外层裸调 → 必须报警。
+            if (owner == method)
+            {
+                continue;
+            }
+
             // Initialize 也在挂载路径上：那一刻订阅还没挂上（第九道把这一档也放行）。
             var mounting = owner == "Mount" || (allowInitialize && owner == "Initialize");
 
@@ -2037,6 +2048,20 @@ internal static class EchoContractTests
             "合成样本：挂载期（Mount / Initialize）写 → 不报警",
             UncontrolledWriteViolations(DemoAnyWrite(DemoAnyFlaw.MountOnly)).Count == 0,
             "挂载期根本没有监听者在场，不该要求开窗");
+
+        // 递归那一档是给"填一族菜单"这种形状开的：辅助方法自己调自己建子项。
+        // 判据不认自递归是调用点（外层那一次已经判过），但外层裸调必须照报——
+        // 两条一起跑才算这条豁免有牙。
+        Program.Check(
+            "合成样本：辅助方法递归、外层调用点在窗里 → 不报警",
+            UncontrolledWriteViolations(DemoAnyWrite(DemoAnyFlaw.Recursion)).Count == 0,
+            "把自递归也算成一个裸调用点 → 任何递归辅助方法都必须在自己身上再开一道空窗，"
+            + "逼人为了绿灯把递归改成显式栈");
+
+        Program.Check(
+            "合成样本：辅助方法递归、外层调用点裸着 → 必须报警",
+            UncontrolledWriteViolations(DemoAnyWrite(DemoAnyFlaw.RecursionUnguarded)).Count == 1,
+            "认了自递归就顺手放过外层裸调 —— 那这条豁免就成了放行一切");
 
         // 反向对照的另一半：把 InertByDesign 那份登记当作不存在，
         // 真源码里必须至少有一处跟着变红 —— 否则那份登记是摆设。
@@ -3064,6 +3089,13 @@ internal static class EchoContractTests
                         continue;
                     }
 
+                    // 与第九道同一条：自递归不是新的调用点，罩窗的问题外层那次已经判过
+                    // （见 <see cref="AllCallSitesSilenced"/> 里那段理由）。
+                    if (EnclosingMethod(f.Lines, i) == method)
+                    {
+                        continue;
+                    }
+
                     return false;
                 }
             }
@@ -3274,6 +3306,12 @@ internal static class EchoContractTests
 
         /// <summary>写在<b>另一个</b>类里（类没登记），用来验豁免的颗粒度。</summary>
         OtherClass,
+
+        /// <summary>辅助方法<b>递归调用自己</b>，调用点在静默窗里。</summary>
+        Recursion,
+
+        /// <summary>同上，但那一次<b>外层调用点裸着</b>（递归不该成为放行裸调用的理由）。</summary>
+        RecursionUnguarded,
     }
 
     /// <summary>第九道的合成样本。</summary>
@@ -3312,8 +3350,30 @@ internal static class EchoContractTests
         {
             lines.Add("        control.StepFrequency = n.Step;");
         }
+        else if (flaw == DemoAnyFlaw.Recursion)
+        {
+            lines.Add("        using (ValueEcho.Silence(control))");
+            lines.Add("        {");
+            lines.Add("            ApplyAny(control, n);");
+            lines.Add("        }");
+        }
+        else if (flaw == DemoAnyFlaw.RecursionUnguarded)
+        {
+            lines.Add("        ApplyAny(control, n);");
+        }
 
         lines.Add("    }");
+
+        // 递归辅助方法本体：写在刚 new 出来 / 正在填的实例上，未登记。
+        if (flaw is DemoAnyFlaw.Recursion or DemoAnyFlaw.RecursionUnguarded)
+        {
+            lines.Add(string.Empty);
+            lines.Add("    private static void ApplyAny(DemoSlider control, DemoElement n)");
+            lines.Add("    {");
+            lines.Add("        control.StepFrequency = n.Step;");
+            lines.Add("        ApplyAny(control, n);");
+            lines.Add("    }");
+        }
 
         if (flaw == DemoAnyFlaw.MountOnly)
         {
@@ -8571,6 +8631,19 @@ internal static class EchoContractTests
     private static readonly Regex NavIndexAsIdentity =
         new(@"\bTag is int\b|\bis int tagged\b", RegexOptions.Compiled);
 
+    /// <summary>
+    /// 第二十六道用：<b>顶层</b>集合充当序号来源的形状（反查 <c>IndexOf</c> 或按下标取项）。
+    /// </summary>
+    /// <remarks>
+    /// 序号现在是<b>跨两族、含子项</b>的那条序列的序号（官方
+    /// <c>FindItemByTag :420-433</c> 前序深度优先、<c>:290-292</c> menu 走完才走 footer）。
+    /// 用 <c>MenuItems</c> 顶层集合当坐标，子项与底部项一律反查成 <c>-1</c>：
+    /// 回声登记对不上（下发用序号、回读用 -1），<c>OnSelectedIndexChanged</c>
+    /// 也会把真选中报成"取消选中"。
+    /// </remarks>
+    private static readonly Regex NavTopLevelOrdinal =
+        new(@"\bMenuItems\.IndexOf\b|\bMenuItems\[", RegexOptions.Compiled);
+
     /// <summary>第二十六道用：同一次放行的三个出口（下标 / 身份 / 设置项）。</summary>
     private static readonly string[] NavOutlets =
     {
@@ -8609,6 +8682,14 @@ internal static class EchoContractTests
     /// 三个出口一处都不能少（少了就是"某条通道静悄悄地不再回执"）。
     /// </para>
     /// <para>
+    /// <b>第三批：序号必须来自跨两族的那条序列。</b>子项（<c>Children</c>）与底部项
+    /// （<c>FooterMenuItems</c>）都不在顶层 <c>MenuItems</c> 里，所以区域内一旦出现
+    /// <c>MenuItems.IndexOf</c> 或 <c>MenuItems[</c> 这种"拿顶层集合当坐标"的形状，
+    /// 子项就恒被反查成 <c>-1</c>——下发用序号、回读用 -1，回声判定与下标通道一起失真。
+    /// 反过来也防失聪：区域内<b>没有</b> <c>FooterMenuItems</c> 时同样报警，
+    /// 因为退回单族会让上面那条禁令自动全绿（"通过"和"没人看"是两件事）。
+    /// </para>
+    /// <para>
     /// 与第二十五道的分工：那道管"该不该放行只能问 <c>SelectionGate.Decide</c>"，
     /// 这道管"放行之后交给谁、用什么身份交"。两道都是形状判据、都能变异自证。
     /// </para>
@@ -8644,6 +8725,7 @@ internal static class EchoContractTests
                      NavRegionFlaw.DoubleEchoConsume,
                      NavRegionFlaw.MissingSettingsOutlet,
                      NavRegionFlaw.HandRolledResolve,
+                     NavRegionFlaw.TopLevelOrdinal,
                  })
         {
             var found = NavIdentityViolations(NavRegionSample(flaw));
@@ -8710,6 +8792,12 @@ internal static class EchoContractTests
                     + " —— 读不到就判成\"取消选中\"吞掉，设置项那一发永远没有回执");
             }
 
+            if (NavTopLevelOrdinal.IsMatch(line))
+            {
+                result.Add($"第 {i + 1} 行  序号取自顶层 MenuItems（{line.Trim()}）"
+                    + " —— 子项与底部项不在那条集合里，反查恒为 -1，回声与下标通道一起失真");
+            }
+
             if (line.Contains("NavIdentity.Resolve(", StringComparison.Ordinal))
             {
                 resolves++;
@@ -8725,6 +8813,13 @@ internal static class EchoContractTests
         if (tagWrites == 0)
         {
             result.Add("区域内一处控件 Tag 写入都没有 —— 身份写法不再由这里管，契约失聪");
+        }
+
+        // 空转防护：序列不再跨两族，上面那条"不许用顶层下标"就自动全绿了。
+        if (!lines.Any(l => l.Contains("FooterMenuItems", StringComparison.Ordinal)))
+        {
+            result.Add("区域内没有 FooterMenuItems —— 寻址序列退回单族，"
+                + "底部项选不中而契约看不见，这是失聪不是通过");
         }
 
         if (resolves != 1)
@@ -8769,6 +8864,9 @@ internal static class EchoContractTests
 
         /// <summary>落点在 handler 里手写一份查找。</summary>
         HandRolledResolve,
+
+        /// <summary>序号退回顶层集合（子项与底部项从此反查成 -1）。</summary>
+        TopLevelOrdinal,
     }
 
     /// <summary>第二十六道用：一个虚构的 <c>NavigationViewHandler</c>，按 <paramref name="flaw"/> 弄坏一处。</summary>
@@ -8778,19 +8876,27 @@ internal static class EchoContractTests
         {
             "internal sealed class FakeNavHandler",
             "{",
-            "    private static void ApplyMenuItems(Nav control, IReadOnlyList<ItemData> items)",
+            "    private static void FillMenuGroup(IList<object> target, IReadOnlyList<ItemData> items)",
             "    {",
-            "        control.MenuItems.Add(new Item",
+            "        target.Add(new Item",
             "        {",
             "            Content = data.Content,",
             "            Tag = NavIdentity.Key(data.Tag, data.Content),",
             "        });",
             "    }",
             "",
+            "    private static List<object> Selectables(Nav control)",
+            "    {",
+            "        var into = new List<object>();",
+            "        CollectSelectables(control.MenuItems, into);",
+            "        CollectSelectables(control.FooterMenuItems, into);",
+            "        return into;",
+            "    }",
+            "",
             "    private static void ApplySelection(Nav control, string? tag, int index)",
             "    {",
             "        var r = NavIdentity.Resolve(tag, index, KeysOf(control));",
-            "        control.SelectedItem = r.Index < 0 ? null : control.MenuItems[r.Index];",
+            "        control.SelectedItem = r.Index < 0 ? null : selectables[r.Index];",
             "    }",
             "",
             "    private static void Rebind(Nav control)",
@@ -8812,16 +8918,19 @@ internal static class EchoContractTests
                 lines[7] = "            Tag = i,";
                 break;
             case NavRegionFlaw.IndexReadBack:
-                lines.Insert(21, "            var index = item.Tag is int tagged ? tagged : -1;");
+                lines.Insert(30, "            var index = item.Tag is int tagged ? tagged : -1;");
                 break;
             case NavRegionFlaw.DoubleEchoConsume:
-                lines.Insert(22, "            if (SelectionEcho.Consume(control, -1)) { return; }");
+                lines.Insert(30, "            if (SelectionEcho.Consume(control, -1)) { return; }");
                 break;
             case NavRegionFlaw.MissingSettingsOutlet:
-                lines.RemoveAt(24);
+                lines.RemoveAt(32);
                 break;
             case NavRegionFlaw.HandRolledResolve:
-                lines[13] = "        var r = IndexOfTag(KeysOf(control), tag);";
+                lines[21] = "        var r = IndexOfTag(KeysOf(control), tag);";
+                break;
+            case NavRegionFlaw.TopLevelOrdinal:
+                lines[22] = "        control.SelectedItem = r.Index < 0 ? null : control.MenuItems[r.Index];";
                 break;
         }
 

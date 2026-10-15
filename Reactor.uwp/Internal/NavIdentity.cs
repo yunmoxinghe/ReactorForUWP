@@ -4,7 +4,7 @@ namespace Reactor.Uwp.Internal;
 
 /// <summary>
 /// <c>NavigationView</c> 的选中身份：身份是作者的 <c>Tag</c>（缺省用 <c>Content</c>），
-/// 下标只是这个身份在 <c>MenuItems</c> 里的位置。
+/// 下标只是这个身份在<b>可选中序列</b>里的序号。
 /// </summary>
 /// <remarks>
 /// 逐字对照官方（<c>microsoft-ui-reactor</c> 的
@@ -27,10 +27,14 @@ namespace Reactor.Uwp.Internal;
 ///         settings"</c>——反直觉，但它是官方的既有契约，照抄。</item>
 /// </list>
 /// <para>
-/// <b>比官方少一层：官方支持层级子项（<c>NavigationViewItemData.Children</c>），
-/// 这里的 <see cref="IndexOf"/> 只能平铺查。</b>本仓库的元素侧还没有子项字段，
-/// 所以按平铺实现；补子项时要改 <see cref="IndexOf"/> 本身（改成深度优先），
-/// 别在 <see cref="Resolve"/> 上打补丁——那样"作者项优先于哨兵"这一序会散成两处。
+/// <b>本类比官方的全部寻址语义，键的"序列"由调用方供给。</b>这里只认一条
+/// <c>IReadOnlyList&lt;string&gt;</c>，所以<b>序列的形状就是判据的形状</b>：
+/// 调用方必须按官方的访问顺序给出——先整棵 <c>MenuItems</c>（父项、然后它的子项，
+/// 前序深度优先），再整棵 <c>FooterMenuItems</c>，<b>跳过 <c>IsHeader</c> 那种分区标题</b>
+/// （官方的 <c>FindItemByTag</c> 只匹配 <c>NavigationViewItem</c>，标题压根没身份）。
+/// 顺序写错不会编译失败，只会让"同名身份谁赢"这条判据换主人——所以遍历只准长在
+/// 一处（<c>Handlers.Controls.cs</c> 的 <c>Selectables</c> / <c>CollectSelectables</c>），
+/// 并由第二十六道钉住。
 /// </para>
 /// <para>
 /// <b>纯函数、不碰 WinRT</b>，因此能按 Link 编进无头测试工程被穷举断言，
@@ -65,9 +69,10 @@ internal static class NavIdentity
     public static bool IsSettings(string? key) => key == SettingsTag;
 
     /// <summary>
-    /// 身份 → <c>MenuItems</c> 下标；找不到返回 <c>-1</c>。
+    /// 身份 → 可选中序列里的序号；找不到返回 <c>-1</c>。
     /// </summary>
-    /// <remarks>命中第一个（官方 <c>FindItemByTag</c> 同律），所以重复身份的项寻不到第二个。</remarks>
+    /// <remarks>命中第一个（官方 <c>FindItemByTag</c> 同律），所以重复身份的项寻不到第二个。
+    /// 序列的形状与访问顺序见类注释——它必须是"整棵 MenuItems 前序、再整棵 FooterMenuItems"。</remarks>
     public static int IndexOf(IReadOnlyList<string> keys, string? key)
     {
         if (key is null)
@@ -92,7 +97,8 @@ internal static class NavIdentity
     /// </summary>
     /// <param name="selectedTag">tag 通道的声明值；<c>null</c> 表示这次没走 tag 通道。</param>
     /// <param name="selectedIndex">下标通道的声明值（既有行为：默认 0、越界不下发）。</param>
-    /// <param name="keys">当前 <c>MenuItems</c> 每条的身份，顺序即下标顺序。</param>
+    /// <param name="keys">可选中序列每条的身份，顺序即序号（含子项与底部项，不含分区标题）。
+    /// 越界判断用的 <c>keys.Count</c> 也是这一条序列的长度，不是 <c>MenuItems.Count</c>。</param>
     /// <remarks>
     /// <b>优先级是刻意定的。</b>官方只有一条通道，没有这一问；我们为了不让
     /// <c>SelectedIndex</c> 的使用方改代码，两条并存。定成"tag 赢"而不是"下标赢"，
@@ -153,7 +159,8 @@ internal static class NavIdentity
 /// <summary><see cref="NavIdentity.Resolve"/> 的落点种类。</summary>
 internal enum NavTargetKind
 {
-    /// <summary><c>MenuItems</c> 里的一项，<see cref="NavResolution.Index"/> 是它的下标。</summary>
+    /// <summary>可选中序列里的一项，<see cref="NavResolution.Index"/> 是它的序号。
+    /// 这一项可能在 <c>MenuItems</c>、可能在 <c>FooterMenuItems</c>、也可能是某个父项展开出来的子项。</summary>
     Menu = 0,
 
     /// <summary>什么都不选（写 <c>SelectedItem = null</c>）。</summary>

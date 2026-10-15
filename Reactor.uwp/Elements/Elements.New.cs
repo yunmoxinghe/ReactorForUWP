@@ -199,8 +199,44 @@ public sealed record GridViewElement(IReadOnlyList<Element?> Items) : Element
 /// 别把 <see cref="NavigationViewElement.SettingsTag"/> 用作这里的 <c>Tag</c>：
 /// 它能选中（作者项优先于哨兵），但那是保留值，语义会变成"内置设置项"。
 /// </para>
+/// <para>
+/// <b>分区标题与子项是另外两件事，不是 <c>Content</c> 的排版技巧。</b>
+/// <see cref="IsHeader"/> 为真时这一项渲染成 <c>NavigationViewItemHeader</c>——
+/// <b>不可选中、没有身份</b>（官方 <c>FindItemByTag</c> 只匹配
+/// <c>NavigationViewItem</c>，标题直接被跳过；<c>SeedMenuItems :301-303</c> 同一条）。
+/// <see cref="Children"/> 是展开后的子项，参与同一条寻址（见
+/// <see cref="Reactor.Uwp.Internal.NavIdentity"/> 的"前序深度优先"）。
+/// </para>
 /// </remarks>
-public sealed record NavigationViewItemData(string Content, string? Icon = null, string? Tag = null);
+public sealed record NavigationViewItemData(string Content, string? Icon = null, string? Tag = null)
+{
+    /// <summary>
+    /// 子项（官方 <c>Element.cs:2736</c>）。非空时这一项渲染成可展开的父项，
+    /// 子项与父项<b>共用同一条寻址命名空间</b>。
+    /// </summary>
+    /// <remarks>
+    /// 官方那个属性的类型是 <c>NavigationViewItemData[]</c>，这里是
+    /// <c>IReadOnlyList&lt;…&gt;</c>——<b>赋值方向上兼容</b>（数组就是
+    /// <c>IReadOnlyList&lt;T&gt;</c>，官方写法 <c>{ Children = new[] { … } }</c>
+    /// 搬过来照样编译），反过来"把 <c>List&lt;T&gt;</c> 直接交给官方那个
+    /// <c>[]</c>"在官方那边本来也编译不过。形状差登记在
+    /// <c>docs/parity/api-gap.md</c>，不算断点。
+    /// <para>
+    /// 官方对子项<b>不写 <c>IsExpanded</c></b>（<c>UpdateNavItemInPlace :377-402</c>
+    /// 全程没碰它），所以这里也不给——展开状态归控件，不归作者。
+    /// </para>
+    /// </remarks>
+    public IReadOnlyList<NavigationViewItemData>? Children { get; init; }
+
+    /// <summary>
+    /// 这一项其实是分区标题（官方 <c>Element.cs:2737</c> 的 <c>IsHeader</c>）。
+    /// </summary>
+    /// <remarks>
+    /// 为真时 <see cref="Icon"/> 与 <see cref="Tag"/> 都不再看（官方 <c>SeedMenuItems</c>
+    /// 只取 <c>Content</c>），它也不进寻址序列——标题点不出选中，也不该被 <c>SelectedTag</c> 命中。
+    /// </remarks>
+    public bool IsHeader { get; init; }
+}
 
 /// <summary>菜单显示方式（对齐 WinUI 的 <c>NavigationViewPaneDisplayMode</c>）。</summary>
 public enum NavPaneDisplayMode
@@ -259,6 +295,22 @@ public sealed record NavigationViewElement(
     /// <summary>返回按钮的显示方式。默认 <see cref="NavBackButtonVisible.Auto"/>（对齐 WinUI 默认）。</summary>
     public NavBackButtonVisible IsBackButtonVisible { get; init; } = NavBackButtonVisible.Auto;
     public bool IsSettingsVisible { get; init; } = true;
+
+    /// <summary>
+    /// 钉在面板底部的菜单项（官方 <c>Element.cs:5065</c> 的 <c>FooterMenuItems</c>）。
+    /// </summary>
+    /// <remarks>
+    /// <b>它与 <see cref="MenuItems"/> 共用同一条身份命名空间</b>——官方那行属性自己的注释
+    /// 就是 "Share the <c>SelectedTag</c> namespace with <c>MenuItems</c>"，
+    /// 落点在 <c>ApplyMenuAndSelection :290-292</c>：先整棵 <c>MenuItems</c> 深度优先找，
+    /// 再整棵 <c>FooterMenuItems</c>，最后才轮到 <see cref="SettingsTag"/> 哨兵。
+    /// 于是<b>同名身份时上面那族赢</b>，两边同名不是"都能选中"，是"下面那个永远选不中"。
+    /// <para>
+    /// 默认空表，不是 null：官方也是 <c>= []</c>，作者不写就等于没有底部项。
+    /// </para>
+    /// </remarks>
+    public IReadOnlyList<NavigationViewItemData> FooterMenuItems { get; init; } =
+        Array.Empty<NavigationViewItemData>();
 
     /// <summary>
     /// 内置设置项的保留身份串，与官方 <c>NavigationViewElement.SettingsTag</c> 逐字一致。

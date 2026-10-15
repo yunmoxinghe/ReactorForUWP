@@ -74,6 +74,23 @@ internal static class NavIdentityTests
         Program.Check(
             "重复身份只认第一个（官方 FindItemByTag 同律：深度优先、命中即返回）",
             NavIdentity.IndexOf(duplicated, "同名") == 0);
+
+        // 传进来的序列必须是"整棵 MenuItems（父项在前、子项紧随）接整棵 FooterMenuItems"。
+        // 这条形状由 handler 侧那一份遍历保证，并由第二十六道钉住；这里钉的是
+        // "按这个顺序给时，落点确实是官方的落点"。
+        var spanning = new[] { "首页", "父项", "父项的子项", "底部项" };
+        Program.Check(
+            "子项紧随父项（前序深度优先，官方 :420-433 先比本节点再递归）",
+            NavIdentity.IndexOf(spanning, "父项的子项") == 2);
+        Program.Check(
+            "底部项排在整棵 MenuItems 之后（官方 :290-292：menu 走完才走 footer）",
+            NavIdentity.IndexOf(spanning, "底部项") == 3);
+        Program.Check(
+            "两族同名 → 上面那族赢，下面那个永远选不中（官方同律，不是我们的取舍）",
+            NavIdentity.IndexOf(new[] { "关于", "别的", "关于" }, "关于") == 0);
+        Program.Check(
+            "分区标题不进序列：序列比集合短，序号 1 指的是第二个可选中项",
+            NavIdentity.IndexOf(new[] { "首页", "子项" }, "子项") == 1);
     }
 
     // ── 3. tag 通道：受控身份 → 落点 ────────────────────────────────
