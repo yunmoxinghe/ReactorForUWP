@@ -59,6 +59,42 @@ public static partial class ElementExtensions
     public static T FocusToken<T>(this T el, int token) where T : Element =>
         Set(el, m => m with { FocusToken = token });
 
+    // ── 命令式 ref（spec 027 Tier 5 / spec 033 §3）────────────────
+    //
+    // 下面两个重载是官方 src/Reactor/Elements/ElementExtensions.cs:3039-3067 的原样搬运，
+    // 只有两处平台差异：泛型约束里的 Microsoft.UI.Xaml.FrameworkElement 换成
+    // Windows.UI.Xaml.FrameworkElement，以及注释里那条 cref 的命名空间。
+    // 放在 Input 这一节是因为它的唯一用途就是把焦点/键送进控件；
+    // 真正让 .Ref 生效的是 Internal/Reconciler.cs 里那次 SetCurrent 接线。
+
+    /// <summary>
+    /// Binds this element to an imperative <see cref="Microsoft.UI.Reactor.Input.ElementRef"/>.
+    /// Obtain the ref from <c>ctx.UseElementFocus()</c> (or construct one manually) and use
+    /// <see cref="Microsoft.UI.Reactor.Input.FocusManager.Focus"/> to imperatively focus the
+    /// referenced element after mount.
+    /// </summary>
+    /// <example>
+    /// var (inputRef, requestFocus) = ctx.UseElementFocus();
+    /// return TextBox(value, setValue).Ref(inputRef);
+    /// </example>
+    public static T Ref<T>(this T el, Microsoft.UI.Reactor.Input.ElementRef target) where T : Element =>
+        Modify(el, new ElementModifiers { Ref = target });
+
+    /// <summary>
+    /// Strongly-typed overload of <see cref="Ref{T}(T, Microsoft.UI.Reactor.Input.ElementRef)"/>.
+    /// Accepts a typed <see cref="Microsoft.UI.Reactor.Input.ElementRef{TElement}"/> and forwards
+    /// to the untyped form via the implicit conversion.
+    /// </summary>
+    /// <remarks>
+    /// Spec 033 §3. Behaviorally identical to passing the inner untyped ref; the typed
+    /// overload exists so callers see the typed surface in IntelliSense and so the
+    /// reconciler's DEBUG mismatch-assert can fire on a wrong-type binding.
+    /// </remarks>
+    public static T Ref<T, TElement>(this T el, Microsoft.UI.Reactor.Input.ElementRef<TElement> target)
+        where T : Element
+        where TElement : Windows.UI.Xaml.FrameworkElement =>
+        Modify(el, new ElementModifiers { Ref = target });
+
     /// <summary>访问键（<c>AccessKey</c>，Alt+字符）。</summary>
     public static T AccessKey<T>(this T el, string key) where T : Element =>
         Set(el, m => m with { AccessKey = key });

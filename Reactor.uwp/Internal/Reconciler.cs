@@ -83,6 +83,25 @@ internal sealed class Reconciler
 
     internal UIElement Build(Element element)
     {
+        // 官方把 ElementRef 的 CurrentChanged 通知打成一批，边界挂在整趟 reconcile 的
+        // 首尾（src/Reactor/Core/Reconciler.cs:1720 BeginCommit、:1817 EndCommitAndFlush），
+        // 于是"一次提交里同一个 ref 换绑多次"只播最后一次通知。
+        // 我们的递归入口是 Build 与 Patch，批就挂在这两个方法的首尾；
+        // ReferenceDirtySet 的深度计数是 ThreadStatic 的，嵌套调用只有最外层那次真正 flush。
+        // 下面这个包装刻意只做批，方法体一字未动地搬进了 BuildCore。
+        Microsoft.UI.Reactor.Core.V1Protocol.ReferenceDirtySet.BeginCommit();
+        try
+        {
+            return BuildCore(element);
+        }
+        finally
+        {
+            Microsoft.UI.Reactor.Core.V1Protocol.ReferenceDirtySet.EndCommitAndFlush();
+        }
+    }
+
+    private UIElement BuildCore(Element element)
+    {
         using var scope = PushContext(element);
 
         // 挂载期：修饰值一律无条件写成本地值（原因见 PropWriter 类顶注释）。
@@ -120,7 +139,7 @@ internal sealed class Reconciler
                 $"不支持的元素类型: {element.GetType().FullName}");
         }
 
-        ApplyModifiers(native, element.Modifiers);
+        ApplyModifiers(native, element.Modifiers, oldModifiers: null);
         return native;
     }
 
@@ -155,6 +174,10 @@ internal sealed class Reconciler
     {
         using var scope = PushContext(next);
 
+        // 提交批的另一半，与 Build 上面那段注释同一条口径：换绑 ref 走的是 update 路径，
+        // 所以批也必须包住 Patch，否则一次更新里 old/new 两个 ref 的清零与写入
+        // 会各自同步播一次通知。
+        Microsoft.UI.Reactor.Core.V1Protocol.ReferenceDirtySet.BeginCommit();
         try
         {
             PatchCore(native, old, next);
@@ -167,6 +190,10 @@ internal sealed class Reconciler
                 $"[reactor] patch 失败: {old.GetType().Name} -> {next.GetType().Name} " +
                 $"(native={native.GetType().Name}) - {ex.GetType().Name}: {ex.Message}\n{ex.StackTrace}");
             throw;
+        }
+        finally
+        {
+            Microsoft.UI.Reactor.Core.V1Protocol.ReferenceDirtySet.EndCommitAndFlush();
         }
     }
 
@@ -200,7 +227,7 @@ internal sealed class Reconciler
                 $"无法更新控件 {native.GetType().FullName} -> {next.GetType().FullName}");
         }
 
-        ApplyModifiers(native, next.Modifiers);
+        ApplyModifiers(native, next.Modifiers, old.Modifiers);
     }
 
     /// <summary>两个描述是否可以复用同一个真实控件（先按记录类型，再看组件类型）。</summary>
@@ -1029,6 +1056,10 @@ internal sealed class Reconciler
     /// <summary>只卸载<b>这一个</b>节点（不递归）：由 <see cref="UnmountTree"/> 逐层调用。</summary>
     private void UnmountNode(UIElement native, Element element)
     {
+        // 命令式 ref 的卸载侧：见那个方法上的说明。放在最前面、两个分支之前，
+        // 是因为组件那条路会直接 return，ref 槽不能因为它就被漏掉。
+        CleanupRefOnUnmount(native, element);
+
         if (native is Border wrapper && _componentNodes.TryGetValue(wrapper, out var node))
         {
             node.IsMounted = false;
@@ -1412,8 +1443,95 @@ internal sealed class Reconciler
 
     // ── 修饰符 ──────────────────────────────────────────────────
 
-    private void ApplyModifiers(UIElement native, ElementModifiers? modifiers)
+    /// <summary>把挂载好的控件写进 <see cref="ElementModifiers.Ref"/> 指向的 ref 槽。</summary>
+    /// <remarks>
+    /// 【出处】照官方 <c>src/Reactor/Core/Reconciler.cs:4615-4629</c>。三条判据都是它的：
+    /// <list type="bullet">
+    /// <item><description>mount <b>和</b> update 都写。一个字段写而已，代价可以忽略，
+    /// 换来的是控件从元素池里被回收再用时 ref 不会留在旧值上。</description></item>
+    /// <item><description>换绑或摘掉时先把旧槽清成 null（官方叫 CR-001）——
+    /// 不然它继续指着这个已经不代表它的控件，<c>FocusManager.Focus</c>
+    /// 就会把焦点打到别人身上。</description></item>
+    /// <item><description>写了之后 assert 一次类型：泛型 <c>ElementRef&lt;T&gt;</c>
+    /// 把期望类型记在内层的 <c>ExpectedType</c> 上，绑错就在 DEBUG 里响。</description></item>
+    /// </list>
+    /// 通知的批处理不在这里，在 <c>Build</c> / <c>Patch</c> 的首尾
+    /// （<c>V1Protocol.ReferenceDirtySet</c>，摘自官方 Core/V1Protocol/ReferenceEdge.cs）。
+    /// </remarks>
+    private static void ApplyElementRef(UIElement native, ElementModifiers? oldM, ElementModifiers? m)
     {
+        if (native is not FrameworkElement fe)
+        {
+            return;
+        }
+
+        var oldRef = oldM?.Ref;
+        var newRef = m?.Ref;
+        if (oldRef is not null && !ReferenceEquals(oldRef, newRef))
+            oldRef.SetCurrent(null);
+        if (newRef is not null)
+        {
+            newRef.SetCurrent(fe);
+            AssertTypedRefMatch(newRef, fe);
+        }
+    }
+
+    /// <summary>
+    /// 卸载节点时把它占用的 ref 槽清空——<b>但只在槽当前确实指着这个控件时</b>。
+    /// </summary>
+    /// <remarks>
+    /// 【出处】官方 <c>src/Reactor/Core/Reconciler.cs:2496-2505</c>
+    /// （<c>CleanupReferenceStateForUnmount</c>）。那条"只在还指着它时才清"的判据不是保险，
+    /// 是必需的：update 换掉控件时，<see cref="ApplyElementRef"/> 已经把 ref 指到新控件，
+    /// 之后调用方才把旧控件卸载掉——无条件清就会把刚接好的新 ref 一起清成 null，
+    /// <c>FocusManager.Focus</c> 随之失灵。
+    /// <para>
+    /// 【与官方的一处差异】官方比的是 <c>IsSameNativeElement(current, control)</c>，
+    /// 那个辅助函数要处理"两个托管包装指向同一个原生元素"（WinUI 3 的
+    /// <c>ReactorAttached.StateProperty</c> 那条路）。UWP 的投影对同一个原生对象
+    /// 返回同一个托管包装，所以 <c>ReferenceEquals</c> 就够了；
+    /// 真机验证（在 VS 里跑 Gallery 的 ElementRefsPage）如果打出 DEBUG 断言，
+    /// 说明这条假设不成立，得把官方的辅助函数也搬过来。
+    /// </para>
+    /// </remarks>
+    private static void CleanupRefOnUnmount(UIElement native, Element? element)
+    {
+        if (element?.Modifiers?.Ref is not { } producerRef) return;
+        if (producerRef.Current is { } current && ReferenceEquals(current, native))
+            producerRef.SetCurrent(null);
+    }
+
+    /// <summary>typed ref 的 DEBUG 断言（官方 Core/Reconciler.cs:4753-4768 原样，平台命名空间除外）。</summary>
+    private static void AssertTypedRefMatch(Microsoft.UI.Reactor.Input.ElementRef r, FrameworkElement fe)
+    {
+        // Spec 033 §3 — typed refs (ElementRef<T>) record their expected concrete
+        // type on the inner untyped ref. When a typed ref is bound to an element
+        // that is not assignable to T, fail loudly under DEBUG so the bug is caught
+        // during dev-loop. RELEASE builds keep the silent-null behavior of the
+        // typed wrapper's `Current` property — no perf cost on the hot path.
+        var expected = r.ExpectedType;
+        if (expected is null) return;
+        if (!expected.IsInstanceOfType(fe))
+        {
+            global::System.Diagnostics.Debug.Fail(
+                $"ElementRef<{expected.Name}> attached to a {fe.GetType().Name}. " +
+                "Use ElementRef<" + fe.GetType().Name + "> or untyped ElementRef.");
+        }
+    }
+
+    /// <param name="oldModifiers">
+    /// 上一轮的修饰符（update 路径给 <c>old.Modifiers</c>，mount 路径给 null）。
+    /// 只有 <see cref="ElementModifiers.Ref"/> 需要它——命令式 ref 的换绑必须先清旧槽
+    /// （官方 Core/Reconciler.cs:4615-4629 同判据，它的参数顺序是 (fe, oldM, m)，
+    /// 这里为了不动其余调用点把 native 留在第一位）。其余属性都不需要旧值：
+    /// 见下面那段"没有上一轮可比对"的说明。
+    /// </param>
+    private void ApplyModifiers(UIElement native, ElementModifiers? modifiers, ElementModifiers? oldModifiers)
+    {
+        // 命令式 ref 槽位必须走在 null 早退之前：这一轮"没有任何修饰符了"
+        // 恰恰是上一轮的 ref 该被清掉的时候，早退会让它继续指着这个已经不代表它的控件。
+        ApplyElementRef(native, oldModifiers, modifiers);
+
         if (modifiers is null || native is not FrameworkElement framework)
         {
             return;

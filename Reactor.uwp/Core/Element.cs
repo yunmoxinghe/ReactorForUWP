@@ -155,6 +155,20 @@ public record ElementModifiers
     public int? FocusToken { get; init; }
 
     /// <summary>
+    /// Imperative ref slot (spec 027 Tier 5). The reconciler writes the mounted
+    /// <see cref="FrameworkElement"/> into <see cref="Microsoft.UI.Reactor.Input.ElementRef._current"/>
+    /// so <c>FocusManager.Focus(ref)</c> (and future ref-based imperative APIs) can target it.
+    /// </summary>
+    /// <remarks>
+    /// 【出处】这一段是官方 <c>src/Reactor/Core/Element.cs:2286-2291</c> 的原样搬运
+    /// （那条 cref 里的 <c>Microsoft.UI.Reactor.Input.ElementRef</c> 在我们的库里同命名空间，
+    /// 因为 <c>Input/FocusManager.cs</c> 是按官方路径搬的）。
+    /// 写在 <see cref="FocusToken"/> 后面是因为两者是同一件事的两面：
+    /// <c>FocusToken</c> 是"声明式地要焦点"，<c>Ref</c> 是"拿到控件本体自己决定何时要"。
+    /// </remarks>
+    public Microsoft.UI.Reactor.Input.ElementRef? Ref { get; init; }
+
+    /// <summary>
     /// 访问键（XAML 的 <c>AccessKey</c>，Alt+字符 触发）。<c>UIElement</c> 上就有。
     /// </summary>
     public string? AccessKey { get; init; }
@@ -372,6 +386,7 @@ public record ElementModifiers
         AllowFocusOnInteraction = other.AllowFocusOnInteraction ?? AllowFocusOnInteraction,
         FocusOnMount = other.FocusOnMount ?? FocusOnMount,
         FocusToken = other.FocusToken ?? FocusToken,
+        Ref = other.Ref ?? Ref,
         AccessKey = other.AccessKey ?? AccessKey,
         ContextFlyout = other.ContextFlyout ?? ContextFlyout,
         ContextMenu = other.ContextMenu ?? ContextMenu,
