@@ -37,10 +37,13 @@
 
 还有第三条轴，跟上面两条都不同：把**官方自己写的示例**原样编到我们的库上
 （`bash tools/migration/run_probe.sh --full`，读数 `docs/parity/migration-blockers.md`），
-以及证明**搬过来的每一族与官方逐行相同**（`bash tools/migration/port_diff.sh`，见 §A6）。
+以及证明**搬过来的每一族与官方逐行相同**（`bash tools/migration/port_diff.sh`，见 §A6、§A7）。
 这两条不是"对齐度"，是**排期队列 + 搬运质量**——前者回答"搬一段真代码会卡在哪"，
 后者回答"这一族的码面还是不是官方的那一份"。它们都不替代本台账：码面一致不等于行为一致
-（`FieldDescriptor` 那两个文件编得过、无头跑不了就是现成的例子）。
+（`FieldDescriptor` 那两个文件编得过、无头跑不了就是现成的例子；`InfiniteResource<T>` 有编译面但
+驱动它的 hook 还没搬，见 §A7）。探针侧还有一条读数纪律：**零错误文件数会被语料污染**——
+官方 4 处 `global using Microsoft.UI.Reactor.Core;` 在"整个语料编成一个编译单元"里会跨项目泄漏，
+把 3 个文件的错误从 CS0246 变成 CS0305，看着像新缺口，实际不是（§A7 末尾有对照实验）。
 
 **两者的关系是正交的**，不要混着谈：
 
@@ -255,8 +258,9 @@ bash tools/migration/port_diff.sh Data/RowKey.cs Data/IDataSource.cs …   # 逐
 bash tools/migration/port_diff.sh                                        # 全仓库扫
 ```
 
-读数（2026-10-17）：本批 **13 个文件归一化后逐行相同、0 行实质差异**；全仓库 33 个带移植头的
-文件里 25 个相同、8 个有实质差异。那 8 个都在 `Core`，逐个核到头注释后分成两类：
+读数（2026-10-17，本批快照）：本批 **13 个文件归一化后逐行相同、0 行实质差异**；全仓库 33 个带移植头的
+文件里 25 个相同、8 个有实质差异（下一批 §A7 之后是 36 个里 28 个相同、仍 8 个有差异——多的 3 个也逐行相同，
+一批没新增欠账）。那 8 个都在 `Core`，逐个核到头注释后分成两类：
 7 个是**平台适配**（改动条数不多、头里逐条写明，`--show` 能一条对一条看到），
 1 个不是——`Core/Navigation/NavigationHostLifecycle.cs` **整族重写**：官方 280 行里只有 191 行
 能与我们逐行对上，38 个差异块、我们独有 142 行。它的头原来写的是"仅做最小适配"，
@@ -292,6 +296,57 @@ bash tools/migration/port_diff.sh                                        # 全�
 （`grep -rn "Select" src/Reactor/Data` 只命中声明那行）。我们照它不读，并用一条断言把这个"不读"
 钉住（传了投影字段、回来的还是整个对象），而不是悄悄替它实现一个语义；
 `ServerSelect` 这一档能力位内存源不承诺——headtrax 那个 GraphQL 源才是真用它的人。
+
+### A7. `Core` 数据族：第二批整族原样搬 + 类型系统那两条硬事实 【事实·仓库内可自证】
+
+与 A6 同类（照官方逐文件搬，不比手感），这一批是官方 `src/Reactor/Core/` 里的
+`AsyncValue.cs`（93 行）、`Callbacks.cs`（84 行）、`InfiniteResource.cs`（473 行）——
+`Page<TItem,TCursor>` / `LoadState` / `InfiniteResourceOptions` / `AsyncValue<T>` / `Callbacks<T>` /
+`InfiniteResource<TItem>` 全在这一族里。`bash tools/migration/port_diff.sh Core/AsyncValue.cs
+Core/Callbacks.cs Core/InfiniteResource.cs` → **3/3 逐行相同、0 实质差异**；
+全仓库那一条同时从 33/25/8 变成 **36/28/8/0**（多的 3 个全在同一路）。
+
+**探针侧的账**：真缺口从 136 个调用点 / 25 个名字降到 **125 / 21**（关掉的是 `Page` `Callbacks`
+`LoadState` `AsyncValue`），但**编译零错误的文件只从 171 涨到 173**。转绿的是
+`apps/demo-script-tool/App/Components/DemoPromptPanel.cs` 与 `StepsPanel.cs`，两个都只卡
+`Callbacks<T>`。A6 那条"顺序能估、产量估不了"在这儿被实测了第二次，而且这批连自己的分母都改了：
+"同时缺两个以上名字"的文件从 67 涨到 **70**。
+
+**行为侧的账**：无头套件 931 → **1023** 项（+92，来自 `CoreDataFamilyTests`）。三条官方反直觉照原样钉住：
+同一页交付两次 → `EstimatedRemaining` 越算越小（7 变 4，真实只加载 3 条）；
+`MaxLoadedPages` 把**在途页也算进名额**、淘汰又只清 LRU 节点不动未加载的槽 → `cap=1` 时
+被淘汰的**反而是刚交付的页 0**，`Items` 还按在途最远端铺到 6 格全空；
+`ClearAllPages` **不清 `TotalCount`** → 复位后不是一片空，而是按旧总数铺出的空列表。
+
+两条坑不在官方码面而在 .NET，都会决定这批的结论能不能信：
+
+1. **无约束 `TItem?` 不是 `Nullable<T>`。** 占位约定是"取不到返回 `default`"，而 `TItem` 没有约束，
+   所以 `TItem=int` 时 `ItemAt` 的返回类型就是 `int`、空位取到 `0`、`is null` 恒假——
+   台架若用值类型，整套分页断言会**集体空转 yet 全绿**。改成 `string` 才测得到真行为，
+   并把这条事实钉成断言（反射问 `ItemAt` 的 `ReturnType == typeof(int)`）。
+2. **abstract record 有两个构造子。** 源码里那个 `private protected` 无参的是层级闭包用的，
+   另一个是编译器为 `with` 生成的 `protected` 拷贝构造子。断言按参数个数取、不按按下标取，
+   将来编译器多生成一个只会让那条 Check 红，不会静默换个对象去检查。
+
+**这批查出一条不是缺口的缺口**：搬完 `Page<,>` 之后，探针里 3 个文件的错误从 CS0246 变成
+**CS0305**（`Using the generic type 'Page<TItem, TCursor>' requires 2 type arguments`）。
+根因不在我们的库：官方语料有 **4 处 `global using Microsoft.UI.Reactor.Core;`**
+（`apps/chat/App/Program.cs`、`apps/chat/Chat.UI/GlobalUsings.cs`、`apps/demo-script-tool/App/Program.cs`、
+`apps/widget-creator/Program.cs`），而探针把 329 个文件编成**一个编译单元**，全局 using 于是跨项目泄漏；
+UWP 面上又没有 `Microsoft.UI.Xaml.Controls.Page`（WinUI 3 的类型；UWP 侧是 `Windows.UI.Xaml.Controls.Page`），
+**arity-0 候选一个都没有**，裸 `Page` 就退绑到我们的 arity-2 那个上。两条对照实验把它定性：
+单文件跑 `run_probe.sh TransitionComparison.Xaml/PageA.xaml.cs` 复现的是 **CS0246**（真缺的是那个类型本身）；
+而库里 `Internal/Handlers.Template.cs` 那 5 处裸 `Page` 与我们的 `Page<,>` 同命名空间引用却**不报 CS0104 歧义**——
+C# 的名称查找按 arity 分辨，库工程里有 arity-0 候选可用。**所以 CS0305 是语料形状的合力，不是第 22 个真缺口**；
+它给探针加了一条读数纪律：**零错误文件数会被 global using 污染，读数要连错误码一起看**。
+
+**这一族的边界，说在前面**：`InfiniteResource<TItem>` 的构造子与全部驱动口
+（`BindCallbacks` / `MarkPageInFlight` / `ApplyPageResult` / `ApplyPageError` / `GetCursor` /
+`ClearAllPages` / `ClearInflightSlot`）都是 `internal`，官方由 `UseInfiniteResource` 这个 hook 调，
+**hook 那一节还没搬**——所以对 app 而言这一族现在只有 `Page` / `LoadState` / `AsyncValue` /
+`Callbacks` / `InfiniteResourceOptions` 的**编译面**。上面那 92 条断言能跑，是因为无头工程把源码
+`Link` 进来、与测试同程序集，**等于用测试台架替了那个还没搬的 hook**；
+"1023 全绿"不能读成"UWP 上分页已经能用"。探针那侧同样证实这批没让任何 `.Hooks` 文件转绿。
 
 ---
 
@@ -656,7 +711,7 @@ grep -c "NavigationView" Reactor.uwp/Internal/Handlers.Shell.cs   # 当前 0
 
 | 类 | 条数 | 性质 |
 |---|---|---|
-| A 已对齐 | 6（Core 形状、写入三档、回调取值、回声抑制的存在、NavigationView 的选中身份、`Data` 分节整族原样搬） | 稳定；**但 A6 有边界**：那一族 13 个文件里 2 个只编不跑（渲染侧），别把"逐行相同"读成"行为全验过" |
+| A 已对齐 | 7（Core 形状、写入三档、回调取值、回声抑制的存在、NavigationView 的选中身份、`Data` 分节整族原样搬、`Core` 数据族整族原样搬） | 稳定；**但 A6、A7 都有边界**：A6 那 13 个文件里 2 个只编不跑（渲染侧）；A7 的 `InfiniteResource<T>` 对外只有**编译面**，驱动它的那个 hook 还没搬，92 条断言是靠测试台架替 hook 跑的。两条都别把"逐行相同"读成"行为全验过" |
 | B 有意偏离 | 4（多两道闸、排队纠正、补发、ReadyGate） | **有取舍依据，不要盲目"对齐回去"** |
 | C 欠账 | 4（虚拟化路径那一处 `Loaded` 没退订、回声作用域的粒度与清臂方向、受控选中五张表额外层覆盖不齐、面包屑病因未明） | 可排期；**C1、C2、C3 三条的原表述都在本轮复核中被推翻并改写，动手前先读条首的 ⚠** |
 | D 天花板 | 1（WinUI 3 vs UWP+WinUI 2 双层） | 不可消除 |
@@ -672,11 +727,11 @@ grep -c "NavigationView" Reactor.uwp/Internal/Handlers.Shell.cs   # 当前 0
 | 可信度 | 条数 | 条目 |
 |---|---|---|
 | 【原文】 | 8 | A1、A4、A5、B1、B2、B4、C2、C4 |
-| 【事实·自证】 | 2 | C1、C3（附复核命令） |
+| 【事实·自证】 | 4 | C1、C3、A6、A7（都附复核命令；A6/A7 的"出处"就是 `port_diff.sh` 与无头套件，不是某篇官方文档） |
 | 【转述】 | 2 | A2、A3 |
 | 【推论】 | 1 | B3 |
 
-**可直接当判据的只有前两类（10/14）**，后 3 条读的时候要带着 🚧。
+**可直接当判据的只有前两类（12/15）**，后 3 条读的时候要带着 🚧。
 本轮实测：揪出的 4 处不准全在当时的后 4 条所在的区域，前 8 条零修订；
 其中 C2 在复核后升到了【原文】（补了 `ChangeEchoSuppressor.cs` 的 `:6`、`:41-47`、
 `:89`、`:106`、`:108`、`:155-172` 逐行摘录），剩下的 A2、A3、B3 仍未见过官方原文。

@@ -17,9 +17,9 @@
 曾经唯一的 `NavigationViewItemData.Tag` 在本批修掉了（官方那套 tag 寻址落地），
 其余报警项逐条核下来都是口径产物。
 
-排期不看这两把尺子，看探针（§10–§12）：官方 329 个示例文件原样编到我们的库上，
-**171 个已经零错误**，真缺口从 217 个调用点降到 **136** 个 / 25 个名字。
-搬过来的每一族现在还有一条命令能证明它与官方逐行相同（`port_diff.sh`，§12）。
+排期不看这两把尺子，看探针（§10–§13）：官方 329 个示例文件原样编到我们的库上，
+**173 个已经零错误**，真缺口从 217 个调用点降到 **125** 个 / 21 个名字。
+搬过来的每一族现在还有一条命令能证明它与官方逐行相同（`port_diff.sh`，§12：全仓 36 个带移植头的文件里 28 个逐行相同）。
 
 ## 1. 六个公开面的对齐度
 
@@ -326,6 +326,10 @@ real 那 31 个的分布本身就是队列的头三行：
 泛型元数（`IDataSource<>`、`Page<,>`）在计数前剥掉，否则同一条缺口裂成两行、两行还落到不同的桶；
 元数据判据是"字符串在 winmd 里出现过"，极短的名字（`Page`、`Panel`）可能被无关同号字符串
 判进写法层——那两条本轮已经靠 src 归属优先判对了，但这类名字要人再看一眼。
+**第六条（`Core` 数据族那批补上的，见 §13）：`CS0305` 也属于"没有名字可抽"那一族，不进桶。**
+它是补上泛型 `Page<,>` 之后从 `CS0246` 变出来的，根因是语料里的 `global using Microsoft.UI.Reactor.Core;`
+在一个编译单元里泄漏到了别的项目，而 UWP 面上没有 arity-0 的 `Page` 候选——
+**单文件跑同一个文件复现的是 CS0246**。所以"零错误文件数"必须连错误码一起读，别把这种错误当成新缺口。
 
 ## 11. 第五把尺子：把"点"与"面"分开——按分节量官方的实现规模
 
@@ -400,6 +404,9 @@ bash tools/migration/port_diff.sh --show           # 有差异时把 diff 打出
 |---|---|---|---|---|
 | 本批（`Data/` + `Controls/Validation/`） | 13 | **13** | **0** | 0 |
 | 全仓库带移植头的文件 | 33 | 25 | 8 | 0 |
+
+（"全仓库"那一行是**这批落地时**的快照，下一批之后是 36 / 28 / 8 / 0，见 §13——
+差的 3 个文件就是那批新搬的 `Core` 数据族，也全部逐行相同。）
 
 这条核对自己有牙齿：脚本会往一个真实移植文件（现在是 `IValidator.cs`）尾部追加一个假类型，
 要求立刻报成差异——否则"零差异"可能是归一化把真改动一起掉了。变异被抓到，读数才算数。
@@ -483,3 +490,114 @@ bash tools/migration/port_diff.sh --show           # 有差异时把 diff 打出
 文件名兜底索引遇到官方 `src/` 里重名会拒绝猜（宁可报出来让人补头）；
 `using` 行被归一化掉了，若某处行为依赖官方 ImplicitUsings 带进来的扩展方法而我们手写替换了它，
 这条尺子看不见（但编译看得见）。
+
+## 13. 第二批原样搬：`Core` 数据族（`AsyncValue` / `Callbacks` / `InfiniteResource`）
+
+§12 结尾把这一族排成下一刀，理由是它是 `DataSourceResourceExtensions` 与"同时缺两个以上名字"
+那 67 个文件的公约母。**搬的是官方 `src/Reactor/Core/` 里那三个文件本身**，不是照着重写：
+
+| 我们的文件 | 官方对应 | 行数 | `port_diff` 结论 |
+|---|---|---|---|
+| `Reactor.uwp/Core/AsyncValue.cs` | `src/Reactor/Core/AsyncValue.cs` | 93 | 归一化后逐行相同 |
+| `Reactor.uwp/Core/Callbacks.cs` | `src/Reactor/Core/Callbacks.cs` | 84 | 归一化后逐行相同 |
+| `Reactor.uwp/Core/InfiniteResource.cs` | `src/Reactor/Core/InfiniteResource.cs` | 473 | 归一化后逐行相同 |
+
+`bash tools/migration/port_diff.sh Core/AsyncValue.cs Core/Callbacks.cs Core/InfiniteResource.cs`
+→ 比了 3 个，逐行相同 3，实质差异 0，定位不到 0，变异自证通过。
+全仓库那一趟同时把上一批的读数顶起来了：**36 个带移植头的文件里 28 个逐行相同、8 个有实质差异、0 个定位不到**
+（8 处还是 §12 那 8 处，一批没新增欠账）。
+库 Debug 构建 **0 Warning 0 Error**，无头套件 **931 → 1023 项**（+92，全部来自 `CoreDataFamilyTests`）。
+
+### 探针侧：真缺口关掉 4 个名字，但"零错误文件"只 +2
+
+| 读数 | 原 | 现 |
+|---|---|---|
+| 真缺口调用点 | 136 | **125** |
+| 真缺口名字 | 25 | **21**（`Page` `Callbacks` `LoadState` `AsyncValue` 四条关掉） |
+| 编译零错误的文件 | 171 | **173** |
+| 去重错误 / 独立卡点 | 655 / 584 | **647 / 576** |
+| 只被一个名字卡住的文件 | 91 | **86**（其中真缺口独占 31 → **26**） |
+| 同时缺两个以上名字的文件 | 67 | **70** |
+
+转绿的两个文件是 `apps/demo-script-tool/App/Components/DemoPromptPanel.cs` 与 `StepsPanel.cs`，
+两个都只卡 `Callbacks<T>` 这一个名字（官方注释原话就是"wrapped in `Callbacks{T}` so their identity
+never forces a re-render"）。"关掉 11 个调用点却只换来 2 个整文件"这一格，是 §11 那条
+"顺序能估、产量估不了"的第二次实测——而且这批改的正是它自己的分母：`缺两个以上名字` 从 67 涨到 70。
+
+名义缺口（471）与属性空隙（546→0 真空隙）两把尺子这批复测**读数不变**，与 §12 同理：
+`api_gap.sh` 只比六个公开面的符号名，`AsyncValue`/`Page` 这类数据契约不在那五张清单里；
+新搬的都是 `record` 位置参数，不产生 init 属性。**又一次证明排期得看探针，不能看名字差集。**
+
+第五把尺子（`section_anatomy.sh`）这批改的是两行，读的是"面还剩多少"：
+
+| 分节 | 原 | 现 | 剩下的那一个 |
+|---|---|---|---|
+| `Core` | 已有 26 / 缺且在用 17 | **已有 29 / 缺且在用 15** | 仍是 `StandardCommand`(21) `IReactorKeyed`(11) `ItemsViewLayoutKind`(7) `PersistedScope`(6) `QueryCache`(2) 那一族 |
+| `Data` | 已有 15 / 缺且在用 1 | **已有 15 / 缺且在用 1**（没动） | `DataSourceResourceExtensions` —— §12 说它要的是"`Core` 数据族与 hooks 面上的东西"，**这话只对了一半**：`Page`/`InfiniteResource` 这批改上了，它缺的另外三样（`QueryCache`、`IHookDispatcher`、`ctx.UseInfiniteResource<T,string>` 那个 hook 扩展）**一个都没被这批碰到**，`RenderContext` 我们早就有，所以照旧红 |
+
+### 一条**不是缺口**的新错误类别：CS0305，以及它暴露的语料污染
+
+搬完 `Page<TItem, TCursor>` 之后，探针里 3 个文件的错误从 CS0246 变成了 CS0305：
+
+```
+ReactorGallery/ControlPages/Navigation/FrameSamplePages.cs(31,57): error CS0305: Using the generic type 'Page<TItem, TCursor>' requires 2 type arguments
+TransitionComparison.Xaml/PageA.xaml.cs(5,37): 同上
+TransitionComparison.Xaml/PageB.xaml.cs(5,37): 同上
+```
+
+站点写的是 `public sealed partial class PageA : Page`，`using` 的是 `Microsoft.UI.Xaml.Controls`。
+为什么会绑到我们的泛型 `Page<,>`：**官方语料里有 4 处 `global using Microsoft.UI.Reactor.Core;`**
+（`apps/chat/App/Program.cs`、`apps/chat/Chat.UI/GlobalUsings.cs`、`apps/demo-script-tool/App/Program.cs`、
+`apps/widget-creator/Program.cs`），而探针把 329 个文件编成**一个编译单元**，
+全局 using 于是从一个项目泄漏到别的项目的文件上。UWP 面上没有 `Microsoft.UI.Xaml.Controls.Page`
+（那是 WinUI 3 的类型，UWP 侧对应 `Windows.UI.Xaml.Controls.Page`），**arity-0 的候选一个都没有**，
+名称查找就退到唯一的 arity-2 候选上，报"要 2 个类型实参"。
+
+三条证据链把它定性成**语料形状的合力，不是我们的第 22 个真缺口**：
+单独跑 `bash tools/migration/run_probe.sh TransitionComparison.Xaml/PageA.xaml.cs`（语料只有这一个文件，
+全局 using 没了来源）复现的是 **CS0246**——缺的确实是 `Microsoft.UI.Xaml.Controls.Page` 那个类型本身；
+库里 `Internal/Handlers.Template.cs` 有 5 处裸用的 `Page` 指的是 XAML 那个类，与我们的 `Page<,>`
+同命名空间引用却不报 CS0104 歧义，因为**C# 的名称查找按 arity 分辨**，库工程里有 arity-0 候选可用。
+反过来这条给探针加了一条读数纪律：**"零错误文件数"会被 global using 污染，读时要连错误码一起看**——
+`CS0305` 这一档现在明确标着"（未归类，看原始 build 日志）"，就是为了让下一次读数的人去找这段而不是补 API。
+`run_probe.sh` 的口径限制那一段（§10 末尾）也据此补了一条：CS0305 与 CS0227 / CS0538 / CS8802 同属"无名字可抽"那一族。
+
+### 行为侧：钉住三条官方反直觉，外加一条 .NET 的坑
+
+`tests/Reactor.Core.Tests/CoreDataFamilyTests.cs` 断的是**官方码面在 .NET 上实际怎么跑**，三条照原样钉住、不顺手修：
+
+1. **同一页交付两次，`EstimatedRemaining` 越算越小。** `ApplyPageResult` 里没有"这页算过了"的判断，
+   `_loadedItemCount` 每次都累加：`total=10`、一页 3 条，交付两次之后剩余从 7 变成 4，而真实已加载只有 3 条。
+2. **`MaxLoadedPages` 把在途页也数进名额，而淘汰循环只清 LRU 节点、不删未加载的槽。**
+   `cap=1` 时先 `MarkPageInFlight(0)` + `(1)`，再交付页 0 —— 被淘汰掉的**反而是刚交付的页 0**，
+   `Items` 仍按在途页的最远端铺到 6 格且全空。淘汰循环不死循环，靠的是"LRU 链表空了就退出"这条退出条件，
+   不是靠逻辑正确。要拿回页 0 必须付一次回源。
+3. **`ClearAllPages` 不清 `TotalCount`。** 复位之后 `Items` 不是空的，而是按旧总数铺 9 个空位——
+   hook 重取时会先渲染出一片"有高度、没内容"的列表。
+
+还有一条不是官方的坑，是 .NET 的，而且它会决定这套断言有没有意义：
+`InfiniteResource<TItem>` 的占位约定是"取不到返回 `default`"，而 `TItem` 在官方声明里是
+**无约束类型参数**——C# 的 `TItem?` 对无约束 T 只是"可为默认值"的注解，**不会**把 `int` 变成
+`Nullable<int>`。所以台架要是用 `int` 当 `TItem`，在途格子取到的是 `0`，`is null` 恒假，
+整套分页断言会集体空转 yet 全绿。改成 `string` 之后才测得到真行为，并把这条事实本身钉成一条断言
+（反射问 `ItemAt` 的 `ReturnType == typeof(int)`，值 `== 0`）。官方语料全是引用类型，这条边界本来踩不到。
+
+另外反射量到一条编译器事实，写进注释免得下一个人误判：**abstract record 有两个构造子**——
+源码里那个 `private protected` 无参的（层级闭包靠它），加上编译器为 `with` 生成的 `protected` 拷贝构造子。
+断言按"参数个数"取而不是按下标取，将来编译器多生成一个只会让那条 Check 红，不会静默换个对象去检查。
+
+### 这批的边界，明说
+
+`InfiniteResource<TItem>` 的构造子与全部驱动口（`BindCallbacks` / `MarkPageInFlight` /
+`ApplyPageResult` / `ApplyPageError` / `GetCursor` / `ClearAllPages` / `ClearInflightSlot`）都是 `internal`，
+官方由 `UseInfiniteResource` 这个 hook 调用，而 **hook 那一节还没搬**——所以对 app 而言这一族现在仍然只有
+`Page` / `LoadState` / `AsyncValue` / `Callbacks` / `InfiniteResourceOptions` 的**编译面**，
+`InfiniteResource<T>` 要等 hooks 落地才可用。上面的行为断言能跑，是因为无头工程把源码 `Link` 进来、
+与测试同程序集，**等于用测试台架替那个还没搬的 hook**——这句话必须写在结论旁边，
+否则"931→1023 全绿"会被读成"分页在 UWP 上已经能用了"。探针那侧同样证实：这一批没让任何
+`.Hooks` 的文件转绿，`Microsoft.UI.Reactor.Hooks` 仍是 real 桶里 3 个文件的独木桥。
+
+下一批按实测排：① `.Hooks` 的形状差（`section_anatomy` 报语料只卡一句 `using`，但 3 个文件的独木桥在这里）；
+② `Controls.Validation` 的 `FormFieldDsl`（§10 剥出来的门牌号，官方那节 3596 行）；
+③ `TreeViewNodeData` / `Reconciler` / `Command` 各 1 个文件——三个都是"点"，适合塞进同一批；
+④ `Layout`（10898 行）与 `Reactor.Advanced`（48 文件）仍**在等用户拍板**，不按名字补。
