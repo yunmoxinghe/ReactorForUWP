@@ -17,9 +17,9 @@
 曾经唯一的 `NavigationViewItemData.Tag` 在本批修掉了（官方那套 tag 寻址落地），
 其余报警项逐条核下来都是口径产物。
 
-排期不看这两把尺子，看探针（§10–§13）：官方 329 个示例文件原样编到我们的库上，
-**173 个已经零错误**，真缺口从 217 个调用点降到 **125** 个 / 21 个名字。
-搬过来的每一族现在还有一条命令能证明它与官方逐行相同（`port_diff.sh`，§12：全仓 36 个带移植头的文件里 28 个逐行相同）。
+排期不看这两把尺子，看探针（§10–§14）：官方 329 个示例文件原样编到我们的库上，
+**178 个已经零错误**，真缺口从 217 个调用点降到 **115** 个 / 19 个名字。
+搬过来的每一族现在还有一条命令能证明它与官方逐行相同（`port_diff.sh`，§12/§14：全仓 40 个带移植头的文件里 30 个逐行相同、0 个定位不到）。
 
 ## 1. 六个公开面的对齐度
 
@@ -601,3 +601,83 @@ TransitionComparison.Xaml/PageB.xaml.cs(5,37): 同上
 ② `Controls.Validation` 的 `FormFieldDsl`（§10 剥出来的门牌号，官方那节 3596 行）；
 ③ `TreeViewNodeData` / `Reconciler` / `Command` 各 1 个文件——三个都是"点"，适合塞进同一批；
 ④ `Layout`（10898 行）与 `Reactor.Advanced`（48 文件）仍**在等用户拍板**，不按名字补。
+
+## 14. 第三批原样搬：`ElementRef` / `.Hooks` 族，外加两处**尺子本身**的修正
+
+搬的内容与三处平台适配的实测过程记在 `docs/official-parity.md` §A8，这里只记读数。
+四个新文件（`Input/FocusManager.cs`、`Hooks/UseElementRef.cs`、`Hooks/UseElementFocus.cs`、
+`Core/V1Protocol/ReferenceEdge.cs`）加一条 `.Ref` 接线（`Core/Element.cs` 的槽位与 `Merge`、
+`Elements/ElementExtensions.Input.cs` 的两个重载、`Internal/Reconciler.cs` 的写槽/清槽/提交批）。
+
+### 六把尺子在同一批上的读数
+
+| 尺子 | 原 | 现 | 这一格说明什么 |
+|---|---|---|---|
+| `run_probe.sh --full` 真缺口 | 125 点 / 21 名 | **115 点 / 19 名** | 关掉的是 `Microsoft.UI.Reactor.Hooks`(7 点) 与 `Microsoft.UI.Reactor.Input`(3 点) |
+| 编译零错误的文件 | 173 | **178** | 两次 `dirty.txt` 做集合差：157 → 152 行，**转绿 5 个、没有一个由绿变脏** |
+| 错误码分布 | CS0234 317 / CS0246 320 | **CS0234 307 / CS0246 320** | 掉的全是 CS0234 —— 这批补的是**归属差**不是**能力差**（见下） |
+| 一个名字卡住的文件（真缺口独占） | 26 | **24** | 少的是那 3 个 Hooks 独木桥（转绿出局），多进来 1 个只卡 `.Layout` 的（20→21） |
+| `port_diff.sh` | 36 比 / 28 同 / 8 差异 / 0 定位不到 | **40 比（1 摘录）/ 30 同 / 10 差异 / 0 定位不到** | 新增 4 个文件里 2 个逐行相同；2 个是平台适配，差异行数 2 与 3，**每一行都有编号** |
+| `api_gap.sh` 修饰符 | 我们 89 / 同名 55 / 缺口 346（其中"已有同名属性"67 / 真缺 258） | **90 / 56 / 345（"已有同名属性"66 / 真缺 258 不变）** | `Ref` 本批前坐在"已有同名属性只缺 fluent"那一档（`Theme.Ref(resourceKey)` 早就让这个名字进了属性表），加上重载之后整条离开缺口表——**所以真缺一条没减** |
+| `api_gap.sh` 钩子 | 我们 12 / 同名 9 / 缺口 45 | **14 / 11 / 43** | ⚠ 这一条**一半是尺子修的**，见下 |
+| `inert_props.sh` | 103 记录 / 546 属性 / 0 空隙 | **不变** | 不是"接线被判完好"，是**这条尺子看不见它**：`ELE="$FW/Elements"`，扫的是元素记录的 init 属性，而 `Ref` 挂在 `Core/Element.cs` 的 `ElementModifiers` 上 |
+| `section_anatomy.sh` | `Input` 已有 0 / 缺且在用 4；`Hooks` 已有 0 | **`Input` 已有 3 / 缺且在用 3**（`ElementRef` 关掉，剩 `DragData` `DragOperations` `PanGesture`）；`Hooks` 已有 3 / 缺且在用 0 | `.Hooks` 那一节"缺的只是 `using` 那一句"这句 §11 当初的推断，被实测兑现 |
+
+转绿的 5 个文件：`ReactorGallery/ControlPages/Fundamentals/ElementRefsPage.cs`、
+`ReactorGallery/ControlPages/Fundamentals/PointerInputPage.cs`、
+`ReactorGallery/ControlPages/DialogsAndFlyouts/TeachingTipPage.cs`、
+`Reactor.TestApp/Demos/InputGesturesDemo.cs`、`Reactor.TestApp/Demos/ReferenceGraphDemo.cs`。
+**为什么只有 5 个而不是 7 个**：官方语料里写 `using Microsoft.UI.Reactor.Hooks;` 的语料内文件有 7 个，
+另外 2 个照旧红，且红在别处——`AsyncValueSamplesDemo.cs` 卡在 `Microsoft.UI.Reactor.Layout`（真缺口），
+`GalleryControls.cs` 卡在 `FrameworkElement`（写法层，改 `using` 就有）。
+所以"补完这一族"不能读成"所有用钩子的示例都能搬"。
+
+### 两处**尺子**的修正（比补的 4 个名字值钱，因为它们决定下一次读数能不能信）
+
+1. **`port_diff.sh` 学会了「摘录」。** `Core/V1Protocol/ReferenceEdge.cs` 只搬官方同一文件里的
+   `ReferenceDirtySet` 一节（另外四个类型 `ReferenceEdgeBag` / `ReferenceEdge` / `ReferenceListEdge` /
+   `ReferenceSlots` 属于我们还没有的引用边修饰符族，搬过来是死码）。原来的约定下它报的是
+   **"定位不到官方文件"**——因为移植头把路径和括号说明写在同一行，`文件：` 抽出来的路径带着
+   `（只取…一节）`。这种条目会让脚本 `exit 2` 常鸣，而常鸣的假警报等于没有警报。
+   现在移植头写第二行 `//   摘录：<声明片段>`，核对窗口缩到那一段：从含该片段那一行起，
+   **到与之同缩进、独占一行的 `}` 止**（只看"是个 `}`"会在第一个方法处截断）。
+   两个坑都用变异自证钉住：窗口行数 <10 直接判"截断了，不可信"；往窗口里插一行必须报差异。
+   顺序也校验了——**必须先 `norm` 再 `cut_region`**，因为移植头里「摘录：」那行本身就含同一个片段，
+   先截后滤会让窗口从注释块开头算起，把命名空间声明那几行当成"我们的改动"报成实质差异
+   （第一次跑就是这么红的，实测差异 `1,3d0`）。
+2. **`api_gap.sh` 的钩子面写死了扫描目录。** 原来是 `grep -rhoP '\bUse…(?=\()' $FW/Core/`——
+   因为过去我们所有钩子都住在 `.Core`。第三批立起了 `Reactor.uwp/Hooks/`，于是这条尺子
+   **对这一批纹丝不动**（12/9/45 与上一批一模一样），而探针那边已经转绿 5 个文件。
+   修法两步：glob 加上 `Hooks/`，再让正则认泛型尾巴（`UseElementRef<T>(` 里名字后面紧跟的是 `<` 不是 `(`，
+   而官方那份反射 dump 把 `<T>` 折掉了，只按 `(?=\()` 抽就会少认 1 个名字）。
+   读数因此从 12/9/45 变成 14/11/43。这 2 个"同名"都是本批代码补的（`UseElementFocus` 与
+   `UseElementRef`），但**各要一处尺子修正才看得见**——前者卡在目录（`Hooks/` 不在 glob 里），
+   后者卡在泛型尾巴（`<T>` 那一段）；不写清这一点，工具改动就会被读成进度。
+   脚本的"边界"段据此加了第 4 条：每一面都写死了从哪个目录抽，搬类型不改 glob，读数会假装什么都没发生。
+
+### 这批给排期留下的三条口径
+
+- **CS0246 一条没掉、掉的 10 条全是 CS0234**：这是"命名空间形状差"第一次被实测**能靠补 4 个文件关掉**
+  （§11 当初只能推测）。同一条也反过来限制下一批：`.Layout` 那 50 点同样是 CS0234，
+  但它背后是 10898 行的 flexbox——**CS0234 只说明"缺的是名字的存在"，不说明补它便宜**。
+- **次序哨兵要在方法体内比下标。** 本批第一版在整份 `Reconciler.cs` 上比两个 needle 的下标，
+  真把 `ApplyElementRef` 挪到 null 早退之后重跑，**1081 项全绿**。根因是两个 needle 都先命中了
+  方法上方的 `<param>` 文档：下标先后由注释排版决定。现在判据一律先 `MethodBody()` 再比，
+  并新增**变异自证 8 条**（挪顺序 / 删一条 / 丢判据 / 把 `finally` 掏空，各要求"原源码判绿 + 改坏判红"）。
+- **变异不要落磁盘。** 上一批在磁盘上做变异、忘了还原，`Internal/Handlers.Controls.cs` 的
+  `SelectionEcho.Consume(control→sender)` 留在工作区，直到下一次跑套件冒出两条与本批毫不相干的
+  失败才被发现——那两条其实是哨兵正常工作。现在变异全部在内存字符串上做，收工前用 `git diff` 逐文件核对污染。
+- **§3 那"三档"不是划分，别加起来。** 本批复算：66（已有同名属性）+ 23（已有 `onX` 回调）+ 258（真缺）
+  = 347，而缺口是 345。多的 2 是 `Content` 与 `ItemInvoked`——**它们同时落在前两档**
+  （脚本第 106 行那句"真缺要求两边都没出现过"保证第三档与前两档不相交，实测交集确实是 0）。
+  §3 当年写的 66/23/259 与产物 `docs/parity/gap/` 里的 67/23/258 也不是同一批的读数——
+  **要引用这三档，直接读那四个 `.txt`，别读表格**。
+
+**下一批**（仍按探针实测排，不按名字补）：`.Layout`（50 点、20 个只卡一句 `using` 的文件，
+但官方 10898 行 —— 等用户拍板要不要立项搬 flexbox）；属性注解族（`PropertyCategoryAttribute` 18 点、
+`PropertyDescriptionAttribute` 8、`PropertyDisplayNameAttribute` 5、`PropertyOrderAttribute` 4、
+`PropertyReadOnlyAttribute` 3、`PropertyHiddenAttribute` + `ReactorSourceTransparentAttribute` 各 1
+—— **七个名字 40 个点（18+8+5+4+3+1+1），是本批之后最大的一块"点"**，但它们是源码生成/反射用的特性，
+先要弄清 UWP 侧有没有对应消费方，不能当"补 7 个 attribute 声明"就完事）；
+`Command`(4) 与 `IReactorKeyed`(4) 继续**不做**（理由见 §A8：要 `UseCommand` 防抖钩子与
+`Dsl.AutoKey` + `WithKey<T,TKey>`，只摆类型就是空壳）。

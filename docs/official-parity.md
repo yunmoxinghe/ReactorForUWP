@@ -348,6 +348,94 @@ C# 的名称查找按 arity 分辨，库工程里有 arity-0 候选可用。**�
 `Link` 进来、与测试同程序集，**等于用测试台架替了那个还没搬的 hook**；
 "1023 全绿"不能读成"UWP 上分页已经能用"。探针那侧同样证实这批没让任何 `.Hooks` 文件转绿。
 
+### A8. `ElementRef` / `.Hooks` 族：第三批原样搬 + 「命名空间形状差」第一次被实测能关掉 【事实·仓库内可自证】
+
+A7 结尾把 `.Hooks` 排成下一刀，理由写在 §A7 最后一段。这一批搬的是官方四个文件、加一条接线：
+
+| 我们的文件 | 官方对应 | `port_diff` 结论 |
+|---|---|---|
+| `Reactor.uwp/Input/FocusManager.cs` | `src/Reactor/Input/FocusManager.cs` | 3 行实质差异（下表） |
+| `Reactor.uwp/Hooks/UseElementRef.cs` | `src/Reactor/Hooks/UseElementRef.cs` | **归一化后逐行相同** |
+| `Reactor.uwp/Hooks/UseElementFocus.cs` | `src/Reactor/Hooks/UseElementFocus.cs` | 2 行实质差异（调度器类型） |
+| `Reactor.uwp/Core/V1Protocol/ReferenceEdge.cs` | 同名文件的 `ReferenceDirtySet` 一节 | **摘录逐行相同**（窗口 34 行） |
+
+外加三处接线：`Core/Element.cs` 的 `ElementModifiers.Ref` 槽（官方原文那句
+`public Microsoft.UI.Reactor.Input.ElementRef? Ref { get; init; }`）与 `Merge` 里
+`Ref = other.Ref ?? Ref,`；`Elements/ElementExtensions.Input.cs` 的**两个** `.Ref` 重载；
+`Internal/Reconciler.cs` 的 `ApplyElementRef` / `AssertTypedRefMatch` / `CleanupRefOnUnmount`
+与 `Build`/`Patch` 首尾的提交批。
+
+**三处平台适配全部是编译器实测出来的，不是猜的**（口径：先让官方那句原样编一次，看 CS 编号）：
+
+| 官方那句 | 在 UWP 上的实测 | 我们的写法 |
+|---|---|---|
+| `return fe.Focus(state);` | **CS1061** —— `Windows.UI.Xaml.FrameworkElement` 没有 `Focus(FocusState)`，持焦资格只给 `Control` | `if (fe is Control ctrl) return ctrl.Focus(state); return false;`（降级是**显式**的，不是留个编不过的调用） |
+| `Microsoft.UI.Dispatching.DispatcherQueue` | **CS0234** —— 这个命名空间在我们能引用的面上不存在 | `Windows.System.DispatcherQueue`（同 API 形状，`GetForCurrentThread` / `TryEnqueue`） |
+| `Microsoft.UI.Xaml.Input.FocusManager.TryFocusAsync(fe, state)` | 只需换命名空间：UWP 的 `TryFocusAsync` 返回 `IAsyncOperation<FocusMovementResult>`，**一样带 `.Succeeded`** | 官方的 `await` + `result.Succeeded` **一字未改** |
+
+**探针侧的账**（前后两次读数都存在同一套中间产物里，逐文件对得上）：
+
+| 读数 | 原 | 现 |
+|---|---|---|
+| 真缺口调用点 / 名字 | 125 / 21 | **115 / 19**（关掉 `Microsoft.UI.Reactor.Hooks` 7 点、`Microsoft.UI.Reactor.Input` 3 点） |
+| 编译零错误的文件 | 173 | **178** |
+| CS0234 / CS0246 | 317 / 320 | **307 / 320** |
+| 去重错误 / 独立卡点 | 647 / 576 | **637 / 566** |
+| 一个名字卡住的文件（真缺口独占） | 26 | **24** |
+
+CS0246 一条没掉、掉的 10 条全是 CS0234 —— 这正是"这批补的是**归属差**不是**能力差**"的形状：
+`Microsoft.UI.Reactor.Hooks` 从来不是"我们没有那两个钩子的逻辑"，而是"我们的钩子全住在 `.Core`，
+于是官方那一句 `using` 在我们这里编不出来"。**A6/A7 反复说的"排期要看探针别看名字差集"，
+这一次是反过来被验证**：名字差集看不见的东西，探针把它记成了 3 个文件 7 个调用点。
+
+转绿的 5 个文件（`dirty.txt` 两次阅读做集合差，无一个文件由绿变脏）：
+`ReactorGallery/ControlPages/Fundamentals/ElementRefsPage.cs`、
+`ReactorGallery/ControlPages/Fundamentals/PointerInputPage.cs`、
+`ReactorGallery/ControlPages/DialogsAndFlyouts/TeachingTipPage.cs`、
+`Reactor.TestApp/Demos/InputGesturesDemo.cs`、`Reactor.TestApp/Demos/ReferenceGraphDemo.cs`。
+另外 2 个用了同一句 `using` 的文件照旧红，且红在别处：`AsyncValueSamplesDemo.cs` 卡在
+`Microsoft.UI.Reactor.Layout`（真缺口 50 点那一根独木桥），`GalleryControls.cs` 卡在
+`FrameworkElement`（写法层，改 `using` 就有）——**"7 个用了 Hooks 的文件里 5 个转绿"这句要连着这两条读**，
+不能让 7 变成 5 就以为剩下 2 个还缺钩子。
+
+**行为侧**：无头套件 1023 → **1086**（+63，新增 `ElementRefContractTests`），库 Debug/Release 均 0 警告 0 错误。
+`ReferenceDirtySet` 的批边界挂在 `Build` 与 `Patch` 首尾，**出口在 `finally` 里**：写在 `try` 末尾的话，
+一次 patch 抛异常就把深度计数漏在那儿，从此 `SetCurrent` 只入队不播——表现为"焦点偶尔失灵，日志里什么都没有"。
+卸载侧那条"只在槽还指着这个控件时才清"是官方 CR-001 的判据，不是保险：
+update 换控件时新槽已经接好，之后才卸载旧控件，无条件清会把刚接好的 ref 一起清成 `null`。
+
+**这一族的边界，明说**：`ElementRef` 的载荷是 `FrameworkElement`，无头工程的编译面里**没有** `Windows.UI.Xaml`
+（引它要 Contracts 包，会破坏"零 NuGet 依赖"），而且 XAML 类型在非 UWP 进程里**造不出实例**——
+所以挂载写槽、卸载清零、换绑清旧、DEBUG 类型断言这四件事**只能做源码级哨兵，运行时行为没测过**。
+真机由用户在 VS 里跑那三个转绿的页面（ElementRefsPage / PointerInputPage / TeachingTipPage）验证。
+`AssertTypedRefMatch` 之外的另一条假设也钉在那里等证伪：官方比的是 `IsSameNativeElement(current, control)`，
+我们改成 `ReferenceEquals`，依据是"UWP 的投影对同一个原生对象返回同一个托管包装"——
+**真机若打出 DEBUG 断言，就是这条假设不成立，得把官方的辅助函数也搬过来**。
+
+**这批查出的两个方法病，都改到了工具与哨兵上**（比"补了 4 个名字"值钱）：
+
+1. **次序哨兵必须在方法体内比下标。** 第一版直接在整份 `Reconciler.cs` 上比
+   `ApplyElementRef(...)` 与那句 null 早退的下标，然后真把调用挪到早退之后重跑，**1081 项全部照绿**——
+   两个 needle 都先命中了方法上方的 `<param>` 文档，下标先后由注释排版决定，跟代码怎么走无关。
+   现在判据一律先 `MethodBody()`（签名之后到同缩进那个 `}` 之前）再比下标，
+   并新增第 9 节**变异自证**：8 条判据各喂一个对应的改坏（挪顺序 / 删一条 / 丢判据 / 把 `finally` 掏空），
+   要求"原源码判绿 + 改坏判红"，缺一即红。变异只做在内存里。
+2. **变异不许落磁盘。** 上一批在磁盘上改完忘了还原，`Internal/Handlers.Controls.cs` 的
+   `SelectionEcho.Consume(control→sender)` 留在工作区，直到下次跑套件冒出两条**与本批毫无相干**的
+   SelectionEcho 失败才被发现（那两条其实是哨兵正常工作）。现在还原靠 `git diff` 逐文件核对，
+   本批收工前该文件与 HEAD 完全一致。
+3. **`port_diff.sh` 学会了「摘录」。** 只搬官方一个文件里的某一节时（`ReferenceEdge.cs` 里
+   `ReferenceDirtySet` 之外那四个类型属于我们还没有的引用边修饰符族），移植头写第二行
+   `//   摘录：<声明片段>`，核对就缩到那一段。没有这条约定时它报的是"定位不到官方文件"，
+   而那会让尺子的 `exit 2` 变成常鸣的假警报；有了它，读数从"39 比 / 29 同 / 10 差异 / 1 定位不到"
+   变成 **40 比（1 个按摘录）/ 30 同 / 10 差异 / 0 定位不到**，并且摘录核对自带一条变异自证
+   （往窗口里插一行必须报差异，窗口行数 <10 直接判"截断了，不可信"）。
+
+**没做什么，为什么**：`Command`（4 点）与 `IReactorKeyed`（4 点）这两个真缺口排在前面但**本批不做**——
+前者要官方的 `RenderContext.UseCommand` 防抖钩子，后者要 `Dsl.AutoKey` 与 `WithKey<T,TKey>` 重载，
+只把类型摆进同名命名空间是**空壳**：探针会转绿，行为却与官方分叉，而这正是这份文档要防的那种"读数变好但更不可信"。
+下一批按实测仍排 `.Layout`（50 点 / 10898 行，等用户拍板）与属性注解族（`PropertyCategoryAttribute` 18 点）。
+
 ---
 
 ## B. 有意偏离（我们比官方**多**东西）
@@ -711,7 +799,7 @@ grep -c "NavigationView" Reactor.uwp/Internal/Handlers.Shell.cs   # 当前 0
 
 | 类 | 条数 | 性质 |
 |---|---|---|
-| A 已对齐 | 7（Core 形状、写入三档、回调取值、回声抑制的存在、NavigationView 的选中身份、`Data` 分节整族原样搬、`Core` 数据族整族原样搬） | 稳定；**但 A6、A7 都有边界**：A6 那 13 个文件里 2 个只编不跑（渲染侧）；A7 的 `InfiniteResource<T>` 对外只有**编译面**，驱动它的那个 hook 还没搬，92 条断言是靠测试台架替 hook 跑的。两条都别把"逐行相同"读成"行为全验过" |
+| A 已对齐 | 8（Core 形状、写入三档、回调取值、回声抑制的存在、NavigationView 的选中身份、`Data` 分节整族原样搬、`Core` 数据族整族原样搬、`ElementRef`/`.Hooks` 族原样搬） | 稳定；**但 A6、A7、A8 都有边界**：A6 那 13 个文件里 2 个只编不跑（渲染侧）；A7 的 `InfiniteResource<T>` 对外只有**编译面**，驱动它的那个 hook 还没搬，92 条断言是靠测试台架替 hook 跑的；A8 的四件事（挂载写槽 / 卸载清零 / 换绑清旧 / DEBUG 类型断言）**运行时行为一条都没测过**——无头面引不到 `Windows.UI.Xaml` 也造不出 `FrameworkElement`，只能源码级哨兵 + 真机验。**三条都别把"逐行相同"读成"行为全验过"** |
 | B 有意偏离 | 4（多两道闸、排队纠正、补发、ReadyGate） | **有取舍依据，不要盲目"对齐回去"** |
 | C 欠账 | 4（虚拟化路径那一处 `Loaded` 没退订、回声作用域的粒度与清臂方向、受控选中五张表额外层覆盖不齐、面包屑病因未明） | 可排期；**C1、C2、C3 三条的原表述都在本轮复核中被推翻并改写，动手前先读条首的 ⚠** |
 | D 天花板 | 1（WinUI 3 vs UWP+WinUI 2 双层） | 不可消除 |
@@ -727,11 +815,11 @@ grep -c "NavigationView" Reactor.uwp/Internal/Handlers.Shell.cs   # 当前 0
 | 可信度 | 条数 | 条目 |
 |---|---|---|
 | 【原文】 | 8 | A1、A4、A5、B1、B2、B4、C2、C4 |
-| 【事实·自证】 | 4 | C1、C3、A6、A7（都附复核命令；A6/A7 的"出处"就是 `port_diff.sh` 与无头套件，不是某篇官方文档） |
+| 【事实·自证】 | 5 | C1、C3、A6、A7、A8（都附复核命令；A6/A7/A8 的"出处"就是 `port_diff.sh` 与无头套件，不是某篇官方文档） |
 | 【转述】 | 2 | A2、A3 |
 | 【推论】 | 1 | B3 |
 
-**可直接当判据的只有前两类（12/15）**，后 3 条读的时候要带着 🚧。
+**可直接当判据的只有前两类（13/16）**，后 3 条读的时候要带着 🚧。
 本轮实测：揪出的 4 处不准全在当时的后 4 条所在的区域，前 8 条零修订；
 其中 C2 在复核后升到了【原文】（补了 `ChangeEchoSuppressor.cs` 的 `:6`、`:41-47`、
 `:89`、`:106`、`:108`、`:155-172` 逐行摘录），剩下的 A2、A3、B3 仍未见过官方原文。

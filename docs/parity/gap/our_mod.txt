@@ -55,6 +55,7 @@ Opacity
 OwnsTitleBar
 Padding
 Radius
+Ref
 SelectionFlyout
 SemiBold
 Shadow

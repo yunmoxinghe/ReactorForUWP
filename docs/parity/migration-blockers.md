@@ -13,9 +13,9 @@
 ## 本次读数
 
 - 语料文件：**329** 个（入口文件按 CS8802 规则只留第一个，移出 25 个）
-- 编译零错误的文件：**173** 个（其余 156 个至少有一处搬不过来）
-- 去重后的错误：**647** 条，落在 **576** 个独立卡点上
-- 分桶覆盖 **568** 个「名字 × 位置」对（与 576 不相等是预期的：一个卡点可以缺两个名字，
+- 编译零错误的文件：**178** 个（其余 151 个至少有一处搬不过来）
+- 去重后的错误：**637** 条，落在 **566** 个独立卡点上
+- 分桶覆盖 **558** 个「名字 × 位置」对（与 566 不相等是预期的：一个卡点可以缺两个名字，
   而没有名字可抽的诊断（CS0227 / CS0538 / CS8802 那一族）不进桶）
 - 判据可用性：UWP 元数据面 已加载（写法层判得动）
 
@@ -24,7 +24,7 @@
 | 错误码 | 条数 | 这一档是什么 |
 |---|---|---|
 | CS0246 | 320 | 类型或命名空间整段没有（缺元素类型 / 缺值类型 / 缺包装） |
-| CS0234 | 317 | 命名空间下没有该子命名空间（**公开面的分法不同**：官方把类型分到 .Hooks/.Data/.Layout/.Controls，我们集中在 .Core） |
+| CS0234 | 307 | 命名空间下没有该子命名空间（**公开面的分法不同**：官方把类型分到 .Hooks/.Data/.Layout/.Controls，我们集中在 .Core） |
 | CS0305 | 3 | （未归类，看原始 build 日志） |
 | CS0227 | 3 | 样本文本里有指针语法，需要 unsafe（编译选项问题，**不是缺口**） |
 | CS0538 | 2 | 接口列表里的名字不是接口（多为缺失类型的连带反应） |
@@ -41,7 +41,7 @@ WinUI 2 winmd）里有这个字符串没有**。三问依次判，判到就停�
 |---|---|---|---|
 | otherpkg | 203 | 14 | **范围决定**：官方把它放在核心包之外的项目里（`Reactor.Advanced` 的 Charting/Docking、`Reactor.Wrappers.Abstractions` 的源码生成特性…），那一包我们没搬 |
 | writestyle | 165 | 35 | **改引用**：UWP 面上有这个类型，只是官方从 WinUI 3 合并后的 `Microsoft.UI.Xaml.*` 引用它（写法层，与补 API 分账） |
-| real | 125 | 21 | **补 API**：官方核心包 `src/Reactor` 里有、我们编不出来。这就是队列 |
+| real | 115 | 19 | **补 API**：官方核心包 `src/Reactor` 里有、我们编不出来。这就是队列 |
 | external | 64 | 44 | **不是缺口**：官方 src 与 samples 都没有、UWP 面上也没有 —— 示例引的第三方包（`Microsoft.Data.Sqlite`、Copilot SDK 那一族） |
 | samples | 11 | 8 | **不是缺口**：这个名字由示例自己声明，是语料切片/项目引用没带全（见边界 3） |
 
@@ -52,13 +52,11 @@ WinUI 2 winmd）里有这个字符串没有**。三问依次判，判到就停�
 | 50 | `Microsoft.UI.Reactor.Layout` | Reactor | 布局分节 |
 | 18 | `PropertyCategoryAttribute` | Reactor |  |
 | 8 | `PropertyDescriptionAttribute` | Reactor |  |
-| 7 | `Microsoft.UI.Reactor.Hooks` | Reactor | 钩子分节 |
 | 5 | `PropertyDisplayNameAttribute` | Reactor |  |
 | 4 | `Command` | Reactor | 命令族 |
 | 4 | `IReactorKeyed` | Reactor |  |
 | 4 | `Microsoft.UI.Reactor.Hosting` | Reactor |  |
 | 4 | `PropertyOrderAttribute` | Reactor |  |
-| 3 | `Microsoft.UI.Reactor.Input` | Reactor |  |
 | 3 | `PropertyReadOnlyAttribute` | Reactor |  |
 | 2 | `Microsoft.UI.Reactor.Controls.Validation.FormFieldDsl` | Reactor | 控件分节 |
 | 2 | `Microsoft.UI.Reactor.Interop` | Reactor |  |
@@ -80,9 +78,9 @@ WinUI 2 winmd）里有这个字符串没有**。三问依次判，判到就停�
 
 | 一个文件被几个名字卡住 | 文件数 |
 |---|---|
-| 1 | 86 |
-| 2 | 37 |
-| 3 | 16 |
+| 1 | 85 |
+| 2 | 34 |
+| 3 | 15 |
 | 4 | 2 |
 | 5 | 6 |
 | 6 | 1 |
@@ -90,12 +88,11 @@ WinUI 2 winmd）里有这个字符串没有**。三问依次判，判到就停�
 | 9 | 1 |
 | 29 | 1 |
 
-只有 1 个卡点的文件按桶分：external 1 otherpkg 48 writestyle 11 real 26 。其中**真缺口独占**的有 **26** 个文件，按名字分组：
+只有 1 个卡点的文件按桶分：external 1 otherpkg 48 writestyle 12 real 24 。其中**真缺口独占**的有 **24** 个文件，按名字分组：
 
 | 补这个名字能整文件转绿 | 文件 |
 |---|---|
-| 20 | `Microsoft.UI.Reactor.Layout` |
-| 3 | `Microsoft.UI.Reactor.Hooks` |
+| 21 | `Microsoft.UI.Reactor.Layout` |
 | 1 | `TreeViewNodeData` |
 | 1 | `Reconciler` |
 | 1 | `Command` |

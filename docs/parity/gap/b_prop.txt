@@ -51,7 +51,6 @@ PreferredPlacement
 PreviousButtonVisibility
 PullDirection
 QueryIcon
-Ref
 RequestedTheme
 SelectionMode
 ShowMode

@@ -2,6 +2,8 @@ UseCallback
 UseContext
 UseEffect
 UseEffectInternal
+UseElementFocus
+UseElementRef
 UseMemo
 UseNavigation
 UseNavigationLifecycle

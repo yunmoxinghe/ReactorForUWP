@@ -63,7 +63,16 @@ grep -rhoP 'public static .*?\K[A-Za-z0-9_]+(?=\()' "$FW"/Elements/Factories*.cs
 grep -rhoP '[A-Za-z0-9_]+(<[^>]{0,40}>)?\(this ' "$FW"/Elements/ "$FW"/Core/ \
   | sed -E 's/<[^>]*>//; s/\(this //' | sort -u > "$W/our_mod.txt"
 
-grep -rhoP '\bUse[A-Za-z0-9_]+(?=\()' "$FW"/Core/ | sort -u > "$W/our_hook.txt"
+# 钩子面：官方把钩子放在 `Microsoft.UI.Reactor.Hooks`，我们过去全放在 `Core/`，
+# 所以最早这行只扫 `Core/`。**第三批立起了 `Reactor.uwp/Hooks/` 目录**，
+# 只扫 Core 就会把 `UseElementRef` / `UseElementFocus` 继续算成"官方独有"——
+# 名义缺口对这一批纹丝不动，而探针那边 5 个文件已经转绿。
+# 尺子看不见搬家，就得由搬家的人告诉它（边界 3 说的"只会报少"在这一条上是致命的）。
+# 泛型钩子还要额外认一段 `<T>`：官方 dump 里写的是 `UseElementRef`（反射把泛型尾巴折掉了），
+# 而源码里声明是 `UseElementRef<T>(...)`，名字后面紧跟的是 `<` 不是 `(`，
+# 只按 `(?=\()` 抽就会把它继续算成"官方独有"（实测：第三批因此少认 1 个名字）。
+grep -rhoP '\bUse[A-Za-z0-9_]+(<[A-Za-z0-9_,\s]+>)?(?=\()' "$FW"/Core/ "$FW"/Hooks/ \
+  | sed -E 's/<.*$//' | sort -u > "$W/our_hook.txt"
 grep -oP 'public static ThemeRef \K[A-Za-z0-9_]+' "$FW"/Core/Theme.cs | sort -u > "$W/our_theme.txt"
 # 元素类型面：Core 里也定义了记录（`ComponentElement` 就在 Core/Element.cs），
 # 只扫 Elements/ 会把它算成"官方独有"——本轮实测就栽过一次。
@@ -123,4 +132,8 @@ cat <<'NOTE'
 3. 我们的清单抽自源码声明，不是从程序集反射：私有/内部重载、以及藏在基类上的成员看不见。
    官方那份 dump 反而是反射产物（"Source of truth: Reactor.dll public surface"），
    两边精度不对称，**缺口只会报少不会报多**。
+4. 每一面都写死了"从哪个目录抽"（factories→Elements/Factories*，hooks→Core/+Hooks/，
+   元素→Elements/+Core/）。**把类型搬到新目录却不改这一行，读数会假装什么都没发生**——
+   第三批立起 `Hooks/` 目录时就踩过：名义缺口一动不动，探针却已经转绿 5 个文件。
+   读"某个面没变化"之前，先确认那个目录在这条 glob 里。
 NOTE
