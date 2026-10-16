@@ -3,11 +3,14 @@
 //   仓库：github.com/microsoft/microsoft-ui-reactor
 //   文件：src/Reactor/Core/UiSettingsCapabilities.cs
 //   许可：MIT — Copyright (c) Microsoft Corporation.
-// 本文件与官方逻辑逐字节一致（零平台依赖：只用 Windows.Foundation.Metadata.ApiInformation，
-// UWP 与 WinUI 3 同名同族）。仅两处非逻辑调整：
+// 本文件与官方**逻辑**逐字节一致（零平台依赖：只用 Windows.Foundation.Metadata.ApiInformation，
+// UWP 与 WinUI 3 同名同族）。三处非逻辑调整（`port_diff.sh` 会逐行核这几条）：
 //   1) 补 MIT 溯源 banner；
 //   2) 异常注释末尾官方引用的是 ReactorHost.InitChartingState——那是官方仓库里的
-//      成员，本框架没有，改为不指向具体成员的通用表述（纯注释，无行为差异）。
+//      成员，本框架没有，改为不指向具体成员的通用表述（纯注释，无行为差异）；
+//   3) 注释里那两个 SDK 号按本项目的口径改了：官方写 10.0.22621 / 最低 10.0.17763，
+//      我们编译用 10.0.26100 / 最低 10.0.19041（见 README「跑起来」的环境行）。
+//      这一段只是把"哪些 API 在当前投影里可见"的原因说清楚，代码本身没跟着动。
 // 当前本框架没有订阅方（TransitionEngine 按需读 UISettings.AnimationsEnabled，
 // 不订阅事件），此类作为能力探针基础设施先行落地，与官方同名同姓。
 // ============================================================

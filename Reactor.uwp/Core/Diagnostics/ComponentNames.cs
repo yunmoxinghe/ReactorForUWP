@@ -1,9 +1,12 @@
 // ============================================================
-// 移植自 Microsoft UI Reactor（WinUI 3 版）
-//   仓库：github.com/microsoft/microsoft-ui-reactor
-//   许可：MIT — Copyright (c) Microsoft Corporation.
-// 本文件零 XAML / 零框架内部依赖（只用 BCL），UWP 侧无需平台适配；
-// 唯一改动是补 using（官方靠 ImplicitUsings，本项目显式关着）。
+// 本文件**不是移植**，别按"官方原样"核对（`port_diff.sh` 报"定位不到官方文件"是预期内的）。
+// 官方没有 `ComponentNames` 这个类型：它在诊断调用点直接写 `newEl.GetType().Name`
+// （`src/Reactor/Core/Reconciler.cs:2152` 那条 `{ComponentName}`）。
+// 那个写法在本框架会失效——类组件由 `ComponentElement`（泛型版是
+// `ComponentElement<TProps>`）承载，直接取元素的类型名会把全 App 的类组件都报成
+// `ComponentElement` / `ComponentElement`1`。所以名字解析是我们自己写的，
+// 对齐的是**报告出来的字段含义**（官方那条日志里 ComponentName 指组件），不是代码来源。
+// 下面 <summary> 就是它的规格。
 // ============================================================
 
 using System;

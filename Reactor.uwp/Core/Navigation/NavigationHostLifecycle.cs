@@ -3,10 +3,18 @@
 //   仓库：github.com/microsoft/microsoft-ui-reactor
 //   文件：src/Reactor/Core/V1Protocol/NavigationHostLifecycle.cs
 //   许可：MIT — Copyright (c) Microsoft Corporation.
-// 本文件以官方源码为基础，仅按 UWP/WinUI 2 平台与本框架原语差异做最小适配，
+// 本文件**不是逐行移植**，是**按官方同名类的语义重写**：同名、同职责、结构不同。
+// 别把它当 A6 那一批读——用 `bash tools/migration/port_diff.sh Core/Navigation/NavigationHostLifecycle.cs --show`
+// 实测：归一化后官方 280 行、我们 334 行，38 个差异块里官方独有 89 行、我们独有 142 行，
+// 能逐行对上的只有 191 行。所以"移植自 Microsoft / MIT"这句在这里的含义是
+// **衍生自官方源码（MIT）**，不是"码面等于官方"。互迁移时这一族要靠下面的语义清单，不要靠码面。
+//
+// 为什么必须重写（一句话）：官方这个类是 V1 引擎的一部分，宿主的 per-instance 状态
+// 由引擎传进来的 requestRerender 与 Mount 返回值驱动；本框架的 handler 侧 Mount 是 void、
+// 重渲染入口要自己合成、递归卸载要"控件+元素"配对。这三条一改，两个函数的骨架就都变了。
 // 每处改动都在原地写了注释说明为什么必须改/为什么这么选。
 //
-// 适配清单（相对官方的全部差异，共 8 处）：
+// 语义清单（相对官方的全部差异，共 8 处；这 8 条就是这一族的对齐规格）：
 //  1) 命名空间落在 Microsoft.UI.Reactor.Navigation（与本框架其余导航件一起）；
 //     官方在 Core.V1Protocol，因为它的 Mount/Update 是 V1 引擎的一部分。
 //  2) WinUI.Grid -> Windows.UI.Xaml.Controls.Grid（UWP/WinUI 2 的基础 XAML 类型位置）。

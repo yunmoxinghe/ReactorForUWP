@@ -7,6 +7,10 @@
 //   Microsoft.UI.Xaml.ResourceDictionary -> Windows.UI.Xaml.ResourceDictionary
 //   （UWP 的基础 XAML 类型在 Windows.UI.Xaml，WinUI 2 只有控件在 Microsoft.UI.Xaml）。
 // 逻辑零改动。
+// 另有一处非逻辑差：官方那两段 XML 文档里讲"这个遍历假设靠两个自检 fixture 钉住"
+// （NamedStyle_ResourceLookupHonoursPrecedence / Theme_BrushCacheNullMissNotCached），
+// 本框架没有那两个 fixture，注释改成中文并把"假设不变、UWP 与 WinUI 3 同源"写清楚。
+// 代码一行没动；`bash tools/migration/port_diff.sh` 会把这段注释差报出来。
 // ============================================================
 
 using System.Diagnostics.CodeAnalysis;

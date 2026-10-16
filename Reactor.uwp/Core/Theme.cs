@@ -10,6 +10,9 @@
 //     ApplicationTheme / VisualTreeHelper / ResourceDictionary 都在
 //     Windows.UI.Xaml；Brush 在 Windows.UI.Xaml.Media。）
 // 逻辑零改动，含官方 issue #660 的解析缓存。
+// 唯一一处写法差（`port_diff.sh` 会报出来）：官方那行把解析缓存写成
+// `global::System.Collections.Concurrent.ConcurrentDictionary<…>`（它没开这个 using），
+// 我们加了 using 之后用短名，同一个类型、没有行为差。
 //
 // 与本框架既有 ThemeResource 的关系（重要，别重复造轮子）：
 //   本文件提供官方同名的 <see cref="Theme"/> 令牌与 <see cref="ThemeRef"/> 记录，

@@ -2,8 +2,12 @@
 // 移植自 Microsoft UI Reactor（WinUI 3 版）
 //   仓库：github.com/microsoft/microsoft-ui-reactor
 //   许可：MIT — Copyright (c) Microsoft Corporation.
-// 本文件以官方源码为基础，仅按 UWP/WinUI 2 平台差异做最小适配，
-// 每处改动都在原地写了注释说明为什么必须改。
+// 本文件以官方源码为基础，仅按 UWP/WinUI 2 平台与本框架原语差异做最小适配，
+// 每处改动都在原地写了注释说明为什么必须改。相对官方的全部差异（`port_diff.sh` 逐行核）：
+//   1) 淘汰回调从 `Action<UIElement>` 改成 `Action<CachedPage>`（本框架卸载要"控件+元素"配对，
+//      见下面 <param> 的原地注释）；
+//   2) 锁根从官方的 `object _lock` 换成 `System.Threading.Lock`（.NET 9 专用锁类型，
+//      `lock` 语句用法不变）——与 ReactorDiagnostics 同一取向的性能偏离，不是平台强制。
 // ============================================================
 
 using System.Threading;
