@@ -245,6 +245,21 @@ awk -F'\t' -v OFS='\t' -v B="$W/bucketed.txt" -v S="$W/buckets.txt" '
 # 每桶的调用点合计与条目数，按合计降序。
 sort -t$'\t' -k2,2rn "$W/buckets.txt" -o "$W/buckets.txt"
 
+# 按**文件**聚合：posname.txt 是「名字 × 位置」，这里把位置削成文件，再连到桶。
+# 连接键两侧都要归一化：bucketed.txt 里的名字进桶前削过泛型元数与 (重载)/(缺参) 注记，
+# posname.txt 里还留着，不归一化就会把泛型缺口漏成"这个文件没有真缺口"（假绿灯，比漏报更坏）。
+# 一趟 awk，不写 bash 循环（见 坑 5）。
+awk -F'\t' '
+  function norm(s) { sub(/<.*$/, "", s); sub(/ \(.*$/, "", s); return s }
+  FNR==NR { bk[norm($2)] = $3; next }
+  {
+    n = norm($1); f = $2; sub(/\([0-9]+,[0-9]+\)$/, "", f);
+    key = n "\001" f; if (key in seen) next; seen[key] = 1;
+    cnt[f]++; nm[f] = nm[f] "\001" n; bu[f] = bu[f] "\001" (bk[n] == "" ? "?" : bk[n]);
+  }
+  END { for (f in cnt) print cnt[f] "\t" f "\t" substr(nm[f], 2) "\t" substr(bu[f], 2) }
+' "$W/bucketed.txt" "$W/posname.txt" | sort -n > "$W/perfile.txt"
+
 cat > "$REPORT" <<'MD'
 # 迁移探针：官方示例原样搬到我们库上的真实卡点
 
@@ -337,6 +352,27 @@ MD
     echo "| $n | \`$name\` | ${proj:-?} | $k |"
   done
   echo
+  echo "### 按文件反推：补哪个名字能让**整个文件**转绿"
+  echo
+  echo '上面那张表数的是调用点，这一张数的是**文件**：把每个文件被哪些不同的名字卡住聚合起来'
+  echo '（同一个名字在一个文件里出现多次只算一次）。只有「这个文件的全部卡点就一个名字，'
+  echo '且这个名字在 real 桶」的文件，才是补一个 API 就整文件搬过来的文件——'
+  echo '其余文件要么缺多个名字，要么同时还卡在写法层/第三方，补 API 也转不了绿。'
+  echo
+  nf1=$(awk -F'\t' '$1==1 && $4=="real"' "$W/perfile.txt" | wc -l)
+  nf1any=$(awk -F'\t' '$1==1 {c[$4]++} END{for(k in c) printf "%s %s ", k, c[k]}' "$W/perfile.txt")
+  echo "| 一个文件被几个名字卡住 | 文件数 |"
+  echo "|---|---|"
+  awk -F'\t' '{h[$1]++} END{for(k in h) print k"\t"h[k]}' "$W/perfile.txt" | sort -n |
+    while IFS=$'\t' read -r k v; do echo "| $k | $v |"; done
+  echo
+  echo "只有 1 个卡点的文件按桶分：$nf1any。其中**真缺口独占**的有 **$nf1** 个文件，按名字分组："
+  echo
+  echo '| 补这个名字能整文件转绿 | 文件 |'
+  echo '|---|---|'
+  awk -F'\t' '$1==1 && $4=="real" {n[$3]++} END{for(k in n) print n[k]"\t"k}' "$W/perfile.txt" | sort -rn |
+    while IFS=$'\t' read -r v name; do echo "| $v | \`$name\` |"; done
+  echo
   echo "### 官方放在核心包之外（otherpkg）：搬不搬是范围决定，不是能力缺口"
   echo
   echo '| 次数 | 名字 | 官方项目 |'
@@ -378,6 +414,9 @@ MD
   echo '4. 元数据面的判据是"字符串在 winmd 里出现过"，winmd 的字符串堆同时装**定义**与**引用**'
   echo '   （TypeRef），所以它回答的是"这个坐标在 UWP 上存在吗"，正好是写法层要问的；'
   echo '   代价是极短的名字（`Page`、`Item`）可能因为无关的同号字符串被判进写法层。读桶 3 时留意。'
+  echo '5. "补一个名字就整文件转绿"只统计**编译面**，不保证语义：官方示例里有些文件把类型名'
+  echo '   写对了但依赖的是那个包的运行时行为（例如 Charting 的示例即使能编也不会有图）。'
+  echo '   它衡量的是"搬这段代码要动几处"，不是"搬完能不能跑"——后者只有真机验证说得清。'
 } >> "$REPORT"
 
 echo
@@ -385,5 +424,6 @@ echo "── 读数已写 $REPORT ──"
 echo "文件 $FILES，零错误 $CLEAN，去重错误 $TOTAL，独立卡点 $POS"
 echo "── 错误码 ──"; head -12 "$W/codes.txt"
 echo "── 分桶（桶 / 调用点数 / 名字条数）──"; cat "$W/buckets.txt"
+echo "── 补一个名字就整文件转绿的文件数："$(awk -F'\t' '$1==1 && $4=="real"' "$W/perfile.txt" | wc -l)"──"
 echo "── 真缺口前 20（次数=卡住的调用点数）──"
 awk -F'\t' '$3=="real"' "$W/bucketed.txt" | head -20

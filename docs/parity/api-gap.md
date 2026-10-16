@@ -287,9 +287,69 @@ real 那 37 个名字就是队列，形状很清楚：**三个命名空间**（`
 `IValidator` / `IKeyedDataSource` / `FieldDescriptor` / `TreeViewNodeData`，共 42）+
 `Command`(4)、`IReactorKeyed`(4)、`PinPosition`(2)、`Reconciler`(2)、`RichTextParagraph`(2)。
 
-读之前得知道的四条边界（详细版在 `docs/parity/migration-blockers.md` 末尾）：
+调用点数衡量"搬不动的代码量"，但排期真正要问的是"**补哪一处能让整个文件搬过来**"。
+探针把卡点按文件聚合（同名同文件只算一次）后，159 个搬不过来的文件里有 **89 个只被一个名字卡住**：
+其中 otherpkg 47（几乎全是 `Microsoft.UI.Reactor.Charting` 那一句 `using`）、real 30、
+写法层 11、第三方 1。real 那 30 个的分布本身就是队列的头三行：
+
+| 补这一个名字 | 能整文件转绿 |
+|---|---|
+| `Microsoft.UI.Reactor.Layout` | 19 个文件 |
+| `Page` / `Microsoft.UI.Reactor.Hooks` | 各 3 个文件 |
+| `Callbacks` | 2 个文件 |
+| `TreeViewNodeData` / `Reconciler` / `Command` | 各 1 个文件 |
+
+同一份聚合还给出反面的量：159 个搬不过来的文件里 **70 个同时缺 2 个以上名字**，
+补单个 API 转不了绿——它们要的不是"某个名字"，是一整块分节。
+换句话说：**头三行是点，其余是面**。面那部分不能按名字排，得按分节立项，
+这就是 §11 那把尺子。
+
+读之前得知道的五条边界（详细版在 `docs/parity/migration-blockers.md` 末尾）：
 "次数"是**卡住的调用点数**不是缺口个数；特性的 `[X]` 简写会让编译器同位置报两条
 （`X` 与 `XAttribute`），按"只留长名"归并，不归并时 `GenerateReactorWrapper` 一族虚高到 50；
 泛型元数（`IDataSource<>`、`Page<,>`）在计数前剥掉，否则同一条缺口裂成两行、两行还落到不同的桶；
 元数据判据是"字符串在 winmd 里出现过"，极短的名字（`Page`、`Panel`）可能被无关同号字符串
 判进写法层——那两条本轮已经靠 src 归属优先判对了，但这类名字要人再看一眼。
+
+## 11. 第五把尺子：把"点"与"面"分开——按分节量官方的实现规模
+
+§10 的头三行（`Microsoft.UI.Reactor.Layout` 19 个文件、`Page` 3、`.Hooks` 3）看着像
+"补三个名字就行"，但这个数没告诉我们**这一句 `using` 背后是多大一块东西**。所以再立一把：
+
+```
+bash tools/migration/section_anatomy.sh      # 约 45 秒，只读官方 src/ 与本仓库
+```
+
+语料口径与探针一致（用 `probe.manifest.txt` 那 329 个文件，不是整个 `samples/`）；
+词频表一趟生成，之后每个名字只查表，不重扫语料。读数（2026-10-16 本批）：
+
+| 分节 | 官方类 | 语料用到 | 我们已有 | 缺且在用 | 官方行数 | 缺的是哪些 |
+|---|---|---|---|---|---|---|
+| `Layout` | 52 | 5 | 0 | 5 | **10898** | `FlexPanel` `FlexAlign` `FlexDirection` `FlexJustify` `FlexWrap` |
+| `Hosting` | 24 | 3 | 1 | 2 | 7864 | `ReactorHostControl` `XamlInterop` |
+| `Core` | 140 | 27 | 26 | 17 | **62722** | `ItemsView` `StandardCommand` `IReactorKeyed` `PersistedScope` `QueryCache` … |
+| `Controls` | 42 | 4 | 0 | 4 | 6976 | `TypeRegistry` `Editors` `VirtualListRef` `Element` |
+| `Hooks` | 25 | 0 | 0 | 0 | 5494 | （语料没用到具体类型，缺的只是 `using` 那一句） |
+| `Navigation` | 26 | 2 | **26** | 0 | 4746 | — |
+| `Input` | 16 | 4 | 0 | 4 | 2102 | `DragOperations` `ElementRef` `DragData` `PanGesture` |
+| `Data` | 16 | 8 | 0 | 8 | 1410 | `RowKey` `DataSourceCapabilities` `FilterOperator` `IDataSource` `SortDirection` `PinPosition` … |
+| `Diagnostics` | 6 | 1 | 0 | 1 | 1546 | `ReactorSourceMap` |
+| `Animation` | 9 | 3 | 0 | 3 | 1626 | `Easing` `Edge` `AnimationScope` |
+
+这张表改变了排期的单位，给出三条以前看不到的判断：
+
+1. **`Layout` 那 19 个文件是"点"，但这一节是"面"。** 语料只用了 5 个 flex 类型，
+   官方实现是 10898 行（Yoga 引擎 + `FlexPanel`）。补一句 `using` 能编，不等于有布局行为——
+   这一节要立项搬 flexbox，不能按名字补。
+2. **`Data` 是唯一"面小点密"的一节**：官方 1410 行里缺 8 个类型，语料用量还不低
+   （`RowKey` 31、`FilterOperator` 27、`DataSourceCapabilities` 20、`IDataSource` 12）。
+   按"每行官方实现换多少卡住的调用点"排，它是最划算的第一批。
+3. **`Navigation` 一列 26/26 是对前几批的独立复核**：这把尺子与 §1、§9、§10 口径不同，
+   却给出同一结论——那一族已经能原样搬。
+
+三条口径限制，读之前必须知道：「已有」按类型**简单名**比，同名不同义（`Panel`、`Grid`）算已有，
+是乐观值；「语料用到」是**词频**命中，`Edge`、`Page`、`Element` 这类常见词会把不相干的同名标识符
+算进来（`Element` 那 605 次大概率是 DSL 里已经在用的 `Element` 基类，不是官方的
+`Controls.Element`——这一条没法自动分辨，是这把尺子的已知失真）；
+「官方行数」含注释与 internal，是工作量上限不是净码量。所以这张表只用来分"点/面"与排顺序，
+**"能不能编"仍然只认 `run_probe.sh`**。
