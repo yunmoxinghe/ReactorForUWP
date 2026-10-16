@@ -17,6 +17,10 @@
 曾经唯一的 `NavigationViewItemData.Tag` 在本批修掉了（官方那套 tag 寻址落地），
 其余报警项逐条核下来都是口径产物。
 
+排期不看这两把尺子，看探针（§10–§12）：官方 329 个示例文件原样编到我们的库上，
+**171 个已经零错误**，真缺口从 217 个调用点降到 **136** 个 / 25 个名字。
+搬过来的每一族现在还有一条命令能证明它与官方逐行相同（`port_diff.sh`，§12）。
+
 ## 1. 六个公开面的对齐度
 
 | 面 | 官方 | 我们 | 同名 | 官方独有 | 我们独有 | 读数 |
@@ -262,14 +266,15 @@ bash tools/migration/run_probe.sh --full    # 约 60 秒（大头是编译）；
 bash tools/migration/run_probe.sh apps/chat # 也可以只取一个 app / 一个文件
 ```
 
-**读数（2026-10-16 本批，全量 329 个文件）**：零错误 169 个文件（51%），
-去重后 736 条错、665 个独立卡点。五个桶按"这条该谁改"分：
+**读数（2026-10-17，全量 329 个文件；上一行是"搬 Data 分节之前"的同一把尺子）**：
+零错误 **171** 个文件（52%，原 169），去重后 **655** 条错（原 736）、**584** 个独立卡点（原 665）。
+五个桶按"这条该谁改"分：
 
 | 桶 | 调用点 | 名字 | 处置 |
 |---|---|---|---|
-| real | 217 | 37 | **补 API**：官方核心包 `src/Reactor` 声明过、我们编不出来 |
 | otherpkg | 203 | 14 | **范围决定**：官方放在核心包之外（`Reactor.Advanced` 的 Charting 154、`Reactor.Wrappers.Abstractions` 的作者向特性 25…） |
 | writestyle | 165 | 35 | **改引用**：UWP 元数据面上有（`SolidColorBrush` 45、`RoutedEventArgs` 12、`DependencyObject` 10…） |
+| real | **136**（原 217） | **25**（原 37） | **补 API**：官方核心包 `src/Reactor` 声明过、我们编不出来 |
 | external | 64 | 44 | 第三方包（`Microsoft.Data.Sqlite`、Copilot SDK、CommunityToolkit.WinUI.*） |
 | samples | 11 | 8 | 示例自己声明的类型，语料切片没带全 |
 
@@ -278,28 +283,39 @@ bash tools/migration/run_probe.sh apps/chat # 也可以只取一个 app / 一个
 **UWP 的编译面上有没有这个字符串**（平台 `UnionMetadata/Windows.winmd` +
 我们 csproj 里那版 `Microsoft.UI.Xaml` 的 winmd，版本号从 csproj 现读，尺子不会跟着包过期）。
 
-real 那 37 个名字就是队列，形状很清楚：**三个命名空间**（`Microsoft.UI.Reactor.Layout` 50、
-`.Controls` 31、`.Data` 21 —— 官方按分节放类型，我们集中在 `.Core`，CS0234 全在这一族）+
-**PropertyGrid 那套作者向特性**（`PropertyCategory` 18、`PropertyDescription` 8、
-`PropertyDisplayName` 5、`PropertyOrder` 4、`PropertyReadOnly` 3、`PropertyHidden` 1，共 39）+
-**数据族**（`IDataSource` / `RowKey` / `DataRequest` / `DataPage` / `Page` / `LoadState` /
-`AsyncValue` / `Callbacks` / `DataSourceCapabilities` / `FilterDescriptor` / `FilterOperator` /
-`IValidator` / `IKeyedDataSource` / `FieldDescriptor` / `TreeViewNodeData`，共 42）+
-`Command`(4)、`IReactorKeyed`(4)、`PinPosition`(2)、`Reconciler`(2)、`RichTextParagraph`(2)。
+**real 这一档本轮掉了 81 个调用点、关掉 13 个名字**，全是 §11 判为"面小点密"的 `Data` 分节
+（那 13 个原样搬过来了，见 §12）：`Microsoft.UI.Reactor.Data` 21、`Microsoft.UI.Reactor.Controls` 31
+（这两行是 `using` 那一句，命名空间一存在就整片消掉）、`FieldDescriptor` 5、`RowKey` 5、
+`DataRequest` 4、`IDataSource` 4、`DataSourceCapabilities` 3、`IValidator` 3、`DataPage` 2、
+`PinPosition` 2、`FilterDescriptor` / `FilterOperator` / `IKeyedDataSource` 各 1。
+按错误码看是同一件事：CS0234 367→317、CS0246 361→331，CS0103 那一档直接清零。
+
+剩下 25 个名字的形状没变，只是少了两个头：**三个命名空间**里只剩 `Microsoft.UI.Reactor.Layout` 50
+（`.Controls`/`.Data` 那两句本轮消了）+ **PropertyGrid 那套作者向特性**（`PropertyCategory` 18、
+`PropertyDescription` 8、`PropertyDisplayName` 5、`PropertyOrder` 4、`PropertyReadOnly` 3、
+`PropertyHidden` 1，共 39）+ **Core 的数据族**（`Page` 4、`LoadState` 3、`Callbacks` 3、
+`AsyncValue` 1，共 11 —— 这一族是 `DataPageCache` / `DataSourceResourceExtensions` 的前置，
+本轮没搬是因为它压在 `QueryCache`、`InfiniteResource`、`IHookDispatcher` 上）+
+`Command`(4)、`IReactorKeyed`(4)、`Reconciler`(2)、`RichTextParagraph`(2)、`TreeViewNodeData`(2)。
+
+冒出来一条新的：`Microsoft.UI.Reactor.Controls.Validation.FormFieldDsl` 2。
+这不是新缺口，是**旧缺口换了个名字**——`Microsoft.UI.Reactor.Controls` 那句 `using` 消掉之后，
+编译器才有机会往里走一层，报出真正的类型名。所以"搬一节会让 real 桶掉多少"这个数
+必须连着看新冒出来的行，只看净减量会把进度看成倒退（本轮净减 12 行、81 点）。
 
 调用点数衡量"搬不动的代码量"，但排期真正要问的是"**补哪一处能让整个文件搬过来**"。
-探针把卡点按文件聚合（同名同文件只算一次）后，159 个搬不过来的文件里有 **89 个只被一个名字卡住**：
-其中 otherpkg 47（几乎全是 `Microsoft.UI.Reactor.Charting` 那一句 `using`）、real 30、
-写法层 11、第三方 1。real 那 30 个的分布本身就是队列的头三行：
+探针把卡点按文件聚合（同名同文件只算一次）后，158 个搬不过来的文件里有 **91 个只被一个名字卡住**
+（原 89）：其中 otherpkg 48、real **31**（原 30）、写法层 11、第三方 1。
+real 那 31 个的分布本身就是队列的头三行：
 
 | 补这一个名字 | 能整文件转绿 |
 |---|---|
-| `Microsoft.UI.Reactor.Layout` | 19 个文件 |
+| `Microsoft.UI.Reactor.Layout` | 20 个文件（原 19） |
 | `Page` / `Microsoft.UI.Reactor.Hooks` | 各 3 个文件 |
 | `Callbacks` | 2 个文件 |
 | `TreeViewNodeData` / `Reconciler` / `Command` | 各 1 个文件 |
 
-同一份聚合还给出反面的量：159 个搬不过来的文件里 **70 个同时缺 2 个以上名字**，
+同一份聚合还给出反面的量：158 个搬不过来的文件里 **67 个同时缺 2 个以上名字**（原 70），
 补单个 API 转不了绿——它们要的不是"某个名字"，是一整块分节。
 换句话说：**头三行是点，其余是面**。面那部分不能按名字排，得按分节立项，
 这就是 §11 那把尺子。
@@ -332,18 +348,25 @@ bash tools/migration/section_anatomy.sh      # 约 45 秒，只读官方 src/ �
 | `Hooks` | 25 | 0 | 0 | 0 | 5494 | （语料没用到具体类型，缺的只是 `using` 那一句） |
 | `Navigation` | 26 | 2 | **26** | 0 | 4746 | — |
 | `Input` | 16 | 4 | 0 | 4 | 2102 | `DragOperations` `ElementRef` `DragData` `PanGesture` |
-| `Data` | 16 | 8 | 0 | 8 | 1410 | `RowKey` `DataSourceCapabilities` `FilterOperator` `IDataSource` `SortDirection` `PinPosition` … |
+| `Data` | 16 | 8 | **15**（原 0） | **1**（原 8） | 1410 | `DataSourceResourceExtensions` —— 其余 15 类本轮搬完，见 §12 |
 | `Diagnostics` | 6 | 1 | 0 | 1 | 1546 | `ReactorSourceMap` |
 | `Animation` | 9 | 3 | 0 | 3 | 1626 | `Easing` `Edge` `AnimationScope` |
 
 这张表改变了排期的单位，给出三条以前看不到的判断：
 
-1. **`Layout` 那 19 个文件是"点"，但这一节是"面"。** 语料只用了 5 个 flex 类型，
+1. **`Layout` 那 20 个文件是"点"，但这一节是"面"。** 语料只用了 5 个 flex 类型，
    官方实现是 10898 行（Yoga 引擎 + `FlexPanel`）。补一句 `using` 能编，不等于有布局行为——
-   这一节要立项搬 flexbox，不能按名字补。
-2. **`Data` 是唯一"面小点密"的一节**：官方 1410 行里缺 8 个类型，语料用量还不低
-   （`RowKey` 31、`FilterOperator` 27、`DataSourceCapabilities` 20、`IDataSource` 12）。
-   按"每行官方实现换多少卡住的调用点"排，它是最划算的第一批。
+   这一节要立项搬 flexbox，不能按名字补。这个"点/面"分离本轮被实测了一次：
+   搬完 `Data` 之后，零错误文件只从 169 涨到 **171**（+2，那两个字文件叫什么见 §12 表），
+   而"只卡 `Layout` 一句 `using`"
+   的文件反而从 19 涨到 **20**——涨的原因是有个文件原本还缺第二个名字，那个名字本轮补上了，
+   于是它从"缺两个"搬进"只缺 Layout"这一档。Layout 那边一个文件都没转绿。
+2. **`Data` 是唯一"面小点密"的一节，本轮按这条判断搬完了**（1410 行、缺 8 个类型、
+   语料用量不低：`RowKey` 31、`FilterOperator` 27、`DataSourceCapabilities` 20、`IDataSource` 12）。
+   搬完之后的读数是 §10 那组：real 桶 217→136 个调用点、37→25 个名字，这一节 16 类里 15 类有影子。
+   **划算这件事被证实了，但"整文件转绿"只有 2 个**——因为用数据源的示例几乎都同时碰
+   `.Controls` 的编辑器与 `.Core` 的 `Page`/`AsyncValue`。所以这把尺子的"每行换多少调用点"
+   只能排**开工顺序**，不能用来估"补完能搬过来几个文件"。
 3. **`Navigation` 一列 26/26 是对前几批的独立复核**：这把尺子与 §1、§9、§10 口径不同，
    却给出同一结论——那一族已经能原样搬。
 
@@ -353,3 +376,110 @@ bash tools/migration/section_anatomy.sh      # 约 45 秒，只读官方 src/ �
 `Controls.Element`——这一条没法自动分辨，是这把尺子的已知失真）；
 「官方行数」含注释与 internal，是工作量上限不是净码量。所以这张表只用来分"点/面"与排顺序，
 **"能不能编"仍然只认 `run_probe.sh`**。
+
+## 12. 第六把尺子：把「逐文件原样搬」变成一条命令的事实
+
+前五把尺子量的都是"还差多少"，没有一把量**搬过来的那一份是不是官方的那一份**。
+这句话以前只写在每个文件的移植头注释里，而它一旦不成立就是静默的：将来对齐官方新版本时，
+谁也不知道哪一行被谁动过，"我们的行为与官方不一致"会变成一个查不出来源的锅。所以补了它：
+
+```
+bash tools/migration/port_diff.sh                  # 全仓库扫，只报计数与差异文件
+bash tools/migration/port_diff.sh Data/RowKey.cs   # 只看某几个（相对 Reactor.uwp/）
+bash tools/migration/port_diff.sh --show           # 有差异时把 diff 打出来
+```
+
+归一化只掉三类**允许的差异**：① 移植头与行注释（掉 `//`，**留 `///`**——XML 文档就是契约的一部分）；
+② `using` 行（官方工程开了 ImplicitUsings，我们没开，搬过来必须手写那几个）；③ 空行与行尾空白。
+除这三类之外任何一行不同都算**实质差异**。官方文件的位置从移植头的「文件：」行读，
+早期没写那行的按文件名在官方 `src/` 里找唯一同名文件，重名不猜——直接报"定位不到"（退出码 2）。
+
+读数（2026-10-17 本批）：
+
+| 范围 | 比了 | 归一化后逐行相同 | 实质差异 | 定位不到官方文件 |
+|---|---|---|---|---|
+| 本批（`Data/` + `Controls/Validation/`） | 13 | **13** | **0** | 0 |
+| 全仓库带移植头的文件 | 33 | 25 | 8 | 0 |
+
+这条核对自己有牙齿：脚本会往一个真实移植文件（现在是 `IValidator.cs`）尾部追加一个假类型，
+要求立刻报成差异——否则"零差异"可能是归一化把真改动一起掉了。变异被抓到，读数才算数。
+
+**这批搬进来的东西**：13 个文件、1169 行，全部落在官方同名命名空间里
+（`Microsoft.UI.Reactor.Data`：`RowKey` `SortDescriptor` `DataPage` `DataRequest` `FilterDescriptor`
+`GridAttributes` `IDataSource` `FieldDescriptor` `DataPageCache`；`…Data.Providers`：
+`ListDataSource` `ObservableListDataSource`；`Microsoft.UI.Reactor.Controls.Validation`：
+`ValidationMessage` `IValidator`），源头逐个对应官方 `src/Reactor/Data/**` 与
+`src/Reactor/Controls/Validation/**`，路径写在各文件头里，就是上面那条命令的输入。
+
+这把尺子上线当天就查出 **7 个文件的移植头不老实**（都是前几批搬的 `Core` 那几族，不是这批），
+按严重程度分三级：
+
+1. **少写了改动**（5 个）：`ReactorDiagnostics` 挂着"唯一改动是补 using"，实际那个 `partial`
+   在官方全仓库没有第二份、`object` 锁换成了 `Lock`；`UiSettingsCapabilities` 挂着"仅两处"，
+   实际 XML 文档里的 SDK 号也从 22621/17763 改成了 26100/19041；`ResourceLookup`、`Theme`、
+   `NavigationCache` 各有一到两处类型与 API 形变没写进头。头已全部改成与 `--show` 逐条对得上的实话。
+2. **根本不是"适配"而是重写**（1 个）：`Core/Navigation/NavigationHostLifecycle.cs` 的头写着
+   "以官方源码为基础，仅按平台差异做最小适配"。实测官方 280 行里只有 **191 行**能与我们逐行对上，
+   38 个差异块、我们独有 142 行——骨架是两个不同的东西（本框架 handler 的 `Mount` 是 void、
+   重渲染入口要自己合成、递归卸载要"控件+元素"配对）。头已改成"**按官方同名类的语义重写**"，
+   并把那 8 条差异列成**语义清单**：这一族将来对齐官方新版本时，要比的是那 8 条语义还在不在，
+   **不能比码面**，也不能拿它当 A6 那种"逐行相同"的证据。
+3. **许可来源写错**（1 个，最严重）：`Core/Diagnostics/ComponentNames.cs` 顶着
+   "移植自 Microsoft UI Reactor / MIT — Copyright (c) Microsoft Corporation" 的牌子，
+   而**官方根本没有 `ComponentNames` 这个类型**——它只在诊断调用点直接写 `newEl.GetType().Name`
+   （`src/Reactor/Core/Reconciler.cs:2152`）。那个写法在我们这儿会失效（类组件由
+   `ComponentElement` / `ComponentElement<TProps>` 承载，取元素类型名会把全 App 的类组件都报成同一个名），
+   所以解析逻辑是我们自己写的。头已改成"本文件不是移植"，并写明对齐的是**报告字段的含义**不是代码来源。
+   这一条不是文档瑕疵：把我们写的码署成微软的码，是把许可来源标错了。
+
+**行为侧的账**：无头套件 816 → **931** 项（+115，全部来自 `DataSectionTests`）。
+搬过来的码面与官方逐行相同，不等于两边跑出的数相同——官方的基线在 WinUI 3 和他们自己的语料那边，
+要回答的是"UWP 上搬过来的示例能不能拿到同一页数据"。四条官方**反直觉**行为被钉成断言：
+字段名写错不报错，那条筛选被**静默丢掉**（`ApplyFilter` 里那句 `return items`）；
+`Between` 只给一端时右值是 `null`，`Compare` 对 `null` 返 0，两个条件都成立 → **等于不筛**；
+`TotalCount` 在排序之前记，所以它是"筛选后的总数"，与排序、分页都无关；
+失败块照样算一次加载完成（`BlockLoaded` 会响），而且**留在缓存里**，不会每次访问都重试源。
+
+还有一条不是官方的坑，是 .NET 的：`ApplySort` 用反射取值（`prop.GetValue` 返回 `object`），
+`OrderBy/ThenBy` 于是走 `Comparer<object>.Default`，字符串按**当前区域性**比而不是 Ordinal。
+本机实测（区域性 zh-CN）：`CompareOrdinal("小满","alice") = +23470`，而 `CurrentCulture` 比出 `−1`——
+次序是反的。所以多键排序那条断言不写死谁在前，改成写"结果必须跟着区域性走"，
+并用一对 ASCII（`Bob`/`alice`）当打平键：`Ordinal` 看码点（大写 B=66 先于小写 a=97），
+区域性忽略大小写（a 先于 b），这个相反关系在任何 ICU 区域性下都成立，换机器换语言都不飘，
+而哪天有人把键改成 Ordinal 或不装箱，它会红。
+
+这批**没跑到**的两处，明说：`FieldDescriptor.cs` 与 `GridAttributes.cs` 进不了无头工程——
+前者的 `Editor`/`CellRenderer` 返回 `Core.Element`，那个类型引用 `Windows.UI.Xaml.*`；
+官方把 `PinPosition` 声明在 `FieldDescriptor.cs` 末尾，而 `GridAttributes.cs` 里的
+`ColumnPinAttribute` 又引用它，于是三个一起留在库工程里只编译、不跑。
+类型搬齐了、码面与官方一致，但它的渲染行为要等 `.Controls` 的编辑器族落地才测得到。
+
+这批之后五把尺子的读数差：
+
+| 尺子 | 原 | 现 | 这一格说明什么 |
+|---|---|---|---|
+| 探针 real 桶调用点 | 217 | **136** | 少 81 个卡住的调用点 |
+| 探针 real 桶名字 | 37 | **25** | 缺口个数少了 12 个 |
+| 编译零错误的文件 | 169 | **171** | 只 +2 —— 见下 |
+| └ 转绿的是哪两个 | — | headtrax `DataSources/GraphQLDataSource.cs`（298 行）、`Schema/EmployeeSchema.cs`（170 行） | 前者是**真码不是玩具**：一个实现 `IDataSource<Dictionary<string,object?>>` 的 GraphQL 后端，能力位一次给满五档（`ServerSort|ServerFilter|ServerSearch|ServerCount|ServerSelect`，正是我们内存源不承诺的那两档），`GetRowKey` 从字典里取 `id` 转 `RowKey`；后者是 20 多列 `FieldDescriptor` 的表定义，带 `PinPosition`、格式化委托与 `category` |
+| 只卡 `Layout` 一句 `using` 的文件 | 19 | **20** | 剥洋葱：某文件原本还缺第二个名字，那名字本轮补上后它从"缺两个"搬进"只缺 Layout"这一档 |
+| 第五把尺子 `Data` 行 | 已有 0 / 缺且在用 8 | **已有 15 / 缺且在用 1** | 剩的 1 个是 `DataSourceResourceExtensions`，它要的是 `RenderContext`/`UseInfiniteResource`/`InfiniteResource<T>`/`QueryCache`/`Page<T,C>`/`IHookDispatcher`——**全在 `Core` 数据族与 hooks 面上** |
+| 尺子一名义缺口 / 尺子二属性空隙 | 471 / 546→0 真空隙 | **471 / 546→0** | 没动。不是坏事也不是好事：尺子一量的是六个公开面，`Data` 那 16 类落在 §7 边界 4 那块**没量的面**里；新 record 也没加 init 属性。所以这两把尺子对"整节搬完"是无感的——**这正好证明排期得看探针，不能看名字差集** |
+
+"整文件转绿只有 +2"是这批最该记住的数。§11 那条"每行官方实现换多少卡住的调用点"确实把
+`Data` 排成了最划算的第一批（81 个调用点 / 1169 行），但它换不来整文件：用数据源的示例
+几乎都同时碰 `.Controls` 的编辑器与 `.Core` 的 `Page`/`AsyncValue`。**顺序能估，产量估不了。**
+
+下一批按实测排：① `Core` 数据族（`Page` `LoadState` `AsyncValue` `Callbacks`）——
+它是 `DataSourceResourceExtensions` 与 headtrax 那一族的门，也是"卡两个以上名字"那 67 个文件的公约母；
+② `Controls.Validation`——`FormFieldDsl` 是这批剥洋葱剥出来的门牌号，官方那一节 3596 行；
+③ `Layout`（10898 行 flexbox/Yoga）要**立项**而不是按名字补，20 个文件只等这一句 `using`，
+要不要搬需要用户拍板；④ `Reactor.Advanced`（Charting/Docking/Markdown，48 个文件只卡一句 `using`）
+同样在等一个范围决定。
+
+这条尺子的四个口径限制：比的是**码面**不是运行时（全仓库那 8 处实质差异——7 处平台适配、
+1 处整族重写——就是它的产物，要人逐条判，判完的结果写在各文件头里）；
+它只扫带移植头的文件，**头本身是输入**——搬了却不写头就漏检，这就是"定位不到"要走退出码 2 的原因；
+文件名兜底索引遇到官方 `src/` 里重名会拒绝猜（宁可报出来让人补头）；
+`using` 行被归一化掉了，若某处行为依赖官方 ImplicitUsings 带进来的扩展方法而我们手写替换了它，
+这条尺子看不见（但编译看得见）。

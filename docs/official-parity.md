@@ -35,6 +35,13 @@
 这一类是本台账少数"能机械判定、不靠手感"的行为欠账，因为它的形状就是"设了没反应"。
 两份不要混着读：那边说"缺 346 个修饰符"不代表行为不一致，这边说"C2 欠账"也不代表名字对不上。
 
+还有第三条轴，跟上面两条都不同：把**官方自己写的示例**原样编到我们的库上
+（`bash tools/migration/run_probe.sh --full`，读数 `docs/parity/migration-blockers.md`），
+以及证明**搬过来的每一族与官方逐行相同**（`bash tools/migration/port_diff.sh`，见 §A6）。
+这两条不是"对齐度"，是**排期队列 + 搬运质量**——前者回答"搬一段真代码会卡在哪"，
+后者回答"这一族的码面还是不是官方的那一份"。它们都不替代本台账：码面一致不等于行为一致
+（`FieldDescriptor` 那两个文件编得过、无头跑不了就是现成的例子）。
+
 **两者的关系是正交的**，不要混着谈：
 
 - "我们的闸门比官方多两道" → 对的是**官方 Reactor**。
@@ -236,6 +243,55 @@ callback(control.Prop);
 > 每条坏法只许响一次。
 > 身份换算本身另有 `NavIdentityTests`（纯函数，能穷举，不需要 UWP 运行时）——
 > 跨族顺序、子项紧随父项、标题不进序列这三条都在那里钉死。
+
+### A6. `Data` 分节：整族原样搬 + 行为钉死 【事实·仓库内可自证】
+
+这一条与 A1–A5 不同类：那几条是"一个行为的两侧对照"，这一条是**一整族（13 文件 / 1169 行）
+照官方逐文件搬过来**。它对齐的不是某个控件的手感，而是"官方那套数据源 API 在 UWP 工程里
+能不能原样声明、原样跑"。
+
+```
+bash tools/migration/port_diff.sh Data/RowKey.cs Data/IDataSource.cs …   # 逐个比官方
+bash tools/migration/port_diff.sh                                        # 全仓库扫
+```
+
+读数（2026-10-17）：本批 **13 个文件归一化后逐行相同、0 行实质差异**；全仓库 33 个带移植头的
+文件里 25 个相同、8 个有实质差异。那 8 个都在 `Core`，逐个核到头注释后分成两类：
+7 个是**平台适配**（改动条数不多、头里逐条写明，`--show` 能一条对一条看到），
+1 个不是——`Core/Navigation/NavigationHostLifecycle.cs` **整族重写**：官方 280 行里只有 191 行
+能与我们逐行对上，38 个差异块、我们独有 142 行。它的头原来写的是"仅做最小适配"，
+这句话是错的（骨架不同的原因是本框架 handler 的 `Mount` 是 void、重渲染入口要自己合成、
+递归卸载要"控件+元素"配对），已改成"按官方同名类的语义重写"并把 8 条差异列成**语义清单**。
+这条核对带变异自证——脚本往一个真实移植文件尾部追加一个假类型，必须立刻报成差异，
+否则"零差异"这个读数可能是归一化把真改动一起掉了。
+
+归一化只掉三类允许的差异：移植头与行注释（`///` XML 文档**留下比**，它是契约）、
+`using` 行（官方开 ImplicitUsings 我们没开）、空行与行尾空白。除此之外任何一行不同都算实质差异。
+
+搬完之后钉住的官方行为（`DataSectionTests`，115 条，无头套件 816 → **931** 项）。
+四条是官方**反直觉**但刻意不改的：字段名写错不抛、那条筛选被**静默丢掉**
+（`src/Reactor/Data/Providers/ListDataSource.cs` 的 `ApplyFilter` 里那句 `return items`）；
+`Between` 少给一端 → 右值 `null` → `Compare` 对 `null` 返 0 → **两个条件都成立，等于不筛**；
+`TotalCount` 在排序之前记，所以它是"筛选后的总数"，与排序/分页无关；
+失败块照样算一次加载完成（`BlockLoaded` 会响）且**留在缓存里**，不会每次访问都重试源。
+我们**不"顺手改成抛异常"**——那会让同一份示例在两边拿到不同结果，正是"无缝互迁移"要防的。
+
+第五条坑不在官方码面而在 .NET：`ApplySort` 反射取值（`prop.GetValue` 返回 `object`），
+`OrderBy/ThenBy` 于是走 `Comparer<object>.Default`，字符串按**当前区域性**比而不是 Ordinal。
+本机实测（zh-CN）`CompareOrdinal("小满","alice") = +23470`，`CurrentCulture` 比出 `−1`——次序相反。
+所以多键那条断言不写死谁在前，改成钉"结果必须跟着区域性走、且不跟 Ordinal 走"，
+并用一对 ASCII（`Bob`/`alice`）当打平键：这个相反关系在任何 ICU 区域性下都成立，
+而哪天有人把键改成 Ordinal 或不装箱，它会红。
+
+**这一族的边界，说在前面**：`FieldDescriptor.cs` 与 `GridAttributes.cs` 只编、不跑——
+`Editor`/`CellRenderer` 返回 `Core.Element`，那类型引用 `Windows.UI.Xaml.*`，进不了无头工程；
+`PinPosition` 官方声明在 `FieldDescriptor.cs` 末尾、`ColumnPinAttribute` 又引用它，三个一起留下。
+所以"13 个文件行为都验过"是**过头的说法**：能无头跑的是 11 个，渲染侧那 2 个要等
+`.Controls` 编辑器族落地才测得到。同理 `DataRequest.Select` 官方**只声明、没人读**——
+`DataRequest.cs:24` 有它，而整个官方 `src/` 里除了 LINQ 的 `.Select(` 没有一处读这个属性
+（`grep -rn "Select" src/Reactor/Data` 只命中声明那行）。我们照它不读，并用一条断言把这个"不读"
+钉住（传了投影字段、回来的还是整个对象），而不是悄悄替它实现一个语义；
+`ServerSelect` 这一档能力位内存源不承诺——headtrax 那个 GraphQL 源才是真用它的人。
 
 ---
 
@@ -600,7 +656,7 @@ grep -c "NavigationView" Reactor.uwp/Internal/Handlers.Shell.cs   # 当前 0
 
 | 类 | 条数 | 性质 |
 |---|---|---|
-| A 已对齐 | 5（Core 形状、写入三档、回调取值、回声抑制的存在、NavigationView 的选中身份） | 稳定 |
+| A 已对齐 | 6（Core 形状、写入三档、回调取值、回声抑制的存在、NavigationView 的选中身份、`Data` 分节整族原样搬） | 稳定；**但 A6 有边界**：那一族 13 个文件里 2 个只编不跑（渲染侧），别把"逐行相同"读成"行为全验过" |
 | B 有意偏离 | 4（多两道闸、排队纠正、补发、ReadyGate） | **有取舍依据，不要盲目"对齐回去"** |
 | C 欠账 | 4（虚拟化路径那一处 `Loaded` 没退订、回声作用域的粒度与清臂方向、受控选中五张表额外层覆盖不齐、面包屑病因未明） | 可排期；**C1、C2、C3 三条的原表述都在本轮复核中被推翻并改写，动手前先读条首的 ⚠** |
 | D 天花板 | 1（WinUI 3 vs UWP+WinUI 2 双层） | 不可消除 |
