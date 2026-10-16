@@ -81,6 +81,10 @@
     <!-- Core 数据族（AsyncValue / Callbacks / InfiniteResource）的行为断言：
          这三个文件也只用 BCL，所以整族能进无头面 -->
     <Compile Include="CoreDataFamilyTests.cs" />
+    <!-- 命令式 ref 一族（ElementRef / .Ref / Hooks 命名空间）的源码级契约哨兵。
+         这一族载荷是 Windows.UI.Xaml.FrameworkElement，无头面既引不到也造不出实例，
+         所以断言锚在形状与次序上；真机行为由探针刚转绿的那三个 Gallery 页验证。 -->
+    <Compile Include="ElementRefContractTests.cs" />
   </ItemGroup>
 
   <ItemGroup>

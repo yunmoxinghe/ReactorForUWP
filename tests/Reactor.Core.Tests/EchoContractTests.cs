@@ -4009,6 +4009,14 @@ internal static class EchoContractTests
         ("Internal/Handlers.Views.cs", "Invoked",
             "SwipeItem：与命令条 / 菜单同一个形状（见 SwipeControlHandler.ApplyItems 的注释），"
             + "整组重建、`+=` 挂在刚 new 出来的那个实例上，没有 Patch 路径可叠"),
+        ("Input/FocusManager.cs", "CurrentChanged",
+            "ElementRef<T> 的 typed 转发器（官方 Input/FocusManager.cs 原样搬运）："
+            + "`+=` 写在 add 访问器里、罩在 `if (!_typedCurrentChangedForwarderAttached)` 之下，"
+            + "`-=` 写在 remove 访问器里、罩在 `if (_typedCurrentChanged is null && "
+            + "_typedCurrentChangedForwarderAttached)` 之下——内层事件在每个 typed ref 上"
+            + "至多挂一份，最后一个订阅者走了就摘掉，形状上是配对的，只是配对跨了访问器块。"
+            + "不并进那两种幂等口径的原因：两者都按\"同一个方法体内\"找配对，"
+            + "而 add / remove 是两个访问器；订的也不是控件事件，是框架自己的 ref 槽事件"),
     };
 
     /// <summary>`X.Event +=` 的订阅点（含所在方法的行范围，便于查配对退订）。</summary>

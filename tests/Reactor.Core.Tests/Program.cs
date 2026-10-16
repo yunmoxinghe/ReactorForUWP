@@ -52,6 +52,7 @@ internal static class Program
         PropertyDriftTests.Run();
         DataSectionTests.Run();
         CoreDataFamilyTests.Run();
+        ElementRefContractTests.Run();
         GalleryIndexTests.Run();
 
         Console.WriteLine();
