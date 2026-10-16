@@ -78,6 +78,9 @@
     <Compile Include="GalleryIndexTests.cs" />
     <!-- Data 分节的行为断言：断的是官方码面在 .NET 上实际怎么跑，不是我们想要它怎么跑 -->
     <Compile Include="DataSectionTests.cs" />
+    <!-- Core 数据族（AsyncValue / Callbacks / InfiniteResource）的行为断言：
+         这三个文件也只用 BCL，所以整族能进无头面 -->
+    <Compile Include="CoreDataFamilyTests.cs" />
   </ItemGroup>
 
   <ItemGroup>
@@ -138,6 +141,16 @@
     <Compile Include="..\..\Reactor.uwp\Data\Providers\ObservableListDataSource.cs" Link="Reactor\ObservableListDataSource.cs" />
     <Compile Include="..\..\Reactor.uwp\Controls\Validation\ValidationMessage.cs" Link="Reactor\ValidationMessage.cs" />
     <Compile Include="..\..\Reactor.uwp\Controls\Validation\IValidator.cs" Link="Reactor\IValidator.cs" />
+    <!-- Core 数据族（本批从官方 src/Reactor/Core 原样搬）。同样只依赖 BCL：
+           · AsyncValue.cs 只用 System + System.Diagnostics.UnreachableException
+           · Callbacks.cs 只用 System（文档 cref 指向 Component{TProps}，
+             Component.cs 引用 XAML 不链——没开 GenerateDocumentationFile，
+             cref 不参与编译，所以不会报 CS1574）
+           · InfiniteResource.cs 只用 System + System.Collections.Generic + Debug
+         它的 ctor 与全部驱动口是 internal，本工程是 Link 同一程序集，测试直接开。 -->
+    <Compile Include="..\..\Reactor.uwp\Core\AsyncValue.cs" Link="Reactor\AsyncValue.cs" />
+    <Compile Include="..\..\Reactor.uwp\Core\Callbacks.cs" Link="Reactor\Callbacks.cs" />
+    <Compile Include="..\..\Reactor.uwp\Core\InfiniteResource.cs" Link="Reactor\InfiniteResource.cs" />
     <!-- 诊断页那块「计数增量」显示屏：纯字符串算法，但它现在是人判定
          "这一发事件被谁吞了"的唯一依据，仪器本身也得有哨兵（见 DiagnosticsCountersTests） -->
     <Compile Include="..\..\samples\Reactor.Gallery\Pages\DiagnosticsCounters.cs" Link="Gallery\DiagnosticsCounters.cs" />

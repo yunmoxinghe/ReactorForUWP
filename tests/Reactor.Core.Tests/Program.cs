@@ -51,6 +51,7 @@ internal static class Program
         SingleSlotTests.Run();
         PropertyDriftTests.Run();
         DataSectionTests.Run();
+        CoreDataFamilyTests.Run();
         GalleryIndexTests.Run();
 
         Console.WriteLine();
