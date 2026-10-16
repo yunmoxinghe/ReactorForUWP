@@ -50,6 +50,7 @@ internal static class Program
         EchoContractTests.Run();
         SingleSlotTests.Run();
         PropertyDriftTests.Run();
+        DataSectionTests.Run();
         GalleryIndexTests.Run();
 
         Console.WriteLine();

@@ -3958,6 +3958,16 @@ internal static class EchoContractTests
             + "（Update 的 handle 变更分支），卸载经 Reconciler.CleanupNavigationHostNode 摘掉。"
             + "与 BreadcrumbBar 同形（Mount 订 / Unmount 摘，安全靠 Mount 每实例只跑一次）；"
             + "且订阅的是框架自己的路由事件，不是控件事件"),
+        ("Data/Providers/ObservableListDataSource.cs", "CollectionChanged",
+            "数据源（官方 src/Reactor/Data/Providers 的移植）：`+=` 在构造函数里，"
+            + "`-=` 在 Dispose。它与控件 handler 不同形——数据源不是每次 Patch 重建的对象，"
+            + "由使用者持有一份，构造至多跑一次，没有 Patch 路径可叠第二层"),
+        ("Data/Providers/ObservableListDataSource.cs", "PropertyChanged",
+            "同文件的 SubscribeItem：`+=` 罩在 `if (… && _subscribedItems.Add(item))` 里——"
+            + "HashSet.Add 对已存在的元素返回 false，所以同一个项至多订一次，"
+            + "移除与 Reset 都走 UnsubscribeItem/UnsubscribeAll 摘掉。"
+            + "登记而不是算幂等的原因：那道守卫是无花括号的单语句 if，"
+            + "而 GuardLine 只认「带 { } 的 ContainsKey 守卫」那一形状（见其块起止判定）"),
         ("Hosting/ReactorApplication.cs", "Closed",
             "应用级：OnLaunched 里订一次，生命周期与进程同长，没有 Patch 路径"),
         ("Hosting/ReactorApplication.cs", "LayoutMetricsChanged",

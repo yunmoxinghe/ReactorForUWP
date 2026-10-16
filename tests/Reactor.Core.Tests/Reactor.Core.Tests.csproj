@@ -76,6 +76,8 @@
     <Compile Include="PropertyDriftTests.cs" />
     <!-- 示例画廊的索引契约：展示的源码必须真实存在且与组件对得上（纯文件扫描） -->
     <Compile Include="GalleryIndexTests.cs" />
+    <!-- Data 分节的行为断言：断的是官方码面在 .NET 上实际怎么跑，不是我们想要它怎么跑 -->
+    <Compile Include="DataSectionTests.cs" />
   </ItemGroup>
 
   <ItemGroup>
@@ -119,6 +121,23 @@
     <!-- 就绪闸的计数：为了让诊断页那块显示屏的格式哨兵用真的 Snapshot 造样本
          （而不是照抄字面量），它必须是可 Link 的，所以单独一个文件、不碰 XAML -->
     <Compile Include="..\..\Reactor.uwp\Internal\ReadyStats.cs" Link="Reactor\ReadyStats.cs" />
+    <!-- Data 分节（本批从官方 src/Reactor/Data 原样搬过来）。这一族只依赖 BCL，
+         一行 XAML 类型都没碰，所以整节能进无头面断言——这是它排第一批的原因。
+         没链进来的是 FieldDescriptor.cs 和 GridAttributes.cs 两个：前者的
+         Editor/CellRenderer 返回 Core.Element，而那个类型引用 Windows.UI.Xaml.*，
+         进不了无头工程；后者的 ColumnPinAttribute 引用声明在前者末尾的 PinPosition，
+         被一起拖住。这两个只由库工程编译 + 迁移探针保证能编，断言等 Element 有桩再做。 -->
+    <Compile Include="..\..\Reactor.uwp\Data\RowKey.cs" Link="Reactor\RowKey.cs" />
+    <Compile Include="..\..\Reactor.uwp\Data\SortDescriptor.cs" Link="Reactor\SortDescriptor.cs" />
+    <Compile Include="..\..\Reactor.uwp\Data\FilterDescriptor.cs" Link="Reactor\FilterDescriptor.cs" />
+    <Compile Include="..\..\Reactor.uwp\Data\DataPage.cs" Link="Reactor\DataPage.cs" />
+    <Compile Include="..\..\Reactor.uwp\Data\DataRequest.cs" Link="Reactor\DataRequest.cs" />
+    <Compile Include="..\..\Reactor.uwp\Data\IDataSource.cs" Link="Reactor\IDataSource.cs" />
+    <Compile Include="..\..\Reactor.uwp\Data\DataPageCache.cs" Link="Reactor\DataPageCache.cs" />
+    <Compile Include="..\..\Reactor.uwp\Data\Providers\ListDataSource.cs" Link="Reactor\ListDataSource.cs" />
+    <Compile Include="..\..\Reactor.uwp\Data\Providers\ObservableListDataSource.cs" Link="Reactor\ObservableListDataSource.cs" />
+    <Compile Include="..\..\Reactor.uwp\Controls\Validation\ValidationMessage.cs" Link="Reactor\ValidationMessage.cs" />
+    <Compile Include="..\..\Reactor.uwp\Controls\Validation\IValidator.cs" Link="Reactor\IValidator.cs" />
     <!-- 诊断页那块「计数增量」显示屏：纯字符串算法，但它现在是人判定
          "这一发事件被谁吞了"的唯一依据，仪器本身也得有哨兵（见 DiagnosticsCountersTests） -->
     <Compile Include="..\..\samples\Reactor.Gallery\Pages\DiagnosticsCounters.cs" Link="Gallery\DiagnosticsCounters.cs" />
