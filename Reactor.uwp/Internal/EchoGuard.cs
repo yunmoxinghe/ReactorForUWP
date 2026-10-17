@@ -60,6 +60,108 @@ internal sealed class EchoGuard
     /// </summary>
     private readonly WeakTable<object, int> _silenced = new();
 
+    /// <summary>
+    /// 活着的 guard 实例登记表，只为 <see cref="SilenceAll"/> 存在。
+    /// </summary>
+    /// <remarks>
+    /// <b>为什么需要它。</b>每个受控属性各持一个 <c>static readonly EchoGuard</c>
+    /// （全仓 29 个），而 <c>Silence</c> 只罩得住<b>它自己那一个属性</b>。
+    /// <c>.Set(c =&gt; c.IsOn = true)</c> 是用户写的任意代码：它可能动 <c>IsOn</c>、
+    /// 也可能动 <c>Text</c> 或 <c>IsExpanded</c>，事前无从知道会踩到哪条受控属性——
+    /// 所以要一次罩住<b>这只控件的所有 guard</b>。官方那边不需要登记表，
+    /// 因为它把抑制计数记在控件自己的 <c>ReactorState.EchoSuppressScopeDepth</c> 上
+    /// （<c>Reconciler.cs:3114</c>），一个计数罩全部；我们的 <c>SilentWindow</c> 是按 guard 分持有，
+    /// 于是补一张实例表换到同一个效果。
+    /// <para>
+    /// <b>弱引用 + 顺手清。</b>29 个实例都是 <c>static readonly</c>，本来永生、不登记也不会漏；
+    /// 用 <see cref="WeakReference{T}"/> 是为了让这个类<b>不因为来了一个实例级 guard
+    /// 就把对方钉住</b>——那正是本文件顶部那段"弱键"注释要防的形状。
+    /// </para>
+    /// </remarks>
+    private static readonly List<WeakReference<EchoGuard>> Instances = new();
+
+    private static readonly object InstancesGate = new();
+
+    public EchoGuard()
+    {
+        lock (InstancesGate)
+        {
+            Instances.Add(new WeakReference<EchoGuard>(this));
+        }
+    }
+
+    /// <summary>
+    /// 对<b>这只控件</b>在所有活着的 guard 上同时开静默窗。
+    /// </summary>
+    /// <remarks>
+    /// 用于 <c>.Set</c> 回调（<c>SetterApplier.ApplySilently</c>）：
+    /// 回调里写了哪条受控属性是用户决定的，框架只能把全部闸门一起罩上。
+    /// 返回值 <see cref="Dispose"/> 时逐 guard 关窗；窗是可嵌套的（见 <see cref="Silence"/>），
+    /// 所以嵌套调用与别的写入段互不干扰。
+    /// <para>
+    /// <b>形状是有讲究的，别随手改。</b>N 只窗要跨过方法返回继续开着，<c>using</c> 罩不住，
+    /// 只能"存进数组 + 由把手统一关"。契约面认的就是这一种存窗形状
+    /// （<c>EchoContractTests</c> 第十五道：赋值给 <c>windows[i]</c> 的窗，必须在同类里
+    /// 有一个 <c>Dispose()</c> 把这批逐个关掉；第十八道：窗的控件参数必须是本方法的形参）。
+    /// 换成别的写法——比如把窗塞进 <c>List</c> 再另开一个静态表来关——两条契约都会瞎。
+    /// </para>
+    /// </remarks>
+    public static IDisposable SilenceAll(object control)
+    {
+        // 取快照再开窗：不要在持锁期间调 Silence（它进 WeakTable，可能触发别的锁序）。
+        EchoGuard[] live;
+        lock (InstancesGate)
+        {
+            // 顺手清掉已回收的条目，这张表才不会只增不减。
+            Instances.RemoveAll(static w => !w.TryGetTarget(out _));
+            live = new EchoGuard[Instances.Count];
+            var n = 0;
+            foreach (var w in Instances)
+            {
+                if (w.TryGetTarget(out var g))
+                {
+                    live[n++] = g;
+                }
+            }
+            if (n != live.Length)
+            {
+                Array.Resize(ref live, n);
+            }
+        }
+
+        var windows = new SilentWindow[live.Length];
+        for (var i = 0; i < live.Length; i++)
+        {
+            windows[i] = live[i].Silence(control);
+        }
+
+        return new SilenceScope(windows);
+    }
+
+    /// <summary><see cref="SilenceAll"/> 的窗把手：一次关掉这只控件在所有 guard 上的窗。</summary>
+    private sealed class SilenceScope : IDisposable
+    {
+        private SilentWindow[]? _windows;
+
+        public SilenceScope(SilentWindow[] windows) => _windows = windows;
+
+        public void Dispose()
+        {
+            var windows = _windows;
+            if (windows is null)
+            {
+                return;
+            }
+
+            // 先摘再关：Dispose 可能被调两次（手写 Dispose + using），第二次得是无操作。
+            _windows = null;
+            foreach (var window in windows)
+            {
+                window.Dispose();
+            }
+        }
+    }
+
     /// <summary>框架即将写入 <paramref name="value"/> 时登记期望值。</summary>
     public void Expect(object control, object? value) =>
         _pending.Set(control, (value, Environment.TickCount64));

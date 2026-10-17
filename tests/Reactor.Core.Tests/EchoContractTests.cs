@@ -5196,6 +5196,141 @@ internal static class EchoContractTests
     /// <summary>第十五道用：<c>using (X.Silence(ctl))</c> 整行，变异时要拆掉 <c>using</c>。</summary>
     private static readonly Regex UsingWindow = new(@"^(\s*)using \((.+)\)\s*$", RegexOptions.Compiled);
 
+    /// <summary>第十五道用：Dispose 里那一句真正的关窗（<c>window.Dispose();</c>）。</summary>
+    private static readonly Regex DisposeCall =
+        new(@"^\s*[A-Za-z_]\w*\.Dispose\(\);\s*$", RegexOptions.Compiled);
+
+    /// <summary>第十五 / 十八道用：<c>Dispose()</c> 的方法头。</summary>
+    private static readonly Regex DisposeHead = new(
+        @"^\s*(?:public|internal|private|protected)?\s*(?:static\s+)?void\s+Dispose\s*\(",
+        RegexOptions.Compiled);
+
+    /// <summary>
+    /// 第十五 / 十八道共用：<b>存起来的窗</b>——<c>windows[i] = g.Silence(ctl);</c>。
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>为什么要认这一种形状。</b>有一种窗 <c>using</c> 罩不住：
+    /// <c>EchoGuard.SilenceAll(control)</c> 要一次开 N 只窗（一条受控属性一张闸门表，
+    /// 全仓 29 张），而且必须<b>跨过方法返回</b>继续开着，只能"存进数组 →
+    /// 交给一个 <c>IDisposable</c> 把手统一关"。这两道原先只认
+    /// <c>using (X.Silence(ctl))</c>，于是把这个合法形状一头判成"开了不关"、
+    /// 一头判成"罩错了人"。
+    /// </para>
+    /// <para>
+    /// <b>例外不是免检，是换一组判据</b>：① 同一个类里必须有一个 <c>Dispose()</c>
+    /// 把这批窗逐个关掉（<see cref="StoredWindowsDisposedInClass"/>）；
+    /// ② 窗的控件参数必须是<b>本方法的形参</b>
+    /// （<see cref="StoredWindowSilencesMethodParameter"/>）。它下面那几行不是它的块
+    /// ——真正的写入在调用方的 <c>using (EchoGuard.SilenceAll(ctl))</c> 里，
+    /// 那半边由 <see cref="BroadcastOpen"/> 接住。
+    /// </para>
+    /// </remarks>
+    private static readonly Regex StoredWindow = new(
+        @"^\s*(?<target>\w+)\[[^\]]*\]\s*=[^=]*\.Silence\(\s*(?<ctl>[A-Za-z_]\w*)\s*\)\s*;",
+        RegexOptions.Compiled);
+
+    /// <summary>第十五 / 十八道共用：<b>广播窗</b>的调用点（<c>using (EchoGuard.SilenceAll(ctl))</c>）。</summary>
+    private static readonly Regex BroadcastOpen =
+        new(@"\.SilenceAll\(\s*([A-Za-z_]\w*)\s*\)", RegexOptions.Compiled);
+
+    /// <summary>这一行是不是"存起来的窗"；是则给出目标变量名与控件参数名。</summary>
+    private static bool IsStoredWindow(string line, out string target, out string ctl)
+    {
+        var m = StoredWindow.Match(line);
+
+        target = m.Groups["target"].Value;
+        ctl = m.Groups["ctl"].Value;
+
+        return m.Success;
+    }
+
+    /// <summary>
+    /// 第十五道用：存进 <c>target[i]</c> 的那批窗，同一个类里有没有 <c>Dispose()</c> 收尾。
+    /// </summary>
+    /// <remarks>
+    /// 查的是"这个类里有一个 <c>Dispose()</c>，它的方法体里<b>既点到这批窗、又有真正的
+    /// <c>.Dispose()</c> 调用</b>"。两个条件缺一个都不算：只提窗名不关是摆设，
+    /// 只有关窗调用却关的是别的东西，这批窗照样永久开着。
+    /// </remarks>
+    private static bool StoredWindowsDisposedInClass(
+        IReadOnlyList<string> lines, int storedLine, string target)
+    {
+        foreach (var span in ClassBlocks(lines))
+        {
+            if (storedLine < span.Start || storedLine > span.End)
+            {
+                continue;
+            }
+
+            for (var i = span.Start; i <= span.End && i < lines.Count; i++)
+            {
+                if (!DisposeHead.IsMatch(lines[i]))
+                {
+                    continue;
+                }
+
+                var body = MethodBodyFrom(lines, i, span.End);
+
+                // 标识符比对容忍 C# 的 `_字段` / `x = _x` 备份写法（真源码正是这一种）。
+                // 但**只容忍下划线前缀**：关错对象（`foreach (var h in _others) h.Dispose();`）
+                // 照样判违约——合成样本 DisposesSomethingElse 实测。
+                if (body.Length > 0 &&
+                    Regex.IsMatch(body, @"(?<!\w)_?" + Regex.Escape(target) + @"(?!\w)") &&
+                    body.Contains(".Dispose()", StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>从签名行 <paramref name="start"/> 到它的闭括号（含）；配不上花括号则返回空。</summary>
+    private static string MethodBodyFrom(IReadOnlyList<string> lines, int start, int limit)
+    {
+        var depth = 0;
+        var opened = false;
+
+        for (var i = start; i <= Math.Min(limit, lines.Count - 1); i++)
+        {
+            depth += Balance(lines[i]);
+
+            if (depth > 0)
+            {
+                opened = true;
+            }
+
+            if (opened && depth == 0)
+            {
+                return string.Join(Environment.NewLine, Block(lines, start, i));
+            }
+        }
+
+        return string.Empty;
+    }
+
+    /// <summary>
+    /// 第十八道用：存起来的窗，其控件参数必须是<b>本方法的形参</b>——
+    /// 否则"把所有闸门一起罩上"罩的是别的控件，与罩错人是一回事。
+    /// </summary>
+    /// <remarks>
+    /// 只认<b>单行签名</b>（<c>SilenceAll(object control)</c> 这种）。签名换行时这条会
+    /// 判不过——判不过是红，不是静默放过。
+    /// </remarks>
+    private static bool StoredWindowSilencesMethodParameter(
+        IReadOnlyList<string> lines, int storedLine, string ctl)
+    {
+        var (start, _, _) = EnclosingMethod(lines, Depths(lines), storedLine);
+
+        var signature = lines[start];
+        var paren = signature.IndexOf('(', StringComparison.Ordinal);
+
+        return paren >= 0 &&
+            Regex.IsMatch(signature.Substring(paren), @"\b" + Regex.Escape(ctl) + @"\b");
+    }
+
     /// <summary>
     /// 第十五道用：<b>语义上单向</b>的标记——开了本来就不该关，不归这条契约管。
     /// </summary>
@@ -5230,10 +5365,21 @@ internal static class EchoContractTests
     /// 不能走正常路径。
     /// </para>
     /// <para>
-    /// <b>判据（两种形状）</b>：
+    /// <b>判据（四种形状）</b>：
     /// ① <c>X.Silence(ctl)</c> 必须包在 <c>using (</c> 里——<c>Dispose</c> 就是关窗；
     /// ② <c>Rebuilding.Set(ctl, true)</c> 的配对 <c>Set(ctl, false)</c>
-    /// 必须落在 <c>finally</c> 块里。
+    /// 必须落在 <c>finally</c> 块里；
+    /// ③ 广播窗 <c>X.SilenceAll(ctl)</c>（一次开 N 只闸门）同样必须包在 <c>using (</c> 里；
+    /// ④ <c>w[i] = X.Silence(ctl);</c> 这种<b>存起来的窗</b>可以不带 <c>using</c>
+    ///    （<c>EchoGuard.SilenceAll</c> 要跨过方法返回，<c>using</c> 罩不住），
+    ///    但同一个类里必须有一个 <c>Dispose()</c> 把这批窗<b>逐个</b>关掉
+    ///    （<see cref="StoredWindowsDisposedInClass"/>）。
+    /// </para>
+    /// <para>
+    /// <b>④ 是这一道唯一承认的例外，而且是换了判据、不是免检。</b>
+    /// 把 <c>Dispose()</c> 里那句关窗拆掉，这一处立刻回到违约队列
+    /// （变异 <c>storedJobs</c> 实测）；只登记"类里有个 Dispose"不够，
+    /// 关错东西照样报（合成样本 <c>DisposesSomethingElse</c>）。
     /// </para>
     /// <para>
     /// <b>单向标记要登记。</b>不是每个 <c>Set(ctl, true)</c> 都是窗：
@@ -5262,6 +5408,8 @@ internal static class EchoContractTests
             .ToList();
 
         var windows = parsed.Sum(f => f.Lines.Count(l => SilenceOpen.IsMatch(l)));
+        var broadcasts = parsed.Sum(f => f.Lines.Count(l => BroadcastOpen.IsMatch(l)));
+        var stored = parsed.Sum(f => f.Lines.Count(l => StoredWindow.IsMatch(l)));
         var flags = parsed.Sum(f => f.Lines.Count(l => FlagOpen.IsMatch(l)));
 
         var violations = new List<string>();
@@ -5287,8 +5435,9 @@ internal static class EchoContractTests
         }
 
         Program.Check(
-            $"定位到抑制窗口（扫描 {files.Count} 个文件：{windows} 处静默窗 + {flags} 处标记开启）",
-            windows >= 5 && flags >= 6,
+            $"定位到抑制窗口（扫描 {files.Count} 个文件：{windows} 处静默窗 + " +
+            $"{broadcasts} 处广播窗（其中 {stored} 处存起来的窗）+ {flags} 处标记开启）",
+            windows >= 5 && broadcasts >= 1 && stored >= 1 && flags >= 6,
             "命中数骤降 = 改了正则或换了写法，这条契约正在悄悄失聪");
 
         Program.Check(
@@ -5350,6 +5499,43 @@ internal static class EchoContractTests
             SilencedBefore(leaked, 0, leakWrite) && SilencedBefore(sound, 0, soundWrite),
             "第八 / 九道也看得见 → 第十五道是重复防线，不该单列");
 
+        // 存起来的窗与广播窗（SilenceAll 那一类）：合法形状不报，两种坏法各报一次。
+        Program.Check(
+            "合成样本：存起来的窗有 Dispose 收尾 → 不报警",
+            WindowViolations(DemoStoredWindow(DemoStoredFlaw.None)).Count == 0,
+            "把合法形状判成违约 → 真源码里的 EchoGuard.SilenceAll 会一直红");
+
+        Program.Check(
+            "合成样本：存起来的窗压根没有 Dispose → 必须报警",
+            WindowViolations(DemoStoredWindow(DemoStoredFlaw.NeverDisposed)).Count == 1,
+            "窗存起来没人关也照样绿 → 这条例外是免检，不是换判据");
+
+        Program.Check(
+            "合成样本：Dispose 在、关的却是别的东西 → 必须报警",
+            WindowViolations(DemoStoredWindow(DemoStoredFlaw.DisposesSomethingElse)).Count == 1,
+            "只认「类里有个 Dispose」不认「它关的是这批窗」→ 换个名字就糊过去了");
+
+        Program.Check(
+            "合成样本：广播窗包着 using 且写的是同一个控件 → 不报警",
+            WindowViolations(DemoBroadcastSite(DemoBroadcastFlaw.None)).Count == 0,
+            "合法的 SilenceAll 调用点被判违约");
+
+        Program.Check(
+            "合成样本：广播窗调用点没包 using → 必须报警",
+            WindowViolations(DemoBroadcastSite(DemoBroadcastFlaw.NotDisposed)).Count == 1,
+            "一次开 N 只闸却不关，代价是这只控件在所有闸门上永久哑掉——这条必须报");
+
+        // 分工自查：关没关归十五道，罩在谁身上归十八道，各报各的。
+        Program.Check(
+            "分工：存起来的窗「没关」只惊动十五道，「罩错人」只惊动十八道",
+            WindowViolations(DemoStoredWindow(DemoStoredFlaw.OtherControl)).Count == 0 &&
+            WindowScopeViolations(DemoStoredWindow(DemoStoredFlaw.OtherControl)).Count == 1 &&
+            WindowViolations(DemoStoredWindow(DemoStoredFlaw.NeverDisposed)).Count == 1 &&
+            WindowScopeViolations(DemoStoredWindow(DemoStoredFlaw.NeverDisposed)).Count == 0 &&
+            WindowViolations(DemoBroadcastSite(DemoBroadcastFlaw.NotDisposed)).Count == 1 &&
+            WindowScopeViolations(DemoBroadcastSite(DemoBroadcastFlaw.NotDisposed)).Count == 0,
+            "两条契约判同一件事 → 其中一条是重复防线");
+
         MutationsOfRealWindows();
     }
 
@@ -5361,9 +5547,19 @@ internal static class EchoContractTests
         for (var i = 0; i < lines.Count; i++)
         {
             if (SilenceOpen.IsMatch(lines[i]) &&
-                !lines[i].TrimStart().StartsWith("using (", StringComparison.Ordinal))
+                !lines[i].TrimStart().StartsWith("using (", StringComparison.Ordinal) &&
+                !(IsStoredWindow(lines[i], out var storedTarget, out _) &&
+                    StoredWindowsDisposedInClass(lines, i, storedTarget)))
             {
                 result.Add($"第 {i + 1} 行  {lines[i].Trim()} —— 静默窗没有 using，开了不关");
+            }
+
+            // 广播窗一次开 N 只，忘关的代价是这只控件在<b>所有</b>闸门上永久哑掉，
+            // 所以同一条要求：必须包在 using 里。
+            if (BroadcastOpen.IsMatch(lines[i]) &&
+                !lines[i].TrimStart().StartsWith("using (", StringComparison.Ordinal))
+            {
+                result.Add($"第 {i + 1} 行  {lines[i].Trim()} —— 广播窗没有 using，开了不关");
             }
 
             var open = FlagOpen.Match(lines[i]);
@@ -5440,6 +5636,8 @@ internal static class EchoContractTests
 
         var silenceJobs = new List<(string Path, int Line, string Label)>();
         var finallyJobs = new List<(string Path, int Line, string Label)>();
+        var broadcastJobs = new List<(string Path, int Line, string Label)>();
+        var storedJobs = new List<(string Path, int Line, string Label)>();
 
         foreach (var path in files)
         {
@@ -5452,6 +5650,27 @@ internal static class EchoContractTests
                     lines[i].TrimStart().StartsWith("using (", StringComparison.Ordinal))
                 {
                     silenceJobs.Add((path, i, $"{rel}:{i + 1} 拆掉 using"));
+                }
+
+                if (BroadcastOpen.IsMatch(lines[i]) &&
+                    lines[i].TrimStart().StartsWith("using (", StringComparison.Ordinal))
+                {
+                    broadcastJobs.Add((path, i, $"{rel}:{i + 1} 拆掉广播窗的 using"));
+                }
+
+                // 存起来的窗：拆掉把手里那一句真正的关窗，第十五道必须报"开了不关"。
+                if (!StoredWindow.IsMatch(lines[i]))
+                {
+                    continue;
+                }
+
+                for (var k = i + 1; k < lines.Length; k++)
+                {
+                    if (DisposeCall.IsMatch(lines[k]))
+                    {
+                        storedJobs.Add((path, k, $"{rel}:{k + 1} 拆掉存窗的 Dispose"));
+                        break;
+                    }
                 }
             }
 
@@ -5517,10 +5736,40 @@ internal static class EchoContractTests
             }
         }
 
+        foreach (var job in broadcastJobs)
+        {
+            var after = MutateCounted(
+                job.Path,
+                (i, l) => i == job.Line ? UsingWindow.Replace(l, "$1$2;") : null,
+                () => WindowViolationCount(FrameworkFiles()));
+
+            if (after[0] <= before)
+            {
+                missed.Add($"{job.Label}：拆掉 using 后违约数 {before} → {after[0]}");
+            }
+        }
+
+        foreach (var job in storedJobs)
+        {
+            // 整行抹空：窗还存着，关它的那一句没了。
+            var after = MutateCounted(
+                job.Path,
+                (i, _) => i == job.Line ? string.Empty : null,
+                () => WindowViolationCount(FrameworkFiles()));
+
+            if (after[0] <= before)
+            {
+                missed.Add($"{job.Label}：拆掉关窗语句后违约数 {before} → {after[0]}" +
+                    "（存起来的窗这一条例外是免检的）");
+            }
+        }
+
         Program.Check(
             $"变异：拆掉真源码里的关窗路径（{silenceJobs.Count} 处 using + " +
-            $"{finallyJobs.Count} 处 finally）都必须多报违约",
-            silenceJobs.Count >= 5 && finallyJobs.Count >= 4 && missed.Count == 0,
+            $"{finallyJobs.Count} 处 finally + {broadcastJobs.Count} 处广播窗 using + " +
+            $"{storedJobs.Count} 处存窗收尾）都必须多报违约",
+            silenceJobs.Count >= 5 && finallyJobs.Count >= 4 &&
+            broadcastJobs.Count >= 1 && storedJobs.Count >= 1 && missed.Count == 0,
             missed.Count == 0 ? null : string.Join(Environment.NewLine, missed));
     }
 
@@ -6209,9 +6458,13 @@ internal static class EchoContractTests
     /// 代码上窗开着、写入在窗内，第八、九道全绿。
     /// </para>
     /// <para>
-    /// <b>判据（两种形状）</b>：
+    /// <b>判据（四种形状）</b>：
     /// ① <c>using (X.Silence(A))</c> 的块内，所有写入的接收者必须是 <c>A</c>；
-    /// ② <c>Rebuilding.Set(A, true)</c> 到配对 <c>Set(A, false)</c> 之间，同上。
+    /// ② <c>Rebuilding.Set(A, true)</c> 到配对 <c>Set(A, false)</c> 之间，同上；
+    /// ③ <c>using (X.SilenceAll(A))</c> 这个<b>广播窗</b>的块内，同上——
+    ///    它一次罩住这只控件的所有闸门，键写错等于一发都没罩住；
+    /// ④ <c>w[i] = X.Silence(A);</c> 这种<b>存起来的窗</b>（跨过方法返回，块不在下面几行），
+    ///    改判 <c>A</c> 必须是<b>本方法的形参</b>。
     /// </para>
     /// <para>
     /// <b>为什么第八、九道看不见。</b>正因为 <c>SilenceOpen</c> 认的是串，
@@ -6234,6 +6487,7 @@ internal static class EchoContractTests
             .ToList();
 
         var windows = parsed.Sum(f => f.Lines.Count(l => SilenceCtl.IsMatch(l)));
+        var broadcasts = parsed.Sum(f => f.Lines.Count(l => BroadcastOpen.IsMatch(l)));
         var flags = parsed.Sum(f => f.Lines.Count(l => FlagCtl.IsMatch(l)));
 
         var violations = new List<string>();
@@ -6248,8 +6502,8 @@ internal static class EchoContractTests
 
         Program.Check(
             $"定位到抑制的作用对象（扫描 {files.Count} 个文件：" +
-            $"{windows} 处静默窗 + {flags} 处持续标记）",
-            windows >= 5 && flags >= 4,
+            $"{windows} 处静默窗 + {broadcasts} 处广播窗 + {flags} 处持续标记）",
+            windows >= 5 && broadcasts >= 1 && flags >= 4,
             "命中数骤降 = 改了正则或换了写法，这条契约正在悄悄失聪");
 
         Program.Check(
@@ -6275,6 +6529,23 @@ internal static class EchoContractTests
             WindowScopeViolations(DemoScope(DemoScopeFlaw.FlagOtherControl)).Count == 1,
             "两种抑制形状都得认，不能只认 using");
 
+        // 广播窗与存起来的窗：各有一种"罩错人"的坏法，两条都得报得出来。
+        Program.Check(
+            "合成样本：广播窗包着 using 且写的是同一个控件 → 不报警",
+            WindowScopeViolations(DemoBroadcastSite(DemoBroadcastFlaw.None)).Count == 0,
+            "合法的 SilenceAll 调用点被判罩错人 → 真源码里那条会一直红");
+
+        Program.Check(
+            "合成样本：广播窗罩在别的控件上 → 必须报警",
+            WindowScopeViolations(DemoBroadcastSite(DemoBroadcastFlaw.CoversOtherControl)).Count == 1,
+            "广播窗进了视野却没进判据 → 这条对 .Set 的抑制是摆设");
+
+        Program.Check(
+            "合成样本：存起来的窗罩的是本方法形参 → 不报警；罩别的变量 → 必须报警",
+            WindowScopeViolations(DemoStoredWindow(DemoStoredFlaw.None)).Count == 0 &&
+            WindowScopeViolations(DemoStoredWindow(DemoStoredFlaw.OtherControl)).Count == 1,
+            "存窗形状要么全放行、要么全判违约 —— 这条判据没牙齿");
+
         MutationsOfRealScopes();
     }
 
@@ -6289,12 +6560,40 @@ internal static class EchoContractTests
 
             if (s.Success)
             {
+                // 存起来的窗：它下面那几行不是它的块（写入发生在调用方的广播窗里），
+                // 改判"窗罩的是不是本方法的控件参数"——罩错人照样报。
+                if (IsStoredWindow(lines[i], out _, out _))
+                {
+                    if (!StoredWindowSilencesMethodParameter(lines, i, s.Groups[1].Value))
+                    {
+                        result.Add($"第 {i + 1} 行  窗存起来了，开的却是 {s.Groups[1].Value} —— " +
+                            "不是本方法的控件参数，这一发不会被罩住");
+                    }
+
+                    continue;
+                }
+
                 // 窗没关是第十五道的事，这里不重复计数。
                 var close = WindowClose(lines, i);
 
                 if (close > i)
                 {
                     ScopeBlock(lines, i + 1, close - 1, s.Groups[1].Value, "静默窗", result);
+                }
+
+                continue;
+            }
+
+            // 广播窗（SilenceAll）与静默窗同一条判据：块内的写入必须作用在同一个控件上。
+            var b = BroadcastOpen.Match(lines[i]);
+
+            if (b.Success)
+            {
+                var broadcastClose = WindowClose(lines, i);
+
+                if (broadcastClose > i)
+                {
+                    ScopeBlock(lines, i + 1, broadcastClose - 1, b.Groups[1].Value, "广播窗", result);
                 }
 
                 continue;
@@ -7991,6 +8290,136 @@ internal static class EchoContractTests
 
         /// <summary>标记关在 <c>catch</c>：正常返回时根本不关。</summary>
         FlagClosedInCatch,
+    }
+
+    /// <summary>
+    /// 第十五 / 十八道用：合成<b>存起来的窗</b>（<c>EchoGuard.SilenceAll</c> 那一类）。
+    /// </summary>
+    /// <remarks>
+    /// 三段各管一段：<b>关没关</b>归第十五道，<b>罩在谁身上</b>归第十八道。
+    /// 所以 <see cref="DemoStoredFlaw.NeverDisposed"/> 只有十五道该报、
+    /// <see cref="DemoStoredFlaw.OtherControl"/> 只有十八道该报——两条都报才是重复防线。
+    /// </remarks>
+    private static List<string> DemoStoredWindow(DemoStoredFlaw flaw)
+    {
+        var ctl = flaw == DemoStoredFlaw.OtherControl ? "target" : "control";
+
+        var lines = new List<string>
+        {
+            "internal sealed class DemoBroadcastGuard",
+            "{",
+            "    public static IDisposable SilenceAll(object control)",
+            "    {",
+            "        var target = new object();",
+            "        var windows = new SilentWindow[2];",
+            "        for (var i = 0; i < 2; i++)",
+            "        {",
+            $"            windows[i] = live[i].Silence({ctl});",
+            "        }",
+            "",
+            "        return new DemoHandle(windows);",
+            "    }",
+            "",
+            "    private sealed class DemoHandle",
+            "    {",
+            "        private SilentWindow[] _windows;",
+            "",
+            "        public DemoHandle(SilentWindow[] windows) => _windows = windows;",
+            "",
+        };
+
+        switch (flaw)
+        {
+            // 关窗那一句压根没有：这批窗永久开着。
+            case DemoStoredFlaw.NeverDisposed:
+                break;
+
+            // Dispose 在，关的却是别的东西——这批窗照样永久开着。
+            case DemoStoredFlaw.DisposesSomethingElse:
+                lines.Add("        public void Dispose()");
+                lines.Add("        {");
+                lines.Add("            foreach (var handle in _others)");
+                lines.Add("            {");
+                lines.Add("                handle.Dispose();");
+                lines.Add("            }");
+                lines.Add("        }");
+                break;
+
+            // 合法形状：把手类里逐只关掉。
+            default:
+                lines.Add("        public void Dispose()");
+                lines.Add("        {");
+                lines.Add("            foreach (var window in _windows)");
+                lines.Add("            {");
+                lines.Add("                window.Dispose();");
+                lines.Add("            }");
+                lines.Add("        }");
+                break;
+        }
+
+        lines.Add("    }");
+        lines.Add("}");
+
+        return lines;
+    }
+
+    private enum DemoStoredFlaw
+    {
+        /// <summary>窗存进数组，把手类的 <c>Dispose()</c> 逐只关掉（合法形状）。</summary>
+        None,
+
+        /// <summary>把手类根本没有 <c>Dispose()</c>：窗开了不关。</summary>
+        NeverDisposed,
+
+        /// <summary>有 <c>Dispose()</c>，关的却不是这批窗。</summary>
+        DisposesSomethingElse,
+
+        /// <summary>窗关得掉，罩的却是<b>另一个控件</b>（不是本方法的形参）。</summary>
+        OtherControl,
+    }
+
+    /// <summary>第十五 / 十八道用：合成<b>广播窗的调用点</b>（<c>using (EchoGuard.SilenceAll(ctl))</c>）。</summary>
+    private static List<string> DemoBroadcastSite(DemoBroadcastFlaw flaw)
+    {
+        var ctl = flaw == DemoBroadcastFlaw.CoversOtherControl ? "other" : "control";
+
+        var lines = new List<string>
+        {
+            "internal static class DemoSetterApplier",
+            "{",
+            "    public static void ApplySilently(object control, Action<object>[] setters, object other)",
+            "    {",
+        };
+
+        if (flaw == DemoBroadcastFlaw.NotDisposed)
+        {
+            lines.Add("        EchoGuard.SilenceAll(control);");
+            lines.Add("        {");
+        }
+        else
+        {
+            lines.Add($"        using (EchoGuard.SilenceAll({ctl}))");
+            lines.Add("        {");
+        }
+
+        lines.Add("            control.IsOn = true;");
+        lines.Add("        }");
+        lines.Add("    }");
+        lines.Add("}");
+
+        return lines;
+    }
+
+    private enum DemoBroadcastFlaw
+    {
+        /// <summary>包在 <c>using</c> 里，块内写的就是同一个控件（合法形状）。</summary>
+        None,
+
+        /// <summary>调用点没包 <c>using</c>：闸门开了没人关。</summary>
+        NotDisposed,
+
+        /// <summary>包了 <c>using</c>，窗却罩在别的控件上：那一发不会被抑制。</summary>
+        CoversOtherControl,
     }
 
     private static void OutsideHandlerWritesAreNeutralized()

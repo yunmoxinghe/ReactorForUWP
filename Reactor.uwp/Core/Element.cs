@@ -365,6 +365,52 @@ public record ElementModifiers
     /// </summary>
     public Microsoft.UI.Reactor.FlexAttached? Flex { get; init; }
 
+    /// <summary>
+    /// <c>.Set(c =&gt; …)</c> 追加的<b>原始控件类型</b>回调（对齐官方每个元素记录上的
+    /// <c>internal Action&lt;WinUI.Xxx&gt;[] Setters</c>，官方 <c>ElementExtensions.cs</c> 现读
+    /// <b>87</b> 个 <c>Set</c> 目标；我们给 75 条，其中 62 条与官方同名。口径见
+    /// <c>Elements/ElementSetExtensions.cs</c> 头注释与 <c>SetContractTests.OfficialSetTargets</c>）。
+    /// </summary>
+    /// <remarks>
+    /// <b>为什么这里存的是 <c>Action&lt;object&gt;</c> 而不是官方那种每元素一个具体控件类型。</b>
+    /// 官方把 <c>Setters</c> 放在各元素记录上，所以数组的元素类型就是那只控件
+    /// （<c>Action&lt;WinUI.Button&gt;</c>），<c>Reconciler.ApplySetters&lt;T&gt;</c> 按 T 泛型调用。
+    /// 我们的修饰符统一进 <see cref="ElementModifiers"/> 这一个包，包里放不下 60 种控件类型，
+    /// 于是<b>在扩展方法那一层</b>把 <c>Action&lt;Button&gt;</c> 擦成 <c>Action&lt;object&gt;</c>
+    /// （擦除点就是一个强转）。调用点看到的形状不变——
+    /// <c>Button("确定").Set(c =&gt; c.Content = …)</c> 里的 <c>c</c> 仍是 <c>Button</c>，
+    /// 有完整 IntelliSense 与编译期类型检查，这正是官方注释里写的设计意图
+    /// （<c>ElementExtensions.cs:2325</c>："full IntelliSense and compile-time type checking"）。
+    /// <para>
+    /// <b>语义：追加，不是覆盖。</b>官方 <c>.Set</c> 每次写 <c>el with { Setters = [.. el.Setters, configure] }</c>，
+    /// 一条 <c>.Set</c> 追加一发；<see cref="Merge"/> 因此也<b>串接</b>两组而不是取后者
+    /// ——包里其他槽位（<c>Margin</c> 那族）是"后写覆盖前写"，这里若跟着覆盖，
+    /// 样式叠加时会静默丢掉一半回调。串接是本槽位唯一的例外，理由记在这条注释里。
+    /// </para>
+    /// <para>
+    /// <b>执行时机</b>：<c>Reconciler.ApplyModifiers</c> 末尾（挂载与更新两条路都到得了，
+    /// 对齐官方 "Setters are applied at both mount and update (idempotent property sets)"），
+    /// 且罩在 <c>EchoGuard.SilenceAll</c> 的静默窗内——用户写 <c>.Set(c =&gt; c.IsOn = true)</c>
+    /// 触发的那发事件不是用户操作，不该回调 <c>OnIsOnChanged</c>（官方同处理，
+    /// 见 <c>Reconciler.cs:3114</c> 的 <c>EchoSuppressScopeDepth</c>）。
+    /// </para>
+    /// <para>
+    /// <b>它同时是"这个元素每次都要走更新路径"的理由。</b>官方
+    /// <c>Reconciler.Update.cs:103</c> 有一条结构相同就整个跳过的快路，而那条臂里不调
+    /// <c>ApplySetters</c>——所以官方必须把 <c>Setters</c> 算进 <c>ShallowEquals</c>
+    /// （<c>Element.cs:1218</c> 的 <c>SettersEqual</c>：非空的两个数组一律判不等），
+    /// 否则每帧新建的 lambda 永远写不进控件。我们没有那条臂，
+    /// 但这一层相等性照样要保住：本槽位挂在 <see cref="ElementModifiers"/> 上，
+    /// 而 <c>Modifiers</c> 是 <see cref="Element"/> 这个基类记录的属性，
+    /// <b>只要没有任何元素记录手写 <c>Equals</c>，生成的相等比较就把 <c>Setters</c> 比进去</b>。
+    /// 反面是"重跑不等于重建"：复用判定 <c>CanPatch</c> 只看记录类型，
+    /// 若那里混进一个 <c>Equals</c>，带 <c>.Set</c> 的元素会被判成不可复用，
+    /// 每次重渲染都换掉真实控件——那才是丢焦点、丢动画、丢滚动位置的闪。
+    /// 两头都由 <c>SetContractTests.DiffAndReuse</c> 钉着（含 4 处真源码变异）。
+    /// </para>
+    /// </remarks>
+    public System.Action<object>[]? Setters { get; init; }
+
     /// <summary>本元素向其子树提供的 Context 值（见 <see cref="Context{T}"/>）。</summary>
     public IReadOnlyDictionary<ContextBase, object?>? ContextValues { get; init; }
 
@@ -439,6 +485,14 @@ public record ElementModifiers
         WrapSpan = other.WrapSpan ?? WrapSpan,
         Relative = other.Relative ?? Relative,
         Flex = other.Flex ?? Flex,
+        // Setters 是 Merge 里唯一<b>串接</b>而非覆盖的槽位，理由见该属性的注释：
+        // 官方 .Set 的语义是"每调一次追加一发"，跟着别的槽位走覆盖会静默丢回调。
+        Setters = (other.Setters, Setters) switch
+        {
+            (null, var a) => a,
+            (var b, null) => b,
+            (var b, var a) => [.. a, .. b],
+        },
         ContextValues = other.ContextValues ?? ContextValues,
     };
 }

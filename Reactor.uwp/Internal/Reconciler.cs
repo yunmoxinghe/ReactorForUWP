@@ -1711,6 +1711,18 @@ internal sealed class Reconciler
         {
             Localization.ApplyUid(native, uid);
         }
+
+        // .Set(c => …)：用户的命令式逃生阀，放在<b>整个修饰符段的最后</b>——
+        // 它是"框架写完剩下的都归我"的那个位置，反过来放前面就会被上面那些
+        // WriteIfChanged 覆盖掉，逃生阀也就名不副实了。挂载与更新两条路都走到这里
+        // （对齐官方 "Setters are applied at both mount and update (idempotent property sets)"）。
+        //
+        // 罩静默窗是这条的<b>语义本体</b>而不是优化：回调里写一条受控属性会同步发出控件
+        // 事件，那发事件不是用户操作，放回去就会 setState → 重渲染 → 又写一遍（官方
+        // Reconciler.cs:3114 同处理）。用户回调可能动任意一条受控属性，事前无从知道，
+        // 所以要把这只控件在所有 guard 上的闸门一起罩上——开闸、跑回调、关闸这一整套
+        // 收在 SetterApplier.ApplySilently 里，本文件只管"该在这儿把它们挂上去"。
+        SetterApplier.ApplySilently(native, modifiers.Setters);
     }
 
     /// <summary>
