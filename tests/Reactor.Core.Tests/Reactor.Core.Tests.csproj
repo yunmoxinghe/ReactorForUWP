@@ -89,6 +89,10 @@
          我们收不收得下。它是 tools/parity/sig_gap.sh 那把尺子的落地断言——
          尺子给人读数，这组给读数上锁（尺子改坏了不会红，这里会）。 -->
     <Compile Include="CallShapeTests.cs" />
+
+    <!-- Flex 调用形状哨兵：.Flex 修饰符的 11 个具名参数 + 校验分支 + FlexAttached
+         记录 + Modifiers.Flex 槽 + Flex(...) 工厂（#16 落语法层；宿主消费在 #15，故此处不断接线）。 -->
+    <Compile Include="FlexShapeTests.cs" />
   </ItemGroup>
 
   <ItemGroup>

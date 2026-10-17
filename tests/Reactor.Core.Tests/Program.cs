@@ -58,6 +58,7 @@ internal static class Program
         ElementRefContractTests.Run();
         // 第八把尺子（sig_gap.sh）判绿的结论钉成断言：官方调用点的参数名/类型/重载。
         CallShapeTests.Run();
+        FlexShapeTests.Run();
         GalleryIndexTests.Run();
 
         Console.WriteLine();
