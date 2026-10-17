@@ -156,6 +156,20 @@ public static partial class Factories
         new(child, ScrollBarVisibility.Disabled, ScrollBarVisibility.Auto,
             ScrollMode.Enabled, ScrollMode.Enabled, HorizontalAlignment.Left, ZoomMode.Disabled);
 
+    // ── Flex 布局工厂（官方 reactor.api.txt:41-42）───────────────
+
+    /// <summary>
+    /// Flex 行布局（主轴水平）。返回 FlexElement 数据记录。
+    /// UWP 侧没有 FlexPanel 平台控件，行为层偏离：只是数据记录，没有真正的 Yoga 布局计算。
+    /// </summary>
+    public static FlexElement FlexRow(params Element[] children) => new(children);
+
+    /// <summary>
+    /// Flex 列布局（主轴垂直）。返回 FlexElement 数据记录。
+    /// UWP 侧没有 FlexPanel 平台控件，行为层偏离：只是数据记录，没有真正的 Yoga 布局计算。
+    /// </summary>
+    public static FlexElement FlexColumn(params Element[] children) => new(children);
+
     // ── 组合子（对齐官方 Dsl） ─────────────────────────────────
 
     /// <summary>不渲染任何内容的哨兵元素。</summary>
