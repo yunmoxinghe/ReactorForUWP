@@ -32,6 +32,19 @@ public static partial class Factories
     public static TextBlockElement Title(string content) => new(content);
     public static TextBlockElement TitleLarge(string content) => new(content);
 
+    /// <summary>
+    /// 官方 <c>Card(child)</c> 命名样式工厂（对齐 Factories.NamedStyles.cs:28）：
+    /// 一个带卡片背景、1px 卡片描边、8 圆角、16 内边距的 <see cref="BorderElement"/>。
+    /// 背景/描边走 <see cref="ThemeRef"/> 活引用，切 Light/Dark 即跟随；
+    /// 任何预设都能链式覆盖：<c>Card(child).Padding(24).CornerRadius(16)</c>。
+    /// </summary>
+    public static BorderElement Card(Element child) =>
+        Border(child)
+            .Background(Theme.CardBackground)
+            .WithBorder(Theme.CardStroke, thickness: 1)
+            .CornerRadius(8)
+            .Padding(16);
+
     public static ButtonElement Button(string label, Action? onClick = null) =>
         new(label, onClick);
 
