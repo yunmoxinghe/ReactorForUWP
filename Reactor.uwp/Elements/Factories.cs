@@ -147,6 +147,15 @@ public static partial class Factories
         ZoomMode zoom = ZoomMode.Disabled) =>
         new(child, horizontalScrollBar, verticalScrollBar, horizontalScroll, verticalScroll, horizontalContent, zoom);
 
+    /// <summary>
+    /// ScrollView 工厂（官方 reactor.api.txt:170）。
+    /// UWP/WinUI 2 没有 ScrollView 控件（那是 WinUI 3 的新控件），这里用 ScrollViewerElement 占位。
+    /// 行为层偏离：运行时用的是 ScrollViewer，不是真正的 ScrollView。
+    /// </summary>
+    public static ScrollViewerElement ScrollView(Element? child = null) =>
+        new(child, ScrollBarVisibility.Disabled, ScrollBarVisibility.Auto,
+            ScrollMode.Enabled, ScrollMode.Enabled, HorizontalAlignment.Left, ZoomMode.Disabled);
+
     // ── 组合子（对齐官方 Dsl） ─────────────────────────────────
 
     /// <summary>不渲染任何内容的哨兵元素。</summary>
