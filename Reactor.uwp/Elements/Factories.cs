@@ -194,6 +194,18 @@ public static partial class Factories
     /// </summary>
     public static FlexElement FlexColumn(params Element[] children) => new(children);
 
+    /// <summary>
+    /// Flex 容器（默认列方向）。对齐官方 <c>Flex(params Element?[])</c>（Dsl.cs:651）。
+    /// 行为层偏离：同上，宿主在 #15。
+    /// </summary>
+    public static FlexElement Flex(params Element[] children) => new(children);
+
+    /// <summary>
+    /// 指定主轴方向的 Flex 容器。对齐官方 <c>Flex(FlexDirection, params Element?[])</c>（Dsl.cs:662）。
+    /// </summary>
+    public static FlexElement Flex(Microsoft.UI.Reactor.Layout.FlexDirection direction, params Element[] children) =>
+        new(children) { Direction = direction };
+
     // ── 组合子（对齐官方 Dsl） ─────────────────────────────────
 
     /// <summary>不渲染任何内容的哨兵元素。</summary>

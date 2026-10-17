@@ -359,6 +359,12 @@ public record ElementModifiers
     /// </summary>
     public Microsoft.UI.Reactor.RelativeAttached? Relative { get; init; }
 
+    /// <summary>
+    /// 挂在 <c>FlexElement</c> 下时的 flex 附加属性，由 <c>.Flex(grow: …)</c> 写入
+    /// （对齐官方 <c>ElementModifiers</c> 的 <c>FlexAttached</c> 通路）。
+    /// </summary>
+    public Microsoft.UI.Reactor.FlexAttached? Flex { get; init; }
+
     /// <summary>本元素向其子树提供的 Context 值（见 <see cref="Context{T}"/>）。</summary>
     public IReadOnlyDictionary<ContextBase, object?>? ContextValues { get; init; }
 
@@ -432,6 +438,7 @@ public record ElementModifiers
         Canvas = other.Canvas ?? Canvas,
         WrapSpan = other.WrapSpan ?? WrapSpan,
         Relative = other.Relative ?? Relative,
+        Flex = other.Flex ?? Flex,
         ContextValues = other.ContextValues ?? ContextValues,
     };
 }
