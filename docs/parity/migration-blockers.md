@@ -17,11 +17,11 @@
 - 编译零错误的文件：**212** 个（其余 142 个至少有一处搬不过来）
 - 只卡**形状码**的文件：**4** 个（错误全是 CS8802/CS8805/CS0227/CS0260 —— 探针工程
   是 Library、没开 unsafe，不是我们缺 API）。**搬得动 + 零错误 = 216 个**（口径见边界 7）
-- 去重后的错误：**564** 条，落在 **535** 个独立卡点上
-- 吞报审计：声明级错误 **507** 条 ｜ body 级错误 **48** 条 ｜ 
+- 去重后的错误：**561** 条，落在 **532** 个独立卡点上
+- 吞报审计：声明级错误 **507** 条 ｜ body 级错误 **45** 条 ｜ 
   自身带声明级错误、因此**自己的方法体读不到**的文件 **136** 个（这 136 个文件的 body 层缺口是下界，
   要等它们缺的类型补上以后下一轮才读得出）
-- 分桶覆盖 **493** 个「名字 × 位置」对（与 535 不相等是预期的：一个卡点可以缺两个名字，
+- 分桶覆盖 **490** 个「名字 × 位置」对（与 532 不相等是预期的：一个卡点可以缺两个名字，
   而没有名字可抽的诊断（CS0227 / CS0538 / CS8802 那一族）不进桶）
 - 判据可用性：UWP 元数据面 已加载（写法层判得动）
 
@@ -34,7 +34,7 @@
 | CS1503 | 25 | 参数类型对不上（就是那几处破坏性签名差的真身） |
 | CS0103 | 9 | 这个名字在当前上下文不存在（缺工厂 / 缺静态成员） |
 | CS8805 | 8 | 顶层语句要求工程是可执行程序（探针刻意是 Library：不打包不运行。**不是缺口**） |
-| CS1061 | 7 | 类型有、成员没有（缺属性或缺 fluent 修饰符） |
+| CS1061 | 4 | 类型有、成员没有（缺属性或缺 fluent 修饰符） |
 | CS0411 | 3 | 泛型类型参数推不出来（官方那处靠重载/隐式类型把 T 推出来，我们形状不同形） |
 | CS0227 | 3 | 样本文本里有指针语法，需要 unsafe（编译选项问题，**不是缺口**） |
 | CS8130 | 2 | 解构变量类型推不出来（多为 `Use...` 钩子没返回元组） |
@@ -54,7 +54,7 @@ WinUI 2 winmd）里有这个字符串没有**。三问依次判，判到就停�
 | otherpkg | 219 | 19 | **范围决定**：官方把它放在核心包之外的项目里（`Reactor.Advanced` 的 Charting/Docking、`Reactor.Wrappers.Abstractions` 的源码生成特性…），那一包我们没搬 |
 | writestyle | 176 | 43 | **改引用**：UWP 面上有这个类型，只是官方从 WinUI 3 合并后的 `Microsoft.UI.Xaml.*` 引用它（写法层，与补 API 分账） |
 | external | 68 | 47 | **不是缺口**：官方 src 与 samples 都没有、UWP 面上也没有 —— 示例引的第三方包（`Microsoft.Data.Sqlite`、Copilot SDK 那一族） |
-| real | 30 | 24 | **补 API**：官方核心包 `src/Reactor` 里有、我们编不出来。这就是队列 |
+| real | 27 | 22 | **补 API**：官方核心包 `src/Reactor` 里有、我们编不出来。这就是队列 |
 
 ### 真缺口（real）——排期就按这张表（按卡住的调用点数降序，全列）
 
@@ -63,7 +63,6 @@ WinUI 2 winmd）里有这个字符串没有**。三问依次判，判到就停�
 | 3 | `Page` | Reactor | 数据族（异步值 / 分页 / 加载态） |
 | 2 | `Reconciler` | Reactor |  |
 | 2 | `RichTextParagraph` | Reactor |  |
-| 2 | `TextBlockElement.Flex` | Reactor |  |
 | 2 | `WindowSpec` | Reactor |  |
 | 1 | `Animations` | Reactor |  |
 | 1 | `ButtonElement.Set` | Reactor |  |
@@ -77,7 +76,6 @@ WinUI 2 winmd）里有这个字符串没有**。三问依次判，判到就停�
 | 1 | `NavigationViewElement.WithNavigation` | Reactor |  |
 | 1 | `Panel` | Reactor |  |
 | 1 | `RenderEachTime` | Reactor |  |
-| 1 | `StackElement.Flex` | Reactor |  |
 | 1 | `StackElement.WithContextFlyout` | Reactor |  |
 | 1 | `TitleBarElement.WithNavigation` | Reactor |  |
 | 1 | `UseReducedMotion` | Reactor | 缺的钩子 |

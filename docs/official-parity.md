@@ -934,9 +934,16 @@ grep -c "NavigationView" Reactor.uwp/Internal/Handlers.Shell.cs   # 当前 0
   （`Core/InfiniteResource.cs:36`），`Page<string,string>` 调用点本来就编得过。探针把 XAML 基类
   `class PageA : Page`（arity 剥离后）误并进来了。曾误建 `Core/Page.cs` 造成 `CS0104` 二义，已删。
   **这不是缺口，别再当队列项处理。**
-- **Flex 修饰符**（`TextBlockElement.Flex` / `StackElement.Flex`）：卡在缺
-  `Element.SetAttached/GetAttached` 附着属性基础设施 + 我们的手写 flex 布局链（Yoga 引擎已搬，见 A9）。
-  落地即关这 3 点；属排期中（任务 #16），是"**还没做**"而非"做不到"。
+- **Flex 修饰符**（`TextBlockElement.Flex` / `StackElement.Flex`）：**调用点语法层已落（#16）**——
+  `FlexAttached` 记录 + `ElementModifiers.Flex` 槽 + `FlexExtensions.Flex<T>(grow, shrink, basis,
+  minWidth, minHeight, alignSelf, position, left, top, right, bottom)`（照搬官方 11 个具名参数与
+  grow/shrink/minWidth/minHeight 那 4 条非负/有限校验）+ `Flex(...)` / `Flex(FlexDirection, ...)`
+  工厂，官方 `.Flex(...)` 写法能原样编过并把值存进 `Modifiers.Flex`；钉在 `FlexShapeTests`。
+  **但真正消费这些值的是官方 978 行 `FlexPanel.cs`**——一个用移植过来的 Yoga 引擎（见 A9）做
+  Measure/Arrange 的自定义 `Panel`。它在 UWP 的适配 + 真机验证是**独立任务 #15**（platform-adapt：
+  `XamlRoot.RasterizationScale` 这类 WinUI3-only 调用要换、宿主 `Panel` 要接进我们的 handler 注册表）。
+  所以这一条是"**语法层已闭环、行为层待宿主**"，不是"布局已经生效"——探针关的是那 3 个调用点，
+  不等于 flex 已经能排版。
 - **`RichTextParagraph`**：官方 rich text 是 `RichTextParagraph/RichTextInline/RichTextRun` 记录树
   + `RichTextBlockElement.Paragraphs`，由 `Reconciler.RebuildRichTextBlocks` 增量消费；
   我们是"rich text 全用 Element 子树"（`RichTextBlockElement(IReadOnlyList<Element?> Blocks)`）。
