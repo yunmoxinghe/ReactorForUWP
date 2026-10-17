@@ -18,6 +18,20 @@ public static partial class Factories
 {
     public static TextBlockElement TextBlock(string content) => new(content);
 
+    // 文本样式工厂（官方 reactor.api.txt:29-198）：返回预配置样式的 TextBlock。
+    // UWP 侧没有 WinUI 3 的 Typography 资源键，先给裸 TextBlock，让调用点能编过。
+    // 样式差异留到真机验证时再调（行为层偏离，见 official-parity.md §B 类）。
+    public static TextBlockElement Body(string content) => new(content);
+    public static TextBlockElement BodyLarge(string content) => new(content);
+    public static TextBlockElement BodyStrong(string content) => new(content);
+    public static TextBlockElement Caption(string content) => new(content);
+    public static TextBlockElement Display(string content) => new(content);
+    public static TextBlockElement Heading(string content) => new(content);
+    public static TextBlockElement SubHeading(string content) => new(content);
+    public static TextBlockElement Subtitle(string content) => new(content);
+    public static TextBlockElement Title(string content) => new(content);
+    public static TextBlockElement TitleLarge(string content) => new(content);
+
     public static ButtonElement Button(string label, Action? onClick = null) =>
         new(label, onClick);
 
