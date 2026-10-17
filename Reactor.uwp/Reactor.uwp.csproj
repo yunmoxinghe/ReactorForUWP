@@ -88,7 +88,17 @@
          BitmapIcon/ImageIcon Uri 重载、ListBox string[] 重载、Expander 受控展开
          （回执通道改用 DP 监视，回调存在性当受控开关）。测试 1754 通过 / 0 失败。
          详见 release-notes/alpha.13.md（待补）。 -->
-    <PackageVersion>0.1.0-alpha.13</PackageVersion>
+    <!-- alpha.14：真缺口队列收窄版。迁移探针（full 分组口径，与 alpha.13 同尺）的 real 桶
+         从 129 点/43 名 收到 27 点/22 名：补文本样式工厂、PropertyGrid 注解特性、命令族
+         （Command/StandardCommand/IconData/SelectAll）、窗口/标题栏/宽高比/动画纯数据枚举、
+         Observable<T>+UseObservable/UseCommand、ScrollView/Card/TitleBar/FormField/TreeViewNodeData
+         元素与工厂占位、Hosting/Animation/Interop/Elements 占位命名空间、TextBox 选区全链、
+         CornerRadius+ThemeRef 描边。删掉 arity-strip 假阳性补的 Microsoft.UI.Reactor.Page
+         （真身在 Core/InfiniteResource.cs:36）。收尾把 Flex 调用点语法层（.Flex 修饰符 +
+         FlexAttached + Flex 工厂，#16）按我们的手写附着链补齐 —— 只落语法层，FlexPanel 宿主
+         行为在 #15，不谎称布局已生效（FlexShapeTests 刻意不断言接线）。框架 0 警告 0 错误，
+         测试 1762 通过 / 0 失败。详见 release-notes/alpha.14.md。 -->
+    <PackageVersion>0.1.0-alpha.14</PackageVersion>
     <Authors>云漠星</Authors>
     <Copyright>Copyright © 2026 云漠星</Copyright>
     <Description>UWP + WinUI 2 的声明式 UI 框架：用 C# 描述界面，不写 XAML。映射 WinUI 2 控件（不是内置控件树），带自实现的虚拟列表与 ItemsRepeater 原生工厂桥。</Description>
