@@ -93,6 +93,11 @@
     <!-- Flex 调用形状哨兵：.Flex 修饰符的 11 个具名参数 + 校验分支 + FlexAttached
          记录 + Modifiers.Flex 槽 + Flex(...) 工厂（#16 落语法层；宿主消费在 #15，故此处不断接线）。 -->
     <Compile Include="FlexShapeTests.cs" />
+
+    <!-- .Set 逃生阀族契约：行为层（SetterApplier + EchoGuard.SilenceAll 真跑）
+         加形状层（75 条重载反查 handler 注册表，逐条比控件类型——
+         类型配错编译器不响，只有反查抓得住）。 -->
+    <Compile Include="SetContractTests.cs" />
   </ItemGroup>
 
   <ItemGroup>
@@ -103,6 +108,9 @@
     <Compile Include="..\..\Reactor.uwp\Elements\Optional.cs" Link="Reactor\Optional.cs" />
     <!-- 纯逻辑，不依赖 Windows.UI.Xaml：回声抑制与代际可以在无 UI 线程的环境下断言 -->
     <Compile Include="..\..\Reactor.uwp\Internal\EchoGuard.cs" Link="Reactor\EchoGuard.cs" />
+    <!-- .Set 的执行循环：SetterApplier 只用 System，所以"顺序 / 早退 / 异常外传"
+         这三条能脱离 XAML 断言（罩窗那半边依赖控件，留在 Reconciler 里，只能真机验） -->
+    <Compile Include="..\..\Reactor.uwp\Internal\SetterApplier.cs" Link="Reactor\SetterApplier.cs" />
     <!-- 虚拟化列表的身份解析：key vs index，同样不碰 XAML -->
     <Compile Include="..\..\Reactor.uwp\Internal\VirtualKeys.cs" Link="Reactor\VirtualKeys.cs" />
     <!-- 面包屑 ItemTemplate 的 XAML 文本：纯字符串构造，可以脱离 XAML 运行时断言 -->

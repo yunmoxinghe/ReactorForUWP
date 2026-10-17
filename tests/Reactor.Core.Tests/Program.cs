@@ -59,6 +59,8 @@ internal static class Program
         // 第八把尺子（sig_gap.sh）判绿的结论钉成断言：官方调用点的参数名/类型/重载。
         CallShapeTests.Run();
         FlexShapeTests.Run();
+        // .Set 逃生阀：行为层真跑（SetterApplier / SilenceAll），形状层反查 handler 注册表。
+        SetContractTests.Run();
         GalleryIndexTests.Run();
 
         Console.WriteLine();
