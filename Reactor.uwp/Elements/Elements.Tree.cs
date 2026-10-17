@@ -36,6 +36,24 @@ public sealed record TreeNodeElement(string Text)
 }
 
 /// <summary>
+/// 官方 <c>TreeViewNodeData</c>（src/Reactor/Core/Element.cs:2795）。
+/// 与我们的 <see cref="TreeNodeElement"/> 形状对齐：参数名 / 属性名都按官方来。
+/// </summary>
+/// <remarks>
+/// 官方把节点 <c>ContentElement</c> 这条路 deprecated 了（WinUI 的 node-mode TreeView 不支持预物化元素），
+/// 这里保留 <c>[Obsolete]</c> 标记，逻辑零改动；只是我们的 handler 不消费它，因此即便写了也是空显示。
+/// 与 <see cref="TreeNodeElement"/> 并存：调用点用官方名 <c>TreeViewNodeData</c>，老代码继续用我们的；
+/// 后续若做"调用面统一收口"，会再合并成一种。
+/// </remarks>
+public sealed record TreeViewNodeData(string Content, TreeViewNodeData[]? Children = null)
+{
+    public bool IsExpanded { get; init; }
+
+    [Obsolete("Use the typed UI.TreeView<T>(items, keySelector, childrenSelector, viewBuilder) overload (the hierarchical peer of ListView<T>); a pre-built Element cannot be hosted in a node-mode TreeViewNode. See issue #447.")]
+    public Element? ContentElement { get; init; }
+}
+
+/// <summary>
 /// 树形视图，对应 WinUI 2 的 <c>TreeView</c>。
 /// </summary>
 /// <remarks>
