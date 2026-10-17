@@ -591,8 +591,48 @@ internal sealed class BreadcrumbBarHandler
 /// WinUI 2 的 Expander：可折叠分组容器。
 /// WinUI 2 版本没有 Items / HeaderIcon，图标与标题拼进 Header 内容里。
 /// </summary>
+/// <remarks>
+/// <para>
+/// <b><c>IsExpanded</c> 有两种语义，开关是"给没给展开回调"。</b>
+/// 给了回调 → 受控：按<b>控件当前值 vs 声明值</b>下发（官方判据，
+/// <c>src/Reactor/Core/V1Protocol/Handlers/ExpanderHandler.cs:50</c>：
+/// <c>if (newEl.IsExpanded.HasValue &amp;&amp; exp.IsExpanded != newEl.IsExpanded.Value)</c>），
+/// 于是"用代码合上一张用户手动展开的卡片"这种指令真的生效。
+/// 没给回调 → <c>defaultValue</c>：只在声明值<b>自己变了</b>时才写，
+/// 与这条改动之前一模一样，老调用点一份行为都不变。
+/// 为什么不用官方的 <c>Optional&lt;bool&gt;</c> 当开关：我们的
+/// <c>ExpanderElement.IsExpanded</c> 是 <c>bool</c>，没有 <c>Unset</c> 可表达；
+/// 换成 <c>Optional&lt;bool&gt;</c> 是破坏性改动（读它的代码要跟着改），另账待批。
+/// </para>
+/// <para>
+/// <b>回执通道用的是依赖属性监视，不是官方的 <c>Expanding</c> + <c>Collapsed</c> 事件。</b>
+/// 这不是"我们比官方聪明"，是本地证据不够：官方跑在 WinUI 3 上，那两个事件在
+/// WinUI 3 里确实会抛；我们跑在 WinUI 2 上，而 <c>tools/winui2-ref/dev</c> 里
+/// <b>没有 Expander 源码</b>（只有 Breadcrumb / ItemsRepeater / NavigationView /
+/// RadioButtons），无法确认它在"框架写入"与"用户点击"两条路径上分别抛不抛。
+/// 相邻的 Toolkit <c>SettingsExpander</c> 就有过这种前科——它的
+/// <c>Expanded</c> / <c>Collapsed</c> 声明了却<b>没有任何一处 .Invoke</b>
+/// （<c>tools/ctk-ref/SettingsExpander.Events.cs:12、17</c>），订阅了永远收不到，
+/// 于是"点了没反应"（见 <c>docs/winui2-source-notes.md</c> §13.1）。
+/// <c>RegisterPropertyChangedCallback</c> 不依赖这种猜测：<b>依赖属性的有效值一变
+/// 就通知</b>，这是 UWP <c>DependencyObject</c> 自己的语义，不需要读控件源码。
+/// </para>
+/// </remarks>
 internal sealed class ExpanderHandler : ElementHandler<ExpanderElement, MuxControls.Expander>
 {
+    /// <summary>当前挂在控件上的展开回调；<c>null</c> 表示这一轮没给回调。</summary>
+    private static readonly WeakTable<MuxControls.Expander, Action<bool>?> Callbacks = new();
+
+    /// <summary>受控下发会同步有效值、进而触发属性监视，需要回声抑制。</summary>
+    private static readonly EchoGuard ExpandEcho = new();
+
+    /// <summary>
+    /// 属性监视的 <b>token</b>（Unmount 要拿它反注册）。
+    /// 语义与 <c>RadioButtonsHandler.Handlers</c> 一致：<b>它同时是"订阅过没有"
+    /// 的守卫</b>，生命周期与订阅同起同落，重新挂载不会再叠一份。
+    /// </summary>
+    private static readonly WeakTable<MuxControls.Expander, long> WatchTokens = new();
+
     protected override MuxControls.Expander Mount(Reconciler reconciler, ExpanderElement element)
     {
         var expander = new MuxControls.Expander
@@ -607,6 +647,10 @@ internal sealed class ExpanderHandler : ElementHandler<ExpanderElement, MuxContr
             expander.Content = reconciler.Build(content);
         }
 
+        // 与 ToggleSwitchHandler 同理：Mount 也要走 Guard，不能把裸回调塞进表里。
+        // 否则"首次 Update 之前点表头"那一发不落 Pass 日志，真机回归数出来
+        // 第一发永远 0 条，看着就像没反应。
+        Rebind(expander, Guard(expander, element.OnIsExpandedChanged));
         return expander;
     }
 
@@ -616,18 +660,33 @@ internal sealed class ExpanderHandler : ElementHandler<ExpanderElement, MuxContr
         ExpanderElement newElement,
         MuxControls.Expander control)
     {
-        // IsExpanded 在这一版里是 <b>defaultValue（非受控）</b>语义，不是受控属性：
-        //   · 元素与工厂都没有展开回调参数（见 Factories.Template.cs 的 Expander()），
-        //     用户点了表头之后 state 无从得知 —— 这是 Element API 的形状决定的，不是漏接；
-        //     所以这里<b>没有</b>回声登记，也<b>不订阅</b>任何事件（没什么可抑制的）。
-        //   · 因此只在声明值<b>真的变了</b>时才写：无条件写会把用户手动展开的卡片在
-        //     任何一次重渲染里拽回 state 值，界面上就是"闪一下合上"。
-        // 想把它升级成真受控，得先给元素加回调参数、再在控件上拿到回执。
-        // （WinUI 2 的 Expander 源码不在本地参考树 tools/winui2-ref/dev 里——那里只有
-        //   Breadcrumb / ItemsRepeater / NavigationView / RadioButtons，所以这里不对
-        //   "官方怎么做"作任何断言。相邻的 SettingsExpander 有本地源码，那边说了。）
-        if (oldElement.IsExpanded != newElement.IsExpanded)
+        if (newElement.OnIsExpandedChanged is not null)
         {
+            // 受控那一路：判据是「控件当前值 ≠ 声明值」，不是「声明值变了」。
+            // 差别就是"代码强制合上"这条指令生不生效。
+            if (control.IsExpanded != newElement.IsExpanded)
+            {
+                ReactorLog.Info(
+                    ReactorLogChannel.Patch,
+                    $"受控下发 Expander{CtlId.Tag(control)}: {control.IsExpanded} → {newElement.IsExpanded}");
+
+                ExpandEcho.Expect(control, newElement.IsExpanded);
+                control.IsExpanded = newElement.IsExpanded;
+
+                // 这一发写入若没换来任何通知（比如回调刚才是空的，监视里的
+                // current?.Invoke 直接空转），登记就留在桌上——之后用户拨到
+                // 同一个值会被当成回声吞掉。写完当场撤销。
+                if (ExpandEcho.CancelIfUnconsumed(control))
+                {
+                    ReactorLog.Gate(
+                        $"Expander{CtlId.Tag(control)} 本次下发无回声（回调为空）→ 撤销登记");
+                }
+            }
+        }
+        else if (oldElement.IsExpanded != newElement.IsExpanded)
+        {
+            // defaultValue 那一路：只在声明值真的变了时才写。无条件写会把用户
+            // 手动展开的卡片在任何一次重渲染里拽回 state 值，界面上就是闪一下合上。
             control.IsExpanded = newElement.IsExpanded;
         }
 
@@ -638,9 +697,77 @@ internal sealed class ExpanderHandler : ElementHandler<ExpanderElement, MuxContr
         }
 
         reconciler.PatchSingleChild(control, oldElement.Content, newElement.Content);
+
+        Rebind(control, Guard(control, newElement.OnIsExpandedChanged));
+    }
+
+    protected override void Unmount(Reconciler reconciler, MuxControls.Expander control)
+    {
+        // 先反注册再摘键：顺序反了就是"键没了、监视还在"，重新挂载会再叠一份。
+        if (WatchTokens.TryGetValue(control, out var token))
+        {
+            control.UnregisterPropertyChangedCallback(MuxControls.Expander.IsExpandedProperty, token);
+            WatchTokens.Remove(control);
+        }
+
+        ExpandEcho.Forget(control);
+        Callbacks.Remove(control);
     }
 
     protected override Element? SingleChildOf(ExpanderElement element) => element.Content;
+
+    /// <summary>
+    /// 监视到的是<b>有效值变化</b>，分不清用户点的还是框架写的，所以回声抑制是这里
+    /// 唯一的闸门；决策要落日志——否则"点了到底有没有进回调"这一段是黑的。
+    /// </summary>
+    private static Action<bool>? Guard(MuxControls.Expander control, Action<bool>? callback) =>
+        callback is null
+            ? null
+            : value =>
+            {
+                var tag = CtlId.Tag(control);
+
+                if (ExpandEcho.Consume(control, value))
+                {
+                    ReactorLog.Gate($"Expander{tag} 回声，吞 IsExpanded={value}");
+                    return;
+                }
+
+                ReactorLog.Pass($"Expander{tag} → 用户回调 IsExpanded={value}");
+                callback(value);
+            };
+
+    /// <summary>
+    /// 装监视（一个控件一次）、换回调。
+    /// </summary>
+    /// <remarks>
+    /// 监视<b>无条件装</b>，与这一轮有没有回调无关：守卫只看"Watches 里有没有这个键"，
+    /// 于是回调从 <c>null</c> 变成有、再变回 <c>null</c>、再变回有，都只会有一份监视
+    /// （官方那份是 <c>if (oldEl.OnIsExpandedChanged is null &amp;&amp; newEl... is not null)</c>
+    /// 才订阅，即"空 → 有 → 空 → 有"会<b>订阅两次</b>，此后一次点击两个回调；
+    /// 它也没有任何反注册。这一点我们不跟，理由就写在这儿）。
+    /// </remarks>
+    private static void Rebind(MuxControls.Expander control, Action<bool>? callback)
+    {
+        if (!WatchTokens.ContainsKey(control))
+        {
+            var token = control.RegisterPropertyChangedCallback(
+                MuxControls.Expander.IsExpandedProperty,
+                (s, _) =>
+                {
+                    // 用订阅时那个引用（control）查表，不用 sender：理由见
+                    // RadioButtonsHandler.Handlers 字段那边的注释。
+                    if (Callbacks.TryGetValue(control, out var current))
+                    {
+                        current?.Invoke(control.IsExpanded);
+                    }
+                });
+
+            WatchTokens[control] = token;
+        }
+
+        Callbacks[control] = callback;
+    }
 
     private static void ApplyHeader(
         Reconciler reconciler,
@@ -849,7 +976,7 @@ internal sealed class SettingsCardHandler : SettingsCardHandlerBase<SettingsCard
             card.Content = reconciler.Build(content);
         }
 
-        card.IsClickEnabled = element.OnClick is not null;
+        card.IsClickEnabled = ResolveClickEnabled(element);
         Rebind(card, element.OnClick);
         return card;
     }
@@ -866,7 +993,7 @@ internal sealed class SettingsCardHandler : SettingsCardHandlerBase<SettingsCard
 
         reconciler.PatchSingleChild(control, oldElement.Content, newElement.Content);
 
-        var clickEnabled = newElement.OnClick is not null;
+        var clickEnabled = ResolveClickEnabled(newElement);
         if (control.IsClickEnabled != clickEnabled)
         {
             control.IsClickEnabled = clickEnabled;
@@ -874,6 +1001,19 @@ internal sealed class SettingsCardHandler : SettingsCardHandlerBase<SettingsCard
 
         Rebind(control, newElement.OnClick);
     }
+
+    /// <summary>
+    /// 这张卡片到底<b>点不点得动</b>：显式声明优先，没声明就按"有没有给点击回调"推。
+    /// </summary>
+    /// <remarks>
+    /// 挂载与更新两条路都必须走这一个函数，否则会出现"第一帧按推导、
+    /// 重渲染后按另一套"的形状——而 <c>IsClickEnabled</c> 是 Toolkit 卡片
+    /// 在 UIA 里到底算不算按钮的开关，抖动一次就少一次可交互节点。
+    /// 与官方口径的偏离（官方默认 <c>false</c>，不推导）见
+    /// <c>Elements/Elements.Template.cs</c> 的 <c>SettingsCardElement.IsClickEnabled</c>。
+    /// </remarks>
+    private static bool ResolveClickEnabled(SettingsCardElement element) =>
+        element.IsClickEnabled ?? element.OnClick is not null;
 
     protected override Element? SingleChildOf(SettingsCardElement element) => ContentOf(element);
 

@@ -51,6 +51,34 @@ public static partial class Factories
         new(uriSource) { ShowAsMonochrome = showAsMonochrome };
 
     /// <summary>
+    /// 位图图标的 <see cref="Uri"/> 写法 —— 官方那一侧的参数类型就是
+    /// <c>System.Uri</c>（<c>BitmapIconData(global::System.Uri Source, bool ShowAsMonochrome)</c>，
+    /// 见官方 <c>src/Reactor/Core/Element.cs:2849</c>），参数名也叫 <c>source</c>。
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>为什么两边都留着。</b>我们的字符串重载不是历史包袱，是 UWP 的现实：
+    /// 纯代码里 <c>Package.Current.Logo</c> 交出来的是 <c>file:///…</c>，
+    /// 相对路径 <c>"Assets/Logo.png"</c> 更是 XAML 解析器才会补全的东西
+    /// ——这些都要过 <c>Internal/PackUri.cs</c> 那道归一化（见上方注释）。
+    /// 官方那侧没有这个问题（它给的本来就是 <c>Uri</c>，且 WinUI 3 的
+    /// <c>BitmapIcon.UriSource</c> 直接收）。所以这不是"两种写法"，是
+    /// <b>两种输入</b>，各对应一侧的坑。
+    /// </para>
+    /// <para>
+    /// <b><c>Uri</c> 重载不绕过归一化。</b>取 <c>OriginalString</c> 交给同一条
+    /// <c>Internal/PackUri.cs</c> 通道：<c>new Uri("Assets/x.png")</c> 这种
+    /// <c>UriKind.Relative</c> 的输入、以及 <c>file:///</c> 指进安装目录的输入，
+    /// 仍旧按 <c>ms-appx:</c> 补全/映射。写"把 <c>Uri</c> 直接塞给控件"看似更短，
+    /// 但那样官方搬过来的 <c>BitmapIcon(new Uri("Assets/x.png"))</c> 会变成
+    /// 静默不显示 —— 与 <see cref="BitmapIcon(string)"/> 的字符串重载行为不一致，
+    /// 而同一个调用点两种写法行为不一致，是比缺口更难查的东西。
+    /// </para>
+    /// </remarks>
+    public static BitmapIconElement BitmapIcon(Uri source, bool showAsMonochrome = true) =>
+        new(source?.OriginalString ?? string.Empty) { ShowAsMonochrome = showAsMonochrome };
+
+    /// <summary>
     /// 位图图标（WinUI 2 的 <c>ImageIcon</c>）：一张彩色图当图标，<b>会按尺寸缩放</b>。
     /// </summary>
     /// <remarks>
@@ -58,6 +86,13 @@ public static partial class Factories
     /// 那个是单色化 + 1:1 画，这个是原色 + 缩放。
     /// </remarks>
     public static ImageIconElement ImageIcon(string uriSource) => new(uriSource);
+
+    /// <summary>
+    /// <see cref="ImageIcon"/> 的 <see cref="Uri"/> 写法，与
+    /// <see cref="BitmapIcon(Uri, bool)"/> 同一个理由（官方参数类型是 <c>System.Uri</c>、
+    /// 名字是 <c>source</c>；归一化同样不绕过）。
+    /// </summary>
+    public static ImageIconElement ImageIcon(Uri source) => new(source?.OriginalString ?? string.Empty);
 
     /// <summary>
     /// 符号图标：<paramref name="symbol"/> 用官方 <c>Symbol</c> 枚举里那批常用符号
@@ -101,33 +136,78 @@ public static partial class Factories
     /// 注意 WinUI 2 的 Expander 没有 Items 集合（那是 WinUI 3 的能力），
     /// 需要"展开区放多张卡片"时用 <see cref="SettingsExpander"/>。
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b><paramref name="onIsExpandedChanged"/> 一给，这张卡片就从"默认值"换成"受控"。</b>
+    /// 判据与写回规则都在 <c>ExpanderElement.OnIsExpandedChanged</c> 的注释里，
+    /// 这里只说调用点该怎么写：<c>isExpanded</c> 与回调<b>要成对</b>——
+    /// 回调把新值写进 state，<c>isExpanded</c> 从同一个 state 读回来。
+    /// 只给回调不给 <c>isExpanded</c>（它于是恒为 <c>false</c>）会被判成受控，
+    /// 用户一点开、下一轮重渲染就合上：这不是 bug，是受控语义本身，
+    /// 但它是这次改动新出现的坑，所以写在这儿。
+    /// </para>
+    /// <para>
+    /// <b>参数位次与官方不同，这一条是刻意的。</b>官方是
+    /// <c>Expander(header, content, isExpanded, onIsExpandedChanged)</c>
+    /// （<c>src/Reactor/Elements/Dsl.cs:612</c>），第四个位置就是回调；
+    /// 我们把官方没有的 <c>headerIcon</c> 占在第四位、回调放第五位。
+    /// 换成官方那个次序会<b>破坏</b>现有按位置传 <c>headerIcon</c> 的调用点，
+    /// 而官方给的两个位置参数（header、content）和具名写法两边都成立——
+    /// 所以具名迁移无损，只有"四个都按位置"这一种写法要改。
+    /// </para>
+    /// </remarks>
     public static ExpanderElement Expander(
         string? header = null,
         Element? content = null,
         bool isExpanded = false,
-        Element? headerIcon = null) =>
+        Element? headerIcon = null,
+        Action<bool>? onIsExpandedChanged = null) =>
         new(header, content)
         {
             IsExpanded = isExpanded,
             HeaderIcon = headerIcon,
+            OnIsExpandedChanged = onIsExpandedChanged,
         };
 
     // ── 设置卡片（CommunityToolkit）───────────────────────────
 
     /// <summary>设置页的一行设置项。</summary>
+    /// <remarks>
+    /// <para>
+    /// <b><paramref name="isClickEnabled"/> 不给时的默认，与官方相反，而且是有意的。</b>
+    /// 官方那份是 Toolkit <c>SettingsCard</c> 的直包装（工厂由
+    /// <c>Reactor.Wrappers.Generator</c> 从控件的依赖属性生成），所以
+    /// <c>IsClickEnabled</c> 保持控件自己的默认 <c>false</c>：只给 <c>onClick</c>
+    /// 不给 <c>isClickEnabled: true</c>，点击<b>收不到</b>——官方自己的示例
+    /// （<c>samples/apps/wct-controls/Program.cs</c>）就是两个一起写的。
+    /// 我们这一侧默认<b>给了 <c>onClick</c> 就算要点</b>，理由写在
+    /// <c>docs/official-parity.md</c> 的"有意偏离"那一节，不是疏忽：
+    /// Toolkit 的 <c>IsClickEnabled=false</c> 会让这张卡片在 UIA 里退化成
+    /// 不可交互的分组（见 <c>UwpApp/LabPages.cs</c> 里那段取证注释），
+    /// "能点、但辅助技术看不见它是个按钮"比"多写一个参数"严重。
+    /// </para>
+    /// <para>
+    /// <b>迁移方向要留神。</b>从我们这里搬<b>到</b>官方：只写 <c>onClick</c> 的调用点
+    /// 两边都编得过，到官方那一侧会静默失灵——那是这一处偏离唯一的代价，
+    /// 也是它必须留在文档里的原因。反向（官方→我们）没有这个问题。
+    /// 显式给 <c>isClickEnabled: false</c> 可以逐点取消这层默认。
+    /// </para>
+    /// </remarks>
     public static SettingsCardElement SettingsCard(
         string? header = null,
         Element? content = null,
         string? description = null,
         Element? headerIcon = null,
         SettingsCardContentAlignment contentAlignment = SettingsCardContentAlignment.Right,
-        Action? onClick = null) =>
+        Action? onClick = null,
+        bool? isClickEnabled = null) =>
         new(header, content)
         {
             Description = description,
             HeaderIcon = headerIcon,
             ContentAlignment = contentAlignment,
             OnClick = onClick,
+            IsClickEnabled = isClickEnabled,
         };
 
     /// <summary>可展开的设置卡片；<paramref name="items"/> 里的每一项成为展开区里的一张卡片。</summary>

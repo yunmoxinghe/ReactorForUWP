@@ -148,6 +148,26 @@ public sealed record ExpanderElement(
 {
     public bool IsExpanded { get; init; }
     public Element? HeaderIcon { get; init; }
+
+    /// <summary>
+    /// 展开/折叠的变更回调（对应官方 <c>ExpanderElement.OnIsExpandedChanged</c>，
+    /// 官方签名 <c>Optional&lt;bool&gt; isExpanded, Action&lt;bool&gt;? onIsExpandedChanged</c>）。
+    /// </summary>
+    /// <remarks>
+    /// <b>给了它，这个卡片就换成受控语义。</b>没给的时候
+    /// <c>IsExpanded</c> 是 <c>defaultValue</c>（只在"声明值真的变了"时才下发），
+    /// 给了之后按<b>控件当前值 vs 声明值</b>下发——这是官方的判据
+    /// （<c>src/Reactor/Core/V1Protocol/Handlers/ExpanderHandler.cs</c>：
+    /// <c>if (newEl.IsExpanded.HasValue &amp;&amp; exp.IsExpanded != newEl.IsExpanded.Value)</c>）。
+    /// 为什么不能不分情况一律改成官方那条：官方的 <c>isExpanded</c> 是
+    /// <c>Optional&lt;bool&gt;</c>，不写就是 <c>Unset</c>、根本不写；我们的是 <c>bool</c>，
+    /// 不写就是 <c>false</c>。把"官方靠 Unset 才安全"的那条写回规则直接搬过来，
+    /// 仓库里所有不给 <c>isExpanded</c> 的老调用点会变成"用户一点开、下一轮重渲染合上"。
+    /// 所以这里用"有没有回调"当那个开关——它与 <c>Optional.Unset</c> 表达的是同一件事：
+    /// 这个调用点是不是在管展开态。把 <c>bool</c> 换成 <c>Optional&lt;bool&gt;</c>
+    /// 是破坏性改动，另账处理（见 <c>docs/parity/api-gap.md</c> 的调用形状一节）。
+    /// </remarks>
+    public Action<bool>? OnIsExpandedChanged { get; init; }
 }
 
 // ════════════════════════════════════════════════════════════════════
@@ -177,6 +197,20 @@ public sealed record SettingsCardElement(
     public SettingsCardContentAlignment ContentAlignment { get; init; }
     public bool IsEnabled { get; init; } = true;
     public Action? OnClick { get; init; }
+
+    /// <summary>
+    /// 显式指定 Toolkit 那一侧的 <c>IsClickEnabled</c>；<c>null</c>（默认）= 由
+    /// <see cref="OnClick"/> 推：<b>给了点击回调就算要点</b>。
+    /// </summary>
+    /// <remarks>
+    /// 官方那侧没有这个三态——它的工厂是控件依赖属性的直包装，
+    /// <c>isClickEnabled</c> 的默认就是控件自己的 <c>false</c>，
+    /// 于是"只给 onClick 不给 isClickEnabled"在官方那一侧点了没反应。
+    /// 我们把它做成可覆盖的推定值，理由与代价都写在
+    /// <c>Factories.SettingsCard</c> 的注释与 <c>docs/official-parity.md</c> 的
+    /// "有意偏离"一节（不在这儿重复，两处口径必须一起改才有意义）。
+    /// </remarks>
+    public bool? IsClickEnabled { get; init; }
 }
 
 /// <summary>
