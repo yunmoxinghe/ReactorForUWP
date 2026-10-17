@@ -152,9 +152,8 @@ public static partial class Factories
     /// UWP/WinUI 2 没有 ScrollView 控件（那是 WinUI 3 的新控件），这里用 ScrollViewerElement 占位。
     /// 行为层偏离：运行时用的是 ScrollViewer，不是真正的 ScrollView。
     /// </summary>
-    public static ScrollViewerElement ScrollView(Element? child = null) =>
-        new(child, ScrollBarVisibility.Disabled, ScrollBarVisibility.Auto,
-            ScrollMode.Enabled, ScrollMode.Enabled, HorizontalAlignment.Left, ZoomMode.Disabled);
+    public static ScrollViewElement ScrollView(Element? child = null) =>
+        new(child);
 
     // ── Flex 布局工厂（官方 reactor.api.txt:41-42）───────────────
 

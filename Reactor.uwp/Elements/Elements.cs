@@ -245,3 +245,10 @@ public sealed record ScrollViewerElement(
     /// 官方 Gallery 里那一档演示的是缩放<b>图片</b>，不是缩放面板。
     /// </remarks>
     ZoomMode Zoom = ZoomMode.Disabled) : Element;
+
+/// <summary>
+/// WinUI 3 ScrollView 容器（官方 reactor.api.txt:170）。
+/// UWP/WinUI 2 没有 ScrollView 控件，这里用占位 record，让调用点能编过。
+/// 行为层偏离：Handler 层会用 ScrollViewer 替代，部分属性（ContentOrientation / AnchorRatio）不生效。
+/// </summary>
+public sealed record ScrollViewElement(Element? Child = null, Action? OnViewChanged = null) : Element;
