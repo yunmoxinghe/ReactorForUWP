@@ -58,6 +58,45 @@ internal static class EchoContractTests
     private static readonly Regex Unsubscribe = new(@"\.(\w+)\s*-=(?!=)", RegexOptions.Compiled);
 
     /// <summary>
+    /// 数值声明（字段 / 属性 / 局部变量的 <c>float X</c>、<c>public int X { get; }</c> 这一族）。
+    /// <para>
+    /// 第十二道为什么需要它：把官方 Yoga 引擎原样搬进来之后，
+    /// <c>flexLine.Layout.MainDim += ...</c>、<c>totalMainDim += ...</c> 这类
+    /// <b>算术累加</b>撞上了 <c>\.(\w+) +=</c> 这个形状（订阅点判据本来就只看形状），
+    /// 第十二道当场报"Yoga/YogaAlgorithm.cs 的 MainDim 没人认领"。
+    /// 这不是 Yoga 有问题，是判据太宽。
+    /// </para>
+    /// <para>
+    /// 摘出去的条件不是"这个文件在 Yoga/ 目录下"（那等于给整条路径开后门，
+    /// 以后官方在移植文件里真订一个事件就永远看不见），而是
+    /// <b>这个名字在框架里被声明成数值类型</b>——事件不可能有数值声明，
+    /// 所以误伤只可能发生在一个真事件恰好与某个数值字段同名时，这条风险写在文档的口径里。
+    /// 被摘出去的数量要打出来（见 <c>SubscriptionsAreIdempotent</c> 的读数），
+    /// 不许它悄悄涨。
+    /// </para>
+    /// </summary>
+    private static readonly Regex NumericDeclaration =
+        new(@"\b(?:float|double|decimal|sbyte|byte|short|ushort|int|uint|long|ulong|nint|nuint)\s+([A-Za-z_]\w*)",
+            RegexOptions.Compiled);
+
+    private static readonly Lazy<HashSet<string>> NumericNames = new(() =>
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var path in FrameworkFiles())
+        {
+            foreach (var line in StripComments(File.ReadAllLines(path)))
+            {
+                foreach (Match m in NumericDeclaration.Matches(line))
+                {
+                    names.Add(m.Groups[1].Value);
+                }
+            }
+        }
+
+        return names;
+    });
+
+    /// <summary>
     /// 第十二道用：方法签名行。取<b>最后一个</b>标识符作为参数名前的名字。
     /// </summary>
     private static readonly Regex MethodSignature = new(
@@ -857,7 +896,13 @@ internal static class EchoContractTests
         ("Text", @"TextChanged\s*\+=|RebindTextChanged"),
         ("Password", @"PasswordChanged\s*\+="),
         ("Value", @"ValueChanged\s*\+=|RebindSlider"),
-        ("IsExpanded", @"\bExpanding\s*\+=|\bExpanded\s*\+=|\bCollapsed\s*\+="),
+        // Expander 的回执通道是**依赖属性监视**，不是 Expanding/Collapsed 事件：
+        // WinUI 2 的 Expander 源码不在本地参考树里，那两个事件在"框架写入"和
+        // "用户点击"两条路径上分别抛不抛，本地无从确认（Toolkit 的 SettingsExpander
+        // 就有前科：Expanded/Collapsed 声明了却没人抛）。RegisterPropertyChangedCallback
+        // 的判据来自 DependencyObject 自己的语义，不需要猜。加这条通道时
+        // 必须连它一起认，否则新的受控站点会整体掉出第四道视野（ItemsView 那次同形）。
+        ("IsExpanded", @"\bExpanding\s*\+=|\bExpanded\s*\+=|\bCollapsed\s*\+=|RegisterPropertyChangedCallback\s*\("),
         // 日期与时间：DatePicker / CalendarDatePicker 都写 Date 并订阅 DateChanged，
         // TimePicker 写 Time 并订阅 TimeChanged。写回同样会同步抛事件，是同一个回声问题。
         ("Date", @"DateChanged\s*\+="),
@@ -907,11 +952,9 @@ internal static class EchoContractTests
     private static readonly (string Property, string Reason)[] UncontrolledByDesign =
     {
         ("IsPaneOpen", "NavigationView 工厂没有开合回调参数 —— 用户点汉堡键改的是控件，state 不知情"),
-        // IsExpanded 不订阅是有源码依据的：SettingsExpander 的 Expanded / Collapsed
-        // 在参考源码里没有任何一处 .Invoke（tools/ctk-ref/SettingsExpander.Events.cs:12、17
-        // 声明了却没人抛），用户点击走的是 xaml:263 的 TwoWay 绑定，只冒到
-        // SettingsExpander.cs:69 的 OnIsExpandedChanged，而那里只抛 automation peer 事件。
-        ("IsExpanded", "工厂没有展开回调参数；且 SettingsExpander 的 Expanded/Collapsed 是死事件，订阅也收不到回执"),
+        // IsExpanded 已改为真受控（ExpanderHandler 用 RegisterPropertyChangedCallback 盯
+        // IsExpanded 依赖属性；SettingsExpander 仍不受控——它的 Expanded/Collapsed 是死事件，
+        // tools/ctk-ref/SettingsExpander.Events.cs:12、17 声明了却没人抛），所以这份登记里不再保留它。
         // NavigationHandle.RouteChanged 是 UseNavigation 订阅的"框架内部重渲染信号"，
         // 不是往控件上写用户可改属性：官方把它定义成 internal 事件，专供宿主挂重渲染
         // （见官方 src/Reactor/Core/Navigation/NavigationHandle.cs 与 UIThreadMarshal
@@ -1888,6 +1931,9 @@ internal static class EchoContractTests
         // 真正会挪的三样（StepFrequency / TickFrequency / SnapsTo）走
         // SliderHandler.ApplySnapping，落在静默窗里——不登记。
         ("SliderHandler", "Header", "只换标题文本；不在 RangeBase 的取值链上，不改 Value"),
+        // Expander 的 Header：拼进 StackPanel 或设成字符串，都是"标题长什么样"，
+        // 与 IsExpanded 那条受控链无关。SettingsExpander 没有 EchoGuard，不归这道管。
+        ("ExpanderHandler", "Header", "只换标题文本（或拼图标）；不改 IsExpanded"),
         ("SliderHandler", "Orientation", "只换轨道方向（横 / 竖）；方向不在取值链上，不改 Value"),
         ("SliderHandler", "TickPlacement", "只决定刻度画在轨道内侧还是外侧；画在哪儿不改 Value"),
         ("SliderHandler", "IsThumbToolTipEnabled", "只决定拖动时那个数值气泡出不出；气泡不改 Value"),
@@ -3632,6 +3678,7 @@ internal static class EchoContractTests
             .ToList();
 
         var sites = parsed.Sum(f => SubscriptionSites(f.Lines).Count);
+        var rawAdds = parsed.Sum(f => RawCompoundAdds(f.Lines));
 
         var found = new List<(string File, string Event)>();
 
@@ -3657,9 +3704,16 @@ internal static class EchoContractTests
         var stale = ledger.Except(distinct).ToList();
 
         Program.Check(
-            $"定位到事件订阅点（扫描 {files.Count} 个文件，命中 {sites} 处）",
+            $"定位到事件订阅点（扫描 {files.Count} 个文件，命中 {sites} 处；另有 {rawAdds - sites} 处 `+=` 按数值累加豁免）",
             sites >= 30,
             "命中数骤降 = 改了正则或换了写法，这条契约正在悄悄失聪");
+
+        // 豁免条数也得有上限口径：官方移植面变大时它只会涨在"数值名字"这一条判据上，
+        // 一旦豁免数超过订阅点数，说明判据在吞真事件而不是吞算术。
+        Program.Check(
+            $"数值累加的豁免数（{rawAdds - sites}）没超过真订阅点数（{sites}）",
+            rawAdds - sites <= sites,
+            "豁免比真订阅还多 = 这条判据反过来把事件订阅也吞了，得逐条重看 NumericNames");
 
         Program.Check(
             $"没有幂等保护的订阅点全部有人认领（实测 {distinct.Count} 处 / {found.Count} 个订阅点）",
@@ -4035,11 +4089,35 @@ internal static class EchoContractTests
                 continue;
             }
 
+            // 撞 shapes 的算术累加（`x.Layout.MainDim += …`）不是订阅点。
+            if (NumericNames.Value.Contains(m.Groups[1].Value))
+            {
+                continue;
+            }
+
             var (start, end, name) = EnclosingMethod(lines, depths, i);
             result.Add((i, m.Groups[1].Value, name, start, end));
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// 只看形状、不做数值筛除的 <c>+=</c> 命中数。与 <see cref="SubscriptionSites"/>
+    /// 的差就是"被判为算术累加"的条数——第十二道把它打进读数，别让这条豁免悄悄长大。
+    /// </summary>
+    private static int RawCompoundAdds(IReadOnlyList<string> lines)
+    {
+        var count = 0;
+        foreach (var line in lines)
+        {
+            if (Subscribe.IsMatch(line))
+            {
+                count++;
+            }
+        }
+
+        return count;
     }
 
     /// <summary>订阅点是否幂等：表驱动守卫，或同一方法内有配对退订。</summary>

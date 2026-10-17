@@ -62,7 +62,7 @@ UWP + WinUI 2 的声明式 UI 框架：用 C# 描述界面，不写 XAML。
 `Reactor.uwp/Internal/Handlers.*.cs` 得出，README 里的这个数由同一条测试守着——
 新增一个受控站点而忘了改这里，测试会红。
 
-<!-- CONTROLLED-SITES: 28 -->
+<!-- CONTROLLED-SITES: 29 -->
 （上面这个数是"写了受控属性、且有回执通道"的类；涉及的属性 12 个，
 另有 `IsPaneOpen` 等属性被显式登记为非受控 —— 元素上没有对应回调，拿不到回执。
 `RichEditBox` 的文本连"受控"都没装：官方把文本放在 `Document` 里、没有 `Text`
