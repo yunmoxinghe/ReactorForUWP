@@ -287,6 +287,32 @@ public sealed class RenderContext
         UseEffectInternal(null, effectWithCleanup, dependencies);
     }
 
+    /// <summary>
+    /// 订阅一个 INotifyPropertyChanged 源，任一属性变化时重渲染，返回同一个源对象。
+    /// </summary>
+    /// <remarks>
+    /// 行为对齐官方 <c>RenderContext.UseObservable</c>（github.com/microsoft/microsoft-ui-reactor
+    /// src/Reactor/Core/RenderContext.cs:921）。官方用 <c>source.PropertyChanged</c>
+    /// 在 effect 内做 add/remove，依赖项是 <c>source</c> 本身——源换引用就重订阅。
+    /// 这里照搬，没有平台偏离：UWP 侧 <see cref="System.ComponentModel.INotifyPropertyChanged"/>
+    /// 是纯 BCL，不需要占位。
+    /// </remarks>
+    public T UseObservable<T>(T source)
+        where T : global::System.ComponentModel.INotifyPropertyChanged
+    {
+        var (_, forceRender) = UseReducer(false);
+        UseEffect(
+            () =>
+            {
+                void Handler(object? sender, global::System.ComponentModel.PropertyChangedEventArgs e)
+                    => forceRender(v => !v);
+                source.PropertyChanged += Handler;
+                return () => source.PropertyChanged -= Handler;
+            },
+            source);
+        return source;
+    }
+
     private void UseEffectInternal(
         Action? effect,
         Func<Action>? effectWithCleanup,

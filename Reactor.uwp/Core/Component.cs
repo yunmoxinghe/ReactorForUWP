@@ -47,6 +47,18 @@ public abstract class Component
         Context.UseContext(context);
 
     /// <summary>
+    /// 订阅一个 INotifyPropertyChanged 源（如 <see cref="Observable{T}"/>），
+    /// 属性变化时自动重渲染本组件。返回同一个源对象。
+    /// </summary>
+    /// <remarks>
+    /// 对齐官方 <c>Component.UseObservable</c>（github.com/microsoft/microsoft-ui-reactor
+    /// src/Reactor/Core/Component.cs:212）。行为无平台偏离：源对象是纯 BCL 的 INPC。
+    /// </remarks>
+    protected T UseObservable<T>(T source)
+        where T : global::System.ComponentModel.INotifyPropertyChanged
+        => Context.UseObservable(source);
+
+    /// <summary>
     /// 创建（或首次渲染时初始化）一个导航栈，返回跨渲染稳定的
     /// <see cref="NavHandle{TRoute}"/>（对齐官方 <c>UseNavigation&lt;TRoute&gt;(initial)</c>）。
     /// </summary>
@@ -86,6 +98,20 @@ public abstract class Component
 
         return holder.Current;
     }
+
+    /// <summary>
+    /// 使用命令钩子。返回传入的命令对象，不做额外处理。
+    /// </summary>
+    /// <remarks>
+    /// UWP 侧没有完整的钩子防抖体系（AsyncReentryGuard、DebounceSlot 等），
+    /// 补声明让调用点能编过。行为层偏离：永远不防抖、不跟踪执行状态。
+    /// </remarks>
+    protected Command UseCommand(Command command) => command;
+
+    /// <summary>
+    /// 使用泛型命令钩子。返回传入的命令对象，不做额外处理。
+    /// </summary>
+    protected Command<T> UseCommand<T>(Command<T> command) => command;
 
     /// <summary>取祖先通过 <c>Provide(NavigationContext&lt;TRoute&gt;.Instance, …)</c> 发布的导航句柄。</summary>
     /// <remarks>
