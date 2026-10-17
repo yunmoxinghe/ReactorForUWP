@@ -10,14 +10,16 @@
 #   bash tools/migration/run_probe.sh                      # 默认清单（$SEED）
 #   bash tools/migration/run_probe.sh apps/chat            # 指定目录或文件（相对 samples/）
 #   bash tools/migration/run_probe.sh --full               # 全部 *.cs（量大，错误更多）
+#   bash tools/migration/run_probe.sh --full --single      # 退回旧口径：354 个文件挤一个编译单元
 #   OFFICIAL=/x/samples bash tools/migration/run_probe.sh  # 官方克隆不在兄弟目录时覆盖
 #   KEEP=/tmp/probe bash tools/migration/run_probe.sh       # 中间文件留在 /tmp/probe（判据出问题时看）
+#   bash tools/migration/run_probe.sh --full               # 分组口径是**默认**（口径修正，见坑 6）
 #
 # 产出：
 #   tests/Reactor.Migration/probe.manifest.txt   语料清单（进 git，可 diff）
 #   docs/parity/migration-blockers.md            读数（进 git，脚本产物，别手改）
 #
-# 三条踩过的坑（都写在处理逻辑里，改脚本前先读）：
+# 八条踩过的坑（都写在处理逻辑里，改脚本前先读）：
 #   1. 诊断语言：SDK 本机是中文的，错误文案一变，按英文名抽符号的 sed 全瞎。
 #      所以 DOTNET_CLI_UI_LANGUAGE=en 强制英文（实测：不设这一步，"缺的名字"整列为空）。
 #   2. 路径分隔符：dotnet 吐的是 Windows 反斜杠绝对路径，清单里是 posix 相对路径，
@@ -29,6 +31,31 @@
 #      所以下面有断言（names_sorted 里不许残留 `error CS`）。
 #   5. 分桶不要写成 bash 循环：每个名字起十几个进程，660 个名字 = 上万个 spawn，
 #      Windows 上单进程 20-30ms，实测那一步 5 分钟以上，看着像卡死。改成一次 awk 多文件。
+#   6. 【2026-10-17 实测，这条最贵】Roslyn 在**同一次编译**里只要见到一个声明层的
+#      未解析名字（基类 / 接口列表上的 CS0246、CS0234），就**跳过整批方法体绑定**：
+#      CS0103 / CS1061 / CS0117 / CS7036 / CS0144 一条都不报。最小复现（在探针工程里
+#      放两个文件）：`sealed class Base14 : NoSuchBase;` 一句就足以让另一个干净文件里
+#      `FlexColumn(NoSuchSymbolAtAll())` 的两个 CS0103 全部消失；删掉那句，两条立刻回来。
+#      后果：354 个文件挤一个编译单元时，"缺工厂方法 / 缺 fluent 成员 / 缺重载"这一整族
+#      系统性隐身，"零错误文件数"是虚高。所以默认口径改成**分组**（--split 是默认，
+#      --single 才退回旧口径）：按官方 sample 的项目目录（`apps/<x>` 算一层）分成 34 组
+#      各编一次，组内 sibling 引用仍成立，跨组吞报没了。剩下的**组内**吞报用
+#      "携带声明级错误的文件数"如实标成下界
+#      ——那些文件要等它缺的类型补上以后，下一轮才读得出它的 body 层。
+#      这也是"官方示例里 .Flex( / FlexColumn / FlexRow 调用上百处、旧读数却一个不响"的
+#      解释——不是我们的库有这些名字（全仓 grep 零命中），是编译器没报。
+#   7. "没编"和"全绿"在错误列表里长得一模一样，所以**每组必须正面出声**：探针工程的
+#      LoadProbeManifest 会打 `PROBE-COMPILE-COUNT n`，脚本按组核对它等于该组清单行数，
+#      并对任何 `error MSB`（工程级失败）直接判死。实测这一条抓到了什么：csproj 的
+#      XML 注释里写了个带连续两减号的开关名 → MSB4025 整个工程加载失败 → 34 组全部
+#      "编译成功、零错误"，读数报出"354 个文件全部搬得动"。没有这条自检，假绿灯一路放行。
+#   8. 分桶判据也会记错账，而它错得**看起来更像进度**。"官方 src 里声明过这个 name 没有"原本
+#      只抽类型名，于是缺工厂那一族（`FlexColumn` / `SubHeading` / `UseWindowSize` 响的是 CS0103）
+#      查不到归属，掉进 external"第三方包"——队列于是说"这事不归我们"。把成员名无条件并进同一个
+#      集合更坏：`Button` 既是官方工厂方法名也是 CS0246 里那个类型名，无条件并就把
+#      Button/Brush/Grid/ListBox/TextBlock/TextBox/TreeNode 全记成"补 API"。
+#      现行口径见 METHOD_RE 那段：**两套集合 + 按诊断码型设闸门**。换判据要把新旧读数的等式列出来
+#      核对（实测 B→C：external 迁 22 点 + writestyle 迁 14 点 = real +36 点，名字 33→43）。
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -45,11 +72,23 @@ tick() { echo "[$(date +%T)] $*"; }
 
 SEED=("CommandingDemo/App.cs" "Reactor.TestApp/Demos/AsyncValueSamplesDemo.cs")
 
-if [[ "${1:-}" == "--full" ]]; then
+# 口径开关：分组（默认，可信）/ 单次编译（快，但坑 6 的吞报会压低读数）。
+SPLIT=1; FULL=0
+targets=()
+for a in "$@"; do
+  case "$a" in
+    --full) FULL=1 ;;
+    --split) SPLIT=1 ;;
+    --single) SPLIT=0 ;;
+    *) targets+=("$a") ;;
+  esac
+done
+
+if [[ $FULL -eq 1 ]]; then
   (cd "$OFFICIAL" && find . -name '*.cs' | sed 's|^\./||' | sort) > "$W/want.txt"
-elif [[ $# -gt 0 ]]; then
+elif [[ ${#targets[@]} -gt 0 ]]; then
   : > "$W/want.txt"
-  for a in "$@"; do
+  for a in "${targets[@]}"; do
     if [[ -d "$OFFICIAL/$a" ]]; then
       (cd "$OFFICIAL" && find "$a" -name '*.cs' | sed 's|^\./||' | sort) >> "$W/want.txt"
     else
@@ -66,27 +105,117 @@ while IFS= read -r f; do
   if [[ -f "$OFFICIAL/$f" ]]; then echo "$f" >> "$W/ok.txt"; else echo "清单里有不存在的文件：$f" >&2; fi
 done < "$W/want.txt"
 
-# 入口文件（顶层语句）一个编译单元只许有一个：多带一个就只响 CS8802，
-# 把真正的缺口盖住。所以按 `^ReactorApp.` 认出口文件，只留第一个，
-# 其余**移出语料并计数**——这是语料切片的形状问题，不是我们的缺口。
-: > "$MANIFEST"; dropped=0; kept_entry=0
-while IFS= read -r f; do
-  if grep -qE '^ReactorApp\.' "$OFFICIAL/$f"; then
-    if [[ $kept_entry -eq 0 ]]; then kept_entry=1; echo "$f" >> "$MANIFEST"; else dropped=$((dropped+1)); fi
-  else
-    echo "$f" >> "$MANIFEST"
-  fi
-done < "$W/ok.txt"
+# 归组：官方 samples 的项目边界就是"哪些文件本来编在一起"。`apps/` 下面一层才是
+# 一个 app，所以 apps 取两段，其余取第一段；根目录散文件归 (根目录)。
+# 一枪 awk 做完（每个文件起一个 awk = 354 次 spawn，白烧十几秒，见坑 5）。
+awk '{
+  if ($0 ~ /^apps\//)          { split($0, a, "/"); g = a[1] "/" a[2] }
+  else if (index($0, "/") > 0) { split($0, b, "/"); g = b[1] }
+  else                          g = "(根目录)"
+  print g "\t" $0
+}' "$W/ok.txt" > "$W/grouped.tsv"
+
+# 入口文件（顶层语句 `ReactorApp.`）一个编译单元只许有一个：多带一个就只响 CS8802，
+# 把真正的缺口盖住。所以按编译单元的粒度去重——分组口径下"每组各留第一个"，
+# 单次口径下"全局只留第一个"。被移出的文件**不进语料清单**，也要在报告里计数，
+# 否则"零错误文件数"会把它算成绿（这是分母问题，比漏报更难被发现）。
+# 入口判定只做一遍（每个文件起一个 grep = 354 次 spawn ≈ 十几秒白烧，见坑 5）：
+# 一次 grep -l 把带顶层语句入口的文件全列出来，后面按这张表查。
+cut -f2 "$W/grouped.tsv" > "$W/paths.txt"
+(cd "$OFFICIAL" && xargs -d '\n' -r grep -lE '^ReactorApp\.' < "$W/paths.txt") | sort > "$W/entry.txt"
+is_entry() { grep -qxF "$1" "$W/entry.txt"; }
+
+: > "$MANIFEST"; dropped=0
+if [[ $SPLIT -eq 1 ]]; then
+  declare -A kept_entry=()
+  while IFS=$'\t' read -r g f; do
+    if is_entry "$f"; then
+      if [[ -z "${kept_entry[$g]:-}" ]]; then kept_entry[$g]=1; echo "$f" >> "$MANIFEST"; else dropped=$((dropped+1)); fi
+    else
+      echo "$f" >> "$MANIFEST"
+    fi
+  done < "$W/grouped.tsv"
+else
+  kept_any=0
+  while IFS=$'\t' read -r g f; do
+    if is_entry "$f"; then
+      if [[ $kept_any -eq 0 ]]; then kept_any=1; echo "$f" >> "$MANIFEST"; else dropped=$((dropped+1)); fi
+    else
+      echo "$f" >> "$MANIFEST"
+    fi
+  done < "$W/grouped.tsv"
+fi
 [[ ! -s "$MANIFEST" ]] && { echo "语料为空，检查参数" >&2; exit 1; }
 
-FILES=$(wc -l < "$MANIFEST")
-echo "── 语料 $FILES 个文件（入口文件按 CS8802 规则移出 $dropped 个），探针编译 ──"
+# 本次**真的编进去**的文件（= CLEAN 的分母）。分组口径下就是清单全集；
+# 单次口径下清单里非首个的入口文件不会进编译，必须从分母剔掉。
+: > "$W/built.txt"
+if [[ $SPLIT -eq 1 ]]; then
+  cp "$MANIFEST" "$W/built.txt"
+else
+  first_entry=$(while IFS=$'\t' read -r g f; do is_entry "$f" && { echo "$f"; break; }; done < <(sort "$MANIFEST"))
+  while IFS= read -r f; do
+    if is_entry "$f" && [[ "$f" != "$first_entry" ]]; then continue; fi
+    echo "$f" >> "$W/built.txt"
+  done < "$MANIFEST"
+fi
+
+FILES=$(wc -l < "$W/built.txt")
+MODE=分组
+[[ $SPLIT -eq 0 ]] && MODE=单次
+echo "── 语料 $(wc -l < "$W/ok.txt") 个文件 ｜ 本次编译 $FILES 个（$MODE 口径，入口文件按 CS8802 规则移出 $dropped 个）──"
 
 export DOTNET_CLI_UI_LANGUAGE=en
 # 探针编不过**是预期结果**，不能让 dotnet 的退出码把脚本带崩。
-tick "开始编译（这一步是全部耗时的大头：连着编 Reactor.uwp）"
-dotnet build "$PROJ/Reactor.Migration.csproj" -c Debug -nologo -v:q > "$W/build.txt" 2>&1
-tick "dotnet build 退出码 $?（非 0 = 语料里有搬不过来的代码，这正是要量的东西）"
+: > "$W/build.txt"
+if [[ $SPLIT -eq 1 ]]; then
+  tick "预编 Reactor.uwp + 还原探针工程（一次；后面每组都吃现成的）"
+  dotnet build "$ROOT/Reactor.uwp/Reactor.uwp.csproj" -c Debug -nologo -v:q >> "$W/build.txt" 2>&1
+  dotnet build "$PROJ/Reactor.Migration.csproj" -c Debug -nologo -v:q -t:Restore >> "$W/build.txt" 2>&1
+  cut -f1 "$W/grouped.tsv" | sort -u > "$W/groups.txt"
+  # 只编清单里有的组（被移出的入口文件所在组仍要有成员才成立）
+  sort "$W/built.txt" > "$W/built.sorted.txt"
+  gtot=$(wc -l < "$W/groups.txt"); gi=0; ncomp=0
+  while IFS= read -r g; do
+    gi=$((gi+1))
+    awk -F'\t' -v g="$g" '$1==g {print $2}' "$W/grouped.tsv" | sort > "$W/grp.txt"
+    comm -12 "$W/grp.txt" "$W/built.sorted.txt" > "$W/mf.txt"
+    [[ -s "$W/mf.txt" ]] || { continue; }
+    mfw=$(cygpath -w "$W/mf.txt" 2>/dev/null || echo "$W/mf.txt")
+    ncomp=$((ncomp+1))
+    tick "组 $gi/$gtot：$g（$(wc -l < "$W/mf.txt") 个文件）"
+    dotnet build "$PROJ/Reactor.Migration.csproj" -c Debug -nologo -v:m --no-incremental \
+      --no-restore -p:BuildProjectReferences=false -p:ProbeManifest="$mfw" > "$W/grp_build.txt" 2>&1
+    cat "$W/grp_build.txt" >> "$W/build.txt"
+    # 正面自检：这一组**真的**编进去几个文件（探针工程的 target 会报 PROBE-COMPILE-COUNT）。
+    # 对不上就停：探针的失败模式是"没编"，而"没编"和"全绿"在错误列表里长得一模一样
+    # （实测：csproj 注释里写了个带连续两减号的开关名 → MSB4025 工程加载失败 →
+    #  读数报"354 个文件零错误"，一轮假绿灯全数通过）。
+    got=$(grep -oP 'PROBE-COMPILE-COUNT \K[0-9]+' "$W/grp_build.txt" | tail -1)
+    want=$(wc -l < "$W/mf.txt")
+    if [[ "${got:-}" != "$want" ]]; then
+      echo "致命：组 $g 报告编了 ${got:-没出声} 个文件，清单里是 $want 个 —— 这一组没编，读数作废" >&2
+      grep -oP 'error MSB[0-9]+.*' "$W/grp_build.txt" | head -3 >&2
+      exit 1
+    fi
+  done < "$W/groups.txt"
+  tick "分组编译完成（$gtot 组，实际编译 $ncomp 次）"
+else
+  tick "开始编译（这一步是全部耗时的大头：连着编 Reactor.uwp）"
+  dotnet build "$PROJ/Reactor.Migration.csproj" -c Debug -nologo -v:m > "$W/build.txt" 2>&1
+  ncomp=1
+  tick "dotnet build 退出码 $?（非 0 = 语料里有搬不过来的代码，这正是要量的东西）"
+  got=$(grep -oP 'PROBE-COMPILE-COUNT \K[0-9]+' "$W/build.txt" | tail -1)
+  [[ "${got:-}" == "$FILES" ]] || { echo "致命：单次编译报告编了 ${got:-没出声} 个文件，应为 $FILES 个" >&2; exit 1; }
+fi
+
+# 工程级的失败（MSB 那一族）不是缺口，是**尺子坏了**：不拦它就会把"没编"读成"全绿"。
+if grep -q 'error MSB' "$W/build.txt"; then
+  echo "致命：探针/框架工程自身没编起来（下面这几条 MSB 错与语料无关）" >&2
+  grep -oP 'error MSB[0-9]+.*' "$W/build.txt" | sort -u | head -5 >&2
+  exit 1
+fi
+NCOMP=$ncomp
 
 # 归一化：反斜杠→斜杠、砍掉 `microsoft-ui-reactor/samples/` 以前的全部内容
 # （注意不能按"第一个冒号"切——Windows 路径自己就带 `D:`，那样一条都匹配不上，
@@ -99,9 +228,44 @@ TOTAL=$(wc -l < "$W/err.txt")
 # 而"补一个类型能消掉多少条错"看的是名字那一列，两者一起才读得准。
 POS=$(grep -oP '^[^(]+\([0-9]+,[0-9]+\)' "$W/err.txt" | sort -u | wc -l)
 cut -d'(' -f1 "$W/err.txt" | sort -u > "$W/dirty.txt"
-CLEAN=$(comm -23 <(sort "$MANIFEST") "$W/dirty.txt" | wc -l)
+# 分母是**本次真编进去的文件**（$W/built.txt），不是清单全集：
+# 被 CS8802 规则移出的入口文件从没进过编译，算它"零错误"就是假绿灯。
+sort "$W/built.txt" > "$W/built.sorted.txt"
+CLEAN=$(comm -23 "$W/built.sorted.txt" "$W/dirty.txt" | wc -l)
+
+# 形状码：错误出在**探针工程的形状**上，不是我们的 API 缺失。
+#   CS8802 一个编译单元里两个顶层语句入口（语料切片）
+#   CS8805 顶层语句要求 OutputType 是可执行（探针刻意是 Library：不打包、不运行）
+#   CS0227 样本文本里有指针，要 unsafe（编译选项）
+#   CS0260 同一名字既有声明又有部分类（文件归属，语料切片）
+# 这一档单列：算进"搬不过来"是冤枉我们，算进"零错误"是撒谎。
+SHAPE_CODES='CS8802|CS8805|CS0227|CS0260'
+grep -oP '^[^(]+\([0-9]+,[0-9]+\): error ('"$SHAPE_CODES"')' "$W/err.txt" \
+  | cut -d'(' -f1 | sort -u > "$W/shapeon.txt"
+grep -oP '^[^(]+\([0-9]+,[0-9]+\): error CS[0-9]+' "$W/err.txt" \
+  | grep -vP ' error ('"$SHAPE_CODES"')$' | cut -d'(' -f1 | sort -u > "$W/dirty_real.txt"
+SHAPE_ONLY=$(comm -23 "$W/shapeon.txt" "$W/dirty_real.txt" | wc -l)
+MOVABLE=$((CLEAN + SHAPE_ONLY))
 
 grep -oP 'error \KCS[0-9]+' "$W/err.txt" | sort | uniq -c | sort -rn > "$W/codes.txt"
+
+# ── 吞报审计（坑 6）──────────────────────────────────────────────
+# 声明级码：打在类型声明上的未解析名字（坑 6 的触发者）与形状问题。
+# body 级码：打在方法体内的名字/成员/重载问题（会被吞掉的那一族）。
+DECL_CODES='CS0246|CS0234|CS0538|CS0305|CS0260|CS8802|CS0227'
+BODY_CODES='CS0103|CS1061|CS0117|CS1501|CS1503|CS7036|CS0029|CS1729|CS0144|CS0122|CS0120|CS1545|CS0411|CS8130|CS1955'
+NDECL=$(grep -cE "error ($DECL_CODES)" "$W/err.txt" || true)
+NBODY=$(grep -cE "error ($BODY_CODES)" "$W/err.txt" || true)
+NDECL=${NDECL:-0}; NBODY=${NBODY:-0}
+# 携带声明级错误的文件：它们**自己**的方法体在同一组里同样读不到，body 层读数对它们是下界。
+grep -oP '^[^(]+\([0-9]+,[0-9]+\): error ('"$DECL_CODES"')' "$W/err.txt" \
+  | cut -d'(' -f1 | sort -u > "$W/selfswallowed.txt"
+NSW=$(wc -l < "$W/selfswallowed.txt")
+if [[ $NDECL -gt 0 && $NBODY -eq 0 ]]; then
+  echo "警告（坑 6）：本次有 $NDECL 条声明级错误却一条 body 级错误都没有 —— " >&2
+  echo "  方法体绑定被 Roslyn 整批跳过，缺工厂/缺成员/缺重载这一族全部隐身。" >&2
+  echo "  用 --split（默认）按官方项目目录分组重跑；还不行就缩语料逐组看。" >&2
+fi
 
 # 错误码 → 缺的名字（英文文案，见上面坑 1）。CS0246/CS0103/CS0234 都**带位置**抽，
 # 因为 C# 的特性简写 `[X]` 会让同一个卡点响两条（`X` 与 `XAttribute`），
@@ -144,6 +308,13 @@ sort "$W/names_other.txt" | uniq -c | sort -rn >> "$W/names_raw.txt"
 awk '{ name = $0; sub(/^ *[0-9]+ +/, "", name); s[name] += $1 } END { for (k in s) printf "%d\t%s\n", s[k], k }' "$W/names_raw.txt" \
   | sort -t$'\t' -k1,1rn > "$W/names_sorted.txt"
 
+# 成员级诊断报出来的名字集合 = offmember 的**闸门**（为什么要闸门，见 METHOD_RE 那段）。
+# 归一化与分桶里 `raw` 一致：先砍空格/括号之后的注记（` (重载)`、` (缺参)`），再砍泛型元数。
+{ grep -E 'error CS0103' "$W/err.txt" | sed -E "s|^(.*): error CS0103: [^']*'([^']+)'.*|\2|"
+  grep -E 'error (CS1061|CS0117)' "$W/err.txt" | grep -oP "'\K[^']+' does not contain a definition for '[^']+'" | sed -E "s/' does not contain a definition for '/\./; s/'$//"
+  grep 'error CS1501' "$W/err.txt" | grep -oP "No overload for method '\K[^']+"
+} 2>/dev/null | sed -E 's/[ (].*$//; s/<.*$//' | sort -u > "$W/memnames.txt"
+
 # 断言：抽出来的"名字"列里不许残留诊断文本，也不许是空的。
 # 这条是本轮踩出来的：` : error` 少写一个冒号位置，sed 一条没匹配上，
 # 660 行"名字"全是文件路径，分桶出来 `真缺口 = 0` 却没有任何地方响。
@@ -157,26 +328,46 @@ if [[ -s "$W/err.txt" && ! -s "$W/names_sorted.txt" ]]; then
 fi
 
 # ── 分桶：这条卡点到底该谁改 ────────────────────────────────────────
-# 四个**客观集合**，全部现场从权威来源生成，不维护白名单：
-#   offdecl   官方 `src/<项目>` 里声明过的名字（类型名 + 命名空间），带项目名
-#   sampdecl  官方 `samples/` 自己声明的名字（示例内部类型，不是库的账）
-#   meta      UWP 的编译面：平台 UnionMetadata + 我们引用的那版 WinUI 2 winmd 里的字符串
+# 五个**客观集合**，全部现场从权威来源生成，不维护白名单：
+#   offdecl      官方 `src/<项目>` 里声明过的**类型名 + 命名空间**，带项目名（任何码型都采纳）
+#   offmember    官方 `src/<项目>` 里声明过的**成员 / 工厂名**，带项目名
+#                （只对"成员级诊断"报出来的名字生效，理由见 METHOD_RE 那段）
+#   sampdecl     官方 `samples/` 自己声明的类型（示例内部类型，不是库的账）
+#   memnames     本轮由 CS0103 / CS1061 / CS0117 / CS1501 / CS7036 抽出来的名字集合
+#                —— 它是 offmember 的**闸门**
+#   meta         UWP 的编译面：平台 UnionMetadata + 我们引用的那版 WinUI 2 winmd 里的字符串
 #   判定顺序：官方库声明过 → 按项目分"核心包（要补）/ 别的包（范围决定）"；
 #             示例自己声明 → 语料切片问题；UWP 面上有 → 写法层（改引用）；都没有 → 外部依赖。
 # 为什么要换判据：上一版用"这个名字在我们源码里出现过没有"，而 `rg` 的标识符集合
 # 装的是**简单名**，点分名字（`Windows.UI.Xaml.Media.Animation`）一条都匹配不上，
 # 于是整族命名空间被误判成"真缺口"——第一版读数 202 个调用点里 19 个是这条假账。
 OFFROOT="$(cd "$OFFICIAL/.." && pwd)"
-: > "$W/offdecl.txt"; : > "$W/sampdecl.txt"
+: > "$W/offdecl.txt"; : > "$W/sampdecl.txt"; : > "$W/offmember.txt"
 # 声明抽取：`record struct X` / `record class X` 必须排在光秃秃的 `record` 前面，
 # 否则 `-o` 的非重叠匹配会在 "record struct" 处吃掉 "struct"，X 就永远抽不到
 # （实测 `RowKey` 是 `public readonly record struct RowKey(string Value)`，
 #  第一版把它判成了第三方包 —— 五处调用点的账记错地方）。
 DECL_RE='(?:^|[^[:alnum:]._$])(class|struct|interface|enum|delegate)[[:space:]]+\K[A-Za-z_][A-Za-z0-9_]*|(?:^|[^[:alnum:]._$])record[[:space:]]+(?:class|struct)[[:space:]]+\K[A-Za-z_][A-Za-z0-9_]*|(?:^|[^[:alnum:]._$])record[[:space:]]+\K[A-Za-z_][A-Za-z0-9_]*|^[[:space:]]*namespace[[:space:]]+\K[A-Za-z0-9_.]+'
+# 成员名也要登记，但**不能无条件采纳**（2026-10-17 两次实测，两头都错过）：
+# 不登记的后果：官方 `Factories.FlexColumn` 是 `public static FlexElement FlexColumn(params
+# Element?[])`（src/Reactor/Elements/Dsl.cs:688），语料响的是 CS0103，而类型名集合里没有方法名，
+# 于是 FlexColumn / FlexRow 一路掉到 external（"示例引的第三方包"）——flex 工厂族正是这批要对齐的东西。
+# 无条件登记的后果：`Button` 在官方 src 里既是工厂方法名，语料里响的却是 CS0246
+# （类型 / 命名空间找不到），那是**写法层**（改 `using`）的活；把它记成"补 API"，队列就会
+# 把"改引用"排到"补类型"前面。实测第一版无条件登记错位的名字：`Button` 2、`ScrollView` 5、
+# `Brush` 5、`SubHeading`…，共 20 多个调用点记错归属。
+# 所以闸门是**诊断码型**：只有 CS0103 / CS1061 / CS0117 / CS1501 / CS7036 报出来的名字
+# （"这上下文里没有这个可调用成员"）才允许用成员名归属；CS0246 / CS0234 只认类型名。
+# 抽取口径：以访问修饰符开头的行里，**第一个紧跟 `(` 的标识符**就是成员名
+# （非贪婪保证抓到 `FlexColumn` 而不是参数名；`public Foo(...) : this(...)` 抓到 ctor 名）。
+# 代价：属性初始值那种行会多抓几个 BCL 名字（`public static readonly X Options = new X(...)`
+# → X），但 BCL 名字不会以成员级诊断出现，多出来的集合项不参与判定。
+METHOD_RE='^[[:space:]]*(?:public|internal|protected|private)\b.*?\K[A-Za-z_][A-Za-z0-9_]*(?=[[:space:]]*\()'
 tick "扫官方 src（722 个 .cs，按项目登记声明过的名字）"
 for p in "$OFFROOT"/src/*/; do
   pn=$(basename "$p")
   grep -rhoP --include='*.cs' "$DECL_RE" "$p" | sort -u | sed "s|^|$pn\t|" >> "$W/offdecl.txt"
+  grep -rhoP --include='*.cs' "$METHOD_RE" "$p" | sort -u | sed "s|^|$pn\t|" >> "$W/offmember.txt"
 done
 grep -rhoP --include='*.cs' "$DECL_RE" "$OFFICIAL" | sort -u > "$W/sampdecl.txt"
 tick "官方 src/samples 名字集合就绪：$(wc -l < "$W/offdecl.txt") / $(wc -l < "$W/sampdecl.txt") 行"
@@ -200,13 +391,17 @@ else
 fi
 
 tick "分桶 $(wc -l < "$W/names_sorted.txt") 个名字"
-tick "  输入集合：offdecl $(wc -l < "$W/offdecl.txt") 行、sampdecl $(wc -l < "$W/sampdecl.txt") 行、meta $(wc -l < "$W/meta.txt") 行"
+tick "  输入集合：offdecl $(wc -l < "$W/offdecl.txt") 行、offmember $(wc -l < "$W/offmember.txt") 行、sampdecl $(wc -l < "$W/sampdecl.txt") 行、memnames $(wc -l < "$W/memnames.txt") 行、meta $(wc -l < "$W/meta.txt") 行"
 tick "  名字样本：$(head -3 "$W/names_sorted.txt" | tr '\n' ' ')"
 # 一枪 awk 做完，不要写成 bash 循环：每个名字起十几个 awk/grep，660 个名字就是上万个
 # 进程，而 Windows 上 spawn 一个进程 20-30ms——实测单这一步要 5 分钟以上，看着像卡死。
+# 先清空目标：awk 一行都没读到时**不会创建**输出文件（实测：语料全绿的场景，
+# 后面每个读 buckets.txt 的步骤都报 "No such file or directory"）。
+: > "$W/bucketed.txt"; : > "$W/buckets.txt"
 # 判定顺序（判到就停）：
 #   1. 官方 src 里**声明过**（按最长命名空间前缀匹配）→ 核心包 `Reactor` = 要补的真缺口，
-#      别的项目 = 官方分包的范围决定；
+#      别的项目 = 官方分包的范围决定；名字在类型集合里查不到、且它是**成员级诊断**
+#      （CS0103 / CS1061 / CS0117 / CS1501）报出来的，才退一步查官方成员名集合；
 #   2. `samples/` 自己声明过 → 语料切片问题，不是库的账；
 #   3. UWP 元数据面上有（原名，或把 `Microsoft.UI` 换成 `Windows.UI` 之后的名字）→ 写法层，改引用；
 #   4. 都没有 → 示例引的第三方包。
@@ -215,7 +410,12 @@ awk -F'\t' -v OFS='\t' -v B="$W/bucketed.txt" -v S="$W/buckets.txt" '
     if (!(($2 SUBSEP $1) in seend)) { seend[$2, $1] = 1; proj[$2] = (proj[$2] == "" ? $1 : proj[$2] "," $1) }
     next
   }
+  FILENAME ~ /offmember\.txt$/ {
+    if (!(($2 SUBSEP $1) in mseend)) { mseend[$2, $1] = 1; mproj[$2] = (mproj[$2] == "" ? $1 : mproj[$2] "," $1) }
+    next
+  }
   FILENAME ~ /sampdecl\.txt$/ { samp[$1] = 1; next }
+  FILENAME ~ /memnames\.txt$/ { memn[$1] = 1; next }
   FILENAME ~ /meta\.txt$/     { meta[$1] = 1; next }
   {
     cnt = $1; disp = $2; raw = disp; sub(/[ (].*$/, "", raw)
@@ -227,6 +427,15 @@ awk -F'\t' -v OFS='\t' -v B="$W/bucketed.txt" -v S="$W/buckets.txt" '
     for (k = 1; k <= m; k++) {
       pref = (k == 1 ? seg[1] : pref "." seg[k])
       if (pref in proj) hit = proj[pref]
+    }
+    # 这道闸门必须有（两头都实测错过，理由写在 METHOD_RE 那段）：类型集合查不到、
+    # 且名字来自成员级诊断，才允许用"官方 src 里的成员名"归属。
+    if (hit == "" && (raw in memn)) {
+      pref = ""
+      for (k = 1; k <= m; k++) {
+        pref = (k == 1 ? seg[1] : pref "." seg[k])
+        if (pref in mproj) hit = mproj[pref]
+      }
     }
     mapped = raw; sub(/^Microsoft\.UI/, "Windows.UI", mapped)
     if (hit ~ /(^|,)Reactor(,|$)/)        b = "real"
@@ -240,7 +449,7 @@ awk -F'\t' -v OFS='\t' -v B="$W/bucketed.txt" -v S="$W/buckets.txt" '
     calls[b] += cnt; kinds[b]++
   }
   END { for (k in calls) print k, calls[k], kinds[k] > S }
-' "$W/offdecl.txt" "$W/sampdecl.txt" "$W/meta.txt" "$W/names_sorted.txt"
+' "$W/offdecl.txt" "$W/offmember.txt" "$W/sampdecl.txt" "$W/memnames.txt" "$W/meta.txt" "$W/names_sorted.txt"
 
 # 每桶的调用点合计与条目数，按合计降序。
 sort -t$'\t' -k2,2rn "$W/buckets.txt" -o "$W/buckets.txt"
@@ -278,9 +487,15 @@ MD
 {
   echo "## 本次读数"
   echo
-  echo "- 语料文件：**$FILES** 个（入口文件按 CS8802 规则只留第一个，移出 $dropped 个）"
+  echo "- 口径：**$MODE编译**（分组 = 每个官方 sample 项目单独一次编译，见边界 6）。本次编译 **$NCOMP** 次。"
+  echo "- 语料文件：**$FILES** 个（入口文件按 CS8802 规则移出 $dropped 个；分母用的是真编进去的集合）"
   echo "- 编译零错误的文件：**$CLEAN** 个（其余 $((FILES - CLEAN)) 个至少有一处搬不过来）"
+  echo "- 只卡**形状码**的文件：**$SHAPE_ONLY** 个（错误全是 CS8802/CS8805/CS0227/CS0260 —— 探针工程"
+  echo "  是 Library、没开 unsafe，不是我们缺 API）。**搬得动 + 零错误 = $MOVABLE 个**（口径见边界 7）"
   echo "- 去重后的错误：**$TOTAL** 条，落在 **$POS** 个独立卡点上"
+  echo "- 吞报审计：声明级错误 **$NDECL** 条 ｜ body 级错误 **$NBODY** 条 ｜ "
+  echo "  自身带声明级错误、因此**自己的方法体读不到**的文件 **$NSW** 个（这 $NSW 个文件的 body 层缺口是下界，"
+  echo "  要等它们缺的类型补上以后下一轮才读得出）"
   bsum=$(awk -F'\t' '{s+=$2} END{print s+0}' "$W/buckets.txt")
   echo "- 分桶覆盖 **$bsum** 个「名字 × 位置」对（与 $POS 不相等是预期的：一个卡点可以缺两个名字，"
   echo "  而没有名字可抽的诊断（CS0227 / CS0538 / CS8802 那一族）不进桶）"
@@ -303,7 +518,12 @@ MD
       CS7036) d='缺必填参数（默认值没给到官方那个形状）' ;;
       CS0029) d='类型之间不能隐式转换' ;;
       CS1729) d='构造子形状对不上' ;;
-      CS8802) d='语料里带了两个顶层语句入口文件（语料切片问题，**不是缺口**）' ;;
+      CS0411) d='泛型类型参数推不出来（官方那处靠重载/隐式类型把 T 推出来，我们形状不同形）' ;;
+      CS8130) d='解构变量类型推不出来（多为 `Use...` 钩子没返回元组）' ;;
+      CS1955) d='不可调用的成员被当方法调用（**属性名与 fluent 修饰符名撞了**：`BorderElement.CornerRadius` 是属性，官方写 `.CornerRadius(4)` 是修饰符）' ;;
+      CS0144) d='抽象类型/接口不能 new' ;;
+      CS8802) d='语料里带了两个顶层语句入口文件（探针形状问题，**不是缺口**）' ;;
+      CS8805) d='顶层语句要求工程是可执行程序（探针刻意是 Library：不打包不运行。**不是缺口**）' ;;
       CS0535) d='没有实现接口成员' ;;
       CS0227) d='样本文本里有指针语法，需要 unsafe（编译选项问题，**不是缺口**）' ;;
       CS0260) d='同一名字既有声明又有类型（部分类 / 文件归属，语料切片问题）' ;;
@@ -315,7 +535,9 @@ MD
   echo
   echo "## 卡点分桶（先问「这条该谁改」，再排队）"
   echo
-  echo '判据全部现场从权威来源生成，不维护白名单：**官方 `src/<项目>` 里声明过这个 name 没有**、'
+  echo '判据全部现场从权威来源生成，不维护白名单：**官方 `src/<项目>` 里声明过这个 name 没有**（类型名与命名空间'
+  echo '对任何码型都算；**成员名只在这个名字由 CS0103 / CS1061 / CS0117 / CS1501 报出来时才算**——不设这道闸门就会'
+  echo '把 `Button` 这类"改 using 就有"的名字记成真缺口，详见脚本头部坑 8）、'
   echo '**`samples/` 里自己声明过没有**、**UWP 的编译面（平台 UnionMetadata + 我们引用的那版'
   echo 'WinUI 2 winmd）里有这个字符串没有**。三问依次判，判到就停。'
   echo
@@ -417,11 +639,28 @@ MD
   echo '5. "补一个名字就整文件转绿"只统计**编译面**，不保证语义：官方示例里有些文件把类型名'
   echo '   写对了但依赖的是那个包的运行时行为（例如 Charting 的示例即使能编也不会有图）。'
   echo '   它衡量的是"搬这段代码要动几处"，不是"搬完能不能跑"——后者只有真机验证说得清。'
+  echo '6. **编译器会吞 body 层缺口（本表口径的由来）**。Roslyn 在同一次编译里只要见到一个'
+  echo '   打在类型声明上的未解析名字（基类 / 接口列表的 CS0246、CS0234），就把**整批方法体**'
+  echo '   的绑定跳过：CS0103 / CS1061 / CS0117 / CS7036 / CS0144 一条都不报。最小复现：往探针'
+  echo '   工程里加一句 `sealed class Base14 : NoSuchBase;`，另一个干净文件里'
+  echo '   `FlexColumn(NoSuchSymbolAtAll())` 的两条 CS0103 立刻消失；删掉那句又立刻回来。'
+  echo '   所以本表按官方 sample 的项目目录**分组编译**（每组一次，Sibling 引用照常成立）。'
+  echo '   残留的组内吞报已经量化在上面："自身带声明级错误的文件"那些行，它们的 body 层读数是'
+  echo '   **下界**——补上它们缺的类型，下一轮才会把"还缺哪些工厂 / 成员"顶出来。'
+  echo '   这也是"官方示例里 .Flex( / FlexColumn / FlexRow 调用上百处、旧读数却一个不响"的解释：'
+  echo '   不是我们的库有这些名字（全仓 grep 零命中），是编译器没报。名字层的账看 api-gap.md，'
+  echo '   它是集合比对，不吃这个亏。'
+  echo '7. **"零错误"与"搬得动"是两个数。** 探针工程刻意是 `Library`（不打包、不运行，见'
+  echo '   csproj 头注），所以带顶层语句的官方入口文件必然响 CS8805；样本里的指针语法必然响'
+  echo '   CS0227。这些是**探针形状**问题，不是 API 缺失，脚本单列成"只卡形状码的文件"。'
+  echo '   读"能搬多少"用 `搬得动 = 零错误 + 只卡形状码` 那一行，读"一处都卡不住"用零错误那一行。'
+  echo '   两个数都要报：把形状码并进缺口会夸大缺口，并进绿灯会夸大进度（两边都实测到过）。'
 } >> "$REPORT"
 
 echo
 echo "── 读数已写 $REPORT ──"
-echo "文件 $FILES，零错误 $CLEAN，去重错误 $TOTAL，独立卡点 $POS"
+echo "口径 $MODE ｜ 编译 $NCOMP 次 ｜ 文件 $FILES，零错误 $CLEAN（只卡形状码 +$SHAPE_ONLY ⇒ 搬得动 $MOVABLE），去重错误 $TOTAL，独立卡点 $POS"
+echo "吞报审计：声明级 $NDECL 条 ｜ body 级 $NBODY 条 ｜ 自身吞掉方法体的文件 $NSW 个"
 echo "── 错误码 ──"; head -12 "$W/codes.txt"
 echo "── 分桶（桶 / 调用点数 / 名字条数）──"; cat "$W/buckets.txt"
 echo "── 补一个名字就整文件转绿的文件数："$(awk -F'\t' '$1==1 && $4=="real"' "$W/perfile.txt" | wc -l)"──"

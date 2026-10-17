@@ -75,7 +75,10 @@ while IFS= read -r sec; do
   ns="Microsoft.UI.Reactor.$sec"
   rg -l -g '*.cs' "^[[:space:]]*namespace ${ns//./\\.}[;{ ]" "$SRC_WIN" 2>/dev/null > "$W_/files.txt"
   [[ -s "$W_/files.txt" ]] || continue
-  lines=$(xargs -d '\n' -r wc -l < "$W_/files.txt" 2>/dev/null | awk '{s+=$1} END{print s+0}')
+  # 行数：`wc -l 多个文件` 会额外打一行 "N total"，xargs 分批时每批一行。
+  # 早先这里按"第一列全加"，等于把 total 也加进去——**单批时正好翻倍**：
+  # Layout 分节真值 5,449 行，账上记成 10,898 就是这个。第二列是 total 的一行必须跳过。
+  lines=$(xargs -d '\n' -r wc -l < "$W_/files.txt" 2>/dev/null | awk '$2 !~ /total/ {s+=$1} END{print s+0}')
   types=$(xargs -d '\n' -r rg -oN --no-filename -r '$4' "$TYPE_RE" < "$W_/files.txt" 2>/dev/null | sort -u)
   n=0 have=0 used=0 missused=0 miss=""
   for t in $types; do

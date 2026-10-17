@@ -44,18 +44,44 @@
     <!-- 官方克隆的位置：默认取本仓库的兄弟目录（与 tools/parity/*.sh 同一个约定，
          两处口径要一致，别在这儿另立一个路径来源）。 -->
     <OfficialRoot Condition="'$(OfficialRoot)' == ''">$(MSBuildThisFileDirectory)..\..\..\microsoft-ui-reactor\samples</OfficialRoot>
+    <!-- 语料清单的位置。默认还是工程目录里那份进 git 的 probe.manifest.txt；
+         run_probe.sh 的分组模式会为每个官方 sample 目录生成一份临时清单指到这里。
+         为什么要有这个开关（2026-10-17 实测）：Roslyn 在同一次编译里只要见到
+         声明层的未解析名字（基类/接口列表上的 CS0246/CS0234），就跳过整批方法体
+         绑定，CS0103/CS1061/CS7036/CS0144 一条都不报。全量 354 个文件挤在一个编译
+         单元里 = body 层缺口系统性隐身，只有按官方自己的项目目录分组编译（34 组）
+         才量得到"缺工厂 / 缺成员"那一族。
+         注意：XML 注释里不能出现连续两个减号（实测：写了那个开关名，整个工程
+         直接 MSB4025 加载失败，探针于是"零错误"，是最高危的一种假绿灯）。 -->
+    <ProbeManifest Condition="'$(ProbeManifest)' == ''">$(MSBuildThisFileDirectory)probe.manifest.txt</ProbeManifest>
   </PropertyGroup>
 
   <!-- 语料清单：一行一个相对 $(OfficialRoot) 的路径（由 tools/migration/run_probe.sh
        生成，所以它可以是"整个 apps 目录"这种展开结果）。刻意用 ReadLinesFromFile
-       而不是硬编码 ItemGroup：清单要能被脚本重算、能进 diff、能只改一行就换语料。 -->
+       而不是硬编码 ItemGroup：清单要能被脚本重算、能进 diff、能只改一行就换语料。
+       清单里写了不存在的文件时，这里**必须响**：以前 ReadLinesFromFile 读不到文件
+       只是静默给空清单，探针于是"零错误"，看着像全绿（实测过这个假绿灯）。
+       Condition 只挡空清单，逐条存在性交给下面的 Error 任务。 -->
   <Target Name="LoadProbeManifest" BeforeTargets="BeforeCompile;CoreCompile">
-    <ReadLinesFromFile File="probe.manifest.txt">
+    <ReadLinesFromFile File="$(ProbeManifest)">
       <Output TaskParameter="Lines" ItemName="ProbeRelativePath" />
     </ReadLinesFromFile>
     <ItemGroup>
-      <Compile Include="@(ProbeRelativePath->'$(OfficialRoot)/%(Identity)')" />
+      <ProbeFile Include="@(ProbeRelativePath->'$(OfficialRoot)/%(Identity)')" />
+      <ProbeMissing Include="@(ProbeFile)" Condition="!Exists('%(FullPath)')" />
     </ItemGroup>
+    <Error Text="语料清单 $(ProbeManifest) 里有 @(ProbeMissing->Count()) 个不存在的文件：@(ProbeMissing-&gt;'%(Identity)', ' ')"
+           Condition="'@(ProbeMissing)' != ''" />
+    <ItemGroup>
+      <Compile Include="@(ProbeFile)" />
+    </ItemGroup>
+    <!-- 正面自检：把"这一轮真的编进去几个语料文件"打出来。脚本按组核对它等于该组清单行数。
+         两条实测：Importance=high 在 -v:q 下会被一起吞掉（要 -v:m 才出）；计数必须用
+         @(ProbeFile) 而不是 @(Compile)——SDK 的 GenerateAssemblyInfo 也往 Compile 里塞
+         一个 obj 下的 AssemblyInfo.cs，按 Compile 数永远多 1（实测报 2 对 1）。
+         为什么非有不可：探针的失败模式是"没编"，而"没编"和"全绿"在错误列表里长得
+         一模一样（实测 MSB4025 那次读数就是"354 个文件零错误"）。 -->
+    <Message Importance="high" Text="PROBE-COMPILE-COUNT @(ProbeFile-&gt;Count())" />
   </Target>
 
   <ItemGroup>

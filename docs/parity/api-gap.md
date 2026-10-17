@@ -12,22 +12,27 @@
 按符号名比，六个公开面里已经有两面接近或完全对齐（Theme 36/36、元素类型 68/98），
 真正的大口子只有一个：**fluent 修饰符**（官方 401 个名字，我们 89 个）。
 而 346 个缺口拆开看，**近三分之一是我们已经有了、只差一层 fluent 皮**。
+〔本段与下表是**第三批之前**那一次抽数；现行复测读数：修饰符 **401 / 90 / 56 / 缺 345**、
+钩子 **54 / 14 / 11 / 缺 43**，六面名义缺口合计 **468**（非 471）。见 §14 末的尺子复测表与 §15.4——
+第四批（Yoga 族）之后这两个数**一个都没动**，因为这一族的 face 落在尺子一没量的分节里。〕
 
 反过来量"我们自己声明了却没人读"的那一半（§8）：**546 个 init 属性里 0 个真空隙**。
 曾经唯一的 `NavigationViewItemData.Tag` 在本批修掉了（官方那套 tag 寻址落地），
 其余报警项逐条核下来都是口径产物。
 
-排期不看这两把尺子，看探针（§10–§14）：官方 329 个示例文件原样编到我们的库上，
-**178 个已经零错误**，真缺口从 217 个调用点降到 **115** 个 / 19 个名字。
-搬过来的每一族现在还有一条命令能证明它与官方逐行相同（`port_diff.sh`，§12/§14：全仓 40 个带移植头的文件里 30 个逐行相同、0 个定位不到）。
+排期不看这两把尺子，看探针（§10–§15）：官方 354 个示例文件**分组**编到我们的库上，
+**207 个已经零错误**（另有 3 个只卡探针形状码 ⇒ "搬得动" 210 个），真缺口（real 桶）
+**129 个调用点 / 43 个名字**（§15：这一格从 §10 起的口径换过两次，别跨口径比大小）。
+搬过来的每一族现在还有一条命令能证明它与官方逐行相同（`port_diff.sh`，§12/§14/§15：
+全仓 50 个带移植头的文件里 40 个归一化后逐行相同、0 个定位不到）。
 
 ## 1. 六个公开面的对齐度
 
 | 面 | 官方 | 我们 | 同名 | 官方独有 | 我们独有 | 读数 |
 |---|---|---|---|---|---|---|
 | 工厂 Factories | 143 | 108 | 93 | 50 | 15 | 65% 覆盖；缺的多是文本糖与 DSL 概念件（本轮补进 `NavItem` / `NavItemHeader`，见 §9） |
-| 修饰符 Modifiers | **401** | **89** | 55 | **346** | 34 | **最大的口子**，见 §3 三档拆分 |
-| 钩子 Hooks | 54 | 12 | 9 | 45 | 3 | 第二大口子，且**大部分补不了**，见 §4。"我们独有 3"里只有 `UseEffectInternal` 是真的，另两条（`UsesWinUI…Specification`）是从注释里抽出来的噪声 |
+| 修饰符 Modifiers | **401** | **89** | 55 | **346** | 34 | **最大的口子**，见 §3 三档拆分。〔现行复测 90 / 56 / **345**，§14〕 |
+| 钩子 Hooks | 54 | 12 | 9 | 45 | 3 | 第二大口子，且**大部分补不了**，见 §4。"我们独有 3"里只有 `UseEffectInternal` 是真的，另两条（`UsesWinUI…Specification`）是从注释里抽出来的噪声。〔现行复测 14 / 11 / **43**，第三批立起 `Hooks/` 目录后抽的〕 |
 | 主题 Theme | 36 | 37 | **36** | **0** | 1 | **完全对齐**；我们多的那条是 `Theme.Ref(resourceKey)`（按任意资源键取色的兜底口，`Core/Theme.cs:239`） |
 | 元素类型 Element | 98 | 97 | 68 | 30 | 29 | 数量相当、**名字各走各的**，见 §5 |
 | 公开类型成员（`Public types` 分节） | 4,446 行 | 未测 | — | — | — | 本轮没抽，见 §7 边界 4 |
@@ -218,7 +223,8 @@ bash tools/parity/inert_props.sh          # 约 2 分半
 ## 9. 还差多少：把名义缺口按"官方自己的代码用过几次"排序
 
 §1 给的是**名义缺口**（按符号名比）：工厂 50、修饰符 346、钩子 45、元素类型 30，
-合计 **471 个名字**。这个数不能直接当排期——它既不区分"真缺"与"归属差"，
+合计 **471 个名字**〔这一组是第三批之前那一次抽数；现行复测 工厂 50、修饰符 **345**、钩子 **43**、
+元素类型 30、主题 0 ⇒ **468**〕。这个数不能直接当排期——它既不区分"真缺"与"归属差"，
 也不区分"天天有人用"与"官方自己也几乎不写"。所以补了第三把尺子：
 
 ```
@@ -343,7 +349,7 @@ bash tools/migration/section_anatomy.sh      # 约 45 秒，只读官方 src/ �
 语料口径与探针一致（用 `probe.manifest.txt` 那 329 个文件，不是整个 `samples/`）；
 词频表一趟生成，之后每个名字只查表，不重扫语料。读数（2026-10-16 本批）：
 
-| 分节 | 官方类 | 语料用到 | 我们已有 | 缺且在用 | 官方行数 | 缺的是哪些 |
+| 分节 | 官方类 | 语料用到 | 我们已有 | 缺且在用 | 官方行数〔此列整列为 2×，真值见下〕 | 缺的是哪些 |
 |---|---|---|---|---|---|---|
 | `Layout` | 52 | 5 | 0 | 5 | **10898** | `FlexPanel` `FlexAlign` `FlexDirection` `FlexJustify` `FlexWrap` |
 | `Hosting` | 24 | 3 | 1 | 2 | 7864 | `ReactorHostControl` `XamlInterop` |
@@ -356,10 +362,20 @@ bash tools/migration/section_anatomy.sh      # 约 45 秒，只读官方 src/ �
 | `Diagnostics` | 6 | 1 | 0 | 1 | 1546 | `ReactorSourceMap` |
 | `Animation` | 9 | 3 | 0 | 3 | 1626 | `Easing` `Edge` `AnimationScope` |
 
+**〔2026-10-17 复核：上面这张表的「官方行数」整列是 2× 真值〕** 尺子把 `wc -l a.cs b.cs …` 除了
+每文件行数之外多打的那一行 `total` 也当成一个文件加了进去，所以**每个分节都恰好翻倍**（不是某一列错，
+是整列错）。修法与验证见 §15。更正后的真值：`Layout` **5449**、`Hosting` 3932、`Core` **31361**、
+`Controls` 3488、`Hooks` 2747、`Navigation` 2373、`Input` 1051、`Data` 705、`Diagnostics` 773、
+`Animation` 813。这一列是"点还是面"的判据，翻倍没翻掉结论（`Layout` 依然是"面"那一头），
+但它把工作量大夸了一倍——当年那句"10898 行的 flexbox 要立项"实际是 5449 行。
+同一次复核还把语料清单从 329 个文件改成 **354** 个（旧口径全语料只保留一个入口文件，
+那 25 个入口文件根本没进过编译），口径由来见 §15。
+
 这张表改变了排期的单位，给出三条以前看不到的判断：
 
 1. **`Layout` 那 20 个文件是"点"，但这一节是"面"。** 语料只用了 5 个 flex 类型，
-   官方实现是 10898 行（Yoga 引擎 + `FlexPanel`）。补一句 `using` 能编，不等于有布局行为——
+   官方实现是 10898 行（账上的数，真值 5449，见上面的修正块；Yoga 引擎 + `FlexPanel`）。
+   补一句 `using` 能编，不等于有布局行为——
    这一节要立项搬 flexbox，不能按名字补。这个"点/面"分离本轮被实测了一次：
    搬完 `Data` 之后，零错误文件只从 169 涨到 **171**（+2，那两个字文件叫什么见 §12 表），
    而"只卡 `Layout` 一句 `using`"
@@ -480,7 +496,7 @@ bash tools/migration/port_diff.sh --show           # 有差异时把 diff 打出
 下一批按实测排：① `Core` 数据族（`Page` `LoadState` `AsyncValue` `Callbacks`）——
 它是 `DataSourceResourceExtensions` 与 headtrax 那一族的门，也是"卡两个以上名字"那 67 个文件的公约母；
 ② `Controls.Validation`——`FormFieldDsl` 是这批剥洋葱剥出来的门牌号，官方那一节 3596 行；
-③ `Layout`（10898 行 flexbox/Yoga）要**立项**而不是按名字补，20 个文件只等这一句 `using`，
+③ `Layout`（10898 行〔真值 5449，见 §11 末的修正块〕 flexbox/Yoga）要**立项**而不是按名字补，20 个文件只等这一句 `using`，
 要不要搬需要用户拍板；④ `Reactor.Advanced`（Charting/Docking/Markdown，48 个文件只卡一句 `using`）
 同样在等一个范围决定。
 
@@ -600,7 +616,7 @@ TransitionComparison.Xaml/PageB.xaml.cs(5,37): 同上
 下一批按实测排：① `.Hooks` 的形状差（`section_anatomy` 报语料只卡一句 `using`，但 3 个文件的独木桥在这里）；
 ② `Controls.Validation` 的 `FormFieldDsl`（§10 剥出来的门牌号，官方那节 3596 行）；
 ③ `TreeViewNodeData` / `Reconciler` / `Command` 各 1 个文件——三个都是"点"，适合塞进同一批；
-④ `Layout`（10898 行）与 `Reactor.Advanced`（48 文件）仍**在等用户拍板**，不按名字补。
+④ `Layout`（10898 行〔真值 5449〕）与 `Reactor.Advanced`（48 文件）仍**在等用户拍板**，不按名字补。
 
 ## 14. 第三批原样搬：`ElementRef` / `.Hooks` 族，外加两处**尺子本身**的修正
 
@@ -659,7 +675,7 @@ TransitionComparison.Xaml/PageB.xaml.cs(5,37): 同上
 
 - **CS0246 一条没掉、掉的 10 条全是 CS0234**：这是"命名空间形状差"第一次被实测**能靠补 4 个文件关掉**
   （§11 当初只能推测）。同一条也反过来限制下一批：`.Layout` 那 50 点同样是 CS0234，
-  但它背后是 10898 行的 flexbox——**CS0234 只说明"缺的是名字的存在"，不说明补它便宜**。
+  但它背后是 10898 行的 flexbox〔真值 5449，见 §11 末的修正块〕——**CS0234 只说明"缺的是名字的存在"，不说明补它便宜**。
 - **次序哨兵要在方法体内比下标。** 本批第一版在整份 `Reconciler.cs` 上比两个 needle 的下标，
   真把 `ApplyElementRef` 挪到 null 早退之后重跑，**1081 项全绿**。根因是两个 needle 都先命中了
   方法上方的 `<param>` 文档：下标先后由注释排版决定。现在判据一律先 `MethodBody()` 再比，
@@ -674,10 +690,84 @@ TransitionComparison.Xaml/PageB.xaml.cs(5,37): 同上
   **要引用这三档，直接读那四个 `.txt`，别读表格**。
 
 **下一批**（仍按探针实测排，不按名字补）：`.Layout`（50 点、20 个只卡一句 `using` 的文件，
-但官方 10898 行 —— 等用户拍板要不要立项搬 flexbox）；属性注解族（`PropertyCategoryAttribute` 18 点、
+但官方 10898 行〔真值 5449〕—— **这一项已在第四批立项并搬完 Yoga 的 10 个纯 BCL 文件，见 §15**）；属性注解族（`PropertyCategoryAttribute` 18 点、
 `PropertyDescriptionAttribute` 8、`PropertyDisplayNameAttribute` 5、`PropertyOrderAttribute` 4、
 `PropertyReadOnlyAttribute` 3、`PropertyHiddenAttribute` + `ReactorSourceTransparentAttribute` 各 1
 —— **七个名字 40 个点（18+8+5+4+3+1+1），是本批之后最大的一块"点"**，但它们是源码生成/反射用的特性，
 先要弄清 UWP 侧有没有对应消费方，不能当"补 7 个 attribute 声明"就完事）；
 `Command`(4) 与 `IReactorKeyed`(4) 继续**不做**（理由见 §A8：要 `UseCommand` 防抖钩子与
 `Dsl.AutoKey` + `WithKey<T,TKey>`，只摆类型就是空壳）。
+
+## 15. 第四批原样搬：Yoga 引擎落地，外加**三处尺子读数被推翻**
+
+搬的文件、行数、移植纪律与那 632 条官方测试预言记在 `docs/official-parity.md` §A9；
+这一节只留**尺子账**——这批被查出说假话的是 §11 那把尺子、§10 那把尺子，以及 §10 的判据本身。
+
+### 15.1 第五把尺子（`section_anatomy.sh`）的行数列整列 2×
+
+`wc -l a.cs b.cs …` 在多于一个文件时会多打一行 `total`，脚本把它也当一个文件加了进去。
+24 个分节全部翻倍，一个例外都没有。修法是滤掉 `$2 ~ /total/` 再求和。现行读数（2026-10-17，语料 354 个文件）：
+
+| 分节 | 官方类 | 语料用到 | 我们已有 | 缺且在用 | 官方行数（修正后） | 缺的名字 |
+|---|---|---|---|---|---|---|
+| `Core` | 140 | 30 | 30 | 17 | **31361** | `StandardCommand`(21) `IReactorKeyed`(14) `PersistedScope`(8) `ItemsViewLayoutKind`(7) `Animations`(6) `AnimationKind`(6) `ColorScheme`(1) … |
+| `Hosting` | 24 | 3 | 1 | 2 | 3932 | `ReactorHostControl`(6) `XamlInterop`(4) |
+| `Controls` | 42 | 8 | 0 | 8 | 3488 | `Element`(732) `TypeRegistry`(13) `Editors`(3) `MaskEngine`(3) `MaskPreset`(3) `InputFormatter`(2) `VirtualListRef`(1) `FormatResult`(1) |
+| `Hooks` | 25 | 1 | **3** | **0** | 2747 | —（第三批的 `ElementRef` / `.Hooks` 族已立住，见 §14） |
+| `Navigation` | 26 | 7 | **26** | 0 | 2373 | — |
+| `Input` | 16 | 5 | 3 | 3 | 1051 | `DragOperations`(4) `DragData`(1) `PanGesture`(1) |
+| `Layout` | 52 | 5 | **49** | **1** | **5449** | `FlexPanel`(9) —— 本批从"缺 5"变成"缺 1"，见下 |
+| `Localization` | 15 | 0 | 0 | 0 | 964 | （语料没用到） |
+| `Data` | 16 | 9 | 15 | 1 | 705 | `DataSourceResourceExtensions`(1) |
+| `Diagnostics` | 6 | 1 | 0 | 1 | 773 | `ReactorSourceMap`(10) |
+| `Animation` | 9 | 3 | 0 | 3 | 813 | `Edge`(12) `Easing`(4) `AnimationScope`(1) |
+| `Accessibility` | 2 | 0 | 0 | 0 | 191 | （语料没用到） |
+| `Elements` | 1 | 0 | 0 | 0 | 88 | （语料没用到） |
+
+`Layout` 那一行的**变化本身**是这批判据的验收：第三批结束时它是"已有 0 / 缺且在用 5 / 10898 行"，
+本批搬完 Yoga 的 10 个纯 BCL 文件后是"已有 49 / 缺且在用 1 / 5449 行"——
+缺的那一个就是刻意没搬的 `FlexPanel.cs`（平台面，见 §A9）。
+行数一半、缺口从 5 降到 1，两件事同批发生，所以这不是"数字变好看了"，是覆盖面真的立住了。
+
+### 15.2 第四把尺子（`run_probe.sh`）之前对整个方法体层是瞎的
+
+坑与最小复现写在 `tools/migration/run_probe.sh` 头部坑 6 与 §A9；这里只留口径与账：
+默认口径从"354 个文件挤一次编译"改成**按官方 sample 项目分组编译**（34 组、每组一次，
+入口文件按 CS8802 规则每组各留一个，于是清单从 329 行涨到 354 行——旧口径里有 25 个入口文件根本没进过编译），
+并新增吞报审计（声明级码 / body 级码分族 + "自身吞掉方法体的文件"计数）。现行读数：
+
+- 语料 **354**，零错误 **207**，只卡形状码 **+3** ⇒ 搬得动 **210**（59%）
+- 去重错误 **679**，独立卡点 **607**，分桶覆盖 **588** 个「名字 × 位置」对
+- 声明级 **622** 条 ｜ body 级 **51** 条 ｜ 自身吞掉方法体的文件 **144** 个（它们的 body 层读数是**下界**）
+
+`body 级` 那 51 条在旧口径下**一条都不存在**——这就是"缺口被编译器吞掉"的量。
+
+### 15.3 分桶判据自己也是一个缺口：成员名要按诊断码型设闸门
+
+判据第一问问"官方 `src/<项目>` 里声明过这个 name 没有"，原先只抽**类型名与命名空间**。
+实测两头都错过（例子、修法与闸门理由都写在 `run_probe.sh` 的 `METHOD_RE` 注释里）：
+
+| 口径 | real | writestyle | otherpkg | external |
+|---|---|---|---|---|
+| B：分组、只抽类型名 | 93 点 / 33 名 | 188 / 44 | 217 / 18 | 90 / 54 |
+| 中间态：成员名无条件并进同一集合 | （`Button`/`Brush`/`Grid`/`ListBox`/`TextBlock`/`TextBox`/`TreeNode` 被错记成"补 API"） | | | |
+| **C：两套集合 + 成员级诊断闸门（现行）** | **129 点 / 43 名** | **174 / 41** | **217 / 18** | **68 / 47** |
+
+B→C 挪动的是 10 个名字、36 个点，等式两边核过：从 external 进来 22 点（`SubHeading` 12、`ScrollView` 5、
+`FlexColumn` 1、`FlexRow` 1、`UseWindow` 1、`UseWindowPosition` 1、`UseWindowSize` 1），
+从 writestyle 进来 14 点（`Caption` 7、`Heading` 6、`TitleBar` 1）；`otherpkg` 一点没动。
+现行真缺口前五：`PropertyCategoryAttribute` 18、`SubHeading` 12、`PropertyDescriptionAttribute` 8、
+`Caption` 7、`Command` 6 / `Heading` 6 / `IReactorKeyed` 6。
+**读这张表时记住 §15.2 那句"下界"**：还有 144 个文件的方法体没被读到，这一族的真实数字只会更大，不会更小。
+
+### 15.4 第一把尺子（`api_gap.sh`）对这批**完全无感**，这不是巧合
+
+复测：工厂 143/108/93（官方独有 50）、修饰符 401/90/56（345，三档 66/23/258）、钩子 54/14/11（43）、
+主题 36/37/36（0）、元素类型 98/97/68（30）——与 §14 末尾那组复测读数**一个数都没动**
+（§1 那张表是更早一次的账，钩子/修饰符两行已经过期，别拿它当基线）。
+原因是 §7 边界 4 写死的那句"每一面都从固定目录抽"：Yoga 带来的公开符号是
+`Microsoft.UI.Reactor.Layout` 那族 enum（`FlexDirection` / `FlexAlign` / `FlexJustify` / `FlexWrap` …），
+而六个面里没有一个扫 `.Layout` 或 `Reactor.uwp/Yoga/`。
+**所以"名义缺口没变"不能读成"这批没补公开面"**：同一批探针里 `Microsoft.UI.Reactor.Layout`
+那 50 个调用点整根独木桥塌了（§A9 的 A→B 账）。要量这一族，得先给 `api_gap.sh` 加一面，
+这件事目前没有做，也还没进账——写在这里是为了下次别把这把尺子的"没动"读成进度或读成没进度。

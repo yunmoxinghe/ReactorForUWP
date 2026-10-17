@@ -85,6 +85,10 @@
          这一族载荷是 Windows.UI.Xaml.FrameworkElement，无头面既引不到也造不出实例，
          所以断言锚在形状与次序上；真机行为由探针刚转绿的那三个 Gallery 页验证。 -->
     <Compile Include="ElementRefContractTests.cs" />
+    <!-- 基础控件的「调用形状」哨兵：官方调用点那种写法（位置、类型、参数名）
+         我们收不收得下。它是 tools/parity/sig_gap.sh 那把尺子的落地断言——
+         尺子给人读数，这组给读数上锁（尺子改坏了不会红，这里会）。 -->
+    <Compile Include="CallShapeTests.cs" />
   </ItemGroup>
 
   <ItemGroup>
@@ -155,6 +159,22 @@
     <Compile Include="..\..\Reactor.uwp\Core\AsyncValue.cs" Link="Reactor\AsyncValue.cs" />
     <Compile Include="..\..\Reactor.uwp\Core\Callbacks.cs" Link="Reactor\Callbacks.cs" />
     <Compile Include="..\..\Reactor.uwp\Core\InfiniteResource.cs" Link="Reactor\InfiniteResource.cs" />
+    <!-- Yoga 布局引擎（Yoga/ 那 10 个纯 BCL 文件，官方 src/Reactor/Yoga 原样搬）。
+         这一族是**能整族进无头面的唯一一个"算法级"代码**：它不引 XAML，
+         连 Panel 都不是（FlexPanel 那个平台文件刻意留在库工程，不在这里）。
+         链进来的目的是让官方那 27 份测试在我们自己的程序集里跑——
+         YogaConfig / YogaNode 都是 internal，只有"同一程序集"这一条路能看到它们，
+         而这正好也是 Data 分节与 Core 数据族用的同一套做法。 -->
+    <Compile Include="..\..\Reactor.uwp\Yoga\AlgorithmUtils.cs" Link="Reactor\Yoga\AlgorithmUtils.cs" />
+    <Compile Include="..\..\Reactor.uwp\Yoga\FlexDirectionHelper.cs" Link="Reactor\Yoga\FlexDirectionHelper.cs" />
+    <Compile Include="..\..\Reactor.uwp\Yoga\FlexEnums.cs" Link="Reactor\Yoga\FlexEnums.cs" />
+    <Compile Include="..\..\Reactor.uwp\Yoga\LayoutResults.cs" Link="Reactor\Yoga\LayoutResults.cs" />
+    <Compile Include="..\..\Reactor.uwp\Yoga\YogaAlgorithm.cs" Link="Reactor\Yoga\YogaAlgorithm.cs" />
+    <Compile Include="..\..\Reactor.uwp\Yoga\YogaConfig.cs" Link="Reactor\Yoga\YogaConfig.cs" />
+    <Compile Include="..\..\Reactor.uwp\Yoga\YogaEnums.cs" Link="Reactor\Yoga\YogaEnums.cs" />
+    <Compile Include="..\..\Reactor.uwp\Yoga\YogaNode.cs" Link="Reactor\Yoga\YogaNode.cs" />
+    <Compile Include="..\..\Reactor.uwp\Yoga\YogaStyle.cs" Link="Reactor\Yoga\YogaStyle.cs" />
+    <Compile Include="..\..\Reactor.uwp\Yoga\YogaValue.cs" Link="Reactor\Yoga\YogaValue.cs" />
     <!-- 诊断页那块「计数增量」显示屏：纯字符串算法，但它现在是人判定
          "这一发事件被谁吞了"的唯一依据，仪器本身也得有哨兵（见 DiagnosticsCountersTests） -->
     <Compile Include="..\..\samples\Reactor.Gallery\Pages\DiagnosticsCounters.cs" Link="Gallery\DiagnosticsCounters.cs" />
@@ -193,6 +213,41 @@
 
   <ItemGroup>
     <Compile Include="NavigationHandleTests.cs" />
+  </ItemGroup>
+
+  <!-- ════════════════════════════════════════════════════════════════════
+       官方 Yoga 测试语料 = 这一批的**外部预言**。
+       ════════════════════════════════════════════════════════════════════
+       官方的 tests/Reactor.Tests/YogaGenerated/ 26 个文件 + YogaEdgeCaseTests.cs
+       （合计 33,719 行、678 个 [Fact]）是从 meta-ya/yoga 上游 C++ 测试逐条生成的，
+       断言全是 CalculateLayout 之后的具体像素值。
+
+       为什么直接 Compile Include 而不拷进本仓库：和迁移探针同一个做法
+       （见 tests/Reactor.Migration/Reactor.Migration.csproj）——
+       ① 永远跟着官方 HEAD，我们改不动期望值，"绿"才不是自己给自己记分；
+       ② 不把微软的测试源码抄一份进我们的树，许可负担留在原处。
+
+       官方克隆不在时这里链不到任何文件，语料数会变成 0；
+       YogaOracleTests 的"发现数下限"断言会因此判红，不会安静跳过。
+  -->
+  <PropertyGroup>
+    <!-- 与 tools/parity/*.sh 和探针工程同一个约定：官方克隆是本仓库的兄弟目录。 -->
+    <OfficialTestsRoot Condition="'$(OfficialTestsRoot)' == ''">$(MSBuildThisFileDirectory)..\..\..\microsoft-ui-reactor\tests</OfficialTestsRoot>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- xUnit 兼容层（只做语料真正用到的那几个成员）与反射跑器，都是我们自己的文件。 -->
+    <Compile Include="XunitShim.cs" />
+    <Compile Include="YogaOracleTests.cs" />
+    <!-- 官方语料缺的 using 由本工程补（global using），不写进官方文件——
+         改了预言的源码，"绿"就不是外部证据了。 -->
+    <Compile Include="OfficialCorpusUsings.cs" />
+    <Compile Include="$(OfficialTestsRoot)\Reactor.Tests\YogaGenerated\*.cs">
+      <Link>YogaOfficial\%(Filename)%(Extension)</Link>
+    </Compile>
+    <Compile Include="$(OfficialTestsRoot)\Reactor.Tests\YogaEdgeCaseTests.cs">
+      <Link>YogaOfficial\YogaEdgeCaseTests.cs</Link>
+    </Compile>
   </ItemGroup>
 
 </Project>

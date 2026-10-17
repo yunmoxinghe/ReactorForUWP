@@ -52,7 +52,12 @@ internal static class Program
         PropertyDriftTests.Run();
         DataSectionTests.Run();
         CoreDataFamilyTests.Run();
+        // 官方 Yoga 语料（xUnit 文件从官方克隆直接链进来，678 个 [Fact]）：
+        // 这是本仓库唯一一处"期望值不由我们写"的行为断言，跑法见 YogaOracleTests 的注释。
+        YogaOracleTests.Run();
         ElementRefContractTests.Run();
+        // 第八把尺子（sig_gap.sh）判绿的结论钉成断言：官方调用点的参数名/类型/重载。
+        CallShapeTests.Run();
         GalleryIndexTests.Run();
 
         Console.WriteLine();

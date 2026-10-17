@@ -5,6 +5,8 @@ InteropFirst/Components/OrdersDataGrid.cs
 InteropFirst/MainPageViewModel.cs
 InteropFirst/MainWindow.xaml.cs
 InteropFirst/Models/Order.cs
+NavigationDemo/App.cs
+Reactor.TestApp/App.cs
 Reactor.TestApp/Demos/AsyncValueSamplesDemo.cs
 Reactor.TestApp/Demos/CommandingDemo.cs
 Reactor.TestApp/Demos/ConditionalDemo.cs
@@ -84,6 +86,7 @@ ReactorCharting.Gallery/Samples/TidyTree.cs
 ReactorCharting.Gallery/Samples/Treemap.cs
 ReactorCharting.Gallery/Samples/WeeklyForecast.cs
 ReactorCharting.Gallery/Samples/WorkflowPipeline.cs
+ReactorCharting.Sample/Program.cs
 ReactorGallery/ControlPages/BasicInput/ButtonPage.cs
 ReactorGallery/ControlPages/BasicInput/CheckBoxPage.cs
 ReactorGallery/ControlPages/BasicInput/ColorPickerPage.cs
@@ -199,12 +202,16 @@ ReactorGallery/GalleryShell.cs
 ReactorGallery/PageRouter.cs
 ReactorGallery/Pages/HomePage.cs
 ReactorGallery/Pages/SettingsPage.cs
+ReactorGallery/Program.cs
 ReactorGallery/SamplePageHost.cs
 ReactorGallery/UserControls/CodeHighlighter.cs
 ReactorGallery/UserControls/GalleryControls.cs
 ReactorHostControlDemo/App.xaml.cs
 ReactorHostControlDemo/CounterDemo.cs
 ReactorHostControlDemo/MainWindow.xaml.cs
+StylingGallery/App.cs
+TodoApp/Program.cs
+TransitionComparison.Reactor/App.cs
 TransitionComparison.Xaml/App.xaml.cs
 TransitionComparison.Xaml/MainWindow.xaml.cs
 TransitionComparison.Xaml/PageA.xaml.cs
@@ -214,11 +221,14 @@ WinFormsInterop/SampleReactorComponent.cs
 WinFormsInterop/WinFormsOutsideForm.Designer.cs
 WinFormsInterop/WinFormsOutsideForm.cs
 apps/a11y-showcase/App.cs
+apps/a11y-showcase/Program.cs
 apps/animated-list-demo/App.cs
+apps/animated-list-demo/Program.cs
 apps/chat/App/ChatSampleApp.cs
 apps/chat/App/Components/SplitPanel.cs
 apps/chat/App/InMemoryChatDataProvider.cs
 apps/chat/App/Notifications.cs
+apps/chat/App/Program.cs
 apps/chat/Chat.Model/ChatModels.cs
 apps/chat/Chat.Model/ChatTimelineReducer.cs
 apps/chat/Chat.Model/GlobalUsings.cs
@@ -231,6 +241,7 @@ apps/chat/Chat.UI/SessionHeader.cs
 apps/chat/Chat.UI/SessionListItem.cs
 apps/chat/Chat.UI/Sidebar.cs
 apps/chat/Chat.UI/StatusBar.cs
+apps/command-palette-window/Program.cs
 apps/demo-script-tool/App/Components/DemoPromptPanel.cs
 apps/demo-script-tool/App/Components/InlineBanner.cs
 apps/demo-script-tool/App/Components/StepCard.cs
@@ -239,6 +250,7 @@ apps/demo-script-tool/App/DemoScriptShell.cs
 apps/demo-script-tool/App/Models/BuildState.cs
 apps/demo-script-tool/App/Models/DemoScriptModel.cs
 apps/demo-script-tool/App/Models/StepModel.cs
+apps/demo-script-tool/App/Program.cs
 apps/demo-script-tool/App/Services/CopilotSdkClient.cs
 apps/demo-script-tool/App/Services/DemoScriptParseError.cs
 apps/demo-script-tool/App/Services/DemoScriptParser.cs
@@ -259,7 +271,10 @@ apps/headtrax/HeadTrax/AppConfig.cs
 apps/headtrax/HeadTrax/Components/EmployeeGrid.cs
 apps/headtrax/HeadTrax/DataSources/GraphQLDataSource.cs
 apps/headtrax/HeadTrax/DataSources/SqliteDataSource.cs
+apps/headtrax/HeadTrax/Program.cs
 apps/headtrax/HeadTrax/Schema/EmployeeSchema.cs
+apps/hello-world-aot-devtools-on/Program.cs
+apps/hello-world-aot/Program.cs
 apps/minesweeper/App.cs
 apps/minesweeper/Components/BoardView.cs
 apps/minesweeper/Components/CellComponent.cs
@@ -273,6 +288,7 @@ apps/minesweeper/Game/Board.cs
 apps/minesweeper/Game/Difficulty.cs
 apps/minesweeper/Persistence/HighScoreRecord.cs
 apps/minesweeper/Persistence/HighScoreStore.cs
+apps/minesweeper/Program.cs
 apps/monaco-editor/App.cs
 apps/monaco-editor/Monaco/MonacoEditor.cs
 apps/monaco-editor/Monaco/MonacoEditorElement.cs
@@ -287,9 +303,12 @@ apps/netpulse/Charts/TrafficAreaChart.cs
 apps/netpulse/Models.cs
 apps/netpulse/Native/IpHelper.cs
 apps/netpulse/NetworkMonitor.cs
+apps/netpulse/Program.cs
 apps/particle-storm/App.cs
 apps/particle-storm/ParticleField.cs
 apps/particle-storm/Sidebar.cs
+apps/reactor-ide/App.cs
+apps/regedit/App.cs
 apps/regedit/Components/Dialogs/EditBinaryDialog.cs
 apps/regedit/Components/Dialogs/EditDwordDialog.cs
 apps/regedit/Components/Dialogs/EditMultiStringDialog.cs
@@ -310,7 +329,11 @@ apps/regedit/Services/RegistryService.cs
 apps/regedit/Services/SearchService.cs
 apps/source-map-explorer/App.cs
 apps/source-map-explorer/Program.cs
+apps/tool-palette/Program.cs
+apps/validation-showcase/App.cs
+apps/wct-controls/Program.cs
 apps/wct-controls/WctControls.cs
+apps/widget-creator/Program.cs
 apps/widget-creator/Services/AgentPermissionPolicy.cs
 apps/widget-creator/Services/ArtifactIntegrity.cs
 apps/widget-creator/Services/CopilotSdkClient.cs
@@ -327,3 +350,5 @@ apps/widget-creator/Services/WidgetLibrary.cs
 apps/widget-creator/Services/WidgetWorkspace.cs
 apps/widget-creator/Services/WindowsAppRuntimeCheck.cs
 apps/widget-creator/WidgetCreatorShell.cs
+apps/window-styles/Program.cs
+apps/wordpuzzle/App.cs
