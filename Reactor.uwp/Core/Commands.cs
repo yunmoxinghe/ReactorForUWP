@@ -51,3 +51,41 @@ public interface IReactorKeyed
 {
     string? Key { get; }
 }
+
+/// <summary>
+/// 标准命令工厂（官方 reactor.api.txt:5408）。
+/// UWP 侧没有 UseCommand 钩子防抖体系，补占位工厂让调用点能编过。
+/// 行为层偏离：返回的 Command 没有真正的 ICommand 绑定，IsDebouncing / IsExecuting 永远为 false。
+/// </summary>
+public static class StandardCommand
+{
+    // 导航类
+    public static Command Backward(Action execute, bool canExecute = true) => new() { Execute = execute, CanExecute = canExecute, Label = "Backward" };
+    public static Command Backward(Func<Task> executeAsync, bool canExecute = true) => new() { ExecuteAsync = executeAsync, CanExecute = canExecute, Label = "Backward" };
+    public static Command Forward(Action execute, bool canExecute = true) => new() { Execute = execute, CanExecute = canExecute, Label = "Forward" };
+    public static Command Forward(Func<Task> executeAsync, bool canExecute = true) => new() { ExecuteAsync = executeAsync, CanExecute = canExecute, Label = "Forward" };
+
+    // 编辑类
+    public static Command Copy(Action execute, bool canExecute = true) => new() { Execute = execute, CanExecute = canExecute, Label = "Copy" };
+    public static Command Copy(Func<Task> executeAsync, bool canExecute = true) => new() { ExecuteAsync = executeAsync, CanExecute = canExecute, Label = "Copy" };
+    public static Command Cut(Action execute, bool canExecute = true) => new() { Execute = execute, CanExecute = canExecute, Label = "Cut" };
+    public static Command Cut(Func<Task> executeAsync, bool canExecute = true) => new() { ExecuteAsync = executeAsync, CanExecute = canExecute, Label = "Cut" };
+    public static Command Paste(Action execute, bool canExecute = true) => new() { Execute = execute, CanExecute = canExecute, Label = "Paste" };
+    public static Command Paste(Func<Task> executeAsync, bool canExecute = true) => new() { ExecuteAsync = executeAsync, CanExecute = canExecute, Label = "Paste" };
+    public static Command Delete(Action execute, bool canExecute = true) => new() { Execute = execute, CanExecute = canExecute, Label = "Delete" };
+    public static Command Delete(Func<Task> executeAsync, bool canExecute = true) => new() { ExecuteAsync = executeAsync, CanExecute = canExecute, Label = "Delete" };
+    public static Command Undo(Action execute, bool canExecute = true) => new() { Execute = execute, CanExecute = canExecute, Label = "Undo" };
+    public static Command Undo(Func<Task> executeAsync, bool canExecute = true) => new() { ExecuteAsync = executeAsync, CanExecute = canExecute, Label = "Undo" };
+    public static Command Redo(Action execute, bool canExecute = true) => new() { Execute = execute, CanExecute = canExecute, Label = "Redo" };
+    public static Command Redo(Func<Task> executeAsync, bool canExecute = true) => new() { ExecuteAsync = executeAsync, CanExecute = canExecute, Label = "Redo" };
+
+    // 文件类
+    public static Command Save(Action execute, bool canExecute = true) => new() { Execute = execute, CanExecute = canExecute, Label = "Save" };
+    public static Command Save(Func<Task> executeAsync, bool canExecute = true) => new() { ExecuteAsync = executeAsync, CanExecute = canExecute, Label = "Save" };
+    public static Command Close(Action execute, bool canExecute = true) => new() { Execute = execute, CanExecute = canExecute, Label = "Close" };
+    public static Command Close(Func<Task> executeAsync, bool canExecute = true) => new() { ExecuteAsync = executeAsync, CanExecute = canExecute, Label = "Close" };
+
+    // 其他
+    public static Command Search(Action execute, bool canExecute = true) => new() { Execute = execute, CanExecute = canExecute, Label = "Search" };
+    public static Command Search(Func<Task> executeAsync, bool canExecute = true) => new() { ExecuteAsync = executeAsync, CanExecute = canExecute, Label = "Search" };
+}
