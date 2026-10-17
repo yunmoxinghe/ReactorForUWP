@@ -558,6 +558,92 @@ descriptor 用我们自己的手写链替），而不是整层"只能码面对�
 
 ---
 
+### A10. `.Set(Action<TControl>)` 逃生阀族：语法、执行、批量消音三层一起落地 【事实·仓库内可自证】
+
+**这一族在官方那儿是三件事，不是一件**：一条 fluent 重载、一个 reconcile 末端的执行点、
+一层"用户写的属性不该回调出去"的消音作用域。只搬第一条就会得到"方法有了、不生效"的半截货，
+所以三层一起做完、一起钉。
+
+**官方口径**（逐条可核对，括号里是行号）：
+
+1. **语法**：`src/Reactor/Elements/ElementExtensions.cs` 里 **87** 个 `Set` 目标（现读口径：
+   `grep -oE "\bSet(<[A-Za-z]+>)?\(this [A-Za-z0-9_.]+Element\b" …` 先吃 `<T>`、再剥 `Core.` 这类限定、
+   最后 `sort -u`；拿 `grep -c "Set<"` 数出来的是错的）。设计意图写在 `:2325`
+   （*"full IntelliSense and compile-time type checking for every property"*），
+   每个元素记录自带一只槽（`internal Action<WinUI.Button>[] Setters { get; init; } = [];`，
+   全仓 **85** 处声明），重载体是 `el with { Setters = [.. el.Setters, configure] }`——**追加**。
+2. **执行**：`Reconciler.ApplySetters<T>`（`Reconciler.cs:3114`）在**挂载与更新两条路**各调一次
+   （`V1Protocol/Descriptor/DescriptorHandler.cs:135` 与 `:185`；全仓 44 个调用点），
+   长度 0 早退、**没有 catch**（回调抛出就原样外传）。
+3. **消音**：`ApplySetters` 整套罩在 `ChangeEchoSuppressor.EchoSuppressScopeDepth` 的 try/finally 里
+   （注释 `:86-88` §8.2：引擎无法预判用户 `.Set(...)` 会写哪几个带值的 DP，所以这里**不消耗** token）。
+4. **相等性**：`Element.SettersEqual`（`Core/Element.cs:1218`，**53** 个记录的 `Equals` 里都调它）
+   把 `Setters` 算进元素相等比较。这条不是整洁——官方 `Reconciler.Update.cs:103` 有一条
+   "结构相同就整个跳过、连 property 都不碰"的快路，**而那条跳过臂里不调 `ApplySetters`**；
+   非空的两个 setter 数组一律判不等，带 `.Set` 的元素因此进不了跳过臂。
+
+**我们的适配**（`Reactor.uwp/Elements/ElementSetExtensions.cs` 给 **75** 条，头注释逐条记了不给的那 25 条为什么）：
+
+| 官方 | 我们 | 差在哪、为什么可以差 |
+|---|---|---|
+| 每个记录一只 `Action<WinUI.Xxx>[] Setters` | `ElementModifiers` 里一只 `Action<object>[]? Setters` 槽 | 我们所有修饰符共用这一个包，包里放不下 60 种控件类型；于是**在重载那一层就地擦除**（`c => configure((Button)c)`），调用点的 IntelliSense 与编译期类型检查不受影响 |
+| `Reconciler.ApplySetters<T>` 在 descriptor / 各 handler 里 44 处 | `SetterApplier.ApplySilently(native, modifiers.Setters)` 一处，落在 `ApplyModifiers` 末尾 | 我们本来就只有一条"应用修饰符"的路（`BuildCore` 与 `PatchCore` 都汇到它），执行点因此只需要一个 |
+| `EchoSuppressScopeDepth` 挂在控件的 state 上，一次罩住它所有带值的 DP | 新增 `EchoGuard.SilenceAll(control)`：按弱引用登记表遍历该控件在**全部 29 只守卫表**上的闸门（表名 13 种，按 handler 类各持一只），一次开 N 只窗、一个把手统一关 | 这把 §C2 那条"粒度差"在 `.Set` 这条路上抹平了：框架自己的写入仍用单表 `Silence`，用户 `.Set` 要罩的是"我不知道会碰哪张表"，那就广播 |
+| `Setters` 进 `ShallowEquals`（因为有跳过臂） | 我们**没有**跳过臂，`PatchCore` 无条件走到 `ApplyModifiers` | 净效果相同：`.Set` 每次更新都重跑。逐属性的挡写仍在（`PropWriter` 那 2 处 `Equals(read(), typed)`），所以"不跳过"不等于"每帧全写一遍 DP" |
+
+**可自证**（`dotnet run --project tests/Reactor.Core.Tests -c Release`，本轮 **1810** 项全绿）：
+
+- **反查而不是点名**（`SetContractTests` Lock A）：现读 `ElementHandlerRegistry` 的
+  `Register<XElement, XHandler>` 配上 `XHandler : Base<XElement, XControl>` 的实参，
+  逐条比 `Set` 重载的 `Action<…>`。注册表加元素而这里漏一条 → 红；
+  **类型配错也红**——而类型配错编译器一个字都不会说（擦除把我们侧的映射错误藏起来了）。
+  当前读数：能定出真实控件的元素 **75** 个，重载 **75** 条，缺 0、多 0、错 0。
+- **官方名单是现读核的，不是抄的**：快照 **87** 条 + 本机官方 clone 逐条重算（现读 87，取不到时报"跳过＝不通过"）。
+  这一条查出一个真错：第一版快照抄成 **79**，漏了 `Core.IconElement`（带限定接收者）与
+  `ItemsViewElement<T>` / `Templated*Element<T>` / `Lazy{H,V}StackElement<T>`（泛型接收者）共 8 条。
+  **为什么漏 8 条比多 8 条阴**：快照少几，"官方 − 我们实际覆盖 = 登记表"这个差集照样自洽、红不了——
+  判据的输入本身错了，判据越严越像安全。这条坑记进 `SetContractTests.OfficialSetTargets` 的注释。
+- **行为层**（`SetterApplier` 与 `EchoGuard` 都不碰 XAML，无头面直接 link 进来跑）：
+  null 与零长度都早退且不挪闸门；按追加顺序、同一只控件；异常原样外传且**窗照样关**
+  （窗留着不关＝这只控件之后每次真实输入都被判成回声，症状是"点了没反应"）；
+  `SilenceAll` 一次罩住**两张不同的表**；嵌套后外层仍有效；关窗后无登记的读值不再被吞。
+- **覆盖面与复用（防的是两头）**：执行点在 `BuildCore` + `PatchCore` 各一次；
+  没有任何一处拿整个元素的相等性当 patch 闸门；`CanPatch` 只看记录类型
+  ——**把 patch 变成重建才会闪**（焦点、动画、滚动位置一起丢），而 `CanPatch` 里只要混进一个
+  `Equals`，`.Set` 恰好就是那个每帧都不等的字段；24 份声明元素记录的文件里没有手写 `Equals`
+  （手写一条，生成的比较就不再覆盖 `Setters`，将来补跳过臂时 `.Set` 会正好被漏掉）。
+  这 4 条各配一处**真源码变异**（插一条相等闸门 / 抹掉挂载路径执行点 / 给记录手写 Equals /
+  把 `prev.Length + 1` 改成 `prev.Length`），变异后逐字节还原，git status 亦确认无残留。
+- **消音层进了既有契约**：`SilenceAll` 与 `SilenceScope` 的存窗形状被 `EchoContractTests`
+  第十五、十八道认下，真源码变异读数从"19 处 using + 7 处 finally"涨到
+  **"19 + 7 + 1 处广播窗 using + 1 处存窗收尾"**，每处都必须多报违约。
+
+**探针读数（同口径 `--full`，354 份语料 / 34 次编译）**：real **27 点 / 22 名 → 26 点 / 21 名**。
+**这 1 点不是净减，是挪桶**：原先卡住的 `ButtonElement.Set`（CS1061）消失了，同一条语句里紧跟着的
+`Microsoft.UI.Xaml.HorizontalAlignment`（CS0234，写法层）现在才报得出来——
+CS1061 4→3、CS0234 270→271、writestyle 176→177，而**去重错误 561 条 / 独立卡点 532 个一字没动**。
+说全：语料里其余 `.Set` 调用点大概率还没被读到，因为 **136 个文件的方法体仍被自己的声明级错误吞着**
+（§A9 那台吞报审计），这一族对读数的真实贡献要等那些类型补上才量得出。
+
+**没做什么，为什么**：① 官方 87 条里 **25** 条给不了，逐条理由写在
+`Elements/ElementSetExtensions.cs` 头注释（`FlexElement` 等 `FlexPanel` 落地即任务 #15；
+`ScrollView` / `TitleBar` UWP 无此控件；4 类浮出路径 `ApplyModifiers` 到不了；
+16 条元素记录本身还不存在；2 条我们换了记录名）。这条名单由判据兜着：
+一旦某元素有了 handler 却没给 `Set`，"有 handler 却不给＝漏，不是选择"当场报。
+② 官方另有 3 条 `Set` 在 `src/Reactor.Advanced/Win2D/` 里，属 Win2D 互通包，
+我们整个 `Reactor.Advanced` 都不搬（354 份语料只有 1 份碰 Win2D），没算进 87。
+③ **官方 `TabViewElement.Set` 的参数类型是 `TabView`，我们给的是 `Grid`**——
+UWP 没有原生 `TabView`，我们的 handler 挂自组 `Grid`。这是**真实的平台偏离**，
+迁移过去动到 `TabView` 独有成员会编译不过，不是静默失真；写在头注释里而不是藏进名单。
+④ `.Set` 回调**每次更新都会重跑**（官方原话 "idempotent property sets" 就是这个假设）：
+回调体里写非幂等的动作（`Children.Add`、`+=` 订阅）会叠加。官方没护，我们也不假装有护，
+这条按 §C5 的规矩明说：**没做防护，是选择与官方一致，不是漏**。
+⑤ **真机上"用户的 `.Set` 生效且不发回调"还没有设备证据**：无头面能证明 `SetterApplier` 与
+`SilenceAll` 的语义，证明不了某只 UWP 控件被写完属性后确实不回声——
+那要 Gallery 里一页 `.Set` 实验（打包示例禁止原地 CLI 构建，只能在 VS 里跑）。
+
+---
+
 ## B. 有意偏离（我们比官方**多**东西）
 
 ### B1. 事件闸门：官方 2 道，我们 4 道 【原文】
@@ -816,10 +902,16 @@ grep -rn "Unloaded" --include=*.cs Reactor.uwp/      # 当前 0 —— 这不是
    就是守这一对的：登记之后 25 行内必须撤销；全仓库两个数现在都是 **30**），
    写完没回声就当场撤销登记——臂压根活不到"将来一发读数恰好相等的真实事件"。
    `Silence` 罩住的窗内更压根不会去查 `_pending`。
-2. **作用域的粒度不同。** 官方的 scope 挂在**控件**的那份 state 上，一次罩住这个控件
-   所有带值的 DP；我们的窗挂在**每张守卫表**上（`ValueEcho` / `TextEcho` / `CheckEcho` …），
-   一个批里若同时写了两张表管的属性，就得开两个嵌套窗。形状不同，语义等价，
-   **不必为此改表的结构**——真要合并，代价是所有 handler 的登记/摘除配对都要重写。
+2. **作用域的粒度不同——这条欠账已在 `.Set` 那条路上还掉（§A10，2026-10-18）**。
+   官方的 scope 挂在**控件**的那份 state 上，一次罩住这个控件所有带值的 DP；我们的窗挂在
+   **每张守卫表**上（`ValueEcho` / `TextEcho` / `CheckEcho` …），
+   一个批里若同时写了两张表管的属性，就得开两个嵌套窗。
+   **框架自己的写入仍是这种单表窗**（那 19 处 `using (Xxx.Silence(control))` 一处没动，
+   它们的表名是明确的，嵌套两三个是诚实的成本）；
+   而"事先不知道用户会碰哪张表"这一句**本来就是 `.Set` 的情形**，
+   所以新增 `EchoGuard.SilenceAll(control)`：按弱引用登记表遍历该控件在所有表上的闸门，
+   一次开 N 只窗、由一个把手统一关（`SetterApplier.ApplySilently` 就是它的唯一调用方）。
+   表的结构没动，也不必动。
 
 > 一键复核（原文与我们的三条特征，各自一条命令）：
 > ```bash
@@ -827,7 +919,15 @@ grep -rn "Unloaded" --include=*.cs Reactor.uwp/      # 当前 0 —— 这不是
 >   /d/fluentapps/repos/test/microsoft-ui-reactor/src/Reactor/Core/ChangeEchoSuppressor.cs
 > grep -n "_silenced\|Silenced++\|public SilentWindow Silence" Reactor.uwp/Internal/EchoGuard.cs
 > grep -rn "using (.*\.Silence(" --include=*.cs Reactor.uwp/Internal | grep -vc "///"   # 当前 19
+> grep -n "SilenceAll\|SilenceScope\|Instances" Reactor.uwp/Internal/EchoGuard.cs        # §A10 的广播窗
+> grep -n "ApplySilently\|SilenceAll" Reactor.uwp/Internal/SetterApplier.cs Reactor.uwp/Internal/Reconciler.cs
 > ```
+> 注意最后一条：`Reconciler.cs` 里**不该**出现 `EchoGuard` 这个词——
+> 开闸/跑回调/关闸整套收在 `SetterApplier.ApplySilently` 里。
+> 这不是洁癖：`EchoContractTests` 第十一道认"类体里出现过 `EchoGuard` ＝这个类持有回声表"，
+> 而 `Reconciler` 订阅的是 TextBox 文本选区，一旦被那句话点名，就得为它逐件答复六件套判据。
+> 当时的两个选项（放宽启发式 / 给一个不该进 census 的类登记 6 条豁免）都会让判据变钝，
+> 所以选的是把 token 挪到它该待的地方。
 
 ### C3. 同一个判据被手写三遍（**本轮已改**）；剩下的不齐是"额外层的覆盖度" 【事实·仓库内可自证】
 

@@ -84,8 +84,11 @@ public static TextBoxElement TextBox(
 `AutomationAccessibilityView`/`LabeledBy`…——**同一个概念两套名字**）、
 Tab/WebView/动画族 14（`CanReorderTabs`/`CanDragTabs`/`TearoffTab*`/`CoreWebView2Initialized`/
 `ConnectedAnimation`——多为 WinUI 2 没有的能力）、
-以及 `Set`（官方在 **83 个元素类型**上暴露 `.Set(Action<TControl> configure)` 兜底口，
-**我们一个都没有**——`Elements/ElementExtensions.cs:48` 里的 `Set` 是私有的改写辅助，不是公开口）。
+以及 `Set`（官方在 **87 个元素目标**上暴露 `.Set(Action<TControl> configure)` 兜底口，
+**这一档已经补上**：`Elements/ElementSetExtensions.cs` 给 **75** 条，与官方同名 62 条、我们独有 13 条，
+剩下 25 条逐条写明"为什么给不了"——见 `docs/official-parity.md` §A10。
+（注意 `Elements/ElementExtensions.cs:48` 里那个 `Set` 是私有的改写辅助，不是这一族的公开口，
+两者同名不同物，别把它们当成一个。）
 
 > ⚠ 这 259 的定性**只做了名字比对**，还没做"WinUI 2 有没有对应属性"的编译器终审。
 > 终审办法见 `docs/parity/winui3-gallery.md` §5.5（`typeof()` 探针，CS0246 才算硬证据），
@@ -121,7 +124,7 @@ Tab/WebView/动画族 14（`CanReorderTabs`/`CanDragTabs`/`TearoffTab*`/`CoreWeb
 
 | 层 | 能不能无缝 | 靠什么 |
 |---|---|---|
-| 调用点语法（`Button("x").Padding(8)`、`TextBox(value: s, onChanged: …)`) | **能**，且已经很接近 | 补 §3 前两档（89 条机械 fluent）+ 公开 `.Set()`（83 个接收者）+ 文本糖工厂 10 条 |
+| 调用点语法（`Button("x").Padding(8)`、`TextBox(value: s, onChanged: …)`) | **能**，且已经很接近 | 补 §3 前两档（89 条机械 fluent）+ 公开 `.Set()`（**已落 75 条**，官方 87 个目标里剩下的 25 条逐条有理由，见 `official-parity.md` §A10）+ 文本糖工厂 10 条 |
 | 类型引用（`VirtualKey`、`IconSource`、`Colors`、`Brush`） | **半能** | 官方是 `Microsoft.UI.Xaml.*`，我们是 `Windows.UI.*` / `Microsoft.UI.Xaml.*` 混用。写一张 `global using` 别名表（约 30 行）能吸收大部分；剩下的正是 WinUI 2 没有的类型（§3 的 Tab/WebView/动画族） |
 | 行为（回声、闸门、转场、选中纠正） | **不能**，隔一层引擎 | 见 `docs/official-parity.md` §D/§D.1。B 类四条是我们主动选的，C 类四条才是欠账 |
 
