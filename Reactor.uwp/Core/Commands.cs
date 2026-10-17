@@ -1,5 +1,6 @@
 using System;
 using System.Threading.Tasks;
+using Microsoft.UI.Reactor.Core;
 
 namespace Microsoft.UI.Reactor;
 
@@ -7,13 +8,15 @@ namespace Microsoft.UI.Reactor;
 /// 命令记录（官方 reactor.api.txt:1627）。
 /// UWP 侧没有 UseCommand 钩子防抖体系，补声明让调用点能编过。
 /// 行为层偏离：IsDebouncing / IsExecuting 永远为 false，DebounceMs 不生效。
+/// Icon / Accelerator 字段已对齐官方真实类型（<see cref="IconData"/> /
+/// <see cref="KeyboardAcceleratorData"/>），不再用 object? 占位。
 /// </summary>
 public sealed record Command
 {
     public Action? Execute { get; init; }
     public Func<Task>? ExecuteAsync { get; init; }
-    public object? Icon { get; init; } // IconData 占位
-    public object? Accelerator { get; init; } // KeyboardAcceleratorData 占位
+    public IconData? Icon { get; init; }
+    public KeyboardAcceleratorData? Accelerator { get; init; }
     public bool CanExecute { get; init; } = true;
     public bool IsDebouncing => false; // 无钩子体系，永不防抖
     public bool IsEnabled => CanExecute && !IsDebouncing;
@@ -31,8 +34,8 @@ public sealed record Command<T>
 {
     public Action<T>? Execute { get; init; }
     public Func<T, Task>? ExecuteAsync { get; init; }
-    public object? Icon { get; init; } // IconData 占位
-    public object? Accelerator { get; init; } // KeyboardAcceleratorData 占位
+    public IconData? Icon { get; init; }
+    public KeyboardAcceleratorData? Accelerator { get; init; }
     public bool CanExecute { get; init; } = true;
     public bool IsDebouncing => false;
     public bool IsEnabled => CanExecute && !IsDebouncing;
