@@ -57,6 +57,18 @@ public record ElementModifiers
     public Color? BackgroundColor { get; init; }
     public Brush? BorderBrush { get; init; }
     public Thickness? BorderThickness { get; init; }
+
+    /// <summary>
+    /// 圆角半径（XAML 的 <c>CornerRadius</c>）。
+    /// </summary>
+    /// <remarks>
+    /// 官方在 ElementExtensions 提供 <c>CornerRadius&lt;T&gt;(this T el, double radius)</c>
+    /// 一族重载（src/Reactor/Elements/ElementExtensions.cs:1346）。UWP/WinUI 2 上
+    /// 仅 <see cref="Windows.UI.Xaml.Controls.Control"/> 与 <see cref="Windows.UI.Xaml.Controls.Border"/>
+    /// 真有这个属性，<see cref="Windows.UI.Xaml.Controls.Panel"/>（Grid / StackPanel / RelativePanel）
+    /// 没有——调用点能编过，但 StackPanel 这一档是静默不生效（行为层偏离，已记入 official-parity.md）。
+    /// </remarks>
+    public CornerRadius? CornerRadius { get; init; }
     public double? Opacity { get; init; }
     public bool? IsVisible { get; init; }
     public bool? IsEnabled { get; init; }
@@ -370,6 +382,7 @@ public record ElementModifiers
         BackgroundColor = other.BackgroundColor ?? BackgroundColor,
         BorderBrush = other.BorderBrush ?? BorderBrush,
         BorderThickness = other.BorderThickness ?? BorderThickness,
+        CornerRadius = other.CornerRadius ?? CornerRadius,
         Opacity = other.Opacity ?? Opacity,
         IsVisible = other.IsVisible ?? IsVisible,
         IsEnabled = other.IsEnabled ?? IsEnabled,

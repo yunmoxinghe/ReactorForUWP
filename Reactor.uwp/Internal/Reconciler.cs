@@ -1923,6 +1923,28 @@ internal sealed class Reconciler
                     break;
             }
         }
+
+        // CornerRadius：官方源里同时点 Control / Border / Grid / StackPanel / RelativePanel 五类，
+        // UWP/WinUI 2 只有 Control 与 Border 真有这个属性（Panel 系列没有），剩下三类是
+        // 静默 no-op（调用点编得过，渲染看不出，行为层偏离已记入 official-parity.md）。
+        if (modifiers.CornerRadius is { } cornerRadius)
+        {
+            switch (native)
+            {
+                case Control control:
+                    WriteIfChanged(
+                        () => control.CornerRadius,
+                        cornerRadius,
+                        value => control.CornerRadius = value);
+                    break;
+                case Border border:
+                    WriteIfChanged(
+                        () => border.CornerRadius,
+                        cornerRadius,
+                        value => border.CornerRadius = value);
+                    break;
+            }
+        }
     }
 
     private static void ApplyForeground(UIElement native, Brush brush)

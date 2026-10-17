@@ -132,6 +132,13 @@ public static partial class ElementExtensions
     public static T BorderBrush<T>(this T el, Brush brush) where T : Element =>
         Set(el, m => m with { BorderBrush = brush });
 
+    /// <summary>
+    /// 官方写法的主题令牌边框画笔：<c>VStack(...).BorderBrush(Theme.CardStroke)</c>。
+    /// 桥接机制同 <see cref="Background{T}(T, ThemeRef)"/>：取活引用画笔，切主题即跟随。
+    /// </summary>
+    public static T BorderBrush<T>(this T el, ThemeRef themeRef) where T : Element =>
+        Set(el, m => m with { BorderBrush = ThemeResource.Brush(themeRef.ResourceKey) });
+
     public static T BorderThickness<T>(this T el, double uniform) where T : Element =>
         Set(el, m => m with { BorderThickness = new Thickness(uniform) });
 
@@ -140,6 +147,28 @@ public static partial class ElementExtensions
 
     public static T WithBorder<T>(this T el, Brush brush, double thickness = 1) where T : Element =>
         Set(el, m => m with { BorderBrush = brush, BorderThickness = new Thickness(thickness) });
+
+    /// <summary>
+    /// 官方写法的主题令牌边框：<c>Card(child).WithBorder(Theme.CardStroke)</c>。
+    /// 桥接机制同 <see cref="Background{T}(T, ThemeRef)"/>：活引用画笔，切主题即跟随。
+    /// </summary>
+    public static T WithBorder<T>(this T el, ThemeRef themeRef, double thickness = 1) where T : Element =>
+        Set(el, m => m with { BorderBrush = ThemeResource.Brush(themeRef.ResourceKey), BorderThickness = new Thickness(thickness) });
+
+    // ── CornerRadius（对齐官方 ElementExtensions.cs:1346-1357）────
+    //
+    // 三个重载：单值、四角、CornerRadius 结构。行为层偏离：UWP/WinUI 2 的
+    // Panel 没有 CornerRadius 属性，所以栈/Grid 上是静默 no-op；Control/Border 生效。
+
+    public static T CornerRadius<T>(this T el, double radius) where T : Element =>
+        Set(el, m => m with { CornerRadius = new Windows.UI.Xaml.CornerRadius(radius) });
+
+    public static T CornerRadius<T>(this T el, double topLeft, double topRight, double bottomRight, double bottomLeft)
+        where T : Element =>
+        Set(el, m => m with { CornerRadius = new Windows.UI.Xaml.CornerRadius(topLeft, topRight, bottomRight, bottomLeft) });
+
+    public static T CornerRadius<T>(this T el, Windows.UI.Xaml.CornerRadius radius) where T : Element =>
+        Set(el, m => m with { CornerRadius = radius });
 
     // ── 字体 ──────────────────────────────────────────────────
 
