@@ -14,14 +14,14 @@
 
 - 口径：**分组编译**（分组 = 每个官方 sample 项目单独一次编译，见边界 6）。本次编译 **34** 次。
 - 语料文件：**354** 个（入口文件按 CS8802 规则移出 0 个；分母用的是真编进去的集合）
-- 编译零错误的文件：**208** 个（其余 146 个至少有一处搬不过来）
+- 编译零错误的文件：**212** 个（其余 142 个至少有一处搬不过来）
 - 只卡**形状码**的文件：**4** 个（错误全是 CS8802/CS8805/CS0227/CS0260 —— 探针工程
-  是 Library、没开 unsafe，不是我们缺 API）。**搬得动 + 零错误 = 212 个**（口径见边界 7）
-- 去重后的错误：**602** 条，落在 **573** 个独立卡点上
-- 吞报审计：声明级错误 **531** 条 ｜ body 级错误 **62** 条 ｜ 
-  自身带声明级错误、因此**自己的方法体读不到**的文件 **142** 个（这 142 个文件的 body 层缺口是下界，
+  是 Library、没开 unsafe，不是我们缺 API）。**搬得动 + 零错误 = 216 个**（口径见边界 7）
+- 去重后的错误：**564** 条，落在 **535** 个独立卡点上
+- 吞报审计：声明级错误 **507** 条 ｜ body 级错误 **48** 条 ｜ 
+  自身带声明级错误、因此**自己的方法体读不到**的文件 **136** 个（这 136 个文件的 body 层缺口是下界，
   要等它们缺的类型补上以后下一轮才读得出）
-- 分桶覆盖 **529** 个「名字 × 位置」对（与 573 不相等是预期的：一个卡点可以缺两个名字，
+- 分桶覆盖 **493** 个「名字 × 位置」对（与 535 不相等是预期的：一个卡点可以缺两个名字，
   而没有名字可抽的诊断（CS0227 / CS0538 / CS8802 那一族）不进桶）
 - 判据可用性：UWP 元数据面 已加载（写法层判得动）
 
@@ -29,17 +29,16 @@
 
 | 错误码 | 条数 | 这一档是什么 |
 |---|---|---|
-| CS0234 | 281 | 命名空间下没有该子命名空间（**公开面的分法不同**：官方把类型分到 .Hooks/.Data/.Layout/.Controls，我们集中在 .Core） |
-| CS0246 | 247 | 类型或命名空间整段没有（缺元素类型 / 缺值类型 / 缺包装） |
-| CS1503 | 24 | 参数类型对不上（就是那几处破坏性签名差的真身） |
-| CS0103 | 19 | 这个名字在当前上下文不存在（缺工厂 / 缺静态成员） |
+| CS0234 | 270 | 命名空间下没有该子命名空间（**公开面的分法不同**：官方把类型分到 .Hooks/.Data/.Layout/.Controls，我们集中在 .Core） |
+| CS0246 | 234 | 类型或命名空间整段没有（缺元素类型 / 缺值类型 / 缺包装） |
+| CS1503 | 25 | 参数类型对不上（就是那几处破坏性签名差的真身） |
+| CS0103 | 9 | 这个名字在当前上下文不存在（缺工厂 / 缺静态成员） |
 | CS8805 | 8 | 顶层语句要求工程是可执行程序（探针刻意是 Library：不打包不运行。**不是缺口**） |
 | CS1061 | 7 | 类型有、成员没有（缺属性或缺 fluent 修饰符） |
-| CS0117 | 4 | 静态类型上没有该成员 |
-| CS1955 | 3 | 不可调用的成员被当方法调用（**属性名与 fluent 修饰符名撞了**：`BorderElement.CornerRadius` 是属性，官方写 `.CornerRadius(4)` 是修饰符） |
 | CS0411 | 3 | 泛型类型参数推不出来（官方那处靠重载/隐式类型把 T 推出来，我们形状不同形） |
 | CS0227 | 3 | 样本文本里有指针语法，需要 unsafe（编译选项问题，**不是缺口**） |
 | CS8130 | 2 | 解构变量类型推不出来（多为 `Use...` 钩子没返回元组） |
+| CS1501 | 2 | 重载个数/形状对不上 |
 | CS0308 | 1 | （未归类，看原始 build 日志） |
 
 ## 卡点分桶（先问「这条该谁改」，再排队）
@@ -52,59 +51,39 @@ WinUI 2 winmd）里有这个字符串没有**。三问依次判，判到就停�
 
 | 桶 | 卡住的调用点数 | 名字条数 | 这一档怎么处理 |
 |---|---|---|---|
-| otherpkg | 217 | 18 | **范围决定**：官方把它放在核心包之外的项目里（`Reactor.Advanced` 的 Charting/Docking、`Reactor.Wrappers.Abstractions` 的源码生成特性…），那一包我们没搬 |
-| writestyle | 175 | 42 | **改引用**：UWP 面上有这个类型，只是官方从 WinUI 3 合并后的 `Microsoft.UI.Xaml.*` 引用它（写法层，与补 API 分账） |
-| real | 69 | 44 | **补 API**：官方核心包 `src/Reactor` 里有、我们编不出来。这就是队列 |
+| otherpkg | 219 | 19 | **范围决定**：官方把它放在核心包之外的项目里（`Reactor.Advanced` 的 Charting/Docking、`Reactor.Wrappers.Abstractions` 的源码生成特性…），那一包我们没搬 |
+| writestyle | 176 | 43 | **改引用**：UWP 面上有这个类型，只是官方从 WinUI 3 合并后的 `Microsoft.UI.Xaml.*` 引用它（写法层，与补 API 分账） |
 | external | 68 | 47 | **不是缺口**：官方 src 与 samples 都没有、UWP 面上也没有 —— 示例引的第三方包（`Microsoft.Data.Sqlite`、Copilot SDK 那一族） |
+| real | 30 | 24 | **补 API**：官方核心包 `src/Reactor` 里有、我们编不出来。这就是队列 |
 
 ### 真缺口（real）——排期就按这张表（按卡住的调用点数降序，全列）
 
 | 次数 | 名字 | 官方 src 里的位置 | 大致是什么 |
 |---|---|---|---|
-| 5 | `Microsoft.UI.Reactor.Hosting` | Reactor |  |
-| 3 | `AnimationKind` | Reactor |  |
-| 3 | `Microsoft.UI.Reactor.Controls.Validation.FormFieldDsl` | Reactor | 控件分节 |
 | 3 | `Page` | Reactor | 数据族（异步值 / 分页 / 加载态） |
-| 3 | `TitleBar` | Reactor |  |
-| 2 | `AspectRatioBasis` | Reactor |  |
-| 2 | `Microsoft.UI.Reactor.Animation` | Reactor |  |
-| 2 | `Microsoft.UI.Reactor.Interop` | Reactor |  |
-| 2 | `Observable` | Reactor |  |
 | 2 | `Reconciler` | Reactor |  |
 | 2 | `RichTextParagraph` | Reactor |  |
-| 2 | `StackElement.CornerRadius` | Reactor |  |
-| 2 | `SymbolIconData` | Reactor |  |
 | 2 | `TextBlockElement.Flex` | Reactor |  |
-| 2 | `TreeViewNodeData` | Reactor |  |
-| 2 | `UseCommand` | Reactor | 缺的钩子 |
-| 2 | `WindowSizeToContent` | Reactor |  |
 | 2 | `WindowSpec` | Reactor |  |
 | 1 | `Animations` | Reactor |  |
 | 1 | `ButtonElement.Set` | Reactor |  |
-| 1 | `Card` | Reactor |  |
 | 1 | `CommandHost` | Reactor | 命令族 |
+| 1 | `Header (重载)` | Reactor |  |
 | 1 | `MenuFlyoutItemBase` | Reactor |  |
 | 1 | `MenuItems` | Reactor |  |
 | 1 | `Microsoft.UI.Reactor.Controls.Validation.ValidationRuleDsl` | Reactor | 控件分节 |
 | 1 | `Microsoft.UI.Reactor.Controls.Validation.ValidationVisualizerDsl` | Reactor | 控件分节 |
 | 1 | `Microsoft.UI.Reactor.Diagnostics` | Reactor |  |
-| 1 | `Microsoft.UI.Reactor.Elements` | Reactor |  |
 | 1 | `NavigationViewElement.WithNavigation` | Reactor |  |
 | 1 | `Panel` | Reactor |  |
 | 1 | `RenderEachTime` | Reactor |  |
+| 1 | `StackElement.Flex` | Reactor |  |
 | 1 | `StackElement.WithContextFlyout` | Reactor |  |
-| 1 | `StandardCommand.SelectAll` | Reactor | 命令族 |
-| 1 | `TextBoxElement.OnSelectionChanged` | Reactor |  |
-| 1 | `TextBoxElement.SelectionLength` | Reactor |  |
-| 1 | `TextBoxElement.SelectionStart` | Reactor |  |
+| 1 | `TitleBarElement.WithNavigation` | Reactor |  |
 | 1 | `UseReducedMotion` | Reactor | 缺的钩子 |
 | 1 | `UseWindow` | Reactor | 缺的钩子 |
 | 1 | `UseWindowPosition` | Reactor | 缺的钩子 |
 | 1 | `UseWindowSize` | Reactor | 缺的钩子 |
-| 1 | `WindowCornerStyle` | Reactor |  |
-| 1 | `WindowLevel` | Reactor |  |
-| 1 | `WindowResizeMode` | Reactor |  |
-| 1 | `WindowStyle` | Reactor |  |
 
 ### 按文件反推：补哪个名字能让**整个文件**转绿
 
@@ -116,27 +95,21 @@ WinUI 2 winmd）里有这个字符串没有**。三问依次判，判到就停�
 | 一个文件被几个名字卡住 | 文件数 |
 |---|---|
 | 1 | 98 |
-| 2 | 18 |
-| 3 | 10 |
-| 4 | 3 |
+| 2 | 14 |
+| 3 | 12 |
+| 4 | 4 |
 | 5 | 5 |
-| 6 | 3 |
 | 7 | 1 |
 | 8 | 1 |
-| 10 | 1 |
 | 29 | 1 |
 
-只有 1 个卡点的文件按桶分：external 1 otherpkg 54 real 11 writestyle 32 。其中**真缺口独占**的有 **11** 个文件，按名字分组：
+只有 1 个卡点的文件按桶分：external 1 real 6 otherpkg 56 writestyle 35 。其中**真缺口独占**的有 **6** 个文件，按名字分组：
 
 | 补这个名字能整文件转绿 | 文件 |
 |---|---|
 | 3 | `Page` |
-| 2 | `Microsoft.UI.Reactor.Hosting` |
-| 1 | `TreeViewNodeData` |
-| 1 | `TitleBar` |
 | 1 | `Reconciler` |
 | 1 | `Microsoft.UI.Reactor.Diagnostics` |
-| 1 | `Microsoft.UI.Reactor.Controls.Validation.FormFieldDsl` |
 | 1 | `MenuFlyoutItemBase` |
 
 ### 官方放在核心包之外（otherpkg）：搬不搬是范围决定，不是能力缺口
@@ -148,6 +121,7 @@ WinUI 2 winmd）里有这个字符串没有**。三问依次判，判到就停�
 | 11 | `Microsoft.UI.Reactor.Advanced` | Reactor.Advanced |
 | 6 | `ToolWindow` | Reactor.Advanced |
 | 5 | `Microsoft.UI.Reactor.Docking` | Reactor.Advanced |
+| 2 | `Microsoft.UI.Reactor.Interop.WinForms` | Reactor.Interop.WinForms |
 | 1 | `D3Color` | Reactor.Advanced |
 | 1 | `Document` | Reactor.Advanced |
 | 1 | `ForceGraphHandle` | Reactor.Advanced |
@@ -185,6 +159,7 @@ WinUI 2 winmd）里有这个字符串没有**。三问依次判，判到就停�
 | 2 | `Microsoft.UI.Xaml.HorizontalAlignment` |
 | 2 | `PermissionRequest` |
 | 1 | `AppInstance` |
+| 1 | `BorderThickness (重载)` |
 | 1 | `CommunityToolkit.WinUI.Controls.ColorPicker` |
 | 1 | `DispatcherQueue` |
 | 1 | `ElementTheme` |

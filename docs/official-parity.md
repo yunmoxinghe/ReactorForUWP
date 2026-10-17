@@ -916,6 +916,33 @@ grep -c "NavigationView" Reactor.uwp/Internal/Handlers.Shell.cs   # 当前 0
 剩下三个候选（都未验证）：① 条目渲染了但容器尺寸为 0；② `ItemTemplate` 没解析出来
 （`TitleTextBlockStyle`）；③ 模板压根没应用。
 
+### C5. 迁移探针 real 桶里"做不到就明说没修"的条目（2026-10 复核）
+
+探针 `tools/migration/run_probe.sh --full` 的 **real 桶**是排期队列。本轮把能纯数据/纯 BCL
+移植的都补齐（见发布说明），**剩下这几类是有意不补**，逐条说明依据，避免下轮重复排查：
+
+- **Window 宿主层**（`WindowSpec` / `UseWindow`·`UseWindowPosition`·`UseWindowSize`·`UseReducedMotion` 钩子）：
+  依赖 WinUI 3 的 `Microsoft.UI.Windowing.AppWindow` + Win32 消息泵 + `ReactorWindow`，
+  UWP 没有等价主机。**值语义那层已经补全**（`Core/WindowEnums.cs` 的 11 个枚举 + `AspectRatioBasis`），
+  规格类型与窗口钩子本体不补——补了也没有能驱动它的主机。
+- **Diagnostics**（`ReactorSourceMap` 等）：官方靠**编译期 Interceptors** 把 `CallSite` 落到元素上，
+  运行时 `Enabled` 只是那道闸门。我们没有 interceptors 基础设施，只补一个空 `Enabled` 开关＝自欺，故不补。
+- **Reconciler**：官方暴露 `Reconciler` + 泛型 `RegisterType<TElement,TControl>(mount,update)`；
+  我们是 `ElementHandlerRegistry` 按 handler 类注册的设计。要"对齐"得把内部 Reconciler 翻成 public 泛型注册表，
+  属结构差，不是补一个名字能解决的（也不该为了探针绿去把内部类型 public 化）。
+- **`Page`（假阳性，非缺口）**：官方 `Page<TItem,TCursor>` 是数据分页 record，我们**已有**
+  （`Core/InfiniteResource.cs:36`），`Page<string,string>` 调用点本来就编得过。探针把 XAML 基类
+  `class PageA : Page`（arity 剥离后）误并进来了。曾误建 `Core/Page.cs` 造成 `CS0104` 二义，已删。
+  **这不是缺口，别再当队列项处理。**
+- **Flex 修饰符**（`TextBlockElement.Flex` / `StackElement.Flex`）：卡在缺
+  `Element.SetAttached/GetAttached` 附着属性基础设施 + 我们的手写 flex 布局链（Yoga 引擎已搬，见 A9）。
+  落地即关这 3 点；属排期中（任务 #16），是"**还没做**"而非"做不到"。
+- **`RichTextParagraph`**：官方 rich text 是 `RichTextParagraph/RichTextInline/RichTextRun` 记录树
+  + `RichTextBlockElement.Paragraphs`，由 `Reconciler.RebuildRichTextBlocks` 增量消费；
+  我们是"rich text 全用 Element 子树"（`RichTextBlockElement(IReadOnlyList<Element?> Blocks)`）。
+  要么按官方重塑元素并重写 rich-text reconcile（行为层、需真机验证），要么承认双模型并存。
+  **不加 `Paragraphs` 字段却不渲染的半截占位。**
+
 ---
 
 ## D. 结构天花板
