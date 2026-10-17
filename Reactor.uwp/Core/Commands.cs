@@ -77,6 +77,8 @@ public static class StandardCommand
     public static Command Paste(Func<Task> executeAsync, bool canExecute = true) => new() { ExecuteAsync = executeAsync, CanExecute = canExecute, Label = "Paste" };
     public static Command Delete(Action execute, bool canExecute = true) => new() { Execute = execute, CanExecute = canExecute, Label = "Delete" };
     public static Command Delete(Func<Task> executeAsync, bool canExecute = true) => new() { ExecuteAsync = executeAsync, CanExecute = canExecute, Label = "Delete" };
+    public static Command SelectAll(Action execute, bool canExecute = true) => new() { Execute = execute, CanExecute = canExecute, Label = "Select all" };
+    public static Command SelectAll(Func<Task> executeAsync, bool canExecute = true) => new() { ExecuteAsync = executeAsync, CanExecute = canExecute, Label = "Select all" };
     public static Command Undo(Action execute, bool canExecute = true) => new() { Execute = execute, CanExecute = canExecute, Label = "Undo" };
     public static Command Undo(Func<Task> executeAsync, bool canExecute = true) => new() { ExecuteAsync = executeAsync, CanExecute = canExecute, Label = "Undo" };
     public static Command Redo(Action execute, bool canExecute = true) => new() { Execute = execute, CanExecute = canExecute, Label = "Redo" };
