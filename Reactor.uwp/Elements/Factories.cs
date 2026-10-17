@@ -168,6 +168,18 @@ public static partial class Factories
     public static ScrollViewElement ScrollView(Element? child = null) =>
         new(child);
 
+    // ── 窗口标题栏工厂（官方 reactor.api.txt:197）───────────────
+
+    /// <summary>
+    /// 窗口标题栏。返回 TitleBarElement 数据记录。
+    /// </summary>
+    /// <remarks>
+    /// UWP 侧没有 WinUI 3 的 AppWindow.TitleBar API，补声明让调用点能编过。
+    /// 行为层偏离：运行时无法真正接管系统标题栏，只能当普通内容容器用。
+    /// </remarks>
+    public static TitleBarElement TitleBar(string title) =>
+        new(title);
+
     // ── Flex 布局工厂（官方 reactor.api.txt:41-42）───────────────
 
     /// <summary>

@@ -267,3 +267,24 @@ public sealed record ScrollViewerElement(
 /// 行为层偏离：Handler 层会用 ScrollViewer 替代，部分属性（ContentOrientation / AnchorRatio）不生效。
 /// </summary>
 public sealed record ScrollViewElement(Element? Child = null, Action? OnViewChanged = null) : Element;
+
+/// <summary>
+/// WinUI 3 窗口标题栏（官方 reactor.api.txt:5878-5899）。
+/// UWP 侧没有 AppWindow.TitleBar API，补声明让调用点能编过。
+/// 行为层偏离：运行时无法真正接管系统标题栏，只能当普通内容容器用。
+/// </summary>
+public sealed record TitleBarElement(
+    string Title,
+    Action? OnBackRequested = null,
+    Action? OnPaneToggleRequested = null,
+    Element? Content = null,
+    Element? RightHeader = null,
+    object? Icon = null, // IconData 占位
+    WindowTitleBarHeight? HeightOption = null,
+    WindowTitleBarTheme? PreferredTheme = null,
+    bool AutoRefreshDragRegions = true,
+    bool IsBackButtonEnabled = true,
+    bool IsBackButtonVisible = true,
+    bool IsPaneToggleButtonVisible = true,
+    bool SuppressIcon = false,
+    string? Subtitle = null) : Element;
