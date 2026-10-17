@@ -95,6 +95,8 @@ internal sealed class TextBoxHandler : ElementHandler<TextBoxElement, TextBox>
 
         ApplyShape(native, element);
         reconciler.RebindTextChanged(native, element.OnChanged);
+        reconciler.RebindSelectionChanged(native, element.OnSelectionChanged);
+        reconciler.ApplySelection(native, element.SelectionStart, element.SelectionLength);
         return native;
     }
 
@@ -147,12 +149,16 @@ internal sealed class TextBoxHandler : ElementHandler<TextBoxElement, TextBox>
 
                     newElement.OnChanged(value);
                 });
+
+        reconciler.RebindSelectionChanged(control, newElement.OnSelectionChanged);
+        reconciler.ApplySelection(control, newElement.SelectionStart, newElement.SelectionLength);
     }
 
     protected override void Unmount(Reconciler reconciler, TextBox control)
     {
         TextEcho.Forget(control);
         reconciler.RebindTextChanged(control, null);
+        reconciler.RebindSelectionChanged(control, null);
     }
 
     /// <summary>

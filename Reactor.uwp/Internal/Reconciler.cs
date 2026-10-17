@@ -40,6 +40,9 @@ internal sealed class Reconciler
     private readonly Dictionary<Button, RoutedEventHandler> _buttonClicks = new();
     private readonly Dictionary<Border, ComponentNode> _componentNodes = new();
     private readonly Dictionary<TextBox, TextChangedEventHandler> _textChanged = new();
+    private readonly Dictionary<TextBox, RoutedEventHandler> _selectionChanged = new();
+    /// <summary>渲染路径正在程序化改选区的那几个框：此时同步抛的 SelectionChanged 不算用户操作。</summary>
+    private readonly HashSet<TextBox> _suppressSelectionEvents = new();
     private readonly Dictionary<CheckBox, RoutedEventHandler> _checkBoxChecked = new();
     private readonly Dictionary<CheckBox, RoutedEventHandler> _checkBoxUnchecked = new();
     private readonly Dictionary<Slider, RangeBaseValueChangedEventHandler> _sliderValueChanged = new();
@@ -1120,6 +1123,69 @@ internal sealed class Reconciler
 
         textBox.TextChanged += handler;
         _textChanged[textBox] = handler;
+    }
+
+    /// <summary>
+    /// 绑定 TextBox 选区回调（对齐官方 <c>TextBoxElement.OnSelectionChanged</c>，签名
+    /// <c>Action&lt;string,int,int&gt;</c> = 选中文本 / 起点 / 长度）。
+    /// 闸门与 <see cref="RebindTextChanged"/> 同：挂载期与未进树那一发不算用户操作；
+    /// 外加渲染路径程序化 <see cref="ApplySelection"/> 时同步抛的那一发也吞掉。
+    /// </summary>
+    internal void RebindSelectionChanged(TextBox textBox, Action<string, int, int>? onSelectionChanged)
+    {
+        if (_selectionChanged.TryGetValue(textBox, out var existing))
+        {
+            textBox.SelectionChanged -= existing;
+            _selectionChanged.Remove(textBox);
+        }
+
+        if (onSelectionChanged is null)
+        {
+            return;
+        }
+
+        RoutedEventHandler handler = (s, _) =>
+        {
+            if (PropWriter.IsMounting || !textBox.IsLoaded || _suppressSelectionEvents.Contains(textBox))
+            {
+                return;
+            }
+
+            onSelectionChanged(textBox.SelectedText, textBox.SelectionStart, textBox.SelectionLength);
+        };
+
+        textBox.SelectionChanged += handler;
+        _selectionChanged[textBox] = handler;
+    }
+
+    /// <summary>
+    /// 受控写回选区（对齐官方 <c>SelectionStart</c> / <c>SelectionLength</c>）。
+    /// 只在给了值、且与控件当前值<b>不同</b>时才 <c>Select()</c>——同值就跳过，
+    /// 避免每帧把光标抢回去（官方 CommandingDemo 注释里那个 caret-reset 坑）。
+    /// 程序化 Select 同步抛的 SelectionChanged 由 <see cref="_suppressSelectionEvents"/> 吞掉。
+    /// </summary>
+    internal void ApplySelection(TextBox control, int? start, int? length)
+    {
+        if (start is not { } s)
+        {
+            return;
+        }
+
+        int len = length ?? 0;
+        if (control.SelectionStart == s && control.SelectionLength == len)
+        {
+            return;
+        }
+
+        _suppressSelectionEvents.Add(control);
+        try
+        {
+            control.Select(s, len);
+        }
+        finally
+        {
+            _suppressSelectionEvents.Remove(control);
+        }
     }
 
     internal void RebindCheckBox(CheckBox checkBox, Action<bool>? onIsCheckedChanged)

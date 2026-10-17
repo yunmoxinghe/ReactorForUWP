@@ -134,6 +134,21 @@ public sealed record TextBoxElement(
     /// （<c>.IsEnabled(false)</c> 会连选中复制一起禁掉）。
     /// </remarks>
     public bool? IsReadOnly { get; init; }
+
+    /// <summary>
+    /// 受控选区起点（官方 <c>SelectionStart</c>）。不给（<c>null</c>）就不动光标；
+    /// 给了且与控件当前值不同才 <c>Select()</c>，避免每帧抢回光标。
+    /// </summary>
+    public int? SelectionStart { get; init; }
+
+    /// <summary>选区长度（官方 <c>SelectionLength</c>），与 <see cref="SelectionStart"/> 配对。默认 0。</summary>
+    public int? SelectionLength { get; init; }
+
+    /// <summary>
+    /// 选区变化回调（官方 <c>OnSelectionChanged</c>）。参数为 (选中文本, 起点, 长度)。
+    /// 挂载期/未进树/渲染路径程序化 Select 那一发都不回调。
+    /// </summary>
+    public Action<string, int, int>? OnSelectionChanged { get; init; }
 }
 
 /// <summary>
