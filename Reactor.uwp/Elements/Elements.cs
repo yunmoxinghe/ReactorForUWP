@@ -288,3 +288,15 @@ public sealed record TitleBarElement(
     bool IsPaneToggleButtonVisible = true,
     bool SuppressIcon = false,
     string? Subtitle = null) : Element;
+
+/// <summary>
+/// 表单字段包装器（官方 reactor.api.txt:2697-2708）。
+/// 把输入控件包一层，带标签、必填标记、描述/错误区。
+/// </summary>
+public sealed record FormFieldElement(
+    Element Content,
+    string? Label = null,
+    bool Required = false,
+    string? Description = null,
+    string? FieldName = null,
+    ShowWhen ShowWhen = ShowWhen.WhenTouched) : Element;
