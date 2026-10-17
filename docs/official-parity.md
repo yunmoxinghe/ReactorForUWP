@@ -258,9 +258,10 @@ bash tools/migration/port_diff.sh Data/RowKey.cs Data/IDataSource.cs …   # 逐
 bash tools/migration/port_diff.sh                                        # 全仓库扫
 ```
 
-读数（2026-10-17，本批快照）：本批 **13 个文件归一化后逐行相同、0 行实质差异**；全仓库 33 个带移植头的
-文件里 25 个相同、8 个有实质差异（下一批 §A7 之后是 36 个里 28 个相同、仍 8 个有差异——多的 3 个也逐行相同，
-一批没新增欠账）。那 8 个都在 `Core`，逐个核到头注释后分成两类：
+读数（2026-10-17，本批快照）：本批 **13 个文件归一化后逐行相同、0 行实质差异**；全仓库带移植头的
+文件一路是 33 个里 25 同 / 36 个里 28 同 / 40 个里 30 同（§A8，含 1 个按「摘录」核对的窗口）/
+**50 个里 40 同、10 个有实质差异、0 个定位不到**（§A9：Yoga 那 10 份全落在"同"里，一批没新增欠账）。
+那 10 个差异文件都在 `Core` / `Hooks` / `Input`，逐个核到头注释后分成两类：
 7 个是**平台适配**（改动条数不多、头里逐条写明，`--show` 能一条对一条看到），
 1 个不是——`Core/Navigation/NavigationHostLifecycle.cs` **整族重写**：官方 280 行里只有 191 行
 能与我们逐行对上，38 个差异块、我们独有 142 行。它的头原来写的是"仅做最小适配"，
@@ -339,6 +340,10 @@ UWP 面上又没有 `Microsoft.UI.Xaml.Controls.Page`（WinUI 3 的类型；UWP 
 而库里 `Internal/Handlers.Template.cs` 那 5 处裸 `Page` 与我们的 `Page<,>` 同命名空间引用却**不报 CS0104 歧义**——
 C# 的名称查找按 arity 分辨，库工程里有 arity-0 候选可用。**所以 CS0305 是语料形状的合力，不是第 22 个真缺口**；
 它给探针加了一条读数纪律：**零错误文件数会被 global using 污染，读数要连错误码一起看**。
+
+> **【第四批复核，2026-10-17】** 探针改成**按官方 sample 项目分组编译**之后（由来见 §A9 那条"方法体被吞"），
+> 这一族 CS0305 的读数**归零**——"跨项目全局 using 泄漏"这个定性被口径变更本身证实了一次。
+> 同项目内部的泄漏仍然可能存在，所以那条读数纪律不作废，只是适用范围从"全语料"缩到"单组"。
 
 **这一族的边界，说在前面**：`InfiniteResource<TItem>` 的构造子与全部驱动口
 （`BindCallbacks` / `MarkPageInFlight` / `ApplyPageResult` / `ApplyPageError` / `GetCursor` /
@@ -434,7 +439,122 @@ update 换控件时新槽已经接好，之后才卸载旧控件，无条件清�
 **没做什么，为什么**：`Command`（4 点）与 `IReactorKeyed`（4 点）这两个真缺口排在前面但**本批不做**——
 前者要官方的 `RenderContext.UseCommand` 防抖钩子，后者要 `Dsl.AutoKey` 与 `WithKey<T,TKey>` 重载，
 只把类型摆进同名命名空间是**空壳**：探针会转绿，行为却与官方分叉，而这正是这份文档要防的那种"读数变好但更不可信"。
-下一批按实测仍排 `.Layout`（50 点 / 10898 行，等用户拍板）与属性注解族（`PropertyCategoryAttribute` 18 点）。
+下一批按实测仍排 `.Layout`（这一节真值 5449 行，不是账上的 10898，见 §A9 的尺子修正）与属性注解族（`PropertyCategoryAttribute` 18 点）。
+
+### A9. 第四批：原样搬官方 Yoga 引擎，并第一次拿到**外部行为预言**（顺带查出三处尺子在说谎） 【事实·仓库内可自证】
+
+**搬了什么**：`src/Reactor/Yoga/` 里 10 个纯 BCL 文件（官方 4,471 行，落进 `Reactor.uwp/Yoga/` 后 4,573 行）
+，命名空间照旧 `Microsoft.UI.Reactor.Layout`。逐文件核对用 `diff --strip-trailing-cr`（**必须带这个开关**：
+官方那 10 份是 CRLF、我们仓库是 LF，不带就会报"整份文件全不一样"，人肉对拷时容易被这个假象骗一次）：
+每份只有两处插入——8 行移植头 + 2 行 `using`（`System` / `System.Collections.Generic`，我们工程不开
+`ImplicitUsings`，这是唯一能让它编过的改动），**正文一行没动、没删、没重排**（10 × 10 = 100 行，
+另 2 行是插入 `using` 时补的空行）。`port_diff.sh` 因此从 40 比涨到 **50 比 / 40 同 / 10 差异 / 0 定位不到**，
+新增的 10 条核对全部落在"同"里。
+
+**唯一没搬的是 `FlexPanel.cs`（官方 978 行）**：它不是纯 BCL——`public partial class FlexPanel : Panel`，
+持三处平台面：`Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent`（第 292 行，UWP 换成
+`Windows.UI.Xaml.Media.VisualTreeHelper` 就有）、`el is Microsoft.UI.Xaml.Controls.ScrollView`（第 951–952 行，
+**UWP 根本没有 `ScrollView` 这个控件**，WinUI 2 只有 `ScrollViewer`，官方那句双判得降级成单判）、
+`Unloaded += OnUnloaded`（第 66 行）。这三处留给逐条平台核对（口径同 §A7 那张"实测出来的适配表"：
+先让官方那句原样编一次、看 CS 编号，再决定怎么写），不在这里顺手改——
+**顺手改就会丢掉"官方原样"这条性质，而它正是下面那 632 条外部预言的前提。**
+
+**第一次拿到外部行为预言**：此前所有绿都是自己写的断言，只能证明"我们跟自己一致"。
+这一批把官方 `tests/Reactor.Tests/` 的 Yoga 测试原样跑在我们搬过来的代码上：
+27 份文件（26 份 `YogaGenerated/*.cs` + `YogaEdgeCaseTests.cs`，共 34,900 行）、678 个 `[Fact]`，
+其中 46 个是官方自己标的 `Skip = "Skipped in upstream Yoga (GTEST_SKIP)"`。
+`YogaGenerated/` 那批是官方从 Meta 上游 yoga 的 C++ 测试逐条生成的，**期望值不经我们手**。
+
+| 落地用的三个文件 | 干什么 | 为什么是这个写法 |
+|---|---|---|
+| `tests/Reactor.Core.Tests/XunitShim.cs`（213 行） | 声明 `[Fact]` / `[Fact(Skip=…)]` / `Assert.*` 那一小圈 | 只声明、不引包：无头面"零 NuGet 依赖"这条性质不能为一套测试破掉 |
+| `tests/Reactor.Core.Tests/YogaOracleTests.cs`（159 行） | 反射跑：按**命名空间前缀**认宿主类，逐个 `[Fact]` 方法 invoke | 不写死类名——官方往 `YogaGenerated/` 加文件时这里不用改；官方标 Skip 的按跳过处理，不算通过也不算失败 |
+| `tests/Reactor.Core.Tests/OfficialCorpusUsings.cs`（16 行） | 两条 `global using`（`System`、`System.Collections.Generic`） | 语料是 `Compile Include` 官方克隆的文件、不是拷进来；官方 test 工程开着 `ImplicitUsings` 而我们关着，缺的 using **只能由本工程补**——写进官方文件就变成"我们改过预言"，那这批绿就不值钱了 |
+
+链进无头面的是 `Reactor.uwp/Yoga/*.cs`（`Compile Include` + `Link`），**不是官方那 10 份**：
+测的必须是我们要交付的那份代码；而 `YogaNode` / `YogaConfig` 是 `internal`，只有"同一程序集"这条路能看到它们
+（与 Data 分节、Core 数据族用的是同一套做法）。
+
+实测读数：`dotnet run --project tests/Reactor.Core.Tests` → 发现 `[Fact]` **678** 个（下限写死 600，
+官方加测试时照常绿）、执行 **632** 条全过、**46** 条随官方跳过、宿主类 **27** 个。
+Yoga 这一节 **635 项**（632 条官方预言 + 3 条哨兵），无头套件 1086 → **1722**（+636），失败 0；
+库 Release 0 警告 0 错误。
+
+**这一批真正的产出是三处尺子在说谎**（比"搬了 4,471 行"值钱）：
+
+1. **`section_anatomy.sh` 的「官方行数」整列是 2× 真值。** `wc -l a.cs b.cs …` 除了每文件行数还会多打一行
+   `total`，脚本把这行也当一个文件加进去了 → 24 个分节**全部**翻倍。修法是把 `$2 ~ /total/` 那行滤掉再求和。
+   本节主角 `.Layout`：**10,898 → 5,449**。这条不是难看数字的问题：第五把尺子就是拿行数分"点"与"面"的，
+   翻倍会把"该搬 5,449 行的一块"说成"10,898 行的大工程"，排期口径跟着错。账本里引用过这列的地方已全部更正
+   （`docs/parity/api-gap.md` §11 的修正块 + §15）。
+2. **探针之前对整个方法体层是瞎的。** Roslyn 在同一次编译里只要见到一个打在类型声明上的未解析名字
+   （基类 / 接口列表上的 CS0246、CS0234），就**跳过整批方法体的绑定**：CS0103 / CS1061 / CS0117 / CS7036 /
+   CS0144 / CS0411 / CS8130 / CS1955 一条都不报。最小复现（做在探针工程里，跑完就删）：加一句
+   `sealed class Base14 : NoSuchBase;`，另一个干净文件里 `FlexColumn(NoSuchSymbolAtAll())` 的两条 CS0103
+   立刻消失；删掉那句，两条立刻回来。354 个文件挤一个编译单元时，这一族系统性隐身。
+   修法：按官方 sample 的项目目录**分组编译**（34 组、每组一次；入口文件按 CS8802 规则**每组**各留一个——
+   旧口径全语料只留一个，那 25 个入口文件根本没进过编译，所以旧读数的分母只有 329），并加**吞报审计**
+   （声明级码与 body 级码分族计数，报"自身带声明级错误、因此自己的方法体读不到"的文件数；
+   声明级 >0 而 body 级 =0 时向 stderr 报警）。
+3. **同一条卡点会被记到错误的桶里。** 分桶判据问的第一句是"官方 `src/<项目>` 里声明过这个 name 没有"，
+   而声明集合只抽**类型名与命名空间**。后果：官方 `Factories.FlexColumn` 是
+   `public static FlexElement FlexColumn(params Element?[])`（`src/Reactor/Elements/Dsl.cs:688`），
+   语料响的是 CS0103，类型集合里查不到 → `FlexColumn` / `FlexRow` / `SubHeading` / `UseWindowSize` 这一族
+   一路掉进 external（"示例引的第三方包"），队列于是会说"这事不归我们"。
+   第一版修法（把成员名无条件并进同一个集合）**更坏**：`Button` 既是官方工厂方法名、也是语料里 CS0246
+   报的那个名字（要的是改 `using`，不是补类型），无条件并就把 `Button` / `Brush` / `Grid` / `ListBox` /
+   `TextBlock` / `TextBox` / `TreeNode` 全记成了"补 API"。最终口径是**两套集合 + 一道闸门**：
+   类型名与命名空间对任何码型都采纳；成员名只在这个名字确实由**成员级诊断**（CS0103 / CS1061 / CS0117 / CS1501）
+   报出来时才用。B→C 实测挪动了 10 个名字、36 个点：`FlexColumn`(1)、`FlexRow`(1)、`ScrollView`(5)、
+   `SubHeading`(12)、`UseWindow`(1)、`UseWindowPosition`(1)、`UseWindowSize`(1) 从 external 进来（22 点），
+   `Caption`(7)、`Heading`(6)、`TitleBar`(1) 从 writestyle 进来（14 点），合计 +36 ⇒ real 93→129；
+   名字 +10 ⇒ 33→43。**等式两边都对得上，这条判据改动才算数。**
+
+**探针口径的三段读数**（三段都在同一棵树上跑过；口径不同，中间不能当"进度"读）：
+
+| 读数 | A：一次编译、只抽类型名（旧） | B：分组编译、只抽类型名 | C：分组编译 + 成员名闸门（现行） |
+|---|---|---|---|
+| 语料文件（真编进去） | 329 | **354** | **354** |
+| 编译零错误的文件 | 178 | **207** | **207** |
+| 只卡形状码 ⇒ **搬得动** | —（旧口径没分） | 3 ⇒ **210**（59%） | 3 ⇒ **210**（59%） |
+| 去重错误 / 独立卡点 | 637 / 566 | **679 / 607** | **679 / 607** |
+| 声明级 / body 级错误 | 637 / **0**（637 条**全是**声明级：方法体一条都没被绑定过） | 622 / **51** | 622 / **51** |
+| 自身吞掉方法体的文件 | — | **144**（body 层读数是下界） | **144** |
+| real 桶 | 115 点 / 19 名 | 93 点 / 33 名 | **129 点 / 43 名** |
+| writestyle / external | 165 / 64 | 188 / 90 | **174 / 68** |
+
+A→B 那格 real 从 115 掉到 93 要拆开读，不能当"缺口变少"：**掉的 50 点是
+`Microsoft.UI.Reactor.Layout` 这一整根独木桥**（Yoga 落地后 `.Layout` 命名空间立住了，官方那 50 个调用点
+不再响 CS0234），B 里新增的 28 点来自 15 个此前根本读不到的 body 层名字。核过等式：
+19 − 1 + 15 = 33 个名字、115 − 50 + 28 = 93 点，且 18 个同名条目的点数一个都没变。
+**"零错误 207"与"搬得动 210"是两个数**：探针工程刻意是 `Library`（不打包、不运行），带顶层语句的官方入口
+必然响 CS8805、样本里的指针必然响 CS0227，这些是探针形状问题不是 API 缺失——单列成"只卡形状码"，
+既不能并进缺口也不能并进绿灯（两边都实测错过，见 `migration-blockers.md` 边界 7）。
+
+**"没编"与"全绿"长得一模一样，这条也被实测了一次**：我在探针 csproj 的 XML 注释里写了开关名
+`--split`，注释不许含连续两个减号 → MSB4025 整个工程加载失败 → 探针平静地报"354 个文件，零错误"。
+现在工程里有一条 `<Message Importance="high" Text="PROBE-COMPILE-COUNT @(ProbeFile-&gt;Count())" />`，
+脚本按组核对它等于该组清单行数（不等就 `exit 1`），并对日志里任何 `error MSB` 直接判致命、不出读数。
+两条配套实测细节：`Importance=high` 在 `-v:q` 下会被一起吞掉（要 `-v:m`）；
+计数必须用 `@(ProbeFile)` 而不是 `@(Compile)`（SDK 的 GenerateAssemblyInfo 也往 Compile 里塞一个 obj 下的
+`AssemblyInfo.cs`，按 Compile 数永远多 1）。
+
+**没做什么，为什么**：① `FlexPanel.cs` 与 `FlexElement` / `FlexAttached` / `.Flex` 修饰符这一族**本批不做**——
+官方的 flex 元素层**不是整层生成**——这一句在本批收尾时又核了一遍，口径要改准：
+`src/Reactor/Core/Element.cs:4577` 的 `public partial record FlexElement(Element[] Children) : Element`
+是**手写**的（9 个 init 属性 + `ApplyFlexChildAttached` + 一句 `private static partial Customize(...)` 的手写实现都在源码里），
+只有三个 attribute（`[GenerateReactorDescriptor(typeof(Layout.FlexPanel))]` / `[WrapPanelChildren(PerChild = "ApplyFlexChildAttached")]` /
+`[WrapManual("FlexPadding")]`）展开出来的 descriptor 是 `Reactor.Wrappers.Generator`（2,787 行，**源码也在仓库里**）产的。
+我们没有那套 generator，所以这一层能做到的是**除 descriptor 展开以外逐行相同**（手写的声明与 attached 逻辑原样搬，
+descriptor 用我们自己的手写链替），而不是整层"只能码面对齐"；
+把它摆进同名命名空间会变成空壳，探针转绿而行为分叉，正是这份文档要防的那种"读数变好但更不可信"。
+② `Command`（6 点）与 `IReactorKeyed`（6 点）继续不做，理由同 §A8。
+③ 属性注解族现在是队列第一位（`PropertyCategoryAttribute` 18 点 + `PropertyDescriptionAttribute` 8 +
+`PropertyDisplayNameAttribute` 5 + `PropertyOrderAttribute` 4 + `PropertyReadOnlyAttribute` 3 +
+`PropertyHiddenAttribute` 1 = **39 点 / 6 个名字**），
+但它们是源码生成 / 反射用的特性，**先要弄清 UWP 侧有没有对应消费方**，不能当"补 6 个 attribute 声明"就完事。
+下一批按实测排：`.Layout` 的 flex 元素层与 `FlexPanel`（real 里 `ScrollView` 5 点、`AspectRatioBasis` 2 点、
+`SubHeading` / `Caption` / `Heading` 这 25 点文本工厂是它顺带顶出来的），再是属性注解族。
 
 ---
 
@@ -516,6 +636,74 @@ WinUI 自己也正是在这一刻解禁。
 `UpdateItemsSource` 无条件先 `Select(-1)` / cpp:421-435 子项 Unchecked）；
 反过来**真实用户操作也可能产生 -1**（清空选择）。按值过滤两头都会错，
 **按"控件是否已就绪"过滤才是源码给的那个判据**。
+
+---
+
+### B5. `SettingsCard` 的 `IsClickEnabled`：官方不推导，我们推导 【事实·第八把尺子这一批新增】
+
+**官方的形状**：官方**没有库层的 SettingsCard 工厂**——`src/` 里 `SettingsCard` 只出现在
+`Reactor.Wrappers.Abstractions/WrapperAttributes.cs`（1 处）与
+`Reactor.Wrappers.Generator/WrapperGenerator.cs`（4 处），`Reactor.xml` 与
+`reactor.api.txt` 各 0 处。也就是说它是**由生成器从 Toolkit 控件的依赖属性直接包出来的**，
+`isClickEnabled` 保持控件自己的默认 `false`。所以官方示例里两个是一起写的
+（`samples/apps/wct-controls/Program.cs`）：
+
+```csharp
+SettingsCard(header: "About", description: …, isClickEnabled: true, onClick: () => setClicks(clicks + 1))
+```
+
+**在官方那一侧，只写 `onClick` 不写 `isClickEnabled: true`，卡片点了没反应**——
+不是 bug，是"直包装"这个词的定义。
+
+**我们的偏离**：`SettingsCardElement.IsClickEnabled` 是 `bool?`，`null`（默认）时由
+`OnClick` 推：**给了点击回调就算要点**（`Internal/Handlers.Template.cs` 的
+`ResolveClickEnabled`，挂载与更新两条路共用同一个出处，`CallShapeTests` 按"裸写一次都不许有"守着）。
+
+**为什么值得偏离**：Toolkit 的 `IsClickEnabled=false` 让这张卡片在 UIA 里退化成
+不可交互的分组——这不是理论，`UwpApp/LabPages.cs:602-606` 那段取证注释就是踩过之后写下的。
+"能点、但辅助技术看不见它是个按钮"比"多写一个参数"严重。
+
+**代价，必须如实记账**：从我们这里往官方方向迁移调用点，
+`SettingsCard(header: "About", onClick: f)` **两边都编得过，到官方那一侧静默失灵**。
+这是本条偏离唯一的、也是真实的代价。反向（官方→我们）没有这个问题，
+我们收 `isClickEnabled` 这个具名参数（本批补的，参数名与默认值都按官方示例对齐）。
+显式写 `isClickEnabled: false` 可以逐点取消这层推导。
+
+---
+
+### B6. `Expander` 的回执通道与受控开关：我们用 DP 监视 + 回调存在性当闸门 【事实·第八把尺子这一批新增】
+
+**官方的形状**（`src/Reactor/Core/V1Protocol/Handlers/ExpanderHandler.cs:36-40, 50-51`）：
+官方在 WinUI 3 上跑，订阅的是 `Expanding` / `Collapsed` 两个事件作为回执通道；
+受控下发用 `ReactorBinding.WriteSuppressed` 抑制回声，写回判据是
+`if (newEl.IsExpanded.HasValue && exp.IsExpanded != newEl.IsExpanded.Value)` ——
+即：**有声明值且控件当前值不等于声明值时才写**。
+
+**我们的偏离一：回执通道不用事件，改用依赖属性监视。**
+不是"比官方聪明"，是本地证据不够：官方跑在 WinUI 3 上，那两个事件确实会抛；
+我们跑在 WinUI 2 上，而 `tools/winui2-ref/dev` 里**没有 Expander 源码**
+（只有 Breadcrumb / ItemsRepeater / NavigationView / RadioButtons），无法确认它在
+"框架写入"与"用户点击"两条路径上分别抛不抛。相邻的 Toolkit `SettingsExpander` 就有过这种前科——
+它的 `Expanded` / `Collapsed` 声明了却**没有任何一处 .Invoke**
+（`tools/ctk-ref/SettingsExpander.Events.cs:12、17`），订阅了永远收不到，于是"点了没反应"
+（见 `docs/winui2-source-notes.md` §13.1）。
+`RegisterPropertyChangedCallback` 不依赖这种猜测：**依赖属性的有效值一变就通知**，
+这是 UWP `DependencyObject` 自己的语义，不需要读控件源码。
+
+**我们的偏离二：受控与否的开关不是 `Optional<bool>`，而是"有没有给展开回调"。**
+官方的 `isExpanded` 是 `Optional<bool>`，不传就是 `Unset` → 永不写回；
+我们的 `ExpanderElement.IsExpanded` 是 `bool`（默认 `false`），没有 `Unset` 可表达。
+换成 `Optional<bool>` 是破坏性改动（读它的代码要跟着改），另账待批。
+所以这里的等价物是：**给了 `onIsExpandedChanged` → 受控（按官方判据写回）；
+没给 → `defaultValue`（只在声明值自己变了时才写）**。
+工厂签名把回调放在第五位（官方在第四位），因为第四个位置被我们独有的 `headerIcon` 占了——
+换成官方那个次序会破坏现有按位置传 `headerIcon` 的调用点，而具名写法两边都成立。
+
+**代价，必须如实记账**：只给回调不给 `isExpanded`（它于是恒为 `false`）会被判成受控，
+用户一点开、下一轮重渲染就合上：这不是 bug，是受控语义本身，但它是这次改动新出现的坑，
+已在工厂 XML 注释里写明。真正的无痛方案是把 `bool` 换成 `Optional<bool>`，
+那会把"不给 isExpanded = Unset = 从不写回"这条官方语义原样搬过来，同时消除上述脚雷；
+这个破坏性改动已列入 `docs/parity/api-gap.md` 的调用形状一节待批清单。
 
 ---
 
@@ -799,7 +987,7 @@ grep -c "NavigationView" Reactor.uwp/Internal/Handlers.Shell.cs   # 当前 0
 
 | 类 | 条数 | 性质 |
 |---|---|---|
-| A 已对齐 | 8（Core 形状、写入三档、回调取值、回声抑制的存在、NavigationView 的选中身份、`Data` 分节整族原样搬、`Core` 数据族整族原样搬、`ElementRef`/`.Hooks` 族原样搬） | 稳定；**但 A6、A7、A8 都有边界**：A6 那 13 个文件里 2 个只编不跑（渲染侧）；A7 的 `InfiniteResource<T>` 对外只有**编译面**，驱动它的那个 hook 还没搬，92 条断言是靠测试台架替 hook 跑的；A8 的四件事（挂载写槽 / 卸载清零 / 换绑清旧 / DEBUG 类型断言）**运行时行为一条都没测过**——无头面引不到 `Windows.UI.Xaml` 也造不出 `FrameworkElement`，只能源码级哨兵 + 真机验。**三条都别把"逐行相同"读成"行为全验过"** |
+| A 已对齐 | 9（Core 形状、写入三档、回调取值、回声抑制的存在、NavigationView 的选中身份、`Data` 分节整族原样搬、`Core` 数据族整族原样搬、`ElementRef`/`.Hooks` 族原样搬、`Yoga` 引擎整族原样搬） | 稳定；**但 A6、A7、A8、A9 都有边界**：A6 那 13 个文件里 2 个只编不跑（渲染侧）；A7 的 `InfiniteResource<T>` 对外只有**编译面**，驱动它的那个 hook 还没搬，92 条断言是靠测试台架替 hook 跑的；A8 的四件事（挂载写槽 / 卸载清零 / 换绑清旧 / DEBUG 类型断言）**运行时行为一条都没测过**——无头面引不到 `Windows.UI.Xaml` 也造不出 `FrameworkElement`，只能源码级哨兵 + 真机验；A9 的"对齐"只到**算法层**——632 条官方测试预言钉住的是 Yoga 算出来的坐标，而把它画到屏幕上的 `FlexPanel.cs`（978 行平台文件）与 `FlexColumn` / `.Flex` 那一层元素工厂**还没落地**，所以"引擎逐行相同且被官方预言验过"不等于"flex 布局在 UWP 上已经能跑"。**四条都别把"逐行相同"读成"行为全验过"** |
 | B 有意偏离 | 4（多两道闸、排队纠正、补发、ReadyGate） | **有取舍依据，不要盲目"对齐回去"** |
 | C 欠账 | 4（虚拟化路径那一处 `Loaded` 没退订、回声作用域的粒度与清臂方向、受控选中五张表额外层覆盖不齐、面包屑病因未明） | 可排期；**C1、C2、C3 三条的原表述都在本轮复核中被推翻并改写，动手前先读条首的 ⚠** |
 | D 天花板 | 1（WinUI 3 vs UWP+WinUI 2 双层） | 不可消除 |
@@ -815,7 +1003,7 @@ grep -c "NavigationView" Reactor.uwp/Internal/Handlers.Shell.cs   # 当前 0
 | 可信度 | 条数 | 条目 |
 |---|---|---|
 | 【原文】 | 8 | A1、A4、A5、B1、B2、B4、C2、C4 |
-| 【事实·自证】 | 5 | C1、C3、A6、A7、A8（都附复核命令；A6/A7/A8 的"出处"就是 `port_diff.sh` 与无头套件，不是某篇官方文档） |
+| 【事实·自证】 | 6 | C1、C3、A6、A7、A8、A9（都附复核命令；A6/A7/A8/A9 的"出处"是 `port_diff.sh`、无头套件与官方测试语料本身，不是某篇官方文档） |
 | 【转述】 | 2 | A2、A3 |
 | 【推论】 | 1 | B3 |
 
