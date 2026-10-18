@@ -894,6 +894,107 @@ AppTest 验的，那五条预言名（`Accessibility_DescribedBy_List_CommitOrde
 
 ---
 
+### A14. 富文本一族按官方模型重塑：七条裸记录 + 真渲染 + 增量保选区 【原文 + 源码确证】
+
+**这一条关的是 §C5 里那句"要么按官方重塑元素并重写 rich-text reconcile，要么承认双模型并存"。**
+旧形状是 `RichTextBlockElement(IReadOnlyList<Element?> Blocks)` +
+`RichParagraphElement` / `RichRunElement` 两个 **Element**——而官方明说段与行内片段
+**不是 `UIElement`**，是流文档对象（`Block` / `Inline`），所以官方把它们做成**裸记录树**，
+由 `Reconciler` 增量消费。两边模型不同，官方迁过来的
+`new RichTextParagraph([...])`、`Run("x") with { IsBold = true }` 在我们这边装不进去
+——探针 real 桶里那 2 个点就是这个形状差，不是缺一个名字。
+本批按官方重塑，旧的两个 Element 类型连同 `Blocks` 一起退场（**不留"挂着但不渲染"的别名**，
+那是 §C5 明令禁止的半截占位）。
+
+**官方口径（逐条现读本机克隆）**
+
+1. **记录树**：`Core/Element.cs` 的 `:2966`（`RichTextBlockElement(string Text)`，
+   上面挂着 `:2964` 的 `[GenerateReactorDescriptor(typeof(WinUI.RichTextBlock), ClearValueOnUnset = true)]`
+   与两条 `WrapManual("Text")` / `WrapManual("Paragraphs")`）、`:3015`（`RichTextParagraph(RichTextInline[] Inlines)`）、
+   `:3035`（`abstract record RichTextInline`，十条文字外观挂在这层）、`:3049`（`RichTextRun`）、
+   `:3072`（`RichTextHyperlink(string Text, Uri NavigateUri)`）、`:3086`（`RichTextLineBreak`）、
+   `:3121`（`RichTextInlineUIContainer`，`Child` = Route A / `Factory` = Route B，issue #480）。
+   合计 **60 个 `init` 属性 + 5 个构造函数参数**。
+2. **工厂八条**：`Elements/Dsl.cs:130` / `:1886` / `:1891` / `:1893` / `:1895` / `:1904`（issue #479
+   的点击模式，`ArgumentNullException.ThrowIfNull` + `about:blank` 哨兵 URI）/ `:1924` / `:1935`。
+3. **fluent 六十九条**：`Elements/ElementExtensions.cs:828-1047` 四档接收者
+   （容器 24 含 `Set`、段 19、`Run` 12、`Hyperlink` 14）。
+   **容器那一档没有 `TextWrapping`，也没有 `IsTextSelectionEnabled`**——同名 fluent 属于
+   `TextBlockElement`，不是一回事（本批据此删掉两条自造的，见下）。
+4. **结构化相等五条 + 一条 Equals 臂**：`Core/Element.cs:1066` / `:1081` / `:1095` / `:1113` /
+   `:1125`，加 `:711` 的 `ParagraphsEqual(ra.Paragraphs, rb.Paragraphs)`。
+   官方为什么要手写这一族，`Core/Element.cs` 那段注释给了理由：记录自动生成的 `Equals`
+   **按引用比数组**，而每轮渲染都重分配 `RichTextParagraph[]` ⇒ 永远判"变了" ⇒ 整篇重建 ⇒
+   **用户正在框选的文本没了**。
+5. **渲染**：`Core/Reconciler.Update.cs` 的 `MountInline:363` / `MountInlineUIContainer:415`
+   （`:448` 的 `ReactorInlineUIRouteA` 附加 DP 就是 Route A 的标记）/ `MountParagraph:491` /
+   `RebuildRichTextBlocks:505`（**先卸 Route A 内联再 `Blocks.Clear()`**，否则 WinUI 静默丢引用、
+   Reactor 状态泄漏）/ `UpdateRichTextBlocks:541` / `TryIncrementalUpdateRichTextBlocks:572`
+   （**先预检整棵树能就地改，再动手**，避免"跑了一半发现要重建"的子级抖动）/
+   `CanUpdateInlineInPlace:672` / `CanUpdateInlineUIContainerInPlace:689` / `UpdateRunInPlace:736` /
+   `UpdateHyperlinkInPlace:783` / `ApplyParagraphProperties:850` / `ApplyParagraphTextProperties:877` /
+   `ApplyInlineTextProperties:926` / `Effective{FontWeight,FontStyle,TextDecorations}:982-988`
+   （显式值优先于 `IsBold` / `IsItalic` / `IsStrikethrough` 速记，所以 `Run` 那一档传
+   `includeFontShape: false`）/ `s_hyperlinkClickActions:1059`。
+
+**UWP 面的投影事实（这一族的"能不能做"全部由编译器回答，不由记忆回答）**
+
+| 事实 | 怎么拿到的 | 后果 |
+|---|---|---|
+| `Windows.UI.Text.TextDecorations` 在 UWP 投影里是**值类型** | 六条 CS0266 | 走 `UpdateNullable` 而不是官方的 `UpdateReference`；那个原语因此没有调用方，删掉 |
+| `Control.FontWeight/FontStyle/FontStretchProperty` 与 `TextElement.*Property` **是两个不同的 DP** | 读代码时自查（编译器不报） | `native.FontWeight = …` 写的是 Control 那一支，`ClearValue` 却点名 `TextElement.*` ⇒ **静默清错属性**。已改为点名 Control 的 |
+| UWP `RichTextBlock` **没有 `Text` 属性** | CS1061 一类 | 纯文本模式自己合成 `Paragraph` + `Run`（官方 `:522-526` 同一做法） |
+| `Hyperlink.Click` 是 `TypedEventHandler<Hyperlink, HyperlinkClickEventArgs>` | CS0029 ×2 | 跳板委托的类型按编译器说的写，别按 WinUI 3 的记忆 |
+| `IsTextSelectionEnabled` 是**不可空 `bool`** | CS0411 | 这一条不能用泛型差值原语，改成显式 `if (prev.X != next.X)` |
+| 块/段/行内三档的排版与文字旋钮，UWP 面**一个都不缺**（`TextIndent` / `TextLineBounds` / `TextReadingOrder` / `OpticalMarginAlignment` / `SelectionHighlightColor` / `Language` / `FlowDirection` / `UnderlineStyle` / `IsTabStop` / `TabIndex` 全部有 DP） | 编译通过 | **这一族没有"平台做不到"的残差**，所以 §C5 里不给它记平台缺项 |
+
+**改了哪些文件**
+
+| 文件 | 改动 |
+|---|---|
+| `Elements/Elements.Text.cs` | 旧的两个 Element 类型 + `Blocks` 退场，换成官方七条裸记录（65 个成员逐条同名同型同可空性）；`Text` 从 `string?` **收窄成 `string`**，与官方 `:2966` 一致——宽松那一版是单向兼容（这边能传 null，官方那边吃 CS8604），而"双向都能原样搬"正是这一族存在的理由 |
+| `Elements/Factories.Text.cs` | 官方八条工厂 + 本库自有四条（`CodeBlock` / `Paragraph(double, …)` / `Run(text, …)` / `LineBreak()`）；`MonoFontFamily` 常量渲染端与工厂共用 |
+| `Elements/ElementExtensions.RichText.cs` | 官方 fluent 69 条逐条对应（23/19/12/14 + `Set` 在 `ElementSetExtensions.cs:123`）；**删掉自造的 `TextWrapping` / `IsTextSelectionEnabled` 两条容器档修饰符** |
+| `Internal/RichTextCompare.cs` | 新增：官方五条比较函数 + `:711` 那一臂的对应物，`BrushesEqual`（`Color`+`Opacity`）与 `FontFamiliesEqual`（`Source`） |
+| `Internal/Handlers.Text.cs` | 重写：挂载档 `Apply*` / 更新档 `Update*InPlace` / 增量主路径 `TryIncrementalUpdate`（预检在前、变更在后）/ Route A 经 `Reconciler.UpdateChildControl` 与 `UnmountChildControl` / Route B 只在**委托身份**变了才重算 |
+| `samples/Reactor.Gallery/Gallery/SampleCodePresenter.cs`、`Gallery/Samples/RichTextBasic.cs` | 跟着新模型改；示例**故意只用官方语法**（`Paragraph(Run("…") with { IsBold = true })`、`.TextIndent(24.0)`），这样"示例能编"就顺带证明官方写法能编 |
+
+**没锁住的东西一律补了哨兵**：新增 `tests/Reactor.Core.Tests/RichTextFamilyTests.cs`（6 项）——
+判据是"**记录上声明的每一个旋钮，渲染侧的挂载档与更新档、相等判定侧的比较档三头都必须认它**"，
+窗口按方法名切（不是整文件 `Contains`，否则"只在 Mount 出现过"会被当成两头都认），
+外加两刀变异反向对照（从 `UpdateBlockProperties` 抹掉 `TextIndent` 那一笔、
+从 `ParagraphPropertiesEqual` 抹掉 `CharacterSpacing` 的比较），两刀都当场变红，
+改完逐字节还原。
+
+**写哨兵时自己踩的三个坑（都已修，记下来给下一批）**：① 方法头正则原先只列
+`private|internal|protected`，而比较那一半是 `public static` ⇒ **六张比较窗口全取空**，
+"漏了 6 个"报的是判据瞎了；② 表达式体成员（`EffectiveFontWeight(…) => run.FontWeight ?? …`）
+被 `IndexOf('{')` 当成"正文从下一个方法开始" ⇒ 粗体/斜体/删除线在两头都读不到，
+变异点也找不着；③ 名字互为后缀（`CanUpdateInlineUiContainerInPlace` 包着
+`UpdateInlineUiContainerInPlace`）⇒ 后者的窗口取成前者的正文，`Factory` 凭空消失，
+报出一条假旋钮。第三条的形状与 §A13 那条"全文件 `IndexOf` 先撞上挂载路径那份"同源：**按名字定位
+一律要加左边界**。
+
+**尺子与读数**：库 Debug x64 编译 **0 警告 0 错误**；无头套件 **1864 项全绿**（前值 1858，本批 +6）；
+打包示例走**隔离编译**（复制到 `%TEMP%\reactor-parity-build`、`ProjectReference` 换成框架工程绝对路径、
+清掉 `bin`/`obj` 重编）**0 警告 0 错误**——这一步是手工 bash 做的（本机没有真 Python，
+`tools/parity/build_probe.py` 跑不了），且**没有原地构建过 `samples/Reactor.Gallery`**
+（那会毁掉 VS 的 MSIX 布局）；探针 `--full` 现行读数 **real 42 点 / 29 名**
+（本族关掉 `RichTextParagraph` 那 2 点），口径与作废账写在 `docs/parity/api-gap.md` §18。
+
+**做不到、明说（这一族的四条残差，全部登记进 §C5）**：① `Reconciler.RichTextScrollAnchor.cs`
+整份 557 行没搬（#487 缓解 + #717 的 `MinHeight` 钉住）——**这是本族最大的行为差**，
+不是平台做不到，是没排上；② 官方"重渲染高亮"开关（`HighlightReconcileChanges`）没有，
+`MarkModified` 是空实现；③ 行内链接的回调表与官方不同机制（附加属性 + 闭包，不是
+`sender` 查表），语义同、实现不同，理由与取证在 §18.3；④ **运行期证据为零**——
+"选区在增量更新后真的还在""Route A 内联的 Slider 拖动状态跨渲染活下来""`Blocks.Clear()`
+之后钩子与池化后代没有泄漏""改小 `MaxLength` 之类的文本引擎行为"这些只有真机能判，
+无头面引不到 `Windows.UI.Xaml`，造不出 `RichTextBlock`。
+真机验收清单在 `RichTextBasic` 页与画廊的代码块页（框选一段文本 → 改一次状态 → 看选区是否被冲掉）。
+
+
+---
+
 ## B. 有意偏离（我们比官方**多**东西）
 
 ### B1. 事件闸门：官方 2 道，我们 4 道 【原文】
@@ -1294,11 +1395,30 @@ grep -c "NavigationView" Reactor.uwp/Internal/Handlers.Shell.cs   # 当前 0
   `XamlRoot.RasterizationScale` 这类 WinUI3-only 调用要换、宿主 `Panel` 要接进我们的 handler 注册表）。
   所以这一条是"**语法层已闭环、行为层待宿主**"，不是"布局已经生效"——探针关的是那 3 个调用点，
   不等于 flex 已经能排版。
-- **`RichTextParagraph`**：官方 rich text 是 `RichTextParagraph/RichTextInline/RichTextRun` 记录树
-  + `RichTextBlockElement.Paragraphs`，由 `Reconciler.RebuildRichTextBlocks` 增量消费；
-  我们是"rich text 全用 Element 子树"（`RichTextBlockElement(IReadOnlyList<Element?> Blocks)`）。
-  要么按官方重塑元素并重写 rich-text reconcile（行为层、需真机验证），要么承认双模型并存。
-  **不加 `Paragraphs` 字段却不渲染的半截占位。**
+- **`RichTextParagraph`：已关（§A14，2026-10-19）**。官方 rich text 那棵裸记录树
+  （`RichTextParagraph` / `RichTextInline` / `RichTextRun` … + `RichTextBlockElement.Paragraphs`）
+  现在在我们库里是**同形状 + 真渲染 + 增量更新**，旧的"rich text 全用 Element 子树"那套
+  连同 `Blocks` 一起退场，没有留"挂着但不渲染"的别名。探针 real 桶里那 2 个点随之消失
+  （42 点 / 29 名，口径见 `docs/parity/api-gap.md` §18.5）。
+  这一族**没有任何"平台做不到"的记项**：块/段/行内三档的排版与文字旋钮，UWP 面一个不缺
+  （编译器逐条给的答案，见 §A14 的投影事实表）。
+- **富文本的滚动锚定整族没搬（本族队列首位，也是本轮最大的行为残差）**：官方
+  `Core/Reconciler.RichTextScrollAnchor.cs` **557 行**——issue #487 的缓解（改内联段里的
+  `Run.Text` 会让文本引擎重测、`ScrollViewer` 把偏移夹到变小过的 `ScrollableHeight`，
+  于是"一碰内联控件滚动位置就跳回顶部"）+ #717 的根因修复
+  （`PinExtentAcrossInlineUiMutation`：变更后把块的 `MinHeight` 钉在塌陷前的高度几帧）。
+  它用的三样东西 UWP 面上都有对应物（`DispatcherQueue`、附加属性、`MinHeight`），
+  **所以"没搬"是排期，不是做不到**——但它五个机制全靠逐帧时序，无头面一条都验不了，
+  搬的那天要先有真机页面能复现"跳回顶部"。同一族的官方留痕开关
+  （`ReactorFeatureFlags.HighlightReconcileChanges`，`Reconciler.cs:281-301` +
+  `Reconciler.Update.cs:254`/`:1127`）我们也没有，`MarkModified` 因此是空实现——
+  这两个是同一件事的两半（一个诊断、一个修复），一起排。
+- **富文本行内链接的回调表与官方不同机制**：官方 `s_hyperlinkClickActions`
+  （`Reconciler.Update.cs:1059`）+ 静态处理器 + `TryGetValue(sender)`（`:1065`），
+  我们改成附加属性存槽 + 每控件闭包（`Handlers.Text.cs` 的 `ClickSlot`）。
+  **语义照搬（订阅一次、之后只换委托），机制故意不同**——拿 `sender` 查引用相等的表
+  在 RCW 换包装时会静默失灵，本仓真机犯过，`DetachedContractTests.SenderIdentity` 扫全目录拦它。
+  这条差异要留在文档里，是因为它**看起来像"我们没照官方搬"**，实际是官方那半截在我们的平台上是错的。
 - **属性注解七特性＝假闭环（40 个调用点被"编得过"骗过去了）** 【本机现读，2026-10-18】
   `dfb1364` 那笔把 `PropertyCategory` / `PropertyDescription` / `PropertyDisplayName` /
   `PropertyHidden` / `PropertyOrder` / `PropertyReadOnly` / `ReactorSourceTransparent`

@@ -17,11 +17,11 @@
 - 编译零错误的文件：**214** 个（其余 140 个至少有一处搬不过来）
 - 只卡**形状码**的文件：**5** 个（错误全是 CS8802/CS8805/CS0227/CS0260 —— 探针工程
   是 Library、没开 unsafe，不是我们缺 API）。**搬得动 + 零错误 = 219 个**（口径见边界 7）
-- 去重后的错误：**503** 条，落在 **474** 个独立卡点上
-- 吞报审计：声明级错误 **420** 条 ｜ body 级错误 **70** 条 ｜ 
+- 去重后的错误：**499** 条，落在 **470** 个独立卡点上
+- 吞报审计：声明级错误 **418** 条 ｜ body 级错误 **70** 条 ｜ 
   自身带声明级错误、因此**自己的方法体读不到**的文件 **131** 个（这 131 个文件的 body 层缺口是下界，
   要等它们缺的类型补上以后下一轮才读得出）
-- 分桶覆盖 **423** 个「名字 × 位置」对（与 474 不相等是预期的：一个卡点可以缺两个名字，
+- 分桶覆盖 **421** 个「名字 × 位置」对（与 470 不相等是预期的：一个卡点可以缺两个名字，
   而没有名字可抽的诊断（CS0227 / CS0538 / CS8802 那一族）不进桶）
 - 判据可用性：UWP 元数据面 已加载（写法层判得动）
 
@@ -30,7 +30,7 @@
 | 错误码 | 条数 | 这一档是什么 |
 |---|---|---|
 | CS0234 | 271 | 命名空间下没有该子命名空间（**公开面的分法不同**：官方把类型分到 .Hooks/.Data/.Layout/.Controls，我们集中在 .Core） |
-| CS0246 | 146 | 类型或命名空间整段没有（缺元素类型 / 缺值类型 / 缺包装） |
+| CS0246 | 144 | 类型或命名空间整段没有（缺元素类型 / 缺值类型 / 缺包装） |
 | CS1503 | 30 | 参数类型对不上（就是那几处破坏性签名差的真身） |
 | CS1061 | 17 | 类型有、成员没有（缺属性或缺 fluent 修饰符） |
 | CS0103 | 16 | 这个名字在当前上下文不存在（缺工厂 / 缺静态成员） |
@@ -38,7 +38,6 @@
 | CS0411 | 3 | 泛型类型参数推不出来（官方那处靠重载/隐式类型把 T 推出来，我们形状不同形） |
 | CS0227 | 3 | 样本文本里有指针语法，需要 unsafe（编译选项问题，**不是缺口**） |
 | CS8130 | 2 | 解构变量类型推不出来（多为 `Use...` 钩子没返回元组） |
-| CS1537 | 2 | （未归类，看原始 build 日志） |
 | CS1501 | 2 | 重载个数/形状对不上 |
 | CS0308 | 1 | （未归类，看原始 build 日志） |
 
@@ -53,8 +52,9 @@ WinUI 2 winmd）里有这个字符串没有**。三问依次判，判到就停�
 | 桶 | 卡住的调用点数 | 名字条数 | 这一档怎么处理 |
 |---|---|---|---|
 | otherpkg | 219 | 19 | **范围决定**：官方把它放在核心包之外的项目里（`Reactor.Advanced` 的 Charting/Docking、`Reactor.Wrappers.Abstractions` 的源码生成特性…），那一包我们没搬 |
-| external | 160 | 81 | **不是缺口**：官方 src 与 samples 都没有、UWP 面上也没有 —— 示例引的第三方包（`Microsoft.Data.Sqlite`、Copilot SDK 那一族） |
-| real | 44 | 30 | **补 API**：官方核心包 `src/Reactor` 里有、我们编不出来。这就是队列 |
+| writestyle | 92 | 34 | **改引用**：UWP 面上有这个类型，只是官方从 WinUI 3 合并后的 `Microsoft.UI.Xaml.*` 引用它（写法层，与补 API 分账） |
+| external | 68 | 47 | **不是缺口**：官方 src 与 samples 都没有、UWP 面上也没有 —— 示例引的第三方包（`Microsoft.Data.Sqlite`、Copilot SDK 那一族） |
+| real | 42 | 29 | **补 API**：官方核心包 `src/Reactor` 里有、我们编不出来。这就是队列 |
 
 ### 真缺口（real）——排期就按这张表（按卡住的调用点数降序，全列）
 
@@ -66,7 +66,6 @@ WinUI 2 winmd）里有这个字符串没有**。三问依次判，判到就停�
 | 2 | `BorderElement.RequestedTheme` | Reactor |  |
 | 2 | `ImageElement.AccessibilityHidden` | Reactor |  |
 | 2 | `Reconciler` | Reactor |  |
-| 2 | `RichTextParagraph` | Reactor |  |
 | 2 | `WindowSpec` | Reactor |  |
 | 1 | `Animations` | Reactor |  |
 | 1 | `CommandHost` | Reactor | 命令族 |
@@ -100,15 +99,15 @@ WinUI 2 winmd）里有这个字符串没有**。三问依次判，判到就停�
 
 | 一个文件被几个名字卡住 | 文件数 |
 |---|---|
-| 1 | 96 |
-| 2 | 17 |
+| 1 | 97 |
+| 2 | 16 |
 | 3 | 10 |
 | 4 | 3 |
 | 5 | 4 |
 | 7 | 2 |
 | 29 | 1 |
 
-只有 1 个卡点的文件按桶分：external 32 real 6 otherpkg 58 。其中**真缺口独占**的有 **6** 个文件，按名字分组：
+只有 1 个卡点的文件按桶分：external 1 real 6 otherpkg 58 writestyle 32 。其中**真缺口独占**的有 **6** 个文件，按名字分组：
 
 | 补这个名字能整文件转绿 | 文件 |
 |---|---|
@@ -145,45 +144,60 @@ WinUI 2 winmd）里有这个字符串没有**。三问依次判，判到就停�
 
 | 次数 | 名字 |
 |---|---|
+| 20 | `Microsoft.UI.Xaml.Media.Animation` |
+| 7 | `Microsoft.UI.Text` |
+| 7 | `Window` |
+| 6 | `Microsoft.UI.Xaml.Media.Brush` |
+| 5 | `Brush` |
+| 5 | `Microsoft.UI.Xaml.Media.SolidColorBrush` |
+| 4 | `Label` |
+| 4 | `Microsoft.Windows` |
+| 3 | `Application` |
+| 3 | `LaunchActivatedEventArgs` |
+| 3 | `Microsoft.UI.Xaml.HorizontalAlignment` |
+| 2 | `Button` |
+| 2 | `PermissionRequest` |
+| 1 | `AppInstance` |
+| 1 | `AutomationHeadingLevel` |
+| 1 | `AutomationLandmarkType` |
+| 1 | `AutomationLiveSetting` |
+| 1 | `BorderThickness (重载)` |
+| 1 | `CommunityToolkit.WinUI.Controls.ColorPicker` |
+| 1 | `DispatcherQueue` |
+| 1 | `Form` |
+| 1 | `Grid` |
+| 1 | `ListBox` |
+| 1 | `Microsoft.Data` |
+| 1 | `Microsoft.UI.Colors` |
+| 1 | `Microsoft.UI.Input` |
+| 1 | `Microsoft.UI.Xaml.Controls.AppBarButton` |
+| 1 | `Microsoft.UI.Xaml.Controls.Slider` |
+| 1 | `Microsoft.UI.Xaml.Controls.Symbol` |
+| 1 | `Microsoft.UI.Xaml.Input` |
+| 1 | `Microsoft.UI.Xaml.Media.Imaging` |
+| 1 | `Microsoft.UI.Xaml.VerticalAlignment` |
+| 1 | `TextBlock` |
+| 1 | `TextBox` |
 
 ### 不是我们的账（samples + external）：列出来是为了让上面两张表可信
 
 | 次数 | 名字 | 桶 |
 |---|---|---|
-| 20 | `Microsoft.UI.Xaml.Media.Animation` | external |
-| 7 | `Microsoft.UI.Text` | external |
-| 7 | `Window` | external |
-| 6 | `Microsoft.UI.Xaml.Media.Brush` | external |
-| 5 | `Brush` | external |
-| 5 | `Microsoft.UI.Xaml.Media.SolidColorBrush` | external |
 | 5 | `SqliteParameter` | external |
 | 4 | `CopilotClient` | external |
 | 4 | `GitHub` | external |
-| 4 | `Label` | external |
-| 4 | `Microsoft.Windows` | external |
 | 3 | `AppActivationArguments` | external |
-| 3 | `Application` | external |
 | 3 | `CommunityToolkit.WinUI.Controls.CameraPreview` | external |
-| 3 | `LaunchActivatedEventArgs` | external |
-| 3 | `Microsoft.UI.Xaml.HorizontalAlignment` | external |
 | 3 | `Microsoft.WindowsAppSDK` | external |
-| 2 | `Button` | external |
 | 2 | `CanvasDevice` | external |
 | 2 | `CommunityToolkit.WinUI.Controls.TabbedCommandBar` | external |
 | 2 | `CopilotSession` | external |
 | 2 | `InputSystemCursorShape` | external |
 | 2 | `Microsoft.UI.Dispatching` | external |
-| 2 | `PermissionRequest` | external |
-| 1 | `AppInstance` | external |
 | 1 | `AppNotificationActivatedEventArgs` | external |
 | 1 | `AppNotificationManager` | external |
-| 1 | `AutomationHeadingLevel` | external |
-| 1 | `AutomationLandmarkType` | external |
-| 1 | `AutomationLiveSetting` | external |
-| 1 | `BorderThickness (重载)` | external |
 | 1 | `CanvasDrawingSession` | external |
 | 1 | `CanvasRenderTarget` | external |
-| 1 | `CommunityToolkit.WinUI.Controls.ColorPicker` | external |
 | 1 | `CommunityToolkit.WinUI.Controls.ConstrainedBox` | external |
 | 1 | `CommunityToolkit.WinUI.Controls.ContentSizer` | external |
 | 1 | `CommunityToolkit.WinUI.Controls.DockPanel` | external |
@@ -207,20 +221,7 @@ WinUI 2 winmd）里有这个字符串没有**。三问依次判，判到就停�
 | 1 | `CommunityToolkit.WinUI.Controls.TokenizingTextBox` | external |
 | 1 | `CommunityToolkit.WinUI.Controls.UniformGrid` | external |
 | 1 | `CommunityToolkit.WinUI.Controls.WrapPanel` | external |
-| 1 | `DispatcherQueue` | external |
-| 1 | `Form` | external |
-| 1 | `Grid` | external |
-| 1 | `ListBox` | external |
-| 1 | `Microsoft.Data` | external |
 | 1 | `Microsoft.Graphics` | external |
-| 1 | `Microsoft.UI.Colors` | external |
-| 1 | `Microsoft.UI.Input` | external |
-| 1 | `Microsoft.UI.Xaml.Controls.AppBarButton` | external |
-| 1 | `Microsoft.UI.Xaml.Controls.Slider` | external |
-| 1 | `Microsoft.UI.Xaml.Controls.Symbol` | external |
-| 1 | `Microsoft.UI.Xaml.Input` | external |
-| 1 | `Microsoft.UI.Xaml.Media.Imaging` | external |
-| 1 | `Microsoft.UI.Xaml.VerticalAlignment` | external |
 | 1 | `PermissionDecision` | external |
 | 1 | `PermissionInvocation` | external |
 | 1 | `ResumeSessionConfig` | external |
@@ -228,8 +229,6 @@ WinUI 2 winmd）里有这个字符串没有**。三问依次判，判到就停�
 | 1 | `Splitter` | external |
 | 1 | `SqliteConnection` | external |
 | 1 | `System.Windows.Forms` | external |
-| 1 | `TextBlock` | external |
-| 1 | `TextBox` | external |
 | 1 | `WindowEventArgs` | external |
 
 ## 边界（读之前先看）

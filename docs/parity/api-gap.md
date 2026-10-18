@@ -25,12 +25,17 @@
 其余报警项逐条核下来都是口径产物。
 
 排期不看这两把尺子，看探针（§10–§15）：官方 354 个示例文件**分组**编到我们的库上，
-**212 个已经零错误**（另有 4 个只卡探针形状码 ⇒ "搬得动" 216 个），真缺口（real 桶）
-**26 个调用点 / 21 个名字**（HEAD `971f033` 的读数，本节写于其后那一批）。
-**同口径的落点轨迹**（`--full` 分组口径，别跟 §15.3 之前任何口径互减）：
-alpha.13 的 **129 点 / 43 名** → `9000af8` **77 / 46** → `3dc9a3b` **69 / 44** → `3c26d15` **30 / 24**
-→ `.Set` 批 **27 / 22** → `971f033` **26 / 21**。
-本批（§A13 引用边一族）**没让它变小**——探针重跑 diff 为空，原因写在 §16 末。
+**214 个已经零错误**（另有 5 个只卡探针形状码 ⇒ "搬得动" 219 个），真缺口（real 桶）
+**42 个调用点 / 29 个名字**（§18.5，`a9bd11c` 桥接修好之后的口径）。
+〔**下面这组旧读数全部作废，留着是为了记下"为什么会作废"**：原先这里写的是
+"零错误 212 / 搬得动 216 / real 26 点 / 21 名"，并带一条同口径轨迹
+（alpha.13 **129/43** → `9000af8` **77/46** → `3dc9a3b` **69/44** → `3c26d15` **30/24**
+→ `.Set` 批 **27/22** → `971f033` **26/21**）。**那些量的不是 HEAD 的库**：
+`a9bd11c` 的桥接别名表被 SDK 的默认 glob 编进了本库，库自身编不过（CS1537×2），
+而探针每组用 `-p:BuildProjectReferences=false`（为了快），于是每组吃着**上一份旧 dll**
+照样出声、照样把 `migration-blockers.md` 更新一遍。修法与现行账见 §18.5；
+**跨这道修正不可减、不可拿来讲"缺口变大"**——中间隔着"库从编不过到编得过"这一步。〕
+本批（§A14 富文本一族）在这道修正之后又关掉 **2 点 / 1 名**（`RichTextParagraph`）。
 搬过来的每一族现在还有一条命令能证明它与官方逐行相同（`port_diff.sh`，§12/§14/§15/§17：
 现行读数 **52 比 / 40 同 / 12 实质差异 / 0 定位不到，退出码 0**；§12 那张表与 §15 里那两组
 "50 比 / 40 同 / 10 差异 / 0 定位不到"是**旧快照且当时已经不准**——见 §17）。
@@ -927,3 +932,122 @@ real 桶仍是 **26 点 / 21 名**。官方 354 份语料里没有一个调用�
 重跑了一次才被发现。所以"有退出码的检查"要配一个**每次跑全套时顺带跑一条**的入口；
 目前没有，也还没进账（记在 `docs/official-parity.md` §C5）。
 
+
+---
+
+## 18. 富文本一族落地：表面读数的口径，以及**旧库那批读数作废**（2026-10-19）
+
+§A14 记的是行为层（重塑七条 record、真渲染、增量保选区）。这一节只回答两件事：
+**六面名义缺口为什么这一批纹丝不动**，以及**为什么从这笔起，桥接修好之前的探针读数一律不能引用**。
+
+### 18.1 本族的形状对照（全部现读官方克隆，不是回忆）
+
+| 面 | 官方 | 我们 | 差集 |
+|---|---|---|---|
+| record | 7 条（`Core/Element.cs:2966` `RichTextBlockElement`、`:3015` `RichTextParagraph`、`:3035` `abstract RichTextInline`、`:3049` `RichTextRun`、`:3072` `RichTextHyperlink`、`:3086` `RichTextLineBreak`、`:3121` `RichTextInlineUIContainer`），60 个 `init` 属性 + 5 个构造函数参数 | 同 7 条、同名同型同可空性（`Elements/Elements.Text.cs`） | **空** |
+| 工厂 | 8 条（`Elements/Dsl.cs:130`、`:1886`、`:1891`、`:1893`、`:1895`、`:1904`、`:1924`、`:1935`） | 8 条全在（`Elements/Factories.Text.cs`） | **空**；本库另有 4 条自有，见 18.2 |
+| fluent | 69 条（`Elements/ElementExtensions.cs:828-1047` 的 68 条 + `:2333` 的 `Set`） | 69 条：23 / 19 / 12 / 14 在 `ElementExtensions.RichText.cs`，`Set` 在 `ElementSetExtensions.cs:123` | **空** |
+| 结构化相等 | 5 条（`Core/Element.cs:1066` `ParagraphsEqual`、`:1081` `ParagraphEqual`、`:1095` `ParagraphPropertiesEqual`、`:1113` `RichTextInlineTextPropertiesEqual`、`:1125` `RichTextInlineEqual`）+ `:711` 的 `RichTextBlockElement.Equals` 臂 | `Internal/RichTextCompare.cs` 逐条对应（`BlockEquivalent` 接 `:711` 那一臂） | **空** |
+| 渲染 | 15 个函数（`Core/Reconciler.Update.cs:363`/`:415`/`:491`/`:505`/`:541`/`:572`/`:672`/`:689`/`:710`/`:736`/`:783`/`:850`/`:877`/`:926`/`:982-988`） | `Internal/Handlers.Text.cs` 逐条对应（挂载档 `Apply*`、更新档 `Update*InPlace`、`Effective*` 三条同口径） | **空**，但有 4 处**实现层差异**，见 18.3 |
+
+核对命令（复核时请照这几条，别凭印象）：
+
+```bash
+O=../microsoft-ui-reactor/src/Reactor
+# 官方 fluent 四条接收者各几条（应为 24 / 19 / 12 / 14）
+for t in RichTextBlockElement RichTextParagraph RichTextRun RichTextHyperlink; do
+  printf "%-22s %s\n" "$t" "$(grep -cE "this $t " $O/Elements/ElementExtensions.cs)"; done
+# 我们的（RichTextBlockElement 少 1，因为 Set 落在 ElementSetExtensions.cs）
+for t in RichTextBlockElement RichTextParagraph RichTextRun RichTextHyperlink; do
+  printf "%-22s %s\n" "$t" "$(grep -cE "this $t " Reactor.uwp/Elements/ElementExtensions.RichText.cs)"; done
+```
+
+两条名单逐名比对的差集只有一项 `Set`，而它就是那 1 条落在别的文件里的重载——
+所以这一族**没有"官方有我们没有"**，也没有"我们多了两条没人登记"：
+本批把先前自造的两条（`TextWrapping(this RichTextBlockElement)` /
+`IsTextSelectionEnabled(this RichTextBlockElement)`）**删掉了**，
+现读官方富文本容器那一档根本没有这两个名字（官方有同名 fluent 的是
+`TextBlockElement`，不是一回事）。要改这两条只能走记录初始化器，`CodeBlock` 就是这么写的。
+
+### 18.2 本库自有四条（官方没有，双向迁移时是**单向**的）
+
+| 我们的 | 官方那边会怎样 |
+|---|---|
+| `CodeBlock(params RichTextParagraph[])`（等宽 + `NoWrap` + 可选中） | 编不过：官方没有"代码块"这个概念 |
+| `Paragraph(double textIndent, params RichTextInline[])` | 编不过：官方只有 `Paragraph(params)`（`:1891`） |
+| `Run(string, Brush? = null, bool bold = false, bool italic = false)` | **能编**：官方 `Run(string)`（`:1893`）是我们这条的子集，多余三参只是可选 |
+| `LineBreak()` | 编不过：官方**没有这条工厂**，作者写 `new RichTextLineBreak()`（官方自己 `Reactor.Advanced/Markdown/MarkdownBuilder.cs:880` 就是这一形状） |
+
+`LineBreak()` 这一条是本批现读推翻的自我描述：`Factories.Text.cs` 的头注原先把它列在
+"照搬官方 `Dsl.cs:1886-1935`"里，**那句是错的**——头注已就地改掉并写出出处。
+教训与 §17 同形：**"照搬官方"这句话的每一行都要能指回官方文件的具体行号**，
+指不回的就是我们自己的，登记成我们自己的。
+
+### 18.3 实现层四处差异（不改公开面，改的是"怎么做到"）
+
+1. **行内链接的回调表**。官方是 `s_hyperlinkClickActions`（`ConcurrentDictionary`，
+   `Core/Reconciler.Update.cs:1059`）+ 一个静态处理器，处理器里
+   `s_hyperlinkClickActions.TryGetValue(sender, …)`（`:1065`）。语义我们照搬——
+   **订阅只发生一次，之后每轮换的是映射不是订阅**；但那半截"拿 `sender` 查表"不能搬：
+   WinRT 不保证每次交出同一个 RCW 包装，按引用相等的表就会查不到键，表现是
+   "点了没反应，而且从此每次都这样"。这条病在本仓真机犯过，
+   `DetachedContractTests.SenderIdentity` 因此扫整个 `Internal/` 目录。
+   改成：附加属性 `ReactorHyperlinkClick` 存一个槽（`Action` + 那份跳板委托），
+   跳板是**每控件一个闭包**、自己捕获自己的槽，全程不碰 `sender`；
+   退回导航模式与整篇重建都真的 `-= 同一份委托`。订阅点因此落进
+   `SubscribeOnce` 那份"没有幂等保护、但有人认领"的登记表（理由写在登记条目里）。
+2. **`UpdateBrush` 比内容而不是比引用**。官方这一档是 `UpdateReference`
+   （引用比较，`Reconciler.Update.cs` 那族原语）。我们改成 `RichTextCompare.BrushesEqual`
+   （`Color` + `Opacity`），依据是本库既有的 `PropWriter.SetBrush` 口径：
+   `BrushHelper.Parse` / `ThemeResource.Brush` 每轮可能给同色的新实例，
+   按引用比就是每轮真写一次、真重绘一次。判据与整族等价判定用同一条，两把尺子不互相矛盾。
+3. **`MarkModified` 是空实现**。官方的"重渲染高亮"由
+   `ReactorFeatureFlags.HighlightReconcileChanges` 闸门（`Core/Reconciler.cs:281-301`、
+   `Reconciler.Update.cs:254`、`:1127`）驱动，我们没有那个开关。留着这一个出口
+   是为了让每一条"改过了"的判断都有唯一落点，接调试可视化时只改这里。**登记为未移植**（§C5）。
+4. **`Reconciler.RichTextScrollAnchor.cs` 整份 557 行没搬**（issue #487 的缓解 + #717 的
+   根因修复 `PinExtentAcrossInlineUiMutation`）。它管的是"改了内联控件所在段里的
+   `Run.Text` → 文本引擎重测 → 滚动位置跳到顶部"这一条真机症状。
+   **这是本轮最大的行为残差**，不是平台做不到（它用的 `DispatcherQueue` + 附加属性 +
+   `MinHeight` 钉住，UWP 面上都各有对应物），是没排上——记进 §C5 队列首位。
+
+### 18.4 为什么这一族**不进** `port_diff.sh` 那 52 个文件的名单
+
+`port_diff.sh` 的入选判据是移植头里有"移植自 Microsoft UI Reactor"（§12）。本族六个文件
+**故意没写那种头**：它们不是逐行搬运——官方那半边靠
+`[GenerateReactorDescriptor(typeof(WinUI.RichTextBlock), ClearValueOnUnset = true)]`
+生成描述符（`Core/Element.cs:2964-2965`）再挂 WinUI 3 类型，我们这半边是手写 handler +
+UWP 投影，两边逐行比必然满屏差异。**加那种头等于宣称"逐行相同"，而它不成立**，
+那就是一盏假灯（§C5 禁的那类半截占位的尺子版本）。
+本族的"与官方一致"目前由三样撑着：① 编译器（哪些旋钮 UWP 面真有，见 §A14 的投影事实表）；
+② `RichTextFamilyTests` 的源码级双头哨兵 + 两刀变异反向对照；③ 探针真编官方语料。
+**逐行核对此族不适用，别在文档里把它写成"已用 port_diff 证明"**。
+
+### 18.5 桥接别名表编进本库 ⇒ 之前那批探针读数全部作废（本批第一件要做的事）
+
+`a9bd11c`（迁移桥接 P0）给 `Reactor.uwp.csproj` 加了
+`MigrationBridge/Usings.cs` 作为 `None` + `Pack` 的内容文件，但**没写 `Compile Remove`**。
+本工程没关 `EnableDefaultCompileItems`，SDK 把项目目录下每个 `.cs` 都 glob 进 `Compile`
+⇒ 那个桥接文件被编进本库 ⇒ 它的 `global using SelectionChangedEventArgs = …` 与
+`Internal/Handlers.Pivot.cs`、`Handlers.Tabs.cs` 各自的同名文件级别名相撞（**CS1537 ×2**）
+⇒ **库编不过**。而探针每组用 `-p:BuildProjectReferences=false`（为了快），于是每组都吃着
+**上一份旧 dll** 照样编语料、照样出声、照样把 `docs/parity/migration-blockers.md` 更新一遍。
+换句话说：`§0` 那句"真缺口 26 点 / 21 名"与"零错误 212 / 搬得动 216"量的不是 HEAD 的库。
+
+修两处（本批第一笔提交）：`<Compile Remove="MigrationBridge\Usings.cs" />`（桥接是给消费方的，
+本库不引）+ `run_probe.sh` 预编那道闸门改成**致命**（库自己编不过就 `exit 1`，
+不再让旧 dll 冒充读数）。修完之后同口径的第一次读数：
+**去重错误 501 / 独立卡点 472 / 零错误 214 / real 44 点 30 名**，
+且 `writestyle` 桶从"没有这一档"变成 **92 点 / 34 名**、`external` 从 **160 点 / 81 名**
+降到 **68 点 / 47 名**——那 88 点不是新缺口，是旧 dll 里"库根本没有分桶判据要的那个类型"
+被错分进了 external。
+
+本族落地后的终态读数（同口径，`bash tools/migration/run_probe.sh --full`）：
+**去重错误 499 ｜ 独立卡点 470 ｜ 零错误 214 ｜ 搬得动 219 ｜
+otherpkg 219/19 ｜ writestyle 92/34 ｜ external 68/47 ｜ real 42/29**，
+真缺口队列里 `RichTextParagraph`（2 点）整条消失，与 501→499、472→470、44→42 三处互相咬合。
+
+**口径纪律**（`project-probe-and-assert-traps` 第 16 条）：
+`26 点 / 21 名`（§0 旧文）与 `42 点 / 29 名`（本批）**不是同一把尺子的两次读数**，
+不可减、不可拿来讲"缺口变大"——中间隔着"库从编不过到编得过"这一步。
+本批先前那次（桥接修完、本族未落地）的 44/30 与本批终态 42/29 同口径，可以减。
