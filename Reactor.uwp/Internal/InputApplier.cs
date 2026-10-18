@@ -56,7 +56,11 @@ internal static class InputApplier
 
     private static readonly HashSet<string> UnsupportedInputTypes = new(StringComparer.Ordinal);
 
-    public static void Apply(Reconciler reconciler, UIElement native, ElementModifiers mods)
+    public static void Apply(
+        Reconciler reconciler,
+        UIElement native,
+        ElementModifiers mods,
+        ElementModifiers? oldModifiers)
     {
         ApplyTabOrder(native, mods);
         ApplyContextFlyout(reconciler, native, mods);
@@ -64,7 +68,7 @@ internal static class InputApplier
         ApplyKeyboardAccelerators(native, mods);
         ApplyKeyEvents(native, mods);
         ApplyFocus(native, mods);
-        ApplyAutomation(native, mods);
+        ApplyAutomation(native, mods, oldModifiers);
         ApplyShadow(native, mods);
         ApplyElementSoundMode(native, mods);
     }
@@ -393,47 +397,84 @@ internal static class InputApplier
 
     // ── AutomationProperties ────────────────────────────────────
 
-    private static void ApplyAutomation(UIElement native, ElementModifiers mods)
+    private static void ApplyAutomation(
+        UIElement native,
+        ElementModifiers mods,
+        ElementModifiers? oldModifiers)
     {
-        WriteRef(() => AutomationProperties.GetHelpText(native), mods.AutomationHelpText,
-            v => AutomationProperties.SetHelpText(native, v));
-        WriteRef(() => AutomationProperties.GetFullDescription(native), mods.AutomationFullDescription,
-            v => AutomationProperties.SetFullDescription(native, v));
-        WriteRef(() => AutomationProperties.GetItemStatus(native), mods.AutomationItemStatus,
-            v => AutomationProperties.SetItemStatus(native, v));
-        WriteRef(() => AutomationProperties.GetItemType(native), mods.AutomationItemType,
-            v => AutomationProperties.SetItemType(native, v));
-        WriteRef(() => AutomationProperties.GetAcceleratorKey(native), mods.AutomationAcceleratorKey,
-            v => AutomationProperties.SetAcceleratorKey(native, v));
+        // 这一族按官方那两条臂写（Core/Reconciler.cs:4820-4850 整段就是这个形状）：
+        // 有值且与<b>上一轮</b>不同才写，上一轮有、这一轮没有就 ClearValue。
+        // 不能用这里常用的"与控件现值比"：那条判不出"该不该清"，
+        // 照现值清会把样式或 XAML 里本来写好的值抹掉（官方叫它 "clear a property it never had"，
+        // 同 IsEnabled 那条 issue #986）。同值不重复写由内核兜着
+        // （PropertySystem.cpp:2653 先算 propertyChangedValue = (oldValue != args.m_value)）。
+        TextArm(native, AutomationProperties.HelpTextProperty, AutomationProperties.SetHelpText,
+            mods.AutomationHelpText, oldModifiers?.AutomationHelpText);
+        TextArm(native, AutomationProperties.FullDescriptionProperty, AutomationProperties.SetFullDescription,
+            mods.AutomationFullDescription, oldModifiers?.AutomationFullDescription);
+        TextArm(native, AutomationProperties.ItemStatusProperty, AutomationProperties.SetItemStatus,
+            mods.AutomationItemStatus, oldModifiers?.AutomationItemStatus);
+        TextArm(native, AutomationProperties.ItemTypeProperty, AutomationProperties.SetItemType,
+            mods.AutomationItemType, oldModifiers?.AutomationItemType);
+        TextArm(native, AutomationProperties.AcceleratorKeyProperty, AutomationProperties.SetAcceleratorKey,
+            mods.AutomationAcceleratorKey, oldModifiers?.AutomationAcceleratorKey);
 
-        if (mods.AutomationLevel is { } level)
+        StructArm(native, AutomationProperties.LevelProperty, AutomationProperties.SetLevel,
+            mods.AutomationLevel, oldModifiers?.AutomationLevel);
+        StructArm(native, AutomationProperties.PositionInSetProperty, AutomationProperties.SetPositionInSet,
+            mods.AutomationPositionInSet, oldModifiers?.AutomationPositionInSet);
+        StructArm(native, AutomationProperties.SizeOfSetProperty, AutomationProperties.SetSizeOfSet,
+            mods.AutomationSizeOfSet, oldModifiers?.AutomationSizeOfSet);
+        StructArm(native, AutomationProperties.LiveSettingProperty, AutomationProperties.SetLiveSetting,
+            mods.AutomationLiveSetting, oldModifiers?.AutomationLiveSetting);
+        StructArm(native, AutomationProperties.AccessibilityViewProperty, AutomationProperties.SetAccessibilityView,
+            mods.AutomationAccessibilityView, oldModifiers?.AutomationAccessibilityView);
+
+        // 官方同一族里还剩两条也在双臂名单上（Core/Reconciler.cs:4818-4821 与
+        // :4848-4851）：IsRequiredForForm 是附加属性，TabFocusNavigation 是
+        // UIElement 自己的实例属性（清理走 ClearValue(UIElement.TabFocusNavigationProperty)）。
+        StructArm(native, AutomationProperties.IsRequiredForFormProperty,
+            AutomationProperties.SetIsRequiredForForm,
+            mods.IsRequiredForForm, oldModifiers?.IsRequiredForForm);
+        StructArm(native, UIElement.TabFocusNavigationProperty,
+            (el, mode) => el.TabFocusNavigation = mode,
+            mods.TabFocusNavigation, oldModifiers?.TabFocusNavigation);
+    }
+
+    /// <summary>字符串型附加属性的官方双臂：值变了才写，上一轮有、这一轮没有就清。</summary>
+    private static void TextArm(
+        UIElement native,
+        DependencyProperty property,
+        Action<UIElement, string> write,
+        string? value,
+        string? oldValue)
+    {
+        if (value is { } text && text != oldValue)
         {
-            SetStruct(() => AutomationProperties.GetLevel(native), level,
-                v => AutomationProperties.SetLevel(native, v));
+            write(native, text);
         }
-
-        if (mods.AutomationPositionInSet is { } position)
+        else if (value is null && oldValue is not null)
         {
-            SetStruct(() => AutomationProperties.GetPositionInSet(native), position,
-                v => AutomationProperties.SetPositionInSet(native, v));
+            native.ClearValue(property);
         }
+    }
 
-        if (mods.AutomationSizeOfSet is { } size)
+    /// <summary>值类型附加属性的官方双臂（同上，只是比较走 <see cref="Nullable{T}"/>）。</summary>
+    private static void StructArm<T>(
+        UIElement native,
+        DependencyProperty property,
+        Action<UIElement, T> write,
+        T? value,
+        T? oldValue)
+        where T : struct
+    {
+        if (value is { } typed && !Equals(typed, oldValue))
         {
-            SetStruct(() => AutomationProperties.GetSizeOfSet(native), size,
-                v => AutomationProperties.SetSizeOfSet(native, v));
+            write(native, typed);
         }
-
-        if (mods.AutomationLiveSetting is { } live)
+        else if (value is null && oldValue is not null)
         {
-            SetStruct(() => AutomationProperties.GetLiveSetting(native), live,
-                v => AutomationProperties.SetLiveSetting(native, v));
-        }
-
-        if (mods.AutomationAccessibilityView is { } view)
-        {
-            SetStruct(() => AutomationProperties.GetAccessibilityView(native), view,
-                v => AutomationProperties.SetAccessibilityView(native, v));
+            native.ClearValue(property);
         }
     }
 

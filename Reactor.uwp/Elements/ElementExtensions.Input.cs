@@ -203,6 +203,31 @@ public static partial class ElementExtensions
         Set(el, m => m with { AutomationLevel = level });
 
     /// <summary>
+    /// <c>AutomationProperties.HeadingLevel</c>（Level1–Level9）：读屏按标题导航，
+    /// 等价 HTML 的 h1–h6。官方示例 <c>TextBlock("Settings").HeadingLevel(AutomationHeadingLevel.Level1)</c>
+    /// （ElementExtensions.cs:2937）写法一致。
+    /// </summary>
+    /// <remarks>
+    /// 与 <see cref="AutomationLevel"/> 不是一回事：那条写的是通用层级整数 <c>Level</c>，
+    /// 这条才是 landmark 级别；官方两条都有，两条也都只有一处消费点。
+    /// </remarks>
+    public static T HeadingLevel<T>(this T el, AutomationHeadingLevel level) where T : Element =>
+        Set(el, m => m with { HeadingLevel = level });
+
+    /// <summary>
+    /// <c>AutomationProperties.LandmarkType</c>：地标区域（Main / Navigation / Search / Form / Custom）。
+    /// 官方示例 <c>.Landmark(AutomationLandmarkType.Main)</c>（ElementExtensions.cs:3091），
+    /// 名字与参数名照抄，调用点可以原样迁移。
+    /// </summary>
+    /// <remarks>
+    /// 一条<b>整页只要一个</b> <c>Main</c>：官方 <c>Core/AccessibilityScanner.cs:467</c>
+    /// 把"页面上没有任何 <c>.Landmark(AutomationLandmarkType.Main)</c>"本身当一条
+    /// 无障碍告警报（"screen readers cannot identify the main content region"）。
+    /// </remarks>
+    public static T Landmark<T>(this T el, AutomationLandmarkType type) where T : Element =>
+        Set(el, m => m with { AutomationLandmarkType = type });
+
+    /// <summary>
     /// <c>AutomationProperties.PositionInSet</c> / <c>SizeOfSet</c>：集合内位置与总数，1 起。
     /// </summary>
     public static T AutomationSetPosition<T>(this T el, int positionInSet, int sizeOfSet)
@@ -232,6 +257,62 @@ public static partial class ElementExtensions
     /// </summary>
     public static T AutomationAcceleratorKey<T>(this T el, string key) where T : Element =>
         Set(el, m => m with { AutomationAcceleratorKey = key });
+
+    /// <summary>
+    /// <c>AutomationProperties.IsRequiredForForm</c>：读屏补一句"必填"。
+    /// 官方那条 fluent 就叫 <c>.Required()</c>（ElementExtensions.cs:3114-3115），
+    /// 名字与默认值照抄，调用点可以原样迁移。
+    /// </summary>
+    public static T Required<T>(this T el, bool required = true) where T : Element =>
+        Set(el, m => m with { IsRequiredForForm = required });
+
+    /// <summary>
+    /// <c>AutomationProperties.LabeledBy</c>：按 <c>AutomationId</c> 给这个元素指一个标签元素
+    /// （官方 ElementExtensions.cs:3151）。目标此刻还不在可视树里就先记一笔，
+    /// 等它 <c>Loaded</c> 再解析（写入侧见 <c>Internal/Reconciler.cs</c> 的
+    /// <c>ApplyLabeledBy</c>，那条"过期请求作废"的闸门是官方 issue #986）。
+    /// </summary>
+    public static T LabeledBy<T>(this T el, string labelAutomationId) where T : Element =>
+        Set(el, m => m with { LabeledBy = labelAutomationId });
+
+    /// <summary>
+    /// <c>AutomationProperties.LabeledBy</c> 的引用式写法：直接给一个
+    /// <c>ElementRef</c>，目标挂载与卸载都会自动带着这条关系走
+    /// （官方 ElementExtensions.cs:3157-3160，走引用边机械）。
+    /// </summary>
+    public static T LabeledBy<T>(
+        this T el,
+        Microsoft.UI.Reactor.Input.ElementRef target) where T : Element =>
+        Set(el, m => m with { LabeledByRef = target });
+
+    /// <summary>
+    /// <c>AutomationProperties.DescribedBy</c>：描述者集合
+    /// （官方 ElementExtensions.cs:3162-3165，<c>params ElementRef[]</c>）。
+    /// </summary>
+    public static T DescribedBy<T>(
+        this T el,
+        params Microsoft.UI.Reactor.Input.ElementRef[] targets) where T : Element =>
+        Set(el, m => m with { DescribedByRefs = targets });
+
+    /// <summary><c>AutomationProperties.FlowsTo</c>：阅读流向的下一个元素集合（官方 :3167-3170）。</summary>
+    public static T FlowsTo<T>(
+        this T el,
+        params Microsoft.UI.Reactor.Input.ElementRef[] targets) where T : Element =>
+        Set(el, m => m with { FlowsToRefs = targets });
+
+    /// <summary><c>AutomationProperties.FlowsFrom</c>：阅读方向的上一个元素集合（官方 :3172-3175）。</summary>
+    public static T FlowsFrom<T>(
+        this T el,
+        params Microsoft.UI.Reactor.Input.ElementRef[] targets) where T : Element =>
+        Set(el, m => m with { FlowsFromRefs = targets });
+
+    /// <summary>
+    /// <c>UIElement.TabFocusNavigation</c>：Tab 在这个容器里怎么走
+    /// （Local 只在容器内循环 / Once 进来一次就离开 / Cycle 永远循环）。
+    /// 官方那条 fluent 叫 <c>.TabNavigation(mode)</c>（ElementExtensions.cs:3182-3183）。
+    /// </summary>
+    public static T TabNavigation<T>(this T el, KeyboardNavigationMode mode) where T : Element =>
+        Set(el, m => m with { TabFocusNavigation = mode });
 
     // ── 本地化 ──────────────────────────────────────────────────
 

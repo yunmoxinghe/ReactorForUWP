@@ -255,8 +255,51 @@ public record ElementModifiers
     /// <summary>项类型（<c>AutomationProperties.ItemType</c>，如"邮件"）。</summary>
     public string? AutomationItemType { get; init; }
 
-    /// <summary>层级（<c>AutomationProperties.Level</c>，1 起）。</summary>
+    /// <summary>
+    /// 层级（<c>AutomationProperties.Level</c>，1 起）。
+    /// 这是 UIA 的<b>通用层级整数</b>（官方文档用它举的是"树节点深度"这类例子），
+    /// 它<b>不是</b>读屏"按标题跳转"用的那个级别——那条走 <see cref="HeadingLevel"/>，
+    /// UWP 另有 <c>AutomationProperties.LandmarkType</c> 走 <see cref="AutomationLandmarkType"/>。
+    /// 官方三条都有（<c>Core/Element.cs:2274</c> 的 HeadingLevel、
+    /// <c>AccessibilityModifiers</c> 里的 Level 与 LandmarkType，见 <c>:2507-2508</c>），
+    /// 设了其中一条不会让另外两条生效。
+    /// </summary>
     public int? AutomationLevel { get; init; }
+
+    /// <summary>
+    /// 标题级别（<c>AutomationProperties.HeadingLevel</c>，Level1–Level9）。
+    /// 与 <see cref="AutomationLevel"/> 是<b>两个不同的东西</b>：前者是读屏"标题导航"
+    /// 用的 landmark 级别（HTML 的 h1–h6），后者是通用层级整数。
+    /// </summary>
+    /// <remarks>
+    /// 名字刻意保持官方的 <c>HeadingLevel</c>（不加 <c>Automation</c> 前缀），
+    /// 这样 <c>new ElementModifiers { HeadingLevel = … }</c> 这种写法可以原样迁移。
+    /// UWP 侧确有这个 API：本机 SDK 元数据
+    /// （Windows.Foundation.UniversalApiContract 19.0.0.0，10.0.26100）里
+    /// <c>Windows.UI.Xaml.Automation.AutomationProperties</c> 导出
+    /// <c>HeadingLevelProperty</c> / <c>GetHeadingLevel</c> / <c>SetHeadingLevel</c>，
+    /// 枚举 <c>Windows.UI.Xaml.Automation.Peers.AutomationHeadingLevel</c> 为 None + Level1–9。
+    /// 官方口径：<c>src/Reactor/Core/Element.cs:2274</c> 声明、
+    /// <c>Core/Reconciler.cs:4512-4515</c> 应用（含"上一轮有、这一轮没有就 ClearValue"）。
+    /// </remarks>
+    public AutomationHeadingLevel? HeadingLevel { get; init; }
+
+    /// <summary>
+    /// 地标区域（<c>AutomationProperties.LandmarkType</c>：Main / Navigation / Search / Form / Custom）。
+    /// 读屏靠它认出"主内容区"，等价 HTML5 的 <c>main</c> / <c>nav</c> / <c>search</c> / <c>form</c>。
+    /// </summary>
+    /// <remarks>
+    /// 官方在 <c>Core/Element.cs:2507-2508</c> 的 <c>AccessibilityModifiers</c> 里给这条，
+    /// fluent 是 <c>.Landmark(AutomationLandmarkType.Main)</c>
+    /// （<c>Elements/ElementExtensions.cs:3091</c>；官方 <c>skills/reactor.api.txt:630</c> 同签名）。
+    /// 我们把这些键平铺在 <see cref="ElementModifiers"/> 上（同 <c>Setters</c> 那次的取舍），
+    /// 但 fluent 名与参数名照官方，调用点可以原样迁移。
+    /// UWP 侧确有这个 API：本机 SDK 元数据（UniversalApiContract 19.0.0.0 / 10.0.26100）里
+    /// <c>Windows.UI.Xaml.Automation.AutomationProperties</c> 导出
+    /// <c>LandmarkTypeProperty</c> / <c>GetLandmarkType</c> / <c>SetLandmarkType</c>，
+    /// 枚举 <c>AutomationLandmarkType</c> = None / Custom / Form / Main / Navigation / Search。
+    /// </remarks>
+    public AutomationLandmarkType? AutomationLandmarkType { get; init; }
 
     /// <summary>集合内位置（<c>AutomationProperties.PositionInSet</c>，1 起）。</summary>
     public int? AutomationPositionInSet { get; init; }
@@ -279,6 +322,48 @@ public record ElementModifiers
     /// <see cref="KeyboardAccelerators"/>）。
     /// </summary>
     public string? AutomationAcceleratorKey { get; init; }
+
+    /// <summary>
+    /// 表单必填（<c>AutomationProperties.IsRequiredForForm</c>），读屏会补一句"必填"。
+    /// 官方那条 fluent 叫 <c>.Required()</c>（<c>Elements/ElementExtensions.cs:3114-3115</c>），
+    /// 槽名保持官方的 <c>IsRequiredForForm</c>。
+    /// </summary>
+    public bool? IsRequiredForForm { get; init; }
+
+    /// <summary>
+    /// 给这个元素指一个标签元素，按 <c>AutomationProperties.AutomationId</c> 寻址
+    /// （<c>AutomationProperties.LabeledBy</c>）。写入侧由协调器在 mount 时解析：
+    /// 可视树里找不到目标就先记一笔，等元素 <c>Loaded</c> 再解析一次
+    /// （官方 <c>Core/Reconciler.cs:4853-4892</c>，那条"过期请求必须作废"的闸门是 issue #986）。
+    /// </summary>
+    public string? LabeledBy { get; init; }
+
+    /// <summary>
+    /// <see cref="LabeledBy"/> 的另一条写法：直接给一个 <c>ElementRef</c>，
+    /// 目标挂载/卸载时关系自动跟随（官方 <c>ElementExtensions.cs:3157-3160</c>，
+    /// 走引用边机械，见 <c>Core/V1Protocol/ReferenceEdge.cs</c>）。
+    /// </summary>
+    public Microsoft.UI.Reactor.Input.ElementRef? LabeledByRef { get; init; }
+
+    /// <summary>
+    /// 描述者集合（<c>AutomationProperties.DescribedBy</c>）。UWP 侧这个附加属性是
+    /// <c>IList&lt;DependencyObject&gt;</c>，与官方用的形状相同（本机 SDK 元数据 + 编译探针，
+    /// 见 <c>Core/V1Protocol/ReferenceEdge.cs</c> 头部）。
+    /// </summary>
+    public IReadOnlyList<Microsoft.UI.Reactor.Input.ElementRef>? DescribedByRefs { get; init; }
+
+    /// <summary>阅读流向的下一个元素集合（<c>AutomationProperties.FlowsTo</c>）。</summary>
+    public IReadOnlyList<Microsoft.UI.Reactor.Input.ElementRef>? FlowsToRefs { get; init; }
+
+    /// <summary>阅读方向的上一个元素集合（<c>AutomationProperties.FlowsFrom</c>）。</summary>
+    public IReadOnlyList<Microsoft.UI.Reactor.Input.ElementRef>? FlowsFromRefs { get; init; }
+
+    /// <summary>
+    /// Tab 在一个容器里怎么走（<c>UIElement.TabFocusNavigation</c>：
+    /// Local / Once / Cycle）。官方那条 fluent 叫 <c>.TabNavigation(mode)</c>
+    /// （<c>ElementExtensions.cs:3182-3183</c>），槽名保持官方的 <c>TabFocusNavigation</c>。
+    /// </summary>
+    public KeyboardNavigationMode? TabFocusNavigation { get; init; }
 
     /// <summary>
     /// 命名样式键。解析顺序：自定义样式表（<see cref="Microsoft.UI.Reactor.StyleSheet"/>）
@@ -464,11 +549,20 @@ public record ElementModifiers
         AutomationItemStatus = other.AutomationItemStatus ?? AutomationItemStatus,
         AutomationItemType = other.AutomationItemType ?? AutomationItemType,
         AutomationLevel = other.AutomationLevel ?? AutomationLevel,
+        HeadingLevel = other.HeadingLevel ?? HeadingLevel,
+        AutomationLandmarkType = other.AutomationLandmarkType ?? AutomationLandmarkType,
         AutomationPositionInSet = other.AutomationPositionInSet ?? AutomationPositionInSet,
         AutomationSizeOfSet = other.AutomationSizeOfSet ?? AutomationSizeOfSet,
         AutomationLiveSetting = other.AutomationLiveSetting ?? AutomationLiveSetting,
         AutomationAccessibilityView = other.AutomationAccessibilityView ?? AutomationAccessibilityView,
         AutomationAcceleratorKey = other.AutomationAcceleratorKey ?? AutomationAcceleratorKey,
+        IsRequiredForForm = other.IsRequiredForForm ?? IsRequiredForForm,
+        LabeledBy = other.LabeledBy ?? LabeledBy,
+        LabeledByRef = other.LabeledByRef ?? LabeledByRef,
+        DescribedByRefs = other.DescribedByRefs ?? DescribedByRefs,
+        FlowsToRefs = other.FlowsToRefs ?? FlowsToRefs,
+        FlowsFromRefs = other.FlowsFromRefs ?? FlowsFromRefs,
+        TabFocusNavigation = other.TabFocusNavigation ?? TabFocusNavigation,
         StyleKey = other.StyleKey ?? StyleKey,
         TextWrapping = other.TextWrapping ?? TextWrapping,
         FontWeight = other.FontWeight ?? FontWeight,

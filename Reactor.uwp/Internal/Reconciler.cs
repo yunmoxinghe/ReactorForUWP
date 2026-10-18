@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Reactor.Navigation;
 using Microsoft.UI.Reactor;
@@ -1063,6 +1064,15 @@ internal sealed class Reconciler
         // 是因为组件那条路会直接 return，ref 槽不能因为它就被漏掉。
         CleanupRefOnUnmount(native, element);
 
+        // 引用边与延迟的 LabeledBy 同一条规矩：必须在两个分支之前收，组件那条路
+        // 也会 return。官方把这两件事挂在 DetachReactorState / 控件回池上
+        // （Core/Reconciler.cs:916 与 :1277），我们没有那两个入口，这里是等价收口点。
+        if (native is FrameworkElement leaving)
+        {
+            TeardownReferenceEdges(leaving);
+            PendingLabels.Remove(leaving);
+        }
+
         if (native is Border wrapper && _componentNodes.TryGetValue(wrapper, out var node))
         {
             node.IsMounted = false;
@@ -1585,6 +1595,434 @@ internal sealed class Reconciler
         }
     }
 
+    // ── 引用边一族（spec 057：LabeledByRef / DescribedBy / FlowsTo / FlowsFrom）──
+
+    /// <summary>
+    /// 引用边修饰符一族的载体。官方把它挂在 <c>ReactorState.ReferenceEdges</c> 上
+    /// （<c>Core/Reconciler.cs:555</c>），我们没有那份 per-element 状态，改用
+    /// <see cref="WeakTable"/>，键是控件本身。
+    /// </summary>
+    /// <remarks>
+    /// 【为什么这不算 pin 住控件】<see cref="WeakTable"/> 包的是
+    /// <c>ConditionalWeakTable</c>。值里那些 <c>target =&gt; apply(ctrl, target)</c>
+    /// 的闭包反向指着键——这是官方设计里就有的形状（它存的就是同一个持有控件闭包的包），
+    /// CWT 不因此把控件钉住：控件不可达时整条条目一起消失。
+    /// </remarks>
+    private static readonly WeakTable<FrameworkElement, ReferenceEdgeBag> ReferenceEdgeBags = new();
+
+    /// <summary>还没解析成功的 <c>LabeledBy</c>（AutomationId 那一族的<b>延迟请求</b>）。</summary>
+    /// <remarks>
+    /// 【出处】官方 <c>ReactorState.PendingLabeledBy</c>（<c>Core/Reconciler.cs:506-517</c>，
+    /// issue #986 那段注释是原文依据）：mount 时元素还不在可视树里（<c>XamlRoot</c> 为 null），
+    /// 解析只能等 <c>Loaded</c>；而那个一次性处理器活得比创建它这一轮渲染长，等到时这条修饰符
+    /// 可能已经被撤掉或改指别的 id，盲写就会顶掉"撤销臂"、把过期标签永远钉在控件上。
+    /// 所以处理器进来先跟这个槽比一次，不一致就空转。
+    /// 官方在五处清这个槽：解析成功、撤销、控件回池（<c>:1277</c>）、
+    /// <c>ClearCurrentEventHandlers</c>（<c>:888</c>）、<c>DetachReactorState</c>（<c>:916</c>）。
+    /// 我们没有控件池，也没有后两个入口——对应的收口点是 <see cref="UnmountNode"/>，见那里。
+    /// </remarks>
+    private static readonly WeakTable<FrameworkElement, string> PendingLabels = new();
+
+    /// <summary>
+    /// 四个 <c>*Ref</c> 槽 → 控件上的关系属性。
+    /// </summary>
+    /// <remarks>
+    /// 【出处】官方 <c>ApplyModifierReferenceEdges</c>（<c>Core/Reconciler.cs:4633-4661</c>）。
+    /// 官方那一段还带 XYFocus 四条与 ToolTipPlacementTarget 一条；那五个槽
+    /// （<c>ElementModifiers.XYFocusUpRef</c> 等）我们还没有，属同一族的下一批。
+    /// <c>ReferenceSlots</c> 里的槽号按官方原样留着（<c>200_010</c>–<c>200_020</c>），
+    /// 补的时候不用改号。
+    /// </remarks>
+    private static void ApplyModifierReferenceEdges(
+        UIElement native,
+        ElementModifiers? oldM,
+        ElementModifiers? m)
+    {
+        if (native is not FrameworkElement fe)
+        {
+            return;
+        }
+
+        WireModifierScalarReference(
+            fe,
+            ReferenceSlots.ModifierRef_LabeledBy,
+            m?.LabeledByRef,
+            oldM?.LabeledByRef,
+            static (c, target) => AutomationProperties.SetLabeledBy(c, target));
+
+        WireModifierReferenceList(
+            fe,
+            ReferenceSlots.ModifierRef_DescribedBy,
+            m?.DescribedByRefs,
+            oldM?.DescribedByRefs,
+            static c => AutomationProperties.GetDescribedBy(c));
+
+        WireModifierReferenceList(
+            fe,
+            ReferenceSlots.ModifierRef_FlowsTo,
+            m?.FlowsToRefs,
+            oldM?.FlowsToRefs,
+            static c => AutomationProperties.GetFlowsTo(c));
+
+        WireModifierReferenceList(
+            fe,
+            ReferenceSlots.ModifierRef_FlowsFrom,
+            m?.FlowsFromRefs,
+            oldM?.FlowsFromRefs,
+            static c => AutomationProperties.GetFlowsFrom(c));
+    }
+
+    /// <summary>
+    /// <c>LabeledBy</c> 的字符串臂：按 <c>AutomationId</c> 在可视树里找目标，
+    /// 找不到就延迟到 <c>Loaded</c>。官方 <c>Core/Reconciler.cs:4853-4900</c> 逐段照搬。
+    /// </summary>
+    private static void ApplyLabeledBy(UIElement native, ElementModifiers? oldM, ElementModifiers? m)
+    {
+        if (native is not FrameworkElement fe)
+        {
+            return;
+        }
+
+        var label = m?.LabeledBy;
+        var oldLabel = oldM?.LabeledBy;
+
+        if (label is not null && label != oldLabel)
+        {
+            var target = FindByAutomationId(fe, label);
+            if (target is not null)
+            {
+                // 同步就解析成了——把上一轮停在这里的延迟请求作废，
+                // 否则那个还挂着的 Loaded 处理器会回头覆盖这一笔。
+                // 官方这里用 TryGet 而不是 GetOrCreate（:4860-4864）：没有状态就等于
+                // 没停过处理器，而这是常见路径，不该为它给每个元素分配一个槽。
+                if (PendingLabels.TryGetValue(fe, out _))
+                {
+                    PendingLabels.Remove(fe);
+                }
+
+                AutomationProperties.SetLabeledBy(fe, target);
+            }
+            else
+            {
+                // 还没进可视树：先发布请求，再挂处理器，处理器自己核对。顺序不能反。
+                var labelId = label;
+                PendingLabels.Set(fe, labelId);
+                void OnLoaded(object sender, RoutedEventArgs _)
+                {
+                    fe.Loaded -= OnLoaded;
+                    if (!PendingLabels.TryGetValue(fe, out var pending) || pending != labelId)
+                    {
+                        return;
+                    }
+
+                    PendingLabels.Remove(fe);
+                    var deferred = FindByAutomationId(fe, labelId);
+                    if (deferred is not null)
+                    {
+                        AutomationProperties.SetLabeledBy(fe, deferred);
+                    }
+                }
+
+                fe.Loaded += OnLoaded;
+            }
+        }
+        else if (label is null && oldLabel is not null)
+        {
+            // 撤销之前先把还停着的延迟请求取消，不然它会在控件加载那一刻
+            // 把刚撤掉的标签又写回来（官方 :4893-4899 同一条）。
+            PendingLabels.Remove(fe);
+            fe.ClearValue(AutomationProperties.LabeledByProperty);
+        }
+    }
+
+    /// <summary>从控件所在 <c>XamlRoot</c> 往下找第一个 AutomationId 匹配的元素。</summary>
+    private static UIElement? FindByAutomationId(FrameworkElement element, string automationId)
+    {
+        var root = element.XamlRoot?.Content;
+        if (root is null)
+        {
+            return null;
+        }
+
+        return WalkForAutomationId(root, automationId);
+    }
+
+    private static UIElement? WalkForAutomationId(DependencyObject node, string automationId)
+    {
+        if (node is UIElement uie && AutomationProperties.GetAutomationId(uie) == automationId)
+        {
+            return uie;
+        }
+
+        int count = VisualTreeHelper.GetChildrenCount(node);
+        for (int i = 0; i < count; i++)
+        {
+            var child = VisualTreeHelper.GetChild(node, i);
+            var found = WalkForAutomationId(child, automationId);
+            if (found is not null)
+            {
+                return found;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>单值引用边的入口（官方 <c>Core/Reconciler.cs:4704-4713</c>）：两边都空才不管。</summary>
+    private static void WireModifierScalarReference(
+        FrameworkElement fe,
+        int slot,
+        Microsoft.UI.Reactor.Input.ElementRef? current,
+        Microsoft.UI.Reactor.Input.ElementRef? old,
+        Action<FrameworkElement, FrameworkElement?> apply)
+    {
+        if (current is not null || old is not null)
+        {
+            WireReferenceEdge(fe, slot, current, apply);
+        }
+    }
+
+    /// <summary>
+    /// 列表引用边的入口（官方 <c>Core/Reconciler.cs:4715-4749</c>）。
+    /// 目标是"往属性里那个列表重算一遍"，因为 UWP 这三个附加属性存的是
+    /// <c>IList&lt;DependencyObject&gt;</c>（本机 SDK 元数据 + 编译探针，
+    /// 见 <c>Core/V1Protocol/ReferenceEdge.cs</c> 头部），改内容不发属性变化通知。
+    /// </summary>
+    private static void WireModifierReferenceList(
+        FrameworkElement fe,
+        int slot,
+        IReadOnlyList<Microsoft.UI.Reactor.Input.ElementRef>? current,
+        IReadOnlyList<Microsoft.UI.Reactor.Input.ElementRef>? old,
+        Func<FrameworkElement, IList<DependencyObject>> getDestination)
+    {
+        if (current is null && old is null)
+        {
+            return;
+        }
+
+        List<Microsoft.UI.Reactor.Input.ElementRef>? cells = null;
+        if (current is not null)
+        {
+            cells = new(current.Count);
+            foreach (var r in current)
+            {
+                if (r is not null)
+                {
+                    cells.Add(r);
+                }
+            }
+        }
+
+        WireReferenceListEdge(
+            fe,
+            slot,
+            cells,
+            ctrl =>
+            {
+                var dst = getDestination(ctrl);
+                dst.Clear();
+                if (cells is null)
+                {
+                    return;
+                }
+
+                foreach (var cell in cells)
+                {
+                    if (cell.Current is FrameworkElement target)
+                    {
+                        dst.Add(target);
+                    }
+                }
+            },
+            clearTarget: ctrl => getDestination(ctrl).Clear());
+    }
+
+    private static ReferenceEdge GetOrCreateReferenceEdge(FrameworkElement ctrl, int slot)
+    {
+        var bag = GetOrCreateEdgeBag(ctrl);
+        if (!bag.Edges.TryGetValue(slot, out var edge))
+        {
+            edge = new ReferenceEdge();
+            bag.Edges[slot] = edge;
+        }
+
+        return edge;
+    }
+
+    private static ReferenceListEdge GetOrCreateReferenceListEdge(FrameworkElement ctrl, int slot)
+    {
+        var bag = GetOrCreateEdgeBag(ctrl);
+        if (!bag.ListEdges.TryGetValue(slot, out var edge))
+        {
+            edge = new ReferenceListEdge();
+            bag.ListEdges[slot] = edge;
+        }
+
+        return edge;
+    }
+
+    /// <summary>官方 <c>state.ReferenceEdges ??= new()</c> 的那一步，换成 WeakTable 载体。</summary>
+    private static ReferenceEdgeBag GetOrCreateEdgeBag(FrameworkElement ctrl)
+    {
+        if (ReferenceEdgeBags.TryGetValue(ctrl, out var bag))
+        {
+            return bag;
+        }
+
+        bag = new ReferenceEdgeBag();
+        ReferenceEdgeBags.Set(ctrl, bag);
+        return bag;
+    }
+
+    /// <summary>
+    /// 订阅一个 ref 槽，把它的 <c>CurrentChanged</c> 直接写成目标属性
+    /// （官方 <c>Core/Reconciler.cs:1443-1470</c>，四条判据一条没动）。
+    /// </summary>
+    internal static void WireReferenceEdge(
+        FrameworkElement ctrl,
+        int slot,
+        Microsoft.UI.Reactor.Input.ElementRef? cell,
+        Action<FrameworkElement, FrameworkElement?> apply)
+    {
+        var edge = GetOrCreateReferenceEdge(ctrl, slot);
+        edge.Apply = apply; // 留着，卸载时要把目标属性清掉（CR-002）
+        if (cell is null)
+        {
+            if (edge.Cell is not null)
+            {
+                edge.Cell.CurrentChanged -= edge.Handler;
+                edge.Cell = null;
+                edge.Handler = null;
+            }
+
+            apply(ctrl, null);
+            return;
+        }
+
+        if (ReferenceEquals(edge.Cell, cell))
+        {
+            return;
+        }
+
+        if (edge.Cell is not null)
+        {
+            edge.Cell.CurrentChanged -= edge.Handler;
+        }
+
+        edge.Cell = cell;
+        edge.Handler = target => apply(ctrl, target);
+        cell.CurrentChanged += edge.Handler;
+        apply(ctrl, cell.Current);
+    }
+
+    /// <summary>
+    /// 订阅一组 ref 槽（官方 <c>Core/Reconciler.cs:1474-1512</c>）。
+    /// 处理器只建一次（<c>edge.Handler ??=</c>），换的是订阅集合本身；
+    /// 去重按引用相等，重复的 ref 不会让目标列表里出现两行。
+    /// </summary>
+    internal static void WireReferenceListEdge(
+        FrameworkElement ctrl,
+        int slot,
+        IReadOnlyList<Microsoft.UI.Reactor.Input.ElementRef>? cells,
+        Action<FrameworkElement> recompute,
+        Action<FrameworkElement>? clearTarget = null)
+    {
+        var edge = GetOrCreateReferenceListEdge(ctrl, slot);
+        edge.Recompute = recompute;
+        edge.Clear = clearTarget; // 留着，卸载时要把目标列表清空（CR-002）
+        edge.Handler ??= _ => edge.Recompute?.Invoke(ctrl);
+
+        var next = new List<Microsoft.UI.Reactor.Input.ElementRef>();
+        if (cells is not null)
+        {
+            foreach (var cell in cells)
+            {
+                if (cell is null)
+                {
+                    continue;
+                }
+
+                if (!next.Any(existing => ReferenceEquals(existing, cell)))
+                {
+                    next.Add(cell);
+                }
+            }
+        }
+
+        for (int i = edge.Cells.Count - 1; i >= 0; i--)
+        {
+            var existing = edge.Cells[i];
+            if (next.Any(cell => ReferenceEquals(cell, existing)))
+            {
+                continue;
+            }
+
+            existing.CurrentChanged -= edge.Handler;
+            edge.Cells.RemoveAt(i);
+        }
+
+        foreach (var cell in next)
+        {
+            if (edge.Cells.Any(existing => ReferenceEquals(existing, cell)))
+            {
+                continue;
+            }
+
+            edge.Cells.Add(cell);
+            cell.CurrentChanged += edge.Handler;
+        }
+
+        recompute(ctrl);
+    }
+
+    /// <summary>
+    /// 卸载／换主时切断所有引用边，并把它们写过的目标属性清掉
+    /// （官方 <c>Core/Reconciler.cs:1514-1548</c>，spec 057 CR-002）。
+    /// </summary>
+    /// <remarks>
+    /// 【为什么必须清】控件被宿主一直拿着时，只要那条边还订阅着，
+    /// <c>DescribedBy</c> / <c>FlowsTo</c> 里就留着它上一世的关系项，
+    /// 读屏会念出一个已经不代表任何东西的标签。退订与清属性必须一起做。
+    /// </remarks>
+    internal static void TeardownReferenceEdges(FrameworkElement ctrl)
+    {
+        if (!ReferenceEdgeBags.TryGetValue(ctrl, out var bag))
+        {
+            return;
+        }
+
+        foreach (var edge in bag.Edges.Values)
+        {
+            if (edge.Cell is not null)
+            {
+                edge.Cell.CurrentChanged -= edge.Handler;
+            }
+
+            edge.Apply?.Invoke(ctrl, null);
+            edge.Cell = null;
+            edge.Handler = null;
+            edge.Apply = null;
+        }
+
+        foreach (var edge in bag.ListEdges.Values)
+        {
+            foreach (var cell in edge.Cells)
+            {
+                cell.CurrentChanged -= edge.Handler;
+            }
+
+            edge.Clear?.Invoke(ctrl);
+            edge.Cells.Clear();
+            edge.Handler = null;
+            edge.Recompute = null;
+            edge.Clear = null;
+        }
+
+        bag.Edges.Clear();
+        bag.ListEdges.Clear();
+        ReferenceEdgeBags.Remove(ctrl);
+    }
+
     /// <param name="oldModifiers">
     /// 上一轮的修饰符（update 路径给 <c>old.Modifiers</c>，mount 路径给 null）。
     /// 只有 <see cref="ElementModifiers.Ref"/> 需要它——命令式 ref 的换绑必须先清旧槽
@@ -1597,6 +2035,18 @@ internal sealed class Reconciler
         // 命令式 ref 槽位必须走在 null 早退之前：这一轮"没有任何修饰符了"
         // 恰恰是上一轮的 ref 该被清掉的时候，早退会让它继续指着这个已经不代表它的控件。
         ApplyElementRef(native, oldModifiers, modifiers);
+
+        // 标题级别也必须走在 null 早退之前：官方在更新路径上是
+        // ApplyModifiers(fe, oldModifiers, modifiers ?? new ElementModifiers(), ...)
+        // （Core/Reconciler.Update.cs:267），"这一轮没有修饰符"被规范化成空包，
+        // 好让每一条"该清了"的臂都能开火。我们早退的话，Level1 会留在控件上不掉。
+        ApplyHeadingAndLandmark(native, oldModifiers, modifiers);
+
+        // 引用边与 LabeledBy 的字符串臂同样必须走在 null 早退之前：这一轮把
+        // .LabeledBy(...) / .DescribedBy(...) 整条撤掉，正是"退订 + 清属性"该开火的
+        // 那一轮（官方靠 Reconciler.Update.cs:267 把 null 规范化成空包，我们靠早退之前多走两步）。
+        ApplyModifierReferenceEdges(native, oldModifiers, modifiers);
+        ApplyLabeledBy(native, oldModifiers, modifiers);
 
         if (modifiers is null || native is not FrameworkElement framework)
         {
@@ -1702,7 +2152,9 @@ internal sealed class Reconciler
         // 键盘可达性 / 无障碍 / 投影 / 控件级声音（TabIndex、KeyboardAccelerators、
         // KeyDown、ContextFlyout、AccessKey、AutomationProperties.*、Shadow、
         // 附加属性 ElementSoundMode）。单独一个类：它有需要 diff 的事件与集合状态。
-        InputApplier.Apply(this, native, modifiers);
+        // AutomationProperties 那一族要把上一轮带进去——官方判"该不该 ClearValue"用的就是它
+        // （Core/Reconciler.cs:4820-4850），只比现值的写法会把样式里的值抹掉。
+        InputApplier.Apply(this, native, modifiers, oldModifiers);
 
         // 本地化放最后：XAML 编译器生成的 x:Uid 赋值也在初始化末尾，
         // 所以 resw 里的值会覆盖代码里写的同属性值——顺序得跟它一致。
@@ -1809,6 +2261,39 @@ internal sealed class Reconciler
         }
 
         write(typed);
+    }
+
+    // 标题级别与地标：照搬官方那两条臂（HeadingLevel 在 Core/Reconciler.cs:4512-4515，
+    // LandmarkType 在同一段 accessibility 里，判据形状与 LiveSetting/PositionInSet 那批一致）。
+    // 为什么不能用本文件常用的"与控件当前值比"：这条要判的是<b>该不该清</b>，
+    // 只有拿上一轮 modifiers 才判得出来——照现值清会把样式或 XAML 里本来写好的级别抹掉
+    // （官方把这种错叫 "clear a property it never had"，同 IsEnabled 那条 issue #986）。
+    // 同值不重复写由内核兜着：PropertySystem.cpp:2653 先算
+    // propertyChangedValue = (oldValue != args.m_value)，只有 true 才 NotifyPropertyChanged。
+    private static void ApplyHeadingAndLandmark(
+        UIElement native,
+        ElementModifiers? oldModifiers,
+        ElementModifiers? modifiers)
+    {
+        var level = modifiers?.HeadingLevel;
+        if (level is { } headingLevel && headingLevel != oldModifiers?.HeadingLevel)
+        {
+            AutomationProperties.SetHeadingLevel(native, headingLevel);
+        }
+        else if (level is null && oldModifiers?.HeadingLevel is not null)
+        {
+            native.ClearValue(AutomationProperties.HeadingLevelProperty);
+        }
+
+        var landmark = modifiers?.AutomationLandmarkType;
+        if (landmark is { } landmarkType && landmarkType != oldModifiers?.AutomationLandmarkType)
+        {
+            AutomationProperties.SetLandmarkType(native, landmarkType);
+        }
+        else if (landmark is null && oldModifiers?.AutomationLandmarkType is not null)
+        {
+            native.ClearValue(AutomationProperties.LandmarkTypeProperty);
+        }
     }
 
     // 命名样式：XAML 的 Style="{StaticResource …}" 等价物。
