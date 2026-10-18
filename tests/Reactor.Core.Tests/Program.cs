@@ -61,6 +61,10 @@ internal static class Program
         FlexShapeTests.Run();
         // .Set 逃生阀：行为层真跑（SetterApplier / SilenceAll），形状层反查 handler 注册表。
         SetContractTests.Run();
+        // 文本斜坡十条工厂 + 无障碍三条臂：期望值现读官方克隆，反查"声明了槽却没接线"。
+        TypeRampTests.Run();
+        // 引用边一族：六条无障碍成员的形状 / 双臂 / 卸载收口，期望值现读官方克隆。
+        AccessibilityRefTests.Run();
         GalleryIndexTests.Run();
 
         Console.WriteLine();

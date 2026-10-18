@@ -98,6 +98,16 @@
          加形状层（75 条重载反查 handler 注册表，逐条比控件类型——
          类型配错编译器不响，只有反查抓得住）。 -->
     <Compile Include="SetContractTests.cs" />
+    <!-- 文本斜坡十条工厂 + 无障碍三条臂（HeadingLevel / Landmark / Level）：
+         期望值现读官方克隆（取不到判红，不静默跳过），并反查"声明了槽却没接线"。
+         这一组是给"UWP 做不到"那句改判补的锁——旧账里名字-only 的假闭环一路绿到底。 -->
+    <Compile Include="TypeRampTests.cs" />
+    <!-- 引用边一族（LabeledBy / DescribedBy / FlowsTo / FlowsFrom / TabNavigation / Required）：
+         官方八个出处（六槽 + Merge + fluent + Wire* + CR-002 + PendingLabeledBy + 槽号 + 官方
+         AppTest 预言名）全部现读比对；我们侧断形状、断双臂、断早退次序、断"声明即接线"。
+         这一组是给 §A12 第④条那句"官方有、我们没搬"改判补的锁——winmd 与编译探针证明
+         UWP 六个属性都在，所以它不再是天花板，只是没搬。 -->
+    <Compile Include="AccessibilityRefTests.cs" />
   </ItemGroup>
 
   <ItemGroup>
