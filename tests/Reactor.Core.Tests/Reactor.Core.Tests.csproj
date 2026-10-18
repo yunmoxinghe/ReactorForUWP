@@ -112,6 +112,10 @@
          这一族没有生成器兜着，"记录上声明了、渲染端不写"和"比较里漏一条"都是无声的，
          所以按方法体窗口把两头都钉住，并用两处变异自证哨兵有电。 -->
     <Compile Include="RichTextFamilyTests.cs" />
+    <!-- Header(string) 六条标签 fluent：接收者集合现读官方 ElementExtensions.cs（取不到判红），
+         再逐条反查"记录声明了 + handler 写进了控件"两头，并带改名 / 注释两条对照。
+         这组盯的是探针报 CS1501 那一族——名字层不比重载 arity，探针又被同文件其它缺口盖住。 -->
+    <Compile Include="HeaderFluentTests.cs" />
   </ItemGroup>
 
   <ItemGroup>

@@ -67,6 +67,8 @@ internal static class Program
         AccessibilityRefTests.Run();
         // 富文本一族：声明的旋钮两头都认（渲染 + 相等判定），哨兵自带两处变异对照。
         RichTextFamilyTests.Run();
+        // Header(string) 六条：接收者集合现读官方，反查记录属性与 handler 写入点。
+        HeaderFluentTests.Run();
         GalleryIndexTests.Run();
 
         Console.WriteLine();
