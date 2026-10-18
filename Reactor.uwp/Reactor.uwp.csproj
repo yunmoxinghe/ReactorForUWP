@@ -121,6 +121,13 @@
     <None Include="README.md" Pack="true" PackagePath="\" />
     <!-- build\*.targets 会被 NuGet 自动导入消费方项目（build/ 约定，不用手写 props 导入）。 -->
     <None Include="build\Reactor.uwp.targets" Pack="true" PackagePath="build\" />
+    <!-- 迁移桥接别名表：随包以 contentFiles 编译进消费方工程，把官方 WinUI 3 示例里
+         的 `Microsoft.UI.Xaml.*` 平台类型名桥接到 UWP 的 `Windows.UI.Xaml.*`
+         （详见 MigrationBridge/Usings.cs 头注的设计红线：只桥接非控件工厂的平台类型，
+         绝不做命名空间整体别名，避免打断消费方同时引用的 WinUI 2 控件）。
+         注意 PackagePath 是 contentFiles\cs\any\<PackageId>\——NuGet 会把这里的 .cs
+         自动加进消费方 Compile 项；本库自身不编译它（None 而非 Compile）。 -->
+    <None Include="MigrationBridge\Usings.cs" Pack="true" PackagePath="contentFiles\cs\any\Reactor.Uwp\" />
   </ItemGroup>
 
   <!-- 原生桥 DLL：按架构进 runtimes\，落盘由 build\Reactor.uwp.targets 负责。

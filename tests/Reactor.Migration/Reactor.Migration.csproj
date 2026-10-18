@@ -86,6 +86,11 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\Reactor.uwp\Reactor.uwp.csproj" />
+    <!-- 迁移桥接别名表（Reactor.uwp/MigrationBridge/Usings.cs）随 NuGet 包以
+         contentFiles 形式自动编进消费方；探针用 ProjectReference 而非 NuGet 包，
+         所以这里直接引源文件，保证探针报的数 = 消费方真实得到的数（含桥接）。
+         单源：只此一处，改桥接表只动源文件。 -->
+    <Compile Include="..\..\Reactor.uwp\MigrationBridge\Usings.cs" />
   </ItemGroup>
 
 </Project>
