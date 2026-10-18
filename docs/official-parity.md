@@ -562,7 +562,12 @@ descriptor 用我们自己的手写链替），而不是整层"只能码面对�
 `Heading` 这 25 点文本工厂是它顺带顶出来的）"——**这五个名字在 real 桶里一次都没出现**
 （`docs/parity/migration-blockers.md` 全文 grep 为 0），那组数字来自另一把尺子
 `docs/parity/api-gap.md:759-763`。两把尺子读数互借是这个文档的老毛病，见 §E。
-现行 real 队列就是那张 21 名的表：`Page` 3、`Reconciler` 2、`RichTextParagraph` 2、`WindowSpec` 2，
+**§A9 当时**的 real 队列就是那张 21 名的表（⚠ **不是现行数**——此后 `Panel` / `Symbol` /
+`UserControl` 三个名字被查出是错桶（它们是写法层，别名表已覆盖，见 §A13 与 api-gap §18.5），
+`RichTextParagraph` 由 §A14 关闭，`Header`重载 / `Icon` / `ImageElement.AccessibilityHidden`
+由本节 §A15 关闭；现行是 **38 点 / 26 名**，全列见 `docs/parity/compatibility-roadmap.md` §0
+与 `docs/parity/api-gap.md` §19.1，本段只留作"当时看到的是什么样"）：
+`Page` 3、`Reconciler` 2、`RichTextParagraph` 2、`WindowSpec` 2，
 其余 1 名的 `Animations` / `CommandHost` / `Header (重载)` / `MenuItems` / `MenuFlyoutItemBase` /
 `ValidationRuleDsl` / `ValidationVisualizerDsl` / `Diagnostics` / `Panel` / `RenderEachTime` /
 `WithContextFlyout` / `WithNavigation`×2 / `UseReducedMotion` / `UseWindow` / `UseWindowPosition` /
@@ -594,7 +599,10 @@ descriptor 用我们自己的手写链替），而不是整层"只能码面对�
    "结构相同就整个跳过、连 property 都不碰"的快路，**而那条跳过臂里不调 `ApplySetters`**；
    非空的两个 setter 数组一律判不等，带 `.Set` 的元素因此进不了跳过臂。
 
-**我们的适配**（`Reactor.uwp/Elements/ElementSetExtensions.cs` 给 **75** 条，头注释逐条记了不给的那 25 条为什么）：
+**我们的适配**（`Reactor.uwp/Elements/ElementSetExtensions.cs` 给 **76** 条，头注释逐条记了不给的那 **24** 条为什么；
+§A10 落地那批是 75 / 25，`Core.IconElement` 那条由本节 §A15 从"给不了"转成"给了"。
+核对命令：`grep -c "^    public static .* Set(this" Reactor.uwp/Elements/ElementSetExtensions.cs`
+——**别用不带行首锚点的 `grep -c "Set(this"`**，那个文件头注释里有一条示例代码，会多数 1 条）：
 
 | 官方 | 我们 | 差在哪、为什么可以差 |
 |---|---|---|
@@ -992,6 +1000,127 @@ AppTest 验的，那五条预言名（`Accessibility_DescribedBy_List_CommitOrde
 无头面引不到 `Windows.UI.Xaml`，造不出 `RichTextBlock`。
 真机验收清单在 `RichTextBasic` 页与画廊的代码块页（框选一段文本 → 改一次状态 → 看选区是否被冲掉）。
 
+
+---
+
+### A15. P1 快赢一族：`Header(string)` 六条 + 独立图标元素 + `AccessibilityHidden` 简写 【原文 + 源码确证】
+
+这一族补的全是"**名字早就对了，差的是签名或形状**"那一档：探针 real 桶从 **42 点 / 29 名**
+走到 **38 点 / 26 名**（逐档实测与口径见 `docs/parity/api-gap.md` §19.1）。
+三件事各自都不大，但**每一件事都现场抓到一条我们自己写下的错话**——所以这一节的重点
+不在"补了几个 API"，在"三条平台断言被现读推翻、并留下取证命令"。
+
+**官方口径（逐条现读本机克隆）**
+
+1. **`Header(string)` 只有六条**：`src/Reactor/Elements/ElementExtensions.cs` 的 `:1463`(TextBox) /
+   `:1503`(ComboBox) / `:1535`(Slider) / `:1560`(ToggleSwitch) / `:1606`(PasswordBox) /
+   `:1620`(AutoSuggestBox)，形状一律 `el with { Header = header }`，参数是**非空 `string`**。
+   复核：`grep -nE "Header\(this " $O/Elements/ElementExtensions.cs` ⇒ 恰好这六个接收者。
+2. **独立图标**：`Core/Element.cs:2858` 的 `public partial record IconElement(IconData Data) : Element`，
+   `Data` 那半边是判别联合（`:2845-2850`，六条 `IconData` / `SymbolIconData` / `FontIconData` /
+   `BitmapIconData` / `PathIconData` / `ImageIconData`）；record 上挂
+   `Core/Element.Icon.cs` 的 `[GenerateReactorDescriptor(typeof(WinUI.IconElement))]` +
+   `[WrapPolymorphic(nameof(ResolveIcon), Reconcile = nameof(PatchIcon))]`；
+   解析器 `Core/V1Protocol/IconResolver.cs`：`ResolveIcon(IconData, string)` `:51`，
+   **Symbol 臂带 `?? new WinUI.SymbolIcon(Symbol.Placeholder)`（`:57`）**，`ResolveIconString` `:73`
+   （`:69-72` 的注释说明它同时接符号名与**裸字形串**），`ResolveIconSource(string?)` `:89`，
+   `ResolveIconSource(IconData)` `:107`（**这一臂没有 Placeholder 兜底**），
+   `CreateFontIcon` `:133`、`CreatePathIcon` `:154`、`ParseSymbol` `:166`
+   （现读 `src/` 全仓**零调用方**，别把它当行为依据）。
+   工厂三条 `Elements/Dsl.cs:1956/1959/1962`（`Icon(IconData)` / `Icon(Symbol)` / `Icon(string)`）；
+   另有 `:1940-1952` 五条**数据**工厂（见下面第①条残差）；`.Set` 那条是 `ElementExtensions.cs:2581`。
+3. **`AccessibilityHidden` 只是简写**：`ElementExtensions.cs:3102-3107`，
+   本体是 `ModifyA11y(el, new AccessibilityModifiers { AccessibilityView = …Raw })`；
+   官方 `Core/Element.cs` 里**没有** `AccessibilityHidden` 这个成员——**它不是新槽**，
+   所以"`.AccessibilityView(Raw)` 与 `.AccessibilityHidden()` 必须同行为"是结构上的必然，
+   不需要另写一份状态。官方注释里的示例就是 `Icon(decorativeGlyph).AccessibilityHidden()`，
+   真实调用点 `samples/a11y-showcase/App.cs:42`。
+
+**我们这边的落地**
+
+| 文件 | 改动 |
+|---|---|
+| `Elements/ElementExtensions.Header.cs`（新） | 官方六条 `Header(string)`，逐条带官方行号；与库自有的**零参** `Header<T>()`（`NamedStyles.cs:58`，挂 `HeaderTextBlockStyle`）按元数共存 |
+| `Core/IconElement.cs`（新） | `public record IconElement(IconData Data) : Element;` + 形状对照头注（**不是移植头**，理由同 §A14 的 18.4：官方那半截由生成器发，逐行比必然满屏差异） |
+| `Elements/Factories.Template.cs` | 官方三条 `Icon(IconData)` / `Icon(Symbol)` / `Icon(string)`（`Dsl.cs:1956/1959/1962`）；**四个老工厂一字未动**，分歧记账见第①条残差 |
+| `Internal/Handlers.Icons.cs` | 新增 `IconResolver`（五族 × 控件/IconSource 两侧 + `PatchIcon`）与 `IconElementHandler`；`IconElements.From` / `IconSources.From` 各加一条 `case Microsoft.UI.Reactor.Core.IconElement standalone:`（图标槽两侧都认识新记录）；`ParsePathGeometry` 取代三处 `Geometry.Parse` |
+| `Internal/ElementHandler.cs` | `IElementHandler.CanReuse` + `protected virtual CanReuse(...) => true`；注册表加 `Register<Microsoft.UI.Reactor.Core.IconElement, IconElementHandler>();` |
+| `Internal/Reconciler.cs` | `CanPatch` 长出**第三条臂**（问 handler）；`BuildIcon` 的返回类型限定成 `WuControls.IconElement?` |
+| `Elements/ElementSetExtensions.cs` | 官方 `:2581` 那条 `Set(this Core.IconElement, Action<WuControls.IconElement>)`；头注数字跟着动（75→76 条、25→24 条给不了、62→63 同名） |
+| `Internal/Handlers.{Menus,Template}.cs` | 与平台图标基类同名的那一侧一律 `WuControls.` 限定 |
+| `Elements/ElementExtensions.Input.cs:268` | `AccessibilityHidden<T>` = `AutomationAccessibilityView(el, AccessibilityView.Raw)` 的简写，**不开新槽** |
+
+**机制差（图标这一件绕不过去）**：官方那条 record 靠生成器发
+`IDecoratorElementHandler<IconElement>` + Pattern-A 静态注册；我们没有那台生成器，
+所以"数据 → 具体控件"与"同族就地改"两半都手写。真门槛是**换族必须重建**：
+官方用 `PatchIcon` 的 `default: return false` 表达（`Element.Icon.cs`），
+而我们的 `TryUpdate` 返回 false 会被 `PatchCore` 当异常抛——
+⇒ 复用判定必须**发生在 patch 之前**，于是给 `IElementHandler` 加了第三条臂 `CanReuse`（默认 `true`）。
+这条臂有一条硬纪律：**只许比载荷的运行类型，不许比整元素 `Equals`**——
+后者会把 `.Set` 每帧新建的委托数组也算成"变了"，于是 patch 退成逐帧重建，
+焦点、动画、滚动位置一起没（`SetContractTests` 与 `IconFamilyTests` 各钉一半）。
+
+**UWP 面的投影事实（这一族的"能不能做"全部由现场取证回答；本批改判了自己文档里的三条）**
+
+| 事实 | 取证命令 | 后果 |
+|---|---|---|
+| `Windows.UI.Xaml.Media.Geometry` **没有 `Parse`** | 编译当场 CS0117 ×3；`ilspycmd` 读 `UnionMetadata\10.0.26100.0\Windows.winmd` 的静态成员表：只有 `Empty` / `StandardFlatteningTolerance` / `TransformProperty` | 本仓原先那句"UWP 有 `Geometry.Parse`、本机探针实测可编"是**错的**，就地作废。又因为 `Geometry` 是 `[Composable] + [WebHostHidden]` 且无内容属性，**也不能**像官方那样拿 `<Geometry …/>` 当 `XamlReader.Load` 的根 ⇒ 改成装一只 `Path` 读它的 `Data`（机制不同、语义相同）。刻意**不缓存**：UWP 的 `Geometry` 不能 freeze，共享实例会把 `Transform` 泄漏给下一个消费者 |
+| 平台 `Windows.UI.Xaml.Controls.IconElement` 派生自 **`FrameworkElement`**，**不是 `Control`** | `ilspycmd -t Windows.UI.Xaml.Controls.IconElement …Windows.winmd` ⇒ `public class IconElement : FrameworkElement, IIconElement` | 三处注释先前写"派生自 `Control`（实测）"——**比编译器实际告诉我们的多说了半截**。结论不受影响（`FrameworkElement` 本身就是 `UIElement`，满足 `where TControl : UIElement`），同批改判 |
+| UWP 与 WinUI 3 的 `Symbol` 表**逐名逐值相同**（各 **197** 条） | 两份本机元数据对拍：`ilspycmd -t Windows.UI.Xaml.Controls.Symbol`(UnionMetadata 10.0.26100) 与 `ilspycmd -t Microsoft.UI.Xaml.Controls.Symbol`(本机 WinAppSDK 1.8 的 `Microsoft.WinUI.dll`)，`name = value` 排序后 `diff` **零差异** | 推翻本仓那句"官方 `Symbol` 表比 UWP 大，官方独有符号名要靠字形兜底"。那条兜底按官方注释是给**裸字形串**用的。<b>观感差仍然存在但成因换了</b>：同一码位在 WinUI 3 由 Segoe Fluent Icons 画、在 UWP 由 MDL2 画——名与值都对得上，形状不一定一样，**这条只能真机判** |
+| `SymbolThemeFontFamily` 这个键在 WinUI 2 里的**值**，本机没有可读的定义 | `grep -rn "x:Key=\"SymbolThemeFontFamily\"" tools/` ⇒ 空（`tools/winui2-ref` 只有四处 `{ThemeResource …}` 的**用法**） | 官方兜底是两支 `"Segoe Fluent Icons, Segoe MDL2 Assets"`（`IconResolver.cs:19`），我们只兜 MDL2 一支；复合族名在 UWP 的 `new FontFamily(string)` 里按不按 fallback 列表解析**拿不到运行期证据** ⇒ 记为真机项，不写成事实 |
+| `Microsoft.UI.Xaml.Controls.ImageIcon.Source` 的声明类型是 `Windows.UI.Xaml.Media.ImageSource` | 编译通过（塞 `BitmapImage` 是向上转） | 不需要像官方那样换类型 |
+
+**同名这件事（CS0104）**：新增的 `Microsoft.UI.Reactor.Core.IconElement` 与平台图标基类撞名。
+官方同一件事的写法是 `WinUI.IconElement`（平台）/ `Core.IconElement`（自己），
+我们沿用仓里既有的别名 `WuControls = Windows.UI.Xaml.Controls`，五个文件各自加了限定与一段说明。
+**编译器不提醒写反的方向**：只 import 一侧的文件里裸写 `IconElement` 完全合法，
+所以这一族由哨兵盯着——"同时 import 两个命名空间的文件里，代码（注释与字符串剥掉之后）
+零裸写 `IconElement`"，配"限定出现 ≥10 次"的正对照（防止判据在空集合上自娱自乐）
+和"把一处限定名退回裸名必须转红"的变异自证。
+
+**`Header` 的两件同名事**：零参 `.Header()` 换的是**页眉样式**（本库自有，官方没有这条具名样式），
+带参 `.Header("用户名")` 设的是**标签**（官方六条）。C# 按元数决议，互不打断；
+参数刻意用非空 `string` 与官方逐字一致——一加 `= null` 就凭空造出"零参那条也能接"的歧义路径，
+上面那件命名分歧会从"读代码要小心"升级成真的编译错误。
+
+**没锁住的一律补了哨兵**（`dotnet run --project tests/Reactor.Core.Tests -c Debug`，现行 **1919 项全绿**）：
+`HeaderFluentTests`（15 项：接收者集合现读官方、取不到判红；逐条反查"记录声明了 + handler 真写进控件"两头；
+改名与注释两刀变异对照）、`IconFamilyTests`（28 项：记录形状、三条工厂的
+`type => arg : ret` 集合与官方对拍 + 三类入口正对照、五族分派齐全 + 删族变异、
+**Symbol 臂兜底两侧不对称对齐**（官方 `:57` 有 / `:110` 没有，我们恰好一样）+ 抹掉兜底的变异、
+接线（注册 / `TControl` / Mount 走 `ResolveIcon` / Update 走 `PatchIcon` /
+`CanReuse` 只比运行类型且没有 `Equals(` / 图标槽两侧 / `CanPatch` 里有 `CanReuse(` 这一臂）、
+CS0104 纪律 + 退回裸名的变异）、`TypeRampTests` +3（官方那条是简写不是新槽、我们落回 `Raw` 那一臂、
+没有另开槽也没有第二处写入点）、`SetContractTests` +4（限定名反查、短名塌缩不撞、
+官方 87 条里我们没覆盖的那批 == 24 条名单、这 24 条确实都还没有挂载身份）。
+
+**尺子与读数**：库 Debug x64 **0 警告 0 错误**；无头 **1919 全绿**——本批四组共
+15 + 28 + 3 + 4 = **50** 项，§A14 那批记录的是 1864，**中间那 5 项不是本批的**
+（本批之前那笔 a11y/#38 复核哨兵补的，本节没有逐名去追）；
+`port_diff.sh` 复跑 **52 比 / 40 同 / 12 实质差异 / 0 定位不到，退出码 0**（本批没有逐行搬运的文件）；
+探针四档 **42/29 → 41/28 → 41/28（同一格换名）→ 38/26**，
+吞报在名字层也成立那件事写在 `docs/parity/api-gap.md` §19.2，`Page` 改判出局写在 §19.1。
+**补完第②条残差里那条"空符号名兜底"（官方 `:57` 那半截）之后又重跑了一次 `--full`（退出码 0）：
+读数一字未动**——这条不是推理，是那一次复测的数（`Icon` 那三种写法探针语料里本来就能编过，
+少的那半截只在运行期发作，正是 §19.6 说的"形状与行为这两本账不互通"）。
+
+**做不到、明说（三条残差，全部进 §C5）**：
+
+① **图标模型分歧**（要拍板，不是补漏）：官方 `Dsl.cs:1940-1952` 那五条同名工厂返回的是
+**`IconData`**，我们这五条返回**元素记录**；官方还有七处
+`public IconData? IconElement { get; init; }` 槽属性（`Element.cs:2738/2823/2831/2835/2839/2867/2874`），
+槽名就叫 `IconElement`，我们的同名槽位一律是 `Element?`、**本库里没有一个叫 `IconElement` 的属性**。
+后果是 `Icon(FontIcon("…"))` 这类写法从"名字都没有"改口成 **CS1503**（本批实测 30→31），
+而 CS1503 是形状码、不进探针的名字表 ⇒ **这笔账不体现在点/名里**，只能在图标模型那一批单独结。
+本轮**只增不动**（新增三条工厂与一条记录，四个老工厂一字未改）。
+
+② **运行期证据为零**：`ParsePathGeometry` 那只临时 `Path` 的解析结果是否与官方 `<Geometry>` 版同形、
+`SymbolThemeFontFamily` 在真机上到底取到哪一支字体（以及只兜 MDL2 会不会缺字）、
+空符号名的 `SymbolIcon(Placeholder)` 观感、换族那一帧是否真的重建——
+无头面引不到 `Windows.UI.Xaml`，四条都造不出控件，**只能用户在 VS 里跑**。
+
+③ **`Mount` 物化不出控件时我们抛**（→ 可见的"构建失败"占位块 + 日志），
+官方那条 null 路径由生成器处置，源码看不到 ⇒ 这一处的下游行为属已知盲区（同 §A13 的生成器盲区一条）。
 
 ---
 
@@ -1454,6 +1583,33 @@ grep -c "NavigationView" Reactor.uwp/Internal/Handlers.Shell.cs   # 当前 0
   WinUI 3 里官方断言这样读得回来，UWP 那一支的 `AutomationProperties` 不在开源仓内，
   **返回的是活列表还是一次性默认值查不到源码**。真机第一条该验的就是它——
   如果读回是空的，这一族三条列表成员得改成"整表写回 DP"。
+- **图标模型分歧（§A15 ①，本批只增不动，等拍板）**：官方 `Elements/Dsl.cs:1940-1952` 的
+  `SymbolIcon` / `FontIcon` / `BitmapIcon` / `PathIcon` / `ImageIcon` 五条工厂返回的是
+  **`IconData`**（图标**数据**），我们这五条同名工厂返回的是**元素记录**（`FontIconElement` 那一族）；
+  官方另有七处 `public IconData? IconElement { get; init; }` 槽属性
+  （`Core/Element.cs:2738/2823/2831/2835/2839/2867/2874`），**槽名就叫 `IconElement`**，
+  我们的同名槽位一律是 `Element?`，本库里没有任何一个叫 `IconElement` 的属性。
+  后果：`Icon(FontIcon("…"))` 从"名字都没有"改口成 **CS1503**（本批实测 CS1503 30→31）。
+  **这笔账不在探针的点/名里**（CS1503 是形状码，`run_probe.sh` 只从 CS1501 收名字，见 api-gap §19.6），
+  所以别拿"real 少了 4 点"当图标已经对齐。两条出路：把五个老工厂改成返回数据（一次性打散所有图标槽调用点，
+  本库自有用法要跟着改），或在 `IconData` 与元素记录之间补一层**显式**转换。
+  **不许用继承垫片糊**（`stash@{0}` 那份被否掉的 WIP 正是这个形状）。
+- **图标一族的运行期证据是空的（§A15 ②，四条，全部只能真机判）**：
+  ① `ParsePathGeometry` 用"装一只 `Path` 读它的 `Data`"替代官方 `<Geometry>` 装载——
+  机制不同、语义是否相同，只有渲染出来才能判（含畸形路径串的异常路径：两边都该抛，
+  但抛之后那块"构建失败"占位块的观感要眼看）；
+  ② `SymbolThemeFontFamily` 在 UWP 真机上到底取到哪一支字体——本机读不到这个键的**定义**
+  （`tools/winui2-ref` 只有用法），我们兜底只兜 `Segoe MDL2 Assets` 一支而官方兜两支，
+  复合族名在 UWP 的 `new FontFamily(string)` 里按不按 fallback 解析**没有运行期证据**；
+  ③ 同一个 `Symbol` 码位在 WinUI 3 由 Segoe Fluent Icons 画、在 UWP 由 MDL2 画——
+  名与值本机实测逐条相同（各 197 条、diff 零差异），**形状不一定一样**；
+  ④ 空符号名走 `SymbolIcon(Placeholder)`（本批按官方 `IconResolver.cs:57` 补齐那条臂）
+  与"换族（`FontIconData` → `SymbolIconData`）那一帧真的重建控件"两条，都得真机看。
+  无头面引不到 `Windows.UI.Xaml`，这四条造不出控件；**探针编得过不等于这四条成立**。
+- **`IconElementHandler.Mount` 物化不出控件时抛**，官方那条 null 路径由 `[WrapPolymorphic]`
+  生成器处置、源码不在仓里 ⇒ 这一处下游行为属**生成器盲区**（与 §A13 记的那条同源），
+  不是我们比官方多做了什么，是看不见官方做了什么。
+
 - **三把尺子的退出码没人听**（本批实测翻出来的口径债，不是做不到，是**漏了**）：
   `port_diff.sh` 靠 `exit 2` 表示"有移植头定位不到官方文件"，`api_gap.sh` 与 `run_probe.sh`
   也各自只在被手动跑的时候才出声。`e53cb86` 把 `Core/IconData.cs` 的移植头写成
@@ -1539,6 +1695,11 @@ grep -c "NavigationView" Reactor.uwp/Internal/Handlers.Shell.cs   # 当前 0
 | B 有意偏离 | 4（多两道闸、排队纠正、补发、ReadyGate） | **有取舍依据，不要盲目"对齐回去"** |
 | C 欠账 | 4（虚拟化路径那一处 `Loaded` 没退订、回声作用域的粒度与清臂方向、受控选中五张表额外层覆盖不齐、面包屑病因未明） | 可排期；**C1、C2、C3 三条的原表述都在本轮复核中被推翻并改写，动手前先读条首的 ⚠** |
 | D 天花板 | 1（WinUI 3 vs UWP+WinUI 2 双层） | 不可消除 |
+
+> ⚠ 上面这张表的**条数是写下那天的**（A 9 / B 4 / C 4 / D 1）。此后 A 一路写到
+> **§A15**、§C5 里也添了若干条，本节**没有逐批重算**——
+> 想引用"总共多少条已对齐/多少欠账"之前，先 `grep -c "^### A" ^grep -c "^### C"` 数一遍，
+> 别拿这张旧表当现行数（这条本身就是 §E 规矩 5 说的"落点要跟着改判走"）。
 
 **B 类是"我们主动选的"，C 类是"我们欠的"。** 这两件事的处理方式完全不同：
 动 B 之前要重新论证那个取舍；动 C 只需要排期。混在一起会做出错误的决定。

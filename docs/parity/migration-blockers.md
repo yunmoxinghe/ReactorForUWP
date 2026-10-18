@@ -17,11 +17,11 @@
 - 编译零错误的文件：**214** 个（其余 140 个至少有一处搬不过来）
 - 只卡**形状码**的文件：**5** 个（错误全是 CS8802/CS8805/CS0227/CS0260 —— 探针工程
   是 Library、没开 unsafe，不是我们缺 API）。**搬得动 + 零错误 = 219 个**（口径见边界 7）
-- 去重后的错误：**499** 条，落在 **470** 个独立卡点上
-- 吞报审计：声明级错误 **418** 条 ｜ body 级错误 **70** 条 ｜ 
+- 去重后的错误：**496** 条，落在 **467** 个独立卡点上
+- 吞报审计：声明级错误 **418** 条 ｜ body 级错误 **67** 条 ｜ 
   自身带声明级错误、因此**自己的方法体读不到**的文件 **131** 个（这 131 个文件的 body 层缺口是下界，
   要等它们缺的类型补上以后下一轮才读得出）
-- 分桶覆盖 **421** 个「名字 × 位置」对（与 470 不相等是预期的：一个卡点可以缺两个名字，
+- 分桶覆盖 **417** 个「名字 × 位置」对（与 467 不相等是预期的：一个卡点可以缺两个名字，
   而没有名字可抽的诊断（CS0227 / CS0538 / CS8802 那一族）不进桶）
 - 判据可用性：UWP 元数据面 已加载（写法层判得动）
 
@@ -31,14 +31,14 @@
 |---|---|---|
 | CS0234 | 271 | 命名空间下没有该子命名空间（**公开面的分法不同**：官方把类型分到 .Hooks/.Data/.Layout/.Controls，我们集中在 .Core） |
 | CS0246 | 144 | 类型或命名空间整段没有（缺元素类型 / 缺值类型 / 缺包装） |
-| CS1503 | 30 | 参数类型对不上（就是那几处破坏性签名差的真身） |
-| CS1061 | 17 | 类型有、成员没有（缺属性或缺 fluent 修饰符） |
-| CS0103 | 16 | 这个名字在当前上下文不存在（缺工厂 / 缺静态成员） |
+| CS1503 | 31 | 参数类型对不上（就是那几处破坏性签名差的真身） |
+| CS1061 | 15 | 类型有、成员没有（缺属性或缺 fluent 修饰符） |
+| CS0103 | 15 | 这个名字在当前上下文不存在（缺工厂 / 缺静态成员） |
 | CS8805 | 10 | 顶层语句要求工程是可执行程序（探针刻意是 Library：不打包不运行。**不是缺口**） |
 | CS0411 | 3 | 泛型类型参数推不出来（官方那处靠重载/隐式类型把 T 推出来，我们形状不同形） |
 | CS0227 | 3 | 样本文本里有指针语法，需要 unsafe（编译选项问题，**不是缺口**） |
 | CS8130 | 2 | 解构变量类型推不出来（多为 `Use...` 钩子没返回元组） |
-| CS1501 | 2 | 重载个数/形状对不上 |
+| CS1501 | 1 | 重载个数/形状对不上 |
 | CS0308 | 1 | （未归类，看原始 build 日志） |
 
 ## 卡点分桶（先问「这条该谁改」，再排队）
@@ -54,7 +54,7 @@ WinUI 2 winmd）里有这个字符串没有**。三问依次判，判到就停�
 | otherpkg | 219 | 19 | **范围决定**：官方把它放在核心包之外的项目里（`Reactor.Advanced` 的 Charting/Docking、`Reactor.Wrappers.Abstractions` 的源码生成特性…），那一包我们没搬 |
 | writestyle | 92 | 34 | **改引用**：UWP 面上有这个类型，只是官方从 WinUI 3 合并后的 `Microsoft.UI.Xaml.*` 引用它（写法层，与补 API 分账） |
 | external | 68 | 47 | **不是缺口**：官方 src 与 samples 都没有、UWP 面上也没有 —— 示例引的第三方包（`Microsoft.Data.Sqlite`、Copilot SDK 那一族） |
-| real | 42 | 29 | **补 API**：官方核心包 `src/Reactor` 里有、我们编不出来。这就是队列 |
+| real | 38 | 26 | **补 API**：官方核心包 `src/Reactor` 里有、我们编不出来。这就是队列 |
 
 ### 真缺口（real）——排期就按这张表（按卡住的调用点数降序，全列）
 
@@ -64,13 +64,10 @@ WinUI 2 winmd）里有这个字符串没有**。三问依次判，判到就停�
 | 3 | `Page` | Reactor |  |
 | 2 | `AccessibilityScanner` | Reactor |  |
 | 2 | `BorderElement.RequestedTheme` | Reactor |  |
-| 2 | `ImageElement.AccessibilityHidden` | Reactor |  |
 | 2 | `Reconciler` | Reactor |  |
 | 2 | `WindowSpec` | Reactor |  |
 | 1 | `Animations` | Reactor |  |
 | 1 | `CommandHost` | Reactor | 命令族 |
-| 1 | `Header (重载)` | Reactor |  |
-| 1 | `Icon` | Reactor |  |
 | 1 | `MenuFlyoutItemBase` | Reactor |  |
 | 1 | `MenuItems` | Reactor |  |
 | 1 | `Microsoft.UI.Reactor.Controls.Validation.ValidationRuleDsl` | Reactor | 控件分节 |
@@ -100,7 +97,6 @@ WinUI 2 winmd）里有这个字符串没有**。三问依次判，判到就停�
 | 次数 | 名字 | 响的错误码 | 卡住的文件 | 核对结论 |
 |---|---|---|---|---|
 | 1 | `Animations` | CS0103  | apps/animated-list-demo/App.cs  | **是真缺口**：CS0103（上下文里没有这个可调用名）= 缺工厂 / 缺静态成员，不是缺类型；UWP 面上那个同名字符串是 TypeRef 噪声（边界 4）。 |
-| 1 | `Icon` | CS0103  | apps/a11y-showcase/App.cs  | **是真缺口**：CS0103（上下文里没有这个可调用名）= 缺工厂 / 缺静态成员，不是缺类型；UWP 面上那个同名字符串是 TypeRef 噪声（边界 4）。 |
 | 1 | `MenuFlyoutItemBase` | CS0246  | apps/regedit/App.cs  | **是真缺口**：官方 `Core/Element.cs:2819` 声明 `public abstract record MenuFlyoutItemBase`，与 XAML 同名但是 Reactor 的类型；补的时候注意别与 `Windows.UI.Xaml.Controls.MenuFlyoutItemBase` 在同一个 using 下撞 CS0104。 |
 | 1 | `MenuItems` | CS0103  | CommandingDemo/App.cs  | **是真缺口**：CS0103（上下文里没有这个可调用名）= 缺工厂 / 缺静态成员，不是缺类型；UWP 面上那个同名字符串是 TypeRef 噪声（边界 4）。 |
 | 3 | `Page` | CS0246  | ReactorGallery/ControlPages/Navigation/FrameSamplePages.cs TransitionComparison.Xaml/PageA.xaml.cs TransitionComparison.Xaml/PageB.xaml.cs  | **不是缺口**：三处都是 `class X : Page`（XAML 页基类，UWP 面有 `Windows.UI.Xaml.Controls.Page`）；官方那个 `Page<,>` 我们早就有（`Core/InfiniteResource.cs`）。且这三个文件是 `.xaml.cs`，见下一个审计段。 |
@@ -135,8 +131,8 @@ WinUI 2 winmd）里有这个字符串没有**。三问依次判，判到就停�
 | 1 | 97 |
 | 2 | 16 |
 | 3 | 10 |
-| 4 | 3 |
-| 5 | 4 |
+| 4 | 4 |
+| 5 | 3 |
 | 7 | 2 |
 | 29 | 1 |
 
