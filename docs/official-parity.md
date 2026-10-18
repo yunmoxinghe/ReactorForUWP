@@ -449,7 +449,8 @@ update 换控件时新槽已经接好，之后才卸载旧控件，无条件清�
 每份只有两处插入——8 行移植头 + 2 行 `using`（`System` / `System.Collections.Generic`，我们工程不开
 `ImplicitUsings`，这是唯一能让它编过的改动），**正文一行没动、没删、没重排**（10 × 10 = 100 行，
 另 2 行是插入 `using` 时补的空行）。`port_diff.sh` 因此从 40 比涨到 **50 比 / 40 同 / 10 差异 / 0 定位不到**，
-新增的 10 条核对全部落在"同"里。
+新增的 10 条核对全部落在"同"里。〔**这行的"0 定位不到"后来被 `e53cb86` 打破过，本批修脚本时翻出来的**——
+现行读数 **52 比 / 40 同 / 12 差异 / 0 定位不到（退出码 0）**，来龙去脉见 §A13 末。〕
 
 **唯一没搬的是 `FlexPanel.cs`（官方 978 行）**：它不是纯 BCL——`public partial class FlexPanel : Panel`，
 持三处平台面：`Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent`（第 292 行，UWP 换成
@@ -549,12 +550,23 @@ A→B 那格 real 从 115 掉到 93 要拆开读，不能当"缺口变少"：**�
 descriptor 用我们自己的手写链替），而不是整层"只能码面对齐"；
 把它摆进同名命名空间会变成空壳，探针转绿而行为分叉，正是这份文档要防的那种"读数变好但更不可信"。
 ② `Command`（6 点）与 `IReactorKeyed`（6 点）继续不做，理由同 §A8。
-③ 属性注解族现在是队列第一位（`PropertyCategoryAttribute` 18 点 + `PropertyDescriptionAttribute` 8 +
+③ 属性注解族（`PropertyCategoryAttribute` 18 + `PropertyDescriptionAttribute` 8 +
 `PropertyDisplayNameAttribute` 5 + `PropertyOrderAttribute` 4 + `PropertyReadOnlyAttribute` 3 +
-`PropertyHiddenAttribute` 1 = **39 点 / 6 个名字**），
-但它们是源码生成 / 反射用的特性，**先要弄清 UWP 侧有没有对应消费方**，不能当"补 6 个 attribute 声明"就完事。
-下一批按实测排：`.Layout` 的 flex 元素层与 `FlexPanel`（real 里 `ScrollView` 5 点、`AspectRatioBasis` 2 点、
-`SubHeading` / `Caption` / `Heading` 这 25 点文本工厂是它顺带顶出来的），再是属性注解族。
+`PropertyHiddenAttribute` 1 = **39 点 / 6 个名字**）现在**是被 `dfb1364` 只贴声明关掉的**——
+探针读数没了，但那是假闭环**：`Reactor.uwp/Core/PropertyAttributes.cs` 自己的注释就写着
+"UWP 侧没有 PropertyGrid 消费方……运行时不生效"，而官方读这些特性的唯一一处是运行时反射
+（`src/Reactor/Controls/PropertyGrid/ReflectionTypeMetadataProvider.cs`，为 PropertyGrid 服务），
+我们仓里没有 PropertyGrid / `TypeRegistry`。⇒ 已按 §C5 记账，不再当"补上了"。
+④ 顺带更正一条口径混用（2026-10-18）：这一节原来写"下一批按实测排：`.Layout` 的 flex 元素层与
+`FlexPanel`（real 里 `ScrollView` 5 点、`AspectRatioBasis` 2 点、`SubHeading` / `Caption` /
+`Heading` 这 25 点文本工厂是它顺带顶出来的）"——**这五个名字在 real 桶里一次都没出现**
+（`docs/parity/migration-blockers.md` 全文 grep 为 0），那组数字来自另一把尺子
+`docs/parity/api-gap.md:759-763`。两把尺子读数互借是这个文档的老毛病，见 §E。
+现行 real 队列就是那张 21 名的表：`Page` 3、`Reconciler` 2、`RichTextParagraph` 2、`WindowSpec` 2，
+其余 1 名的 `Animations` / `CommandHost` / `Header (重载)` / `MenuItems` / `MenuFlyoutItemBase` /
+`ValidationRuleDsl` / `ValidationVisualizerDsl` / `Diagnostics` / `Panel` / `RenderEachTime` /
+`WithContextFlyout` / `WithNavigation`×2 / `UseReducedMotion` / `UseWindow` / `UseWindowPosition` /
+`UseWindowSize`。FlexPanel（#15）不在这条队列上，它卡的是真机验证，不是探针读数。
 
 ---
 
@@ -641,6 +653,244 @@ UWP 没有原生 `TabView`，我们的 handler 挂自组 `Grid`。这是**真实
 ⑤ **真机上"用户的 `.Set` 生效且不发回调"还没有设备证据**：无头面能证明 `SetterApplier` 与
 `SilenceAll` 的语义，证明不了某只 UWP 控件被写完属性后确实不回声——
 那要 Gallery 里一页 `.Set` 实验（打包示例禁止原地 CLI 构建，只能在 VS 里跑）。
+
+---
+
+### A11. 源码取证改判：本仓文档里 9 条"没开源 / 证不了"断言被推翻 【事实·本机现读】
+
+用户提的要求是"先核验『没开源的部分是真的没开源吗』"。逐条重测后的账：
+**官方 Reactor 那侧没有任何闭源部分**；XAML 内核这一侧，我们文档里写着"拿不到源码"的
+断言 **9 条是假的**，只有 4 处是真闭合。逐条依据写在 `docs/winui2-source-notes.md §0′`
+（含文件行号），这里只记结论与它为什么会错。
+
+**先纠正问法里的一个前提**：`microsoft-ui-reactor` 全仓 **0 个二进制**，
+`src/Reactor.Wrappers.Generator/` 是 11 个 `.cs`、合计 2,787 行（`WrapperGenerator.cs` 一个文件 1,873 行）
+的**源码生成器**。所以"我们没搬官方那套 wrapper 生成器"是**取舍**，写成"拿不到"就是把选择伪装成天花板。
+
+**9 条被推翻的断言，按我们因此少知道的程度排**（都在 2026-10-18 现读复核）：
+
+| 原断言 | 现读结论 | 等级 |
+|---|---|---|
+| `CItemCollection` 的载体归属"证不了也伪不了"，弱引用 pin 是防御性推断 | **能证**：owner 是弱引用（`Inc/collectionbase.h:118`），`ItemCollection.cpp:52/:69/:172-178` 现读；`Handlers.Template.cs` 那句"不需要 Loaded 兜底"也从推断升为源码确证 | 源码确证 |
+| `RadioButton.GroupName` 的兄弟联动"只能靠文档" | 会改到兄弟：`Unregister(旧) → Register(新) → UpdateRadioButtonGroup()`，末尾对同 parent、非自己、已勾选的兄弟调 `put_IsChecked`（`RadioButton_Partial.cpp:71-144-168` 与 `:473`） | 源码确证 |
+| 同值 DP 写入会不会再跑一遍"不知道" | 不会：DP 层先算 `propertyChangedValue = (oldValue != args.m_value)`，只有 true 才 `NotifyPropertyChanged`（`PropertySystem.cpp:2653`、`:1621-1623`）。**这直接给 `PropWriter` 的"值相等就不写"发了源码级通行证** | 源码确证 |
+| `Selector` 的行为"未开源" | `dxaml/lib/Selector_Partial.cpp` **4,694 行**在本地对象库；换 `ItemsSource` 先清选择态（`:403/:418/:547/:1000`，且 `Selector_Partial.h:633` 承诺属性顺序无关） | 源码确证 |
+| `ListViewBase.OnSelectionModeChanged` "没取到" | 函数体就在 `ListViewBase_Partial_Selection.cpp:51`（`:68/:78/:86/:58/:89` 一并现读） | 源码确证 |
+| `RangeBase` 的 coercion "文档级" | `RangeBase.cpp:50/:77/:95/:117` + `RangeBase_Partial.cpp OnValueChangedImpl`：Slider 的 min/max/value 钳位链升到**源码级** | 源码确证 |
+| `RangeBase.g.cpp` 一类 WinRT 壳"找不到" | `dxaml/lib/winrtgeneratedclasses/` 磁盘上 **778 份** `.g.cpp` | 源码确证 |
+| "本地没有 WinUI 源码副本" | 本机有 `microsoft-ui-xaml` clone，且 `dxaml/xcp` 这一支可以当我们实际跑的那套内核的证据：`tools/winui2-ref/dxaml/ItemsControl/ItemsControl.cpp` 与 `dxaml/xcp/core/core/elements/ItemsControl.cpp` 去 CR 后 `diff` 输出 **0 行**，另有 `onecoreuap.lib`、`NTDDI_VERSION=0x0A000007`（RS5 17763）、`DirectUI::` 命名空间、`Xaml.NTLegacy.props` 自承 "lifted" 四道旁证 | 源码确证 |
+| "这批 404 说明文件真的不存在" | 404 全是**照 WinUI 2 的 `dev/X/X.cpp` 猜 WinUI 3 路径**猜出来的：实现体叫 `X_Partial.cpp`、壳叫 `X.g.cpp`、属性逻辑常在 `core/core/elements/X.cpp`。命名约定不知道 ≠ 源码不存在 | 方法性错误 |
+
+**为什么这批错账能存活这么久**：clone 是 `--filter=blob:none` 的 partial clone + sparse-cone
+（`git sparse-checkout list` 只有 7 个锥），`git ls-tree` 能列出路径 ≠ 本地有内容。
+锥外的 `controls/dev/**`（5,500 个 tracked 文件）要按需回源，一次一个 blob，**不能当离线仓库目录目录地读**；
+而 `dxaml/xcp/components/**` 与 `dxaml/test/**` 的 blob 实测已在本地对象库，`git cat-file blob HEAD:<path>` 无网络直读。
+我自己在复核过程中也把这条踩过一次（先说 `controls/` 离线可读，随后被自己的 `cat-file` 反证推翻）。
+
+**真闭合的只有这四处，别再写进"待复核"队列**：
+
+- `Microsoft.UI.Xaml.Internal.dll`——官方 `GettingStarted.md:196-197` 原话 *"which will not be OSS"*。
+- XAML 编译器——`GettingStarted.md:192-193` *"not yet fully shared and therefore isn't buildable. The build uses a prebuilt version instead"*。
+- OS 内部 feature gate——`WI_IS_FEATURE_PRESENT(Feature_*)` 在已检出树里覆盖 88 个文件、8 个 gate，
+  宏与 `Feature_*` 本仓无定义，且 `dxaml/use-public-sdk.props:7` 强制注入 `XAML_USE_PUBLIC_SDK`。
+  ⇒ 同一份源码，OS 产物与 OSS 产物可以不同；读到的分支若落在某个 `Feature_*` 里，仍要按具体行为另证。
+- 文本引擎那一跳——`core/native/text/Controls/TextBoxBase.cpp:3707` 是 `LoadLibraryExWAbs(L"WinUIEdit.dll")`
+  （UWP 那支对应 `msftedit.dll`），仓内无实现。**唯一因此还开不了的盒**是
+  `MaxLength` 改小会不会截断已有文本：可见的最后一步是内核为缩容写的代码
+  （`TextBoxBase.cpp:3682-3698`、`PasswordBoxBase.cpp:656-659/:678-681/:739-742/:938-944`），
+  再往下的 `OnTxPropertyBitsChange(TXTBIT_MAX_LENGTH)` 就进了闭源 DLL。
+  【本轮二次改正】这里原写"官方测试把这条断言做成了 `TextBoxkeyInput.cpp:420-421` 的
+  `if (false) // a known issue`，算间接证据"——**读岔了**：那个 `if (false)` 断的是"程序化设
+  `TextServicesManager.TextRanges` 后 caret 没落位"，跟 MaxLength 无关；测试里也没有一条
+  跑过"已有长文本 + 改小上限"。所以这条**连间接证据都没有**，按"闭源残差、未证实"记账
+  （`winui2-source-notes.md §0′.1` 第 4 行与静默窗表 ④ 同步改了）。
+  要钉死只需真机上 30 秒一测（改小 `MaxLength` 看文本是否截断），不必反编译原生 DLL——
+  反汇编拿到的是机器码语义，还得再映射回托管可观察行为，成本远高于收益。
+
+**这一轮的产出首先是账，然后是代码**：`Handlers.Template.cs`、`Handlers.Controls.cs`、`Handlers.Basic.cs`、
+`Handlers.Input.cs` 里 8 处注释的依据从"文档级 / 防御性推断"改成带行号的源码引用，
+`winui2-source-notes.md` 就地修 8 处，并新增 §0′/§0′.1。
+被推翻的断言里，有一部分我们的实现本来就写在正确的那一边（`WeakTable` 载体 pin、跳过冗余 DP 写入、
+换 `ItemsSource` 先清选择态）——那几处改判只是把"猜对了"变成"有出处"。
+但另有两处"做不到"是**假的**，改判之后当场补成了代码，记在下面 §A12：
+文本斜坡十条工厂与无障碍那族（`HeadingLevel` / `Landmark` / `AutomationProperties.*`）。
+
+---
+
+### A12. 文本斜坡工厂 + 无障碍三条臂：把"UWP 做不到"那句改判成代码 【原文 + 源码确证】
+
+上一节查出来的两条假天花板，这一节落地。**官方的斜坡工厂分两条路做，我们此前两条都没做**：
+
+**官方口径**（逐条现读，括号里是行号）：
+
+1. **字面量那条路**（`src/Reactor/Elements/Dsl.cs:79-120`）：
+   `Heading` = `FontSize = 28` + `Weight = new FontWeight(700)` + `Modifiers.HeadingLevel = Level1`；
+   `SubHeading` = `20` / `600` / `Level2`；`Caption` = `FontSize = 12`。
+   **这三条不碰任何样式键** —— 所以"UWP 没有 WinUI 3 的 Typography 资源键"这句借口对它们根本不成立。
+2. **样式键那条路**（`src/Reactor/Elements/Factories.NamedStyles.cs:41-70`）：
+   `Title` / `Subtitle` / `Body` / `BodyStrong` / `BodyLarge` / `TitleLarge` / `Display`
+   各自 `.ApplyStyle("XxxTextBlockStyle")`。我们早有等价的 `StyleKey` 通路
+   （`StyleSheet.Resolve` 先查自定义表、再落到 `Application.Current.Resources`），
+   但工厂没用它——写的是 `=> new(content);`，**名字-only**。
+3. **无障碍三条臂是不同的三件事**：`AutomationProperties.Level`（通用层级整数，
+   官方 `AccessibilityModifiers.Level`，`Core/Element.cs:2527`）、
+   `AutomationProperties.HeadingLevel`（landmark 标题级别，`Core/Element.cs:2274`）、
+   `AutomationProperties.LandmarkType`（`Core/Element.cs:2507-2508`，fluent `.Landmark(...)`
+   在 `Elements/ElementExtensions.cs:3091`）。设了其中一条不会让另外两条生效——
+   我们旧注释把 `Level` 写成"层级"就完事，读者会以为它等于标题级别。
+4. **应用端的形状是双臂**（`Core/Reconciler.cs:4512-4515` 与 `:4820-4850`）：
+   有值且与**上一轮**不同才写，上一轮有、这一轮没有就 `ClearValue(property)`；
+   而"上一轮"在更新路径上是 `modifiers ?? new ElementModifiers()`
+   （`Reconciler.Update.cs:267`）——**官方把"没有修饰符"规范化成空包，就是为了让清臂开得火**。
+
+**我们因此改了什么**（全部编译通过、无头面 1831 项全绿）：
+
+| 改的 | 内容 |
+|---|---|
+| `Elements/Factories.cs` | 十条斜坡工厂按官方取值/样式键逐条落地：`Heading` 28/700/Level1、`SubHeading` 20/600/Level2、`Caption` 12、其余七条 `ApplyStyle("XxxTextBlockStyle")` |
+| `Core/Element.cs` | `ElementModifiers` 加 `HeadingLevel`（名字不加 `Automation` 前缀，好让 `new ElementModifiers { HeadingLevel = … }` 原样迁移）与 `AutomationLandmarkType` 两槽，各进 `Merge`；`AutomationLevel` 的注释补上"它不是标题级别"的区分 |
+| `Elements/ElementExtensions.Input.cs` | 补 `.HeadingLevel<T>(AutomationHeadingLevel level)` 与 `.Landmark<T>(AutomationLandmarkType type)` 两条 fluent，名字与参数名照官方 `ElementExtensions.cs:2937` / `:3091` |
+| `Internal/Reconciler.cs` | 新增 `ApplyHeadingAndLandmark`（写 + `ClearValue` 双臂），**调用点放在 `modifiers is null` 早退之前**，对齐官方那台 `?? new()` 的规范化 |
+| `Internal/InputApplier.cs` | `ApplyAutomation` 改收上一轮 modifiers，那一族十条属性（HelpText / FullDescription / ItemStatus / ItemType / AcceleratorKey + Level / PositionInSet / SizeOfSet / LiveSetting / AccessibilityView）从"只写不清"改成官方双臂（`TextArm` / `StructArm` 各五条） |
+
+**"UWP 到底有没有这两个 API"不是靠猜**：用 `System.Reflection.Metadata` 直接读本机
+Windows SDK 的 `Windows.Foundation.UniversalApiContract/19.0.0.0`（10.0.26100）元数据，
+`Windows.UI.Xaml.Automation.AutomationProperties` 导出 `HeadingLevelProperty` /
+`GetHeadingLevel` / `SetHeadingLevel` / `LandmarkTypeProperty` / `GetLandmarkType` / `SetLandmarkType`，
+枚举 `Windows.UI.Xaml.Automation.Peers.AutomationHeadingLevel` = None + Level1–9、
+`AutomationLandmarkType` = None / Custom / Form / Main / Navigation / Search。**结构天花板那句撤回**。
+
+**样式键的存在性也取了证**（离线）：把 NuGet 缓存里 `Microsoft.UI.Xaml 2.8.7` 的
+`tools/AppX/x64/Release/Microsoft.UI.Xaml.2.8.appx` 解出 `resources.pri`（10.6 MB）按 UTF-16 扫——
+`Base` / `Caption` / `Body` / `BodyStrong` / `Subtitle` / `Title` / `TitleLarge` / `Display`
+八个 `XxxTextBlockStyle` **在**（`ButtonStyle` 作对照也在），
+而 **`BodyLargeTextBlockStyle` 与 `HeaderTextBlockStyle` 不在**。
+所以 `BodyLarge` 除样式键外多兜一条 `.FontSize(18)`（官方 XML 文档写的就是"18px regular body text"），
+`NamedStyles.cs` 的 `.Header()` 那条则属于"键在本机这份资源包里查不到"，别当已生效。
+
+**新哨兵**：`tests/Reactor.Core.Tests/TypeRampTests.cs`（21 项）。三件事值得单说：
+① 期望值**现读官方克隆**（`Dsl.cs` / `Factories.NamedStyles.cs` / `ElementExtensions.cs` /
+`Reconciler.cs` / `Reconciler.Update.cs`），取不到就判红，不静默跳过；
+② **反查"声明了槽却没接线"**：从 `ElementModifiers` 的无障碍段现读槽名，逐个查消费端有没有写或清的落点。
+这条本身被变异验过——塞一条没人消费的 `AutomationFakeWiredProbe` 当场报出该槽名，还原后逐字节一致；
+写它时第一版正则把 `int?` 写成 `int`，于是 `AutomationLevel` 那三条**整族漏网**，
+是这次变异把它逼出来的（判据自己有洞的时候，绿只说明洞在起作用）；
+③ 十条工厂不许复发裸 `new(content)`（正则反查，不是点名）。
+`api_gap.sh --lists` 重生成后账也对上了：`HeadingLevel` 从真缺口名单（`gap/b_true.txt`）消失，
+`gap/our_mod.txt` 多了 `HeadingLevel` / `Landmark`。
+
+**没做到、明说**：① 真机证据还没有——"读屏真的按标题跳转""样式键在 `Application.Current.Resources`
+里确实命中"这两条只能设备验（打包示例禁止原地 CLI 构建）；② `BodyLarge` 只兜住了字号，
+行高等其余斜坡属性没有；③ 官方把一批无障碍键放在 lazy 的 `AccessibilityModifiers` 子记录里
+（`Core/Element.cs:2495+`），我们平铺在 `ElementModifiers` 上——**存储形状差，行为对齐**，
+同 `Setters` 那次是同一个取舍；④ ~~官方 `AccessibilityModifiers` 里的
+`LabeledBy` / `DescribedByRefs` / `FlowsToRefs` / `FlowsFromRefs` / `TabFocusNavigation` /
+`IsRequiredForForm` 六条我们没有，那是另一族（引用解析要在可视树里按 AutomationId 找目标），
+本轮没动，记在 §C5~~ ——**这句写下去的第二天就被自己推翻了**，见下面 §A13：
+这六条既不缺源码也不缺平台 API，缺的只是搬。
+
+### A13. 引用边一族落地：把 §A12 第④条那句"我们没有"补成代码 【原文 + 源码确证】
+
+**触发方式与 A11/A12 同一种**：那句"六条我们没有"当时给的隐含理由是"引用解析要在可视树里
+按 AutomationId 找目标"——听起来像 UWP 做不到的事。现读两条都把它推回去了：
+官方那套机械**全开源、就在核心包里**（86 行的 `ReferenceEdge.cs` + `Reconciler.cs` 里一百来行），
+而 UWP 面上这六个属性**一个不缺**。所以它从来不是天花板，是没搬。
+
+**官方口径（逐条现读）**
+
+1. **六条槽**：`src/Reactor/Core/Element.cs` 的 `AccessibilityModifiers`（`:2499` 起）——
+   `IsRequiredForForm`（`:2514`）、`LabeledBy`（`:2532`，字符串＝AutomationId）、
+   `LabeledByRef`（`:2535`）、`DescribedByRefs`（`:2538`）、`FlowsToRefs`（`:2541`）、
+   `FlowsFromRefs`（`:2544`）、`TabFocusNavigation`（`:2547`）；`Merge` 逐条带过（`:2557-2568`）。
+2. **六条 fluent 的形状**：`Elements/ElementExtensions.cs`——`.Required()`（`:3114`）、
+   `.LabeledBy(string)`（`:3151`）与 `.LabeledBy(ElementRef)` 重载（`:3157`）、
+   `.DescribedBy(params ElementRef[])`（`:3162`）、`.FlowsTo(...)`（`:3167`）、
+   `.FlowsFrom(...)`（`:3172`）、`.TabNavigation(KeyboardNavigationMode)`（`:3182`）。
+3. **引用边机械**：`Core/V1Protocol/ReferenceEdge.cs`（86 行整文件：`ReferenceEdgeBag` /
+   `ReferenceEdge` / `ReferenceListEdge` / `ReferenceSlots` 九号槽位）+
+   `Core/Reconciler.cs:1418-1512`（`GetOrCreate*` / `WireReferenceEdge` / `WireReferenceListEdge`）、
+   `:4633-4661`（`ApplyModifierReferenceEdges`，四个 a11y 槽在这里挂上）、
+   `:4704-4749`（两条入口，判据"两边都空才不管"）。
+   **CR-002**（`:1514-1548` `TeardownReferenceEdges`）：卸载时既退订又清目标属性／清目标列表——
+   `edge.Apply?.Invoke(ctrl, null)` 与 `edge.Clear?.Invoke(ctrl)` 两件事一起做，
+   否则被宿主拿着的控件会把上一世的关系留给读屏。
+4. **`LabeledBy` 字符串臂**：`Core/Reconciler.cs:4853-4900`。mount 时 `XamlRoot` 还是 null，
+   解析只能等 `Loaded`；那个一次性处理器活得比创建它这一轮渲染长，所以先把请求发布到
+   `ReactorState.PendingLabeledBy`（`:506-517`，**issue #986** 原文），处理器进来先跟它核对一次，
+   不一致就空转——盲写会顶掉"撤销臂"，把过期标签永远钉在控件上。
+   搜索侧 `FindByAutomationId`（`:4904-4930`）从 `XamlRoot.Content` 往下走可视树比 `AutomationId`。
+
+**UWP 面可得性（离线取证，正对照在同批里）**：本机 SDK 元数据
+`Windows.Foundation.UniversalApiContract 19.0.0.0`（10.0.26100）里
+`Windows.UI.Xaml.Automation.AutomationProperties` 导出 `LabeledByProperty` / `DescribedByProperty` /
+`FlowsToProperty` / `FlowsFromProperty` / `IsRequiredForFormProperty`，`Windows.UI.Xaml.UIElement`
+导出 `TabFocusNavigation` 与 `TabFocusNavigationProperty`，枚举
+`Windows.UI.Xaml.Input.KeyboardNavigationMode` 在。**属性类型**又用与本库同 TFM 配置的
+编译探针逼编译器打出来：三个列表属性都是 `IList<Windows.UI.Xaml.DependencyObject>`
+（与官方 `getDestination` 要的形状逐字相同）、`GetLabeledBy` 是 `Windows.UI.Xaml.UIElement`、
+`IsRequiredForForm` 是 `bool`；正对照是同一次扫描里已知存在的 `HelpText` / `Level` / `FullDescription`，
+所以那三个"IList"不是扫不出来而是真的对上了。
+
+**我们改了什么**
+
+| 文件 | 改动 |
+|---|---|
+| `Core/Element.cs` | `ElementModifiers` 平铺七条槽（`IsRequiredForForm` / `LabeledBy` / `LabeledByRef` / 三条 `*Refs` / `TabFocusNavigation`），名字保持官方裸名，`Merge` 七条全带 |
+| `Elements/ElementExtensions.Input.cs` | 六条官方名 fluent：`.Required(bool = true)` / `.LabeledBy(string)` / `.LabeledBy(ElementRef)` / `.DescribedBy(params ElementRef[])` / `.FlowsTo(...)` / `.FlowsFrom(...)` / `.TabNavigation(mode)`。`.Required()` 无参写法与官方逐字一致（我们多给一个可选 bool，不改调用点形状） |
+| `Core/V1Protocol/ReferenceEdge.cs` | 从"只摘 `ReferenceDirtySet`"改成**整文件搬运**：补上 `ReferenceEdgeBag` / `ReferenceEdge` / `ReferenceListEdge` / `ReferenceSlots`，槽号与官方逐条相同（XYFocus 五条与 `ToolTipPlacementTarget` 一起带进来，槽位先占着）。文件头部那段"我们的库里还没有那一族，搬过来就是死码"的自述就地改掉，并写下 winmd + 编译探针两条出处 |
+| `Internal/Reconciler.cs` | 引用边机械：`GetOrCreateEdgeBag` / `WireReferenceEdge` / `WireReferenceListEdge` / `TeardownReferenceEdges` + 两条入口；`ApplyModifierReferenceEdges` 挂四个 `*Ref` 槽；`ApplyLabeledBy` 搬字符串臂（含 `PendingLabels` 载体与 `fe.Loaded` 自退订核对）；`FindByAutomationId` / `WalkForAutomationId` 原样；四个调用全部排在 `modifiers is null` 早退之前 |
+| `Internal/Reconciler.cs`（卸载侧） | `UnmountNode` 在组件分支 return 之前先 `TeardownReferenceEdges` + 作废延迟请求。官方那两个收口点（控件回池 `:1277`、`DetachReactorState` `:916`）我们没有等价物，这里是等价收口 |
+| `Internal/InputApplier.cs` | `ApplyAutomation` 从 5 文本臂 + 5 值臂扩成 5 + 7：`IsRequiredForForm`（附加属性）与 `TabFocusNavigation`（`UIElement` 实例属性，DP 是 `UIElement.TabFocusNavigationProperty`）各开双臂，判据同前（与上一轮比，不是与控件现值比） |
+
+**没锁住的东西一律补了哨兵**：新增 `tests/Reactor.Core.Tests/AccessibilityRefTests.cs`
+（27 项），① 官方七槽与 `Merge`、六条 fluent 签名、三条 `*Refs` 复数槽、机械三函数、
+CR-002 两行、`PendingLabeledBy` 四行、九个槽号、官方自己那五条 AppTest 预言名——**全部现读官方克隆，
+取不到就判红**；② 我们侧断七槽 + 七 Merge + 六 fluent + 双臂 + 退订计数
+（`edge.Cell.CurrentChanged -= edge.Handler;` 必须 3 处、订阅 2 处）+ 引用去重 + 作废点 4 处 +
+早退次序 + 卸载次序（**这条第一次就写错了**：`native is Border wrapper` 在挂载路径上也有一份，
+全文件 `IndexOf` 先撞上它，改成从 `UnmountNode` 起点往后找）；③ 反向对照：七条槽每条都必须在
+消费端有落点，名字按词边界匹配——不然 `LabeledBy` 会被 `LabeledByRef` 顺带判成"已接线"。
+变异复测三刀（删一条 `Merge` 的 `FlowsFromRefs` 行、把 `ModifierRef_DescribedBy` 改成 `200_999`、
+删掉 `existing.CurrentChanged -= edge.Handler;`）全部当场变红，
+第三刀还被仓里那条**早就存在**的"订阅点幂等认领"哨兵一起抓出来了（它报的是
+"1 处没人认领：Internal/Reconciler.cs 的 CurrentChanged"）；改完逐字节还原（`cmp` 三个文件全过）。
+
+Release 编译 0 警告 0 错误，无头面 **1858 项全绿**（前值 1831，本组 +27）。
+
+**顺带把第六把尺子（`port_diff.sh`，口径见 `docs/parity/api-gap.md` §12）的一处盲区也修了，并因此翻出一笔旧谎账**：
+本批把 `Core/V1Protocol/ReferenceEdge.cs` 从"节选一个类型"改成整文件搬运，于是删掉了移植头里
+那行 `摘录：internal static class ReferenceDirtySet`（留着它，`port_diff.sh` 就只截那 34 行比，
+其余四个类型排除在核对之外）。删掉后核对升级为全文：**归一化后两边各 84 行，diff 输出 0 行**，
+`port_diff.sh Core/V1Protocol/ReferenceEdge.cs` 报"逐行相同"，摘录变异自证改由全文模式接管。
+顺手复核这条时，把全仓那一趟也重跑了，读数是 **52 比 / 40 同 / 12 实质差异 / 0 定位不到**，
+而 §A9 与 `docs/parity/api-gap.md` §0 一路写的是"50 比 / 40 同 / 10 差异 / **0 定位不到**"——
+**那句写下去的当天是真的**（`df8ebae`，10-17 读的数），但 `e53cb86`（命令图标改用
+`IconData` / `KeyboardAcceleratorData` 那笔）把它变成了假的：那笔给 `Core/IconData.cs` 写的移植头
+把路径和行号写成 `src/Reactor/Core/Element.cs:2843-2851（图标数据族）`，而当时脚本只认"纯路径"
+和"摘录"两种形状，于是该文件一直落在"定位不到"桶里 ⇒
+**脚本退出码 2 从那笔起一直响到本批**（中间 19 笔提交，没人重跑它；§A7 立"摘录"约定就是为了
+不让这个警报常鸣，这是它的另一半没做）。
+现在脚本认第三种写法 `路径:起-止`，并给这条模式配了**正对照**（区间归一化后必须含 ≥2 条声明，
+否则报"这段核对在比空气"并 `exit 1`）与**变异自证**（往 `IconData.cs` 追加假声明必须让 diff 变化）：
+`✓ 变异自证：区间核对（src/Reactor/Core/Element.cs:2843-2851，7 条声明）对追加的假声明有反应`。
+`IconData.cs` 那一条从"定位不到"变成"有实质差异"，差异现读只有三类：我们补的 `///` 文档注释、
+`global::System.Uri` 简写成 `Uri`、`KeyboardAcceleratorData` 换行成多行。把那三类归一化掉之后
+两边**去掉空白逐字符相同（485 字符）**，所以那个文件头部"逻辑零改动"那句现在有机核支撑，
+出处也写进了它的移植头。全仓退出码回到 0。
+
+**做不到、明说（这一族的三条真残差）**：① **运行期证据为零**——"关系真的进了 UIA 树""卸载后
+订阅数归零""`XamlRoot.Content` 在 UWP 桌面宿主里确实能走通"这三条只能设备验。官方自己也是拿
+AppTest 验的，那五条预言名（`Accessibility_DescribedBy_List_CommitOrder` / `_StableRerender` /
+`_TargetUnmountDropsOne` / `_ReferrerUnmountDropsSubscriptions` / `_SurvivesReferrerRecreation`）
+已按名字抄进本仓哨兵，可直接当复刻清单；② **在属性返回的那个列表上原地 Clear/Add 是否真的持久**
+是没有源码可查的一跳：官方读回 `GetDescribedBy(input)` 断 `list.Count == 2`，说明 WinUI 3 里
+`Get*` 返回的是活列表；UWP 那一支的内核实现能不能同形，`dxaml/xcp` 里查不到（`AutomationProperties`
+在 UWP 属 `Windows.UI.Xaml`，不在开源的 WinUI 3 仓里），所以这条是**平台黑盒残差**，
+只能靠真机那条 `_CommitOrder` 判；③ 官方 `ElementModifiers` 上还有**五条同族引用槽没搬**
+（`XYFocusUpRef` / `Down` / `Left` / `Right`（`Core/Element.cs:2280+`）与
+`ToolTipPlacementTargetRef`（`:2144`））——机械这次已经就位，槽号也占好了，
+补它们只剩"加五条槽 + 五条 fluent + 五次 `WireModifierScalarReference`"，记进 §C5 队列首位。
+
 
 ---
 
@@ -1049,6 +1299,50 @@ grep -c "NavigationView" Reactor.uwp/Internal/Handlers.Shell.cs   # 当前 0
   我们是"rich text 全用 Element 子树"（`RichTextBlockElement(IReadOnlyList<Element?> Blocks)`）。
   要么按官方重塑元素并重写 rich-text reconcile（行为层、需真机验证），要么承认双模型并存。
   **不加 `Paragraphs` 字段却不渲染的半截占位。**
+- **属性注解七特性＝假闭环（40 个调用点被"编得过"骗过去了）** 【本机现读，2026-10-18】
+  `dfb1364` 那笔把 `PropertyCategory` / `PropertyDescription` / `PropertyDisplayName` /
+  `PropertyHidden` / `PropertyOrder` / `PropertyReadOnly` / `ReactorSourceTransparent`
+  七个特性**只写成声明**（`Core/PropertyAttributes.cs`，55 行），提交说明自己就写了
+  "UWP 侧没有 PropertyGrid 消费方，补声明让调用点能编过……运行时不生效"。
+  于是探针的 real 桶里那 40 个点（18 + 8 + 5 + 4 + 3 + 1 + 1）**全部消失**——
+  但消失的原因是"编得过"，不是"有行为"。现读三条：
+  ① 我们库里 `GetCustomAttribute` **一处都没有**（`rg -c` 空），七条特性除了自身声明文件外零引用；
+  ② 官方那一份消费方在 `src/Reactor/Controls/PropertyGrid/ReflectionTypeMetadataProvider.cs`
+  （`:243` Hidden、`:267-271` Category/Description/DisplayName/ReadOnly/Order 逐条读），
+  `Reactor.Advanced/Controls/DataGrid/ColumnFactories.cs:67` 还读 Hidden；
+  `ReactorSourceTransparent` 那份更特殊，消费方是**编译期**生成器
+  （`src/Reactor.SourceMap.Generator/SourceMapInterceptorGenerator.cs:50`），
+  我们没有 interceptors 基础设施（上面 Diagnostics 那条已记）；
+  ③ 消费方要的那个"落点"其实已经在我们库里——`Data/FieldDescriptor.cs` 带着
+  `Category` / `Description` / `DisplayName` / `IsReadOnly` / `Order` 五个字段，
+  **缺的只是"特性 → FieldDescriptor"那一座反射桥**，而桥的宿主（PropertyGrid / DataGrid 列工厂）
+  我们整个没搬。
+  所以这一条不是"补一个 API 就绿"，是**补了声明不等于补了行为**：要真做，得先决定
+  搬不搬 PropertyGrid 那一族控件（官方 `src/Reactor/Controls/PropertyGrid/` 九个文件）；
+  在搬之前，`docs/parity/api-gap.md` §15.3 那句"真缺口前五含 PropertyCategoryAttribute 18 点"
+  已经就地标注成假闭环，不许再当进度引用。发布说明那边（`release-notes/alpha.14.md`）同步披露。
+- **引用边一族还剩五条同族槽**（`XYFocusUpRef` / `XYFocusDownRef` / `XYFocusLeftRef` /
+  `XYFocusRightRef` / `ToolTipPlacementTargetRef`）【官方 `Core/Element.cs:2280+` 与 `:2144`】：
+  §A13 这次把机械（`WireReferenceEdge` / `WireReferenceListEdge` / `TeardownReferenceEdges`）
+  和九个槽号一起搬进来了，`ReferenceSlots` 里这五个号先占着；补它们只剩"加五条槽 +
+  五条 `Merge` + 五条官方名 fluent + 五次 `WireModifierScalarReference`"，
+  **是本族队列首位而不是天花板**。没在这轮做完是纯排期，不是做不到。
+- **引用边一族的运行期证据是空的**：六条新落地的成员，无头面只能断形状与双臂；
+  "关系进没进 UIA 树""卸载后订阅数归零"要设备跑，官方自己也是拿 AppTest 验的
+  （五条预言名已抄进 `AccessibilityRefTests` 当复刻清单）。另有一条**平台黑盒残差**：
+  我们照官方在 `AutomationProperties.GetDescribedBy(...)` 返回的列表上原地 `Clear()`/`Add()`，
+  WinUI 3 里官方断言这样读得回来，UWP 那一支的 `AutomationProperties` 不在开源仓内，
+  **返回的是活列表还是一次性默认值查不到源码**。真机第一条该验的就是它——
+  如果读回是空的，这一族三条列表成员得改成"整表写回 DP"。
+- **三把尺子的退出码没人听**（本批实测翻出来的口径债，不是做不到，是**漏了**）：
+  `port_diff.sh` 靠 `exit 2` 表示"有移植头定位不到官方文件"，`api_gap.sh` 与 `run_probe.sh`
+  也各自只在被手动跑的时候才出声。`e53cb86` 把 `Core/IconData.cs` 的移植头写成
+  `文件：…Element.cs:2843-2851（…）` 之后，脚本解析不出路径 ⇒ **退出码 2 连响 18 笔提交**，
+  而文档里"0 个定位不到"这句话一直没人复核（它写的时候是真的）。本批把区间写法做成了一等公民
+  并配了正对照与变异自证（细节见 `docs/parity/api-gap.md` §17），**但"每次跑全套时顺带把这三把尺子
+  各跑一遍、把退出码并进红/绿"这件事仍然没做**——它该落在无头套件的入口或一个 `tools/check.sh` 上，
+  目前既没有实现也没有登记为任务。**只要退出码仍然只有"人想起来跑"这一条路径，
+  这一类谎账就还会再来一次。**
 
 ---
 

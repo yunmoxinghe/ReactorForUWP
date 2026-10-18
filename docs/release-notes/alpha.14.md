@@ -21,6 +21,15 @@ alpha.13 时 real 桶 **129 点 / 43 名**；本轮按调用点频次从高到�
   SubHeading / Subtitle / Title / TitleLarge 等）——对齐官方 `Factories.TextStyles`。
 - **PropertyGrid 属性注解特性**（7 个：PropertyCategory / Description / DisplayName / Hidden /
   Order / ReadOnly + ReactorSourceTransparent）。
+  **【发布后补披露，2026-10-18】这一条是假闭环，上面那句"队列收窄"对它不成立。**
+  `dfb1364` 只写了七个特性**声明**（`Core/PropertyAttributes.cs`，55 行），提交说明里当时就写了
+  "UWP 侧没有 PropertyGrid 消费方，补声明让调用点能编过……运行时不生效"。
+  现读复核三条都成立：我们库里 `GetCustomAttribute` **一处都没有**；七条特性除自身声明文件外零引用；
+  官方唯一那份消费方在 `src/Reactor/Controls/PropertyGrid/ReflectionTypeMetadataProvider.cs:243,267-271`
+  （宿主是 PropertyGrid / DataGrid 列工厂，我们整族没搬）。
+  于是探针 real 桶里那 40 个调用点是因为**编得过**才消失的，不是因为有了行为。
+  **用法上请把这七条特性当成"只有形状的占位"**：写上去不报错，也确实不会被任何东西读到。
+  账与修法记在 `docs/official-parity.md` §C5（首条）与 `docs/parity/api-gap.md` §15.3 的追加块。
 - **命令族**：`Command` / `Command<T>` record + `IReactorKeyed` + `StandardCommand` 静态类
   （22 个常用工厂方法），随后把 `Command.Icon` / `Accelerator` 改用真实类型
   `IconData` / `KeyboardAcceleratorData`，并补 `StandardCommand.SelectAll`（Action / Func&lt;Task&gt; 两重载）。
