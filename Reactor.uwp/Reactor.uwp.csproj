@@ -126,7 +126,17 @@
          （详见 MigrationBridge/Usings.cs 头注的设计红线：只桥接非控件工厂的平台类型，
          绝不做命名空间整体别名，避免打断消费方同时引用的 WinUI 2 控件）。
          注意 PackagePath 是 contentFiles\cs\any\<PackageId>\——NuGet 会把这里的 .cs
-         自动加进消费方 Compile 项；本库自身不编译它（None 而非 Compile）。 -->
+         自动加进消费方 Compile 项。
+         <c>Compile Remove</c> 是必须的，不是保险：本工程没关
+         <c>EnableDefaultCompileItems</c>，SDK 会把项目目录下的<b>每个</b> .cs 自动 glob 进
+         Compile——包括这个桥接文件。它一旦编进本库，里面的 <c>global using
+         SelectionChangedEventArgs = ...</c> 就和 <c>Internal/Handlers.Pivot.cs</c>、
+         <c>Handlers.Tabs.cs</c> 各自的同名文件级别名相撞（CS1537），<b>整个库编不过</b>
+         （实测：alpha.14 之后那笔桥接提交就是这个形状）。探针每组又是
+         <c>BuildProjectReferences=false</c>（为了快），所以它吃着<b>上一份旧 dll</b>
+         照样出声、照样出读数，文档里的"零错误 214 / real 44 点"其实是旧库的账。
+         桥接是给消费方的，本库不引。 -->
+    <Compile Remove="MigrationBridge\Usings.cs" />
     <None Include="MigrationBridge\Usings.cs" Pack="true" PackagePath="contentFiles\cs\any\Reactor.Uwp\" />
   </ItemGroup>
 

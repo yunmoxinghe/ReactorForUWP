@@ -56,6 +56,16 @@
 #      Button/Brush/Grid/ListBox/TextBlock/TextBox/TreeNode 全记成"补 API"。
 #      现行口径见 METHOD_RE 那段：**两套集合 + 按诊断码型设闸门**。换判据要把新旧读数的等式列出来
 #      核对（实测 B→C：external 迁 22 点 + writestyle 迁 14 点 = real +36 点，名字 33→43）。
+#   9. **库自己编不过时，探针照样出声，而且听起来像进度。** 分组口径为了快，每组是
+#      `-p:BuildProjectReferences=false`——它不重建库，只吃 `bin` 里**现成的那一份 dll**。
+#      于是库 Build FAILED 的时候，语料照样编、错误照样数、文档照样更新，读数和真库脱钩。
+#      实测：桥接别名表（`Reactor.uwp/MigrationBridge/Usings.cs`）被 SDK 默认 Compile glob
+#      编进本库，它的 `global using SelectionChangedEventArgs = …` 和 `Handlers.Pivot.cs` /
+#      `Handlers.Tabs.cs` 各自的同名**文件级**别名相撞（CS1537）→ 全库编不过 →
+#      那一次报出的"零错误 214 / writestyle 0（桥接清零）/ real 44 点 30 名"是**旧库的账**，
+#      并且同一批名字在两次运行里从 writestyle 错落到 external/real，分桶本身不可复现。
+#      修法两头：`Reactor.uwp.csproj` 加 `<Compile Remove>`（桥接是给消费方的，本库不引）+
+#      下面预编那一步加致命闸门。**读数若与上一次只在小数位不同，先怀疑闸门有没有跳过。**
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -170,7 +180,18 @@ export DOTNET_CLI_UI_LANGUAGE=en
 : > "$W/build.txt"
 if [[ $SPLIT -eq 1 ]]; then
   tick "预编 Reactor.uwp + 还原探针工程（一次；后面每组都吃现成的）"
+  # 【新坑，本脚本头注的第 9 条 / 总账第 16 条】库必须**自己**编得过，否则每组吃的都是上一份旧 dll，而旧 dll 一样能编语料、
+  # 一样出声、读数一样"看着正常"。实测：桥接别名表被 SDK glob 编进本库，
+  # 它的 global using 和两个 handler 文件的同名文件级别名相撞（CS1537）→
+  # 库 Build FAILED → 探针照跑、文档照更新，"零错误 214 / real 44 点"其实是旧库的读数。
+  # 后面每组用 -p:BuildProjectReferences=false（为了快），所以**这里没有第二次机会**。
   dotnet build "$ROOT/Reactor.uwp/Reactor.uwp.csproj" -c Debug -nologo -v:q >> "$W/build.txt" 2>&1
+  librc=$?
+  if [[ $librc -ne 0 ]] || grep -q 'error CS' "$W/build.txt"; then
+    echo "致命：Reactor.uwp 自身编不过（退出码 $librc），探针每组将吃旧 dll，读数作废" >&2
+    grep -oP 'error CS[0-9]+.*' "$W/build.txt" | head -5 >&2
+    exit 1
+  fi
   dotnet build "$PROJ/Reactor.Migration.csproj" -c Debug -nologo -v:q -t:Restore >> "$W/build.txt" 2>&1
   cut -f1 "$W/grouped.tsv" | sort -u > "$W/groups.txt"
   # 只编清单里有的组（被移出的入口文件所在组仍要有成员才成立）
