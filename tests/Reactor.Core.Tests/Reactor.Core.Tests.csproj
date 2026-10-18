@@ -116,6 +116,10 @@
          再逐条反查"记录声明了 + handler 写进了控件"两头，并带改名 / 注释两条对照。
          这组盯的是探针报 CS1501 那一族——名字层不比重载 arity，探针又被同文件其它缺口盖住。 -->
     <Compile Include="HeaderFluentTests.cs" />
+    <!-- 独立图标一族：记录形状与 Icon 三条工厂的期望值现读官方 Element.cs / Dsl.cs，
+         五族分派按官方 *IconData 名单反查三处 switch，另加一条"双 import 文件里
+         不许裸写 IconElement"的同名消歧判据（新增公开类型撞了平台名，写反了编译器不响）。 -->
+    <Compile Include="IconFamilyTests.cs" />
   </ItemGroup>
 
   <ItemGroup>

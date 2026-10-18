@@ -27,6 +27,28 @@ internal interface IElementHandler
         UIElement control,
         Action requestRerender);
 
+    /// <summary>
+    /// 记录类型相同<b>还不等于</b>能复用同一个真实控件——载荷多态的那一族要再问一句。
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// 存在理由：<see cref="Reactor.Uwp.Internal.IconElementHandler"/> 那一条元素
+    /// （官方 <c>Core.IconElement</c>，载荷是 <c>IconData</c>）把五种平台控件收在
+    /// <b>同一个记录类型</b>后面。<c>Reconciler.CanPatch</c> 只看记录类型就会判定"可以就地 patch"，
+    /// 于是 <c>FontIconData</c> 换成 <c>SymbolIconData</c> 时，控件还是那个 <c>FontIcon</c>——
+    /// 用户看到的是"图标没跟着换"。官方那边靠 <c>PatchIcon</c> 返回 <c>false</c> 让
+    /// 生成器发的 Update 走重建；我们这套的 <c>TryUpdate</c> 返回 false 会被
+    /// <c>PatchCore</c> 当异常抛，所以复用判定必须<b>在 patch 之前</b>问 handler。
+    /// </para>
+    /// <para>
+    /// <b>这条判据不能变成值相等。</b>默认实现恒为 <c>true</c>，唯一的用法是比载荷的
+    /// <b>运行类型</b>；一旦有人往里塞整元素 <c>Equals</c>，带 <c>.Set</c> 的元素
+    /// 每帧都"不等"，patch 就退成逐帧重建（焦点、动画、滚动位置一起没），
+    /// <c>SetContractTests</c> 那条 <c>CanPatch</c> 判据就是钉这一件事的。
+    /// </para>
+    /// </remarks>
+    bool CanReuse(Element oldElement, Element newElement);
+
     /// <summary>解绑事件、释放该类型持有的资源。</summary>
     void Unmount(Reconciler reconciler, UIElement control);
 
@@ -78,6 +100,16 @@ internal abstract class ElementHandler<TElement, TControl> : IElementHandler
     protected virtual void Unmount(Reconciler reconciler, TControl control)
     {
     }
+
+    /// <summary>
+    /// 默认"记录类型相同就可复用"。只有载荷多态的那一族（<c>IconElement</c>）
+    /// 才需要 override，而且只许比载荷的运行类型——见 <see cref="IElementHandler.CanReuse"/>。
+    /// </summary>
+    protected virtual bool CanReuse(TElement oldElement, TElement newElement) => true;
+
+    bool IElementHandler.CanReuse(Element oldElement, Element newElement) =>
+        oldElement is TElement typedOld && newElement is TElement typedNew &&
+        CanReuse(typedOld, typedNew);
 
     protected virtual IReadOnlyList<Element?>? ChildrenOf(TElement element) => null;
 
@@ -291,6 +323,10 @@ internal static class ElementHandlerRegistry
         Register<FontIconElement, FontIconHandler>();
         Register<BitmapIconElement, BitmapIconHandler>();
         Register<ImageIconElement, ImageIconHandler>();
+        // 独立图标（官方 Icon(IconData) / Icon(Symbol) / Icon(string) 那三条工厂的返回类型）。
+        // 写全名是因为本文件同时用着平台那个同名基类（Windows.UI.Xaml.Controls.IconElement），
+        // 裸写就是 CS0104；官方也这么写（它的 Dsl 里是 Core.IconElement）。
+        Register<Microsoft.UI.Reactor.Core.IconElement, IconElementHandler>();
         Register<BreadcrumbBarElement, BreadcrumbBarHandler>();
         Register<ExpanderElement, ExpanderHandler>();
         Register<SettingsCardElement, SettingsCardHandler>();

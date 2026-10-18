@@ -10,7 +10,7 @@ using WuControls = Windows.UI.Xaml.Controls;
 namespace Microsoft.UI.Reactor;
 
 /// <summary>
-/// <c>.Set(c =&gt; …)</c>：命令式逃生阀族（对齐官方 <c>ElementExtensions</c> 的 87 个 <c>Set</c> 目标，本文件给 75 条）。
+/// <c>.Set(c =&gt; …)</c>：命令式逃生阀族（对齐官方 <c>ElementExtensions</c> 的 87 个 <c>Set</c> 目标，本文件给 76 条）。
 /// </summary>
 /// <remarks>
 /// <para>
@@ -28,8 +28,11 @@ namespace Microsoft.UI.Reactor;
 /// </para>
 /// <para>
 /// <b>覆盖判据（机械、可被测试钉死）</b>：凡是 <c>ElementHandlerRegistry</c> 注册过、
-/// 且其 handler 挂<b>一只具体控件</b>的元素，这里就给一条 <c>Set</c>；控制件类型逐条取自
-/// handler 的基类实参（<c>ElementHandler&lt;XElement, XControl&gt;</c>）原文。
+/// 且其 handler 挂<b>一只真实控件</b>的元素，这里就给一条 <c>Set</c>；控制件类型逐条取自
+/// handler 的基类实参（<c>ElementHandler&lt;XElement, XControl&gt;</c>）原文——
+/// 实参写的是限定名（<c>Core.IconElement</c> / <c>WuControls.IconElement</c>）也照原样取，
+/// 反查时按最后一段对上号。抽象基类也算（<c>IconElement</c> 挂的就是平台图标基类，
+/// 官方那条重载的参数类型同样是基类）。
 /// 于是完整性不依赖谁的判断，缺一条就红：<c>SetContractTests</c> 拿注册表反查本文件。
 /// </para>
 /// <para>
@@ -39,13 +42,13 @@ namespace Microsoft.UI.Reactor;
 /// <c>Internal/SetterApplier.cs</c>。
 /// </para>
 /// <para>
-/// <b>数字对得上吗（可自行核对）</b>：官方 87 个目标名 ∩ 本文件 75 条 = <b>62</b> 条同名，
+/// <b>数字对得上吗（可自行核对）</b>：官方 87 个目标名 ∩ 本文件 76 条 = <b>63</b> 条同名，
 /// 本文件另有 <b>13</b> 条官方没有的（<c>RatingElement</c>、<c>VariableSizedWrapGridElement</c>
 /// 两个改名项，加上 <c>FontIconElement</c> / <c>BitmapIconElement</c> / <c>ImageIconElement</c>
 /// 这类"官方只给基类一条、我们按具体控件各给一条"，以及 <c>EmptyElement</c> / <c>GroupElement</c>
 /// / <c>NativeElement</c> / <c>NavigationHostElement</c> / <c>SettingsCardElement</c>
 /// / <c>SettingsExpanderElement</c> / <c>TwoPaneViewElement</c> / <c>VirtualizingListElement</c>
-/// 这些官方没有的元素）。62 + 25 = 87，75 − 13 = 62。
+/// 这些官方没有的元素）。63 + 24 = 87，76 − 13 = 63。
 /// 官方的 87 是这样数出来的，复核时请用这条口径而不是 <c>grep -c "Set&lt;"</c>：
 /// <c>grep -oE "\bSet(&lt;[A-Za-z]+&gt;)?\(this [A-Za-z0-9_.]+Element\b" src/Reactor/Elements/ElementExtensions.cs</c>
 /// 再剥掉 <c>&lt;T&gt;</c> 与 <c>Core.</c> 限定后 <c>sort -u</c>——泛型接收者（<c>ItemsViewElement&lt;T&gt;</c>
@@ -55,7 +58,7 @@ namespace Microsoft.UI.Reactor;
 /// 属 Win2D 互通包，我们整个 <c>Reactor.Advanced</c> 都不搬，故不进这张名单。
 /// </para>
 /// <para>
-/// <b>官方 87 条里我们给不了的 25 条，逐条写明理由</b>（不做"加了方法不生效"的半截占位）：
+/// <b>官方 87 条里我们给不了的 24 条，逐条写明理由</b>（不做"加了方法不生效"的半截占位）：
 /// <list type="bullet">
 /// <item><description><c>FlexElement</c>：官方参数类型是 <c>Layout.FlexPanel</c>，
 /// 而 978 行 <c>FlexPanel.cs</c> 尚未在 UWP 落地（任务 #15）——那只控件还不存在，无物可给。
@@ -72,12 +75,14 @@ namespace Microsoft.UI.Reactor;
 /// <c>MapControlElement</c>、<c>MediaPlayerElementElement</c>、<c>PathElement</c>、
 /// <c>SelectorBarElement</c>——先补记录（那属 <c>docs/parity/api-gap.md</c> 的名字级队列），
 /// 再谈 <c>Set</c>。</description></item>
-/// <item><description>同样是"记录本身还没有"，但这一批 8 条是<b>补齐官方名单时才现读到的</b>，
+/// <item><description>这一批原本是 8 条"记录本身还没有"，是<b>补齐官方名单时才现读到的</b>，
 /// 签名逐条取自官方原文（<c>ElementExtensions.cs:2581/2597/2605/2608/2611/2653/2659/2422</c>）：
-/// <c>Core.IconElement</c> 那条的接收者带命名空间限定、参数类型是抽象基类
-/// <c>Action&lt;WinUI.IconElement&gt;</c>——我们不发基类版，改为按具体控件各给一条
-/// （<c>FontIconElement</c> / <c>BitmapIconElement</c> / <c>ImageIconElement</c>），
-/// 这条是<b>覆盖得更好</b>而不是少给；<c>ItemsViewElement&lt;T&gt;</c> /
+/// 其中 <c>Core.IconElement</c>（<c>:2581</c>）<b>已经给了</b>——补上 <c>Core.IconElement</c>
+/// 记录与 handler 之后，这条接收者带命名空间限定、参数类型是抽象基类
+/// <c>Action&lt;WinUI.IconElement&gt;</c> 的重载可以照官方口径发；上面那三条
+/// （<c>FontIconElement</c> / <c>BitmapIconElement</c> / <c>ImageIconElement</c>）是我们老模型
+/// "图标即元素、按具体控件各给一条"，两者并存。<b>余下 7 条仍然给不了</b>：
+/// <c>ItemsViewElement&lt;T&gt;</c> /
 /// <c>TemplatedListViewElement&lt;T&gt;</c> / <c>TemplatedGridViewElement&lt;T&gt;</c> /
 /// <c>TemplatedFlipViewElement&lt;T&gt;</c> / <c>LazyHStackElement&lt;T&gt;</c> /
 /// <c>LazyVStackElement&lt;T&gt;</c> 这 6 条的接收者是<b>泛型</b>元素（参数类型分别是
@@ -134,6 +139,18 @@ public static class ElementSetExtensions
 
     public static ImageIconElement Set(this ImageIconElement el, Action<MuxControls.ImageIcon> configure) =>
         AppendSetter(el, c => configure((MuxControls.ImageIcon)c));
+
+    // 独立图标元素（官方 ElementExtensions.cs:2581 的同一条）。
+    // 官方的接收者写成 <c>this Core.IconElement</c>——不是笔误：这个记录在官方
+    // Microsoft.UI.Reactor 命名空间下与平台 WinUI.IconElement 同名，只能带限定。
+    // 我们同一件事（本文件同时 using Windows.UI.Xaml.Controls 与 …Reactor.Core），
+    // 裸写 IconElement 会 CS0104，所以照官方口径写 Core.IconElement。
+    // 参数类型是抽象基类：我们的 IconElementHandler 挂的就是平台 IconElement 基类
+    // （由 IconResolver 按 IconData 具体族物化成 FontIcon/BitmapIcon/SymbolIcon/PathIcon/ImageIcon），
+    // 所以这里发的是官方那条基类版；上面 FontIcon/BitmapIcon/ImageIcon 三条是
+    // 我们自己那套"图标即元素"的老模型，两者并存、各管各的元素记录。
+    public static Core.IconElement Set(this Core.IconElement el, Action<WuControls.IconElement> configure) =>
+        AppendSetter(el, c => configure((WuControls.IconElement)c));
 
     public static BorderElement Set(this BorderElement el, Action<Border> configure) =>
         AppendSetter(el, c => configure((Border)c));

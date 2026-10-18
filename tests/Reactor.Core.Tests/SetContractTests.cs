@@ -23,7 +23,7 @@ namespace Reactor.Core.Tests;
 /// <c>Action&lt;…&gt;</c>。注册表加一个元素而这里漏一条 → 红；类型配错 → 也红。
 /// </para>
 /// <para>
-/// Lock B 钉的是"官方 87 条里我们不给的那 25 条"必须<b>逐条还是这个理由</b>：
+/// Lock B 钉的是"官方 87 条里我们不给的那 24 条"必须<b>逐条还是这个理由</b>：
 /// 名单一旦与实际覆盖算出来的差集不符就红——将来某个元素补上了 handler，
 /// 它就自动从"有意不给"变成"该给却没给"，这条断言会当场指出来，不留到迁移现场。
 /// 名单<b>自己</b>对不对，由 <c>OfficialSnapshotCrossCheck</c> 现读官方源码核（快照漏几，
@@ -94,8 +94,14 @@ internal static class SetContractTests
     };
 
     /// <summary>
-    /// 有意不给 <c>Set</c> 的官方目标（<b>25</b> 条），逐条理由见 <c>Elements/ElementSetExtensions.cs</c> 头注释。
+    /// 有意不给 <c>Set</c> 的官方目标（<b>24</b> 条），逐条理由见 <c>Elements/ElementSetExtensions.cs</c> 头注释。
     /// </summary>
+    /// <remarks>
+    /// 这里少一条就是"官方那条已经能给了"：曾经的 <c>IconElement</c> 挂在名单里，
+    /// 理由是"我们只有具体图标元素、没有那条基类记录"；补上 <c>Core.IconElement</c>
+    /// 之后它已经给了，于是当场从名单里出去——名单与实覆盖必须一起动，
+    /// 因为下面那条差集判据比的是这两个集合，不是谁的记忆。
+    /// </remarks>
     private static readonly string[] DeliberatelyUncovered =
     {
         // UWP / WinUI 2 里没有那只控件，或我们的实现根本不挂它。
@@ -106,10 +112,9 @@ internal static class SetContractTests
         "AnimatedIconElement", "AnimatedVisualPlayerElement", "AnnotatedScrollBarElement",
         "ItemContainerElement", "MapControlElement", "MediaPlayerElementElement",
         "PathElement", "SelectorBarElement",
-        // 同样是"记录本身还没有"，但这一批是<b>补名单时才发现漏登</b>的 8 条：
-        // 官方那儿的 IconElement 是 FontIcon/BitmapIcon/ImageIcon 的基类，我们按具体类型各给一条；
+        // 补名单时才发现漏登的 8 条里，IconElement 已经在上面那条注释里出列，剩 7 条：
         // Templated*/ItemsView 是泛型元素，我们压根没有泛型列表元素这一族；WebView2 在 UWP 无对应物。
-        "IconElement", "ItemsViewElement", "LazyHStackElement", "LazyVStackElement",
+        "ItemsViewElement", "LazyHStackElement", "LazyVStackElement",
         "TemplatedFlipViewElement", "TemplatedGridViewElement", "TemplatedListViewElement",
         "WebView2Element",
         // 我们换了记录名，Set 在新名字上给了。
@@ -344,10 +349,29 @@ internal static class SetContractTests
         var ext = Read(root, "Reactor.uwp/Elements/ElementSetExtensions.cs");
 
         // Register<XElement, XHandler>（注册表原文）。
-        var registered = Regex.Matches(registry, @"Register<([A-Za-z0-9_]+Element),\s*([A-Za-z0-9_]+Handler)>")
+        // 元素名允许带命名空间限定（<c>Register&lt;Microsoft.UI.Reactor.Core.IconElement, …&gt;</c>：
+        // 这个记录与平台控件同名，注册那行只能写全名）。反查按<b>最后一段</b>对上号，
+        // 但先钉住"不同全名塌成同一个短名"这种冲突——不钉的话，两条不同的元素会在
+        // 字典里互相覆盖，判据看起来还是绿的，只是少了一半。
+        // 限定是<b>多段</b>的，所以量词写 <c>*</c> 而不是 <c>?</c>：写成一段时这条 Register
+        // 压根匹配不上，"缺一条就红"反而变成"多一条就红"，下面那条正对照就是钉这件事的。
+        var registeredFull = Regex.Matches(registry, @"Register<((?:[A-Za-z0-9_]+\.)*[A-Za-z0-9_]+Element),\s*([A-Za-z0-9_]+Handler)>")
             .Select(m => (Element: m.Groups[1].Value, Handler: m.Groups[2].Value))
             .Where(p => p.Element != "TElement")
-            .GroupBy(p => p.Element)
+            .ToList();
+
+        var collapsed = registeredFull
+            .GroupBy(p => ShortName(p.Element))
+            .Where(g => g.Select(p => p.Element).Distinct(StringComparer.Ordinal).Count() > 1)
+            .Select(g => g.Key + "：" + string.Join("/", g.Select(p => p.Element).Distinct()))
+            .ToList();
+
+        Program.Check($"限定名反查没有互相遮蔽（{registeredFull.Count} 条 Register 的短名两两不撞）",
+            collapsed.Count == 0,
+            "这几个短名来自不同全名，按短名建字典会丢条目：" + string.Join("；", collapsed));
+
+        var registered = registeredFull
+            .GroupBy(p => ShortName(p.Element))
             .ToDictionary(g => g.Key, g => g.First().Handler);
 
         // XHandler : 基类<XElement, XControl>——多行声明先把手法归一（"class X\n    : Base<…>"）。
@@ -355,7 +379,7 @@ internal static class SetContractTests
         var controlOf = new Dictionary<string, string>();
         foreach (Match m in Regex.Matches(
             normalized,
-            @"class ([A-Za-z0-9_]+Handler)\s*:\s*[A-Za-z]+<([A-Za-z0-9_]+Element),\s*([A-Za-z0-9_.]+)>"))
+            @"class ([A-Za-z0-9_]+Handler)\s*:\s*[A-Za-z]+<((?:[A-Za-z0-9_]+\.)*[A-Za-z0-9_]+Element),\s*([A-Za-z0-9_.]+)>"))
         {
             controlOf[m.Groups[1].Value] = m.Groups[3].Value;
         }
@@ -374,22 +398,33 @@ internal static class SetContractTests
             "注册表或 handler 基类的写法变了，反查手法要跟着改");
 
         // 重载解析：static XEl Set(this XEl el, Action<C> configure)
+        // 接收者同样允许限定名（<c>this Core.IconElement</c>——官方就是这么写的，
+        // 我们也照抄，因为裸名会和平台 IconElement 撞成 CS0104）。
         var overloads = new Dictionary<string, string>();
         var recvMismatch = new List<string>();
         foreach (Match m in Regex.Matches(
             ext,
-            @"static ([A-Za-z0-9_]+Element) Set\(this ([A-Za-z0-9_]+Element) el,\s*Action<([^>]+)>"))
+            @"static ((?:[A-Za-z0-9_]+\.)*[A-Za-z0-9_]+Element) Set\(this ((?:[A-Za-z0-9_]+\.)*[A-Za-z0-9_]+Element) el,\s*Action<([^>]+)>"))
         {
             if (m.Groups[1].Value != m.Groups[2].Value)
             {
                 recvMismatch.Add($"{m.Groups[1].Value} 返回但接收 {m.Groups[2].Value}");
             }
 
-            overloads[m.Groups[2].Value] = m.Groups[3].Value;
+            overloads[ShortName(m.Groups[2].Value)] = m.Groups[3].Value;
         }
 
         Program.Check("每条重载的返回类型与接收类型一致（否则链式写法的类型会跑偏）",
             recvMismatch.Count == 0, string.Join("；", recvMismatch));
+
+        // 正对照：全名注册的那个元素必须<b>真的</b>进到两边集合里。
+        // 没这条，上面"多/缺"两条判据对限定名是瞎的——正则吃不进
+        // Microsoft.UI.Reactor.Core.IconElement 时，注册表里多一条 Register
+        // 既不算 missing 也不算 extra，绿灯照发（本轮实测踩过：量词先写成 ? 只吃一段限定）。
+        Program.Check("带命名空间限定的 IconElement 确实进了反查（注册表侧与重载侧都认得它）",
+            expected.ContainsKey("IconElement") && overloads.ContainsKey("IconElement"),
+            "限定名没被反查认下：注册那行、handler 基类实参、Set 重载三者之一写法变了，" +
+            "而判据只是看不见，不会报警");
 
         // Lock A：逐条比控制件类型。注册表加了元素而这里没跟上 → missing；配错类型 → wrong。
         var missing = expected.Keys.Where(e => !overloads.ContainsKey(e)).OrderBy(x => x).ToList();
@@ -422,7 +457,7 @@ internal static class SetContractTests
             .ToList();
         var declared = DeliberatelyUncovered.OrderBy(x => x, StringComparer.Ordinal).ToList();
 
-        Program.Check("官方 87 条 Set 目标里，我们没覆盖的那批 == 逐条写明理由的 25 条名单",
+        Program.Check("官方 87 条 Set 目标里，我们没覆盖的那批 == 逐条写明理由的 24 条名单",
             uncovered.SequenceEqual(declared, StringComparer.Ordinal),
             $"实际未覆盖 {uncovered.Count} 条：{string.Join("、", uncovered)}；" +
             $"登记 {declared.Count} 条：{string.Join("、", declared)}");
@@ -431,7 +466,7 @@ internal static class SetContractTests
         var ungrounded = DeliberatelyUncovered
             .Where(expected.ContainsKey)
             .ToList();
-        Program.Check("登记为「有意不给」的 25 条，确实都还没有挂载身份（有 handler 却不给＝漏，不是选择）",
+        Program.Check("登记为「有意不给」的 24 条，确实都还没有挂载身份（有 handler 却不给＝漏，不是选择）",
             ungrounded.Count == 0,
             "这几条已经能给了，该补 Set 并把它从名单里删掉：" + string.Join("、", ungrounded));
 
@@ -619,6 +654,16 @@ internal static class SetContractTests
         new(@"^    (?:public|private|internal|protected)[^\n]*\(", RegexOptions.Compiled);
 
     private static readonly Regex MethodName = new(@"(\w+)\s*\(", RegexOptions.Compiled);
+
+    /// <summary>
+    /// 取类型名的最后一段（<c>Microsoft.UI.Reactor.Core.IconElement</c> → <c>IconElement</c>）。
+    /// 注册表与本文件的反查都在这一层对上号；同名冲突由 ShapeLock 里的 collapse 判据把关。
+    /// </summary>
+    private static string ShortName(string fullTypeName)
+    {
+        var dot = fullTypeName.LastIndexOf('.');
+        return dot < 0 ? fullTypeName : fullTypeName[(dot + 1)..];
+    }
 
     /// <summary>往上找最近一个 4 空格缩进的方法头，取它的名字。</summary>
     private static string EnclosingMethod(string[] lines, int index)

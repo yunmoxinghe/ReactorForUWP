@@ -13,6 +13,11 @@ using Windows.UI.Xaml.Media.Imaging;
 using MuxControls = Microsoft.UI.Xaml.Controls;
 using Reactor.Uwp.Hosting;
 using ToolkitControls = CommunityToolkit.WinUI.Controls;
+// 我们新增了一个公开的 Microsoft.UI.Reactor.Core.IconElement（官方图标模型的载体）。
+// 本文件同时 using Windows.UI.Xaml.Controls 与 Microsoft.UI.Reactor.Core，裸写
+// IconElement 会变成 CS0104 歧义名——这里那些位置要的是<b>平台</b>图标控件
+// （SettingsCard / SettingsExpander 的 HeaderIcon 槽），所以一律限定 WuControls。
+using WuControls = Windows.UI.Xaml.Controls;
 
 namespace Reactor.Uwp.Internal;
 
@@ -829,7 +834,7 @@ internal abstract class SettingsCardHandlerBase<TElement, TControl> : ElementHan
     /// 每个卡片上当前挂着的图标（内容槽的"已挂载实例"）。
     /// 静态字段按封闭泛型类型各一份，因此 SettingsCard / SettingsExpander 互不干扰。
     /// </summary>
-    private static readonly WeakTable<TControl, (Element Element, IconElement Native)> IconSlots = new();
+    private static readonly WeakTable<TControl, (Element Element, WuControls.IconElement Native)> IconSlots = new();
 
     protected abstract string? HeaderOf(TElement element);
     protected abstract string? DescriptionOf(TElement element);
@@ -929,7 +934,7 @@ internal abstract class SettingsCardHandlerBase<TElement, TControl> : ElementHan
 
         if (Reconciler.BuildIcon(reconciler, newIcon) is not { } native)
         {
-            // 元素不是 IconElement（宿主降级为无图标）。
+            // 元素物化不出平台图标控件（宿主降级为无图标）。
             if (mounted)
             {
                 SetHeaderIcon(control, null);
@@ -945,7 +950,7 @@ internal abstract class SettingsCardHandlerBase<TElement, TControl> : ElementHan
 
     protected abstract void SetHeader(TControl control, string? header);
     protected abstract void SetDescription(TControl control, string? description);
-    protected abstract void SetHeaderIcon(TControl control, IconElement? icon);
+    protected abstract void SetHeaderIcon(TControl control, WuControls.IconElement? icon);
     protected abstract void SetContentAlignment(TControl control, SettingsCardContentAlignment alignment);
 
     protected override void Unmount(Reconciler reconciler, TControl control) => IconSlots.Remove(control);
@@ -1039,7 +1044,7 @@ internal sealed class SettingsCardHandler : SettingsCardHandlerBase<SettingsCard
     protected override void SetDescription(ToolkitControls.SettingsCard control, string? description) =>
         control.Description = description ?? string.Empty;
 
-    protected override void SetHeaderIcon(ToolkitControls.SettingsCard control, IconElement? icon) =>
+    protected override void SetHeaderIcon(ToolkitControls.SettingsCard control, WuControls.IconElement? icon) =>
         control.HeaderIcon = icon!;
 
     protected override void SetContentAlignment(
@@ -1151,7 +1156,7 @@ internal sealed class SettingsExpanderHandler
     protected override void SetDescription(ToolkitControls.SettingsExpander control, string? description) =>
         control.Description = description ?? string.Empty;
 
-    protected override void SetHeaderIcon(ToolkitControls.SettingsExpander control, IconElement? icon) =>
+    protected override void SetHeaderIcon(ToolkitControls.SettingsExpander control, WuControls.IconElement? icon) =>
         control.HeaderIcon = icon!;
 
     // SettingsExpander 没有 ContentAlignment（只有 SettingsCard 有），

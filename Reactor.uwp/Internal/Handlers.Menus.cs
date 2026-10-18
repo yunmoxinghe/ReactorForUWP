@@ -7,6 +7,9 @@ using Windows.UI.Xaml.Controls.Primitives;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using MuxControls = Microsoft.UI.Xaml.Controls;
+// 平台图标控件基类（与 Microsoft.UI.Reactor.Core.IconElement 同名，别名约定见
+// Internal/Handlers.Icons.cs 头部）。裸写 IconElement 从 2026-10-19 起是 CS0104。
+using WuControls = Windows.UI.Xaml.Controls;
 
 namespace Reactor.Uwp.Internal;
 
@@ -337,7 +340,7 @@ internal static class MenuFlyouts
     /// 别混。
     /// </summary>
     /// <remarks>实现已提到 <see cref="IconElements"/>：命令条按钮用同一个槽位类型。</remarks>
-    private static IconElement? CreateIcon(Element element) => IconElements.From(element);
+    private static WuControls.IconElement? CreateIcon(Element element) => IconElements.From(element);
 
     private static MenuFlyoutItemBase? Report(Element element)
     {

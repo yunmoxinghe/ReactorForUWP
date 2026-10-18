@@ -69,6 +69,8 @@ internal static class Program
         RichTextFamilyTests.Run();
         // Header(string) 六条：接收者集合现读官方，反查记录属性与 handler 写入点。
         HeaderFluentTests.Run();
+        // 独立图标一族：形状/工厂现读官方，resolver 五族与同名消歧反查本库。
+        IconFamilyTests.Run();
         GalleryIndexTests.Run();
 
         Console.WriteLine();

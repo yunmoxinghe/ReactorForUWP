@@ -101,6 +101,52 @@ public static partial class Factories
     /// <remarks>与 <see cref="FontIcon"/> 的关系见 <see cref="SymbolIconElement"/>。</remarks>
     public static SymbolIconElement SymbolIcon(Symbol symbol) => new(symbol);
 
+    // ── 独立图标（官方 Icon 族） ──────────────────────────────
+
+    /// <summary>
+    /// 独立图标元素：把一份 <see cref="IconData"/> 立起来当内容用
+    /// （官方 <c>Elements/Dsl.cs:1956</c>，逐字同形）。
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>为什么要有这一条</b>：官方除了"图标槽"（菜单项、按钮等的 <c>Icon</c> 字段收
+    /// <c>IconData</c>）之外，还把图标当<b>普通内容</b>用——<c>VStack { Icon("Home"), Text("首页") }</c>
+    /// 这种写法要的是站在可视树里的一个元素。迁移语料里真出现的是
+    /// <c>Icon(icon).AccessibilityHidden()</c>（apps/a11y-showcase/App.cs）。
+    /// </para>
+    /// <para>
+    /// <b>返回类型写成 <c>Core.IconElement</c>，不是笔误</b>：本文件同时
+    /// using <c>Windows.UI.Xaml.Controls</c>（要 <see cref="Symbol"/>）与
+    /// <c>Microsoft.UI.Reactor.Core</c>，裸写 <c>IconElement</c> 就是 CS0104 歧义名
+    /// ——我们这条记录与平台 <c>Windows.UI.Xaml.Controls.IconElement</c> 同名。
+    /// 官方遇到同一件事，它的写法也是 <c>Core.IconElement</c>（那边"WinUI"是平台别名）。
+    /// </para>
+    /// <para>
+    /// <b>与上面四条老工厂的分别</b>：<c>FontIcon</c> / <c>BitmapIcon</c> / <c>ImageIcon</c> /
+    /// <c>SymbolIcon</c> 在我们这儿返回<b>元素</b>（老的"图标即元素"模型），
+    /// 而官方同名工厂返回的是 <see cref="IconData"/>（<c>Dsl.cs:1940-1952</c>）——
+    /// 这是两套模型，不是重载关系，搬过来时赋给 <c>Element</c> 槽会 CS1503。
+    /// 那笔账记在 <c>docs/parity/api-gap.md</c> 的图标模型分歧里，本轮只<b>增</b>官方这三条、
+    /// 不动老的四条（动了就是把示例里所有图标槽一次性打散）。
+    /// </para>
+    /// </remarks>
+    public static Core.IconElement Icon(IconData data) => new(data);
+
+    /// <summary>符号枚举版独立图标（官方 <c>Dsl.cs:1959</c>：枚举名转成 <see cref="SymbolIconData"/>）。</summary>
+    /// <remarks>
+    /// 官方把枚举<b>名字</b>存进数据（<c>symbol.ToString()</c>），不是码位——所以物化时
+    /// 靠符号名查字体表，查不到降级为占位符号；这条口径与
+    /// <c>Internal/Handlers.Icons.cs</c> 的 <c>IconResolver.ResolveSymbolFontFamily</c> 是一对。
+    /// </remarks>
+    public static Core.IconElement Icon(Symbol symbol) => new(new SymbolIconData(symbol.ToString()));
+
+    /// <summary>符号名版独立图标（官方 <c>Dsl.cs:1962</c>，如 <c>Icon("Home")</c>）。</summary>
+    /// <remarks>
+    /// 参数字符串按<b>符号名</b>解释，不是 glyph；名字认不出来时 <c>ResolveIconString</c>
+    /// 退化成把它当字形画（官方同一处理），所以这条永远不会因为拼错而抛异常。
+    /// </remarks>
+    public static Core.IconElement Icon(string symbol) => new(new SymbolIconData(symbol));
+
     // ── 面包屑 ────────────────────────────────────────────────
 
     /// <summary>WinUI 2 的 BreadcrumbBar：字符串路径。</summary>

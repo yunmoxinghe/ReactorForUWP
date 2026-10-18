@@ -10,6 +10,9 @@ using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Controls.Primitives;
 using Windows.UI.Xaml.Media;
 using Reactor.Uwp.Hosting;
+// 本文件的 IconElement 有两个主人（平台控件基类 / 官方对齐来的独立图标记录），
+// 平台那一侧限定成 WuControls.IconElement（别名约定见 Internal/Handlers.Icons.cs 头部）。
+using WuControls = Windows.UI.Xaml.Controls;
 
 namespace Reactor.Uwp.Internal;
 
@@ -164,11 +167,17 @@ internal sealed class Reconciler
 
     /// <summary>
     /// 构建图标（SettingsCard / Expander 的 <c>HeaderIcon</c> 只接受
-    /// <see cref="IconElement"/>，不能塞任意 UIElement）。
+    /// <see cref="Windows.UI.Xaml.Controls.IconElement"/>，不能塞任意 UIElement）。
     /// 非图标元素返回 null，宿主静默降级为无图标。
+    /// <para>
+    /// 独立图标（<c>Core.IconElement</c>）走这条路是通的：它的 handler 交出的就是平台图标控件，
+    /// 而 UWP 面上那个基类是 <c>FrameworkElement</c> 的子类
+    /// （现读 <c>Windows.winmd</c>：<c>public class IconElement : FrameworkElement, IIconElement</c>），
+    /// 本身就是 <c>UIElement</c>，站得进可视树、也塞得进只收平台图标的槽。
+    /// </para>
     /// </summary>
-    internal static IconElement? BuildIcon(Reconciler reconciler, Element? element) =>
-        element is null ? null : reconciler.Build(element) as IconElement;
+    internal static WuControls.IconElement? BuildIcon(Reconciler reconciler, Element? element) =>
+        element is null ? null : reconciler.Build(element) as WuControls.IconElement;
 
     /// <summary>
     /// 将旧描述对应的真实控件就地更新为新描述。
@@ -234,12 +243,24 @@ internal sealed class Reconciler
         ApplyModifiers(native, next.Modifiers, old.Modifiers);
     }
 
-    /// <summary>两个描述是否可以复用同一个真实控件（先按记录类型，再看组件类型）。</summary>
+    /// <summary>
+    /// 两个描述是否可以复用同一个真实控件：先按记录类型，再看组件类型，
+    /// 最后<b>问 handler 一句</b>（载荷多态的那一族只有它能分辨）。
+    /// </summary>
     /// <remarks>
     /// 光看记录类型对组件元素是不够的：两个无 props 的 <see cref="ComponentElement"/>
     /// 记录类型完全相同，但 <c>ComponentType</c> 可以完全不同（切页就是这种场景）。
     /// 这里必须判成"不能复用"，让 Frame 走导航重建；否则会拿 A 页面的节点去
     /// patch 成 B 页面（曾因此在 TransferNode 里抛 E_INVALIDARG 导致后半截菜单全打不开）。
+    /// <para>
+    /// 第三条 <c>CanReuse</c> 是同一条病的第二个形态：<c>Core.IconElement</c> 把五种平台控件
+    /// 收在同一个记录类型后面，<c>FontIconData</c> 换成 <c>SymbolIconData</c> 时记录类型没变、
+    /// 复用却必须停（原地改 glyph 等于"图标没跟着换"）。这一问写成 handler 回调而不是在
+    /// 这里 <c>is IconElement</c>：本文件的既有承诺是"新增元素不改动这里的 switch"，
+    /// 而且下一个载荷多态的元素（官方那条 <c>RichTextInlineUIContainer</c> 之类）会直接用同一条口子。
+    /// <b>这一问只许比载荷的运行类型</b>，比整元素值相等会把带 <c>.Set</c> 的元素
+    /// 打成"每帧都变"，patch 退成逐帧重建（<c>SetContractTests</c> 钉的就是这条）。
+    /// </para>
     /// </remarks>
     internal static bool CanPatch(Element? old, Element? next) =>
         old is not null
@@ -247,7 +268,9 @@ internal sealed class Reconciler
         && old.GetType() == next.GetType()
         && (old is not ComponentElement oldComp
             || next is not ComponentElement nextComp
-            || oldComp.ComponentType == nextComp.ComponentType);
+            || oldComp.ComponentType == nextComp.ComponentType)
+        && (!ElementHandlerRegistry.TryGet(next.GetType(), out var reuseHandler)
+            || reuseHandler.CanReuse(old, next));
 
     // ── 供 handler 递归使用的内部入口 ────────────────────────────
 
