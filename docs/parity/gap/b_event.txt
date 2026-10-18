@@ -7,6 +7,7 @@ ColorChanged
 Content
 DateChanged
 IsCheckedChanged
+IsExpandedChanged
 IsOnChanged
 ItemClicked
 ItemInvoked

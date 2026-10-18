@@ -31,8 +31,6 @@ ContentTransitions
 CoreWebView2Initialized
 DateFormat
 DayFormat
-DescribedBy
-Direction
 DisplayModeChanged
 DisplayName
 Drag
@@ -46,10 +44,6 @@ EvaluateAsync
 FillContentArea
 FillRule
 FirstDayOfWeek
-Flex
-FlexPadding
-FlowsFrom
-FlowsTo
 Focus
 FocusMeta
 FocusTrap
@@ -59,7 +53,6 @@ FullDescription
 GetFocus
 GetValidation
 HeaderTemplate
-HeadingLevel
 HeightOption
 HelpText
 HeroContent
@@ -81,7 +74,6 @@ InteractionStates
 IsCalendarOpen
 IsDisabledFocusable
 IsDragRegion
-IsExpandedChanged
 IsGroupLabelVisible
 IsHitTestVisible
 IsSuggestionListOpen
@@ -95,8 +87,6 @@ ItemContainerTransitions
 ItemExpanding
 ItemStatus
 Keyframes
-LabeledBy
-Landmark
 LayoutAnimation
 LightDismissOverlayMode
 LineHeight
@@ -175,10 +165,8 @@ PhoneInput
 PlacementMargin
 PositionInSet
 PreferredTheme
-Provide
 Range
 RelativePanel
-Required
 Resources
 RightHeader
 RootChanged
@@ -196,7 +184,6 @@ SelectionChanged
 SelectionFollowsFocus
 SelectionHighlightColor
 Semantics
-Set
 SetRepeater
 SettingsSelected
 Severity
@@ -212,7 +199,6 @@ Success
 TabCloseRequested
 TabDragCompleted
 TabDragStarting
-TabNavigation
 TabStripFooter
 TabStripHeader
 Tall

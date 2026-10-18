@@ -59,9 +59,28 @@ sed -n "${F_FROM},${F_TO}p" "$OFFICIAL_API" | grep -oP '→ \K[A-Za-z0-9_]+Eleme
 grep -rhoP 'public static .*?\K[A-Za-z0-9_]+(?=\()' "$FW"/Elements/Factories*.cs \
   | sort -u > "$W/our_fac.txt"
 
-# fluent 修饰符：`Name(...)` 或 `Name<T>(...`，且实参表里必须有 this
-grep -rhoP '[A-Za-z0-9_]+(<[^>]{0,40}>)?\(this ' "$FW"/Elements/ "$FW"/Core/ \
-  | sed -E 's/<[^>]*>//; s/\(this //' | sort -u > "$W/our_mod.txt"
+# fluent 修饰符：`Name(...)` 或 `Name<T>(...`，且实参表里必须有 this。
+# 【坑 9：多行声明会被整条吞掉】`(` 换行后才写 `this T el` 的声明，单行正则看不见。
+# 2026-10-18 实测撞上的：`.DescribedBy` / `.FlowsTo` / `.FlowsFrom` 三条已经落地，
+# 重跑之后它们**还留在 mod_gap 里**（同一次里单行写的 LabeledBy / Required / TabNavigation
+# 就正常认出来了）——不对称的来源是精度：官方那份是反射 dump（`reactor.api.txt`，
+# 换行不存在），我们这份是源码 grep。所以先把"`(` + 换行 + 缩进"折成一行再抽名字。
+# 读数口径因此变了：这条改完，我们的修饰符面**只会变多**（缺口只会变小），
+# 历史读数与这行改之前的不能直接减。
+# 【坑 9 的第二副面孔：清单是快照，不重跑就是旧的】同一批归因时实测出三种来源要分开记：
+# 拿两套扫描器扫同一份 HEAD 源码、再和 HEAD 签进去的清单三方比，19 个差异名 =
+# 9 个盲区（多行）+ 2 个清单过期（`CornerRadius` / `Set`：旧扫描器在 HEAD 源码上就扫得到，
+# 但那批**改了源码没重跑 `--lists` 就提交**）+ 8 个本批新写的代码。
+# 所以：**补了公开面，`--lists` 要与源码同批提交**；否则下一批会把"没重跑"读成"没进展"。
+# 复现：git archive HEAD Reactor.uwp/Elements Reactor.uwp/Core | tar -x -C /tmp/head_fw，
+# 再分别用「单行 grep」与上面的 scan_our_modifiers 扫 /tmp/head_fw，与
+# git show HEAD:docs/parity/gap/our_mod.txt 三方 comm。实测三档读数：90（签进的清单）/ 92（旧扫描器）/ 101（新扫描器）。
+scan_our_modifiers() {
+  sed -E ':a;N;s/\([[:space:]]*\n[[:space:]]*/(/;ta;$!ba' \
+    | grep -oP '[A-Za-z0-9_]+(<[^>]{0,40}>)?\(this ' \
+    | sed -E 's/<[^>]*>//; s/\(this //' | sort -u
+}
+find "$FW"/Elements "$FW"/Core -name '*.cs' -exec cat {} + | scan_our_modifiers > "$W/our_mod.txt"
 
 # 钩子面：官方把钩子放在 `Microsoft.UI.Reactor.Hooks`，我们过去全放在 `Core/`，
 # 所以最早这行只扫 `Core/`。**第三批立起了 `Reactor.uwp/Hooks/` 目录**，

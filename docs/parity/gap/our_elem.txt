@@ -21,9 +21,11 @@ DropDownButtonElement
 EllipseElement
 EmptyElement
 ExpanderElement
+FlexElement
 FlipViewElement
 FlyoutElement
 FontIconElement
+FormFieldElement
 FrameElement
 GridElement
 GridViewElement
@@ -66,6 +68,7 @@ RichEditBoxElement
 RichParagraphElement
 RichRunElement
 RichTextBlockElement
+ScrollViewElement
 ScrollViewerElement
 SemanticZoomElement
 SettingsCardElement
@@ -84,6 +87,7 @@ TextBlockElement
 TextBoxElement
 TextCommandBarFlyoutElement
 TimePickerElement
+TitleBarElement
 ToggleButtonElement
 ToggleMenuFlyoutItemElement
 ToggleSplitButtonElement

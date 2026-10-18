@@ -22,11 +22,19 @@
 #
 # 除这三类之外，任何一行不同都算**实质差异**——那是要人看的东西。
 #
-# 只搬官方文件里的**一节**时（例如 ReferenceDirtySet 那种同一文件还有别的族的），
-# 移植头在「文件：」之外再写一行「摘录：<声明片段>」，核对就缩到那一段：
-# 从含该片段的那一行起，到与之同缩进、独占一行的 `}` 止。
-# 没有这一条约定，"只搬一节"会被报成整文件差异，尺子的读数就会开始说谎。
-# 「文件：」那一行必须只写官方路径（别的说明写到别的行去），否则定位不到。
+# 只搬官方文件里的**一节**时有两种写法，对应两种核对：
+#   ① 那一节是"某一个声明"：移植头再写一行「摘录：<声明片段>」，核对缩到那一段——
+#      从含该片段的那一行起，到与之同缩进、独占一行的 `}` 止。
+#   ② 那一节是"并列的几个声明"（摘录管不了：它们不是一个声明，也走不到同缩进的 `}`）：
+#      把「文件：」写成 **`路径:起-止`**，例如
+#        //   文件：src/Reactor/Core/Element.cs:2843-2851（图标数据 / 键盘快捷键数据层次）
+#      核对缩到官方那一段，我们这边整个文件参与比。括号说明会被正则吃掉，不影响的。
+# 没有这两条约定时，"只搬一节"会被报成整文件差异或**定位不到**（退出码 2），
+# 尺子的读数就会开始说谎。实测踩过：`e53cb86` 用②那种写法搬了图标数据族，
+# 当时脚本只认①，于是那个文件一直在"定位不到"桶里 ⇒ **退出码 2 响了一整批**，
+# 而 §A9 的文档还写着"0 个定位不到"。现在两种写法都认，②还带正对照（区间内必须
+# 含 ≥2 条声明，否则报"这段核对在比空气"）与变异自证。
+# 「文件：」除了这两种形状之外别写别的：路径不带行号、也不要在行首加解释。
 
 set -uo pipefail
 
@@ -77,7 +85,9 @@ cut_region() {
 
 total=0; same=0; diffn=0; missing=0
 excount=0
+regcount=0
 excerpt_probe=""
+region_probe=""
 declare -a DIFFS=()
 
 # 待比文件：命令行给了就用给的（相对 Reactor.uwp/），否则扫全仓库带移植头的。
@@ -107,6 +117,21 @@ for rel in "${ours[@]}"; do
   # 移植头里"文件："那行给的就是官方仓库内的相对路径。
   offrel=$(grep -m1 -E '^[[:space:]]*//[[:space:]]*文件：' "$our" | sed -E 's|.*文件：||; s|[[:space:]]*$||')
   how="移植头"
+
+  # 「文件：」后面可以挂一个**行区间**：`src/Reactor/Core/Element.cs:2843-2851（图标数据族）`。
+  # 这条约定补的是「摘录」的另一半：摘录只认"某一个声明"（从声明行截到同缩进的那个 `}`），
+  # 而"大文件里并列的七个 record"这种段既不是一个声明、也走不到同缩进的 `}`，
+  # 用摘录截出来要么截到空、要么把没搬的部分算进来。
+  # 没有这条约定时的下场是实测过的：`e53cb86` 搬图标数据族时头里写了区间，
+  # 解析不出路径 ⇒ 落进"定位不到" ⇒ **exit 2 从那一笔起一直响到今天**，
+  # 而 §A9 的文档读数还写着"0 个定位不到"。判据响成常鸣，就等于没人再看它。
+  # 区间会随官方 HEAD 漂移失准，但它失准时报的是"实质差异"（两边几乎不可能继续相等），
+  # 不是"相同"——这条路径**坏在响、不坏在静**，可以接受；行号也会印在差异清单里，好核。
+  region=""
+  if [[ "$offrel" =~ ^(.+\.cs):([0-9]+)-([0-9]+) ]]; then
+    offrel="${BASH_REMATCH[1]}"
+    region="${BASH_REMATCH[2]}-${BASH_REMATCH[3]}"
+  fi
 
   if [[ -z "$offrel" ]]; then
     # 没写"文件："：按文件名在官方 src 里找唯一同名文件。
@@ -143,6 +168,23 @@ for rel in "${ours[@]}"; do
     if [[ -z "$excerpt_probe" ]]; then
       excerpt_probe="$rel"$'\t'"$excerpt"
     fi
+  elif [[ -n "$region" ]]; then
+    # 按移植头里那个 `路径:起-止` 比官方的一段。核对的是"我们整个文件 ⇄ 官方那一段"，
+    # 所以往我们文件里追加一条假声明一定会报差异——摘录那套变异自证的道理在这条同样成立，
+    # 文本比对的牙由上面第一条探针证。这条模式独有风险是"区间截到空气"，
+    # 由下面两道**正对照**管：截出来必须有像样的行数，且必须含声明关键字。
+    regcount=$((regcount + 1))
+    off_slice=$(sed -n "${region/-/,}p" "$off" | norm_stdin)
+    if [[ -z "$off_slice" ]]; then
+      # 区间截出来是空的（官方那段被删了、或行号漂到空白区）。这必须响，
+      # 不能拿"两边都空"报成逐行相同——那正是本仓库记录过的"比空气"形状。
+      echo "  ? 官方 $offrel 的第 $region 段归一化后是空的（我们这边：$rel）——区间失准，别当相同"
+      missing=$((missing + 1)); continue
+    fi
+    if [[ -z "$region_probe" ]]; then
+      region_probe="$rel"$'\t'"$off"$'\t'"$region"
+    fi
+    d=$(diff -w -B <(norm "$our") <(printf '%s\n' "$off_slice") || true)
   else
     d=$(diff -w -B <(norm "$our") <(norm "$off") || true)
   fi
@@ -152,13 +194,13 @@ for rel in "${ours[@]}"; do
     same=$((same + 1))
   else
     diffn=$((diffn + 1))
-    DIFFS+=("$rel  ⇄  $offrel$( [[ -n "$excerpt" ]] && echo "   [摘录：$excerpt]")")
-    ((SHOW)) && { echo "── $rel vs $offrel$( [[ -n "$excerpt" ]] && echo "（摘录 $excerpt）" )──"; echo "$d"; }
+    DIFFS+=("$rel  ⇄  $offrel$( [[ -n "$excerpt" ]] && echo "   [摘录：$excerpt]" )$( [[ -n "$region" ]] && echo "   [区间 $region]" )")
+    ((SHOW)) && { echo "── $rel vs $offrel$( [[ -n "$excerpt" ]] && echo "（摘录 $excerpt）" )$( [[ -n "$region" ]] && echo "（区间 $region）" )──"; echo "$d"; }
   fi
 done
 
 echo "── 逐文件原样搬运的核对 ──"
-echo "比了 $total 个文件（其中 $excount 个按摘录核对）：归一化后逐行相同 $same，有实质差异 $diffn，定位不到官方文件的 $missing"
+echo "比了 $total 个文件（其中 $excount 个按摘录核对、$regcount 个按行区间核对）：归一化后逐行相同 $same，有实质差异 $diffn，定位不到官方文件的 $missing"
 ((diffn > 0)) && printf '  差异文件：%s\n' "${DIFFS[@]}"
 
 # 变异自证：这条核对本身也得有牙齿。往一个真实移植文件末尾追加一段"假逻辑"，
@@ -203,6 +245,35 @@ if [[ -n "$excerpt_probe" ]]; then
     exit 1
   fi
   echo "  ✓ 变异自证：摘录窗口内插入的一行被抓到（$(basename "$ex_our") / $ex_frag，窗口 $region_lines 行）"
+fi
+
+# 行区间核对的正对照（坑 10 的另一半）。它比的不是"同一个文件"而是"官方大文件里的一段"，
+# 所以有两个只属于这条模式的失败形状：
+#   ① 区间漂到空白/注释区 ⇒ 截出来没声明 ⇒ 两边都比空气，报"逐行相同"；
+#   ② 官方那段被搬空 ⇒ 同上。
+# 光判空不够（截到一段注释也是非空），所以判据是"**必须含声明关键字**"。
+# 这条只给一个文件做正对照（第一个用区间约定的），跟摘录自证一个量级，够抓回归。
+if [[ -n "$region_probe" ]]; then
+  IFS=$'\t' read -r rg_rel rg_off rg_range <<<"$region_probe"
+  rg_start=${rg_range%-*}; rg_end=${rg_range#*-}
+  rg_offrel=${rg_off#"$OFFICIAL/"}
+  rg_our="$FW/${rg_rel#./}"
+  rg_slice=$(sed -n "${rg_start},${rg_end}p" "$rg_off" | norm_stdin)
+  rg_decls=$(printf '%s\n' "$rg_slice" | grep -cE '^[[:space:]]*(public|internal|private)[^;{=]*\b(record|class|struct|interface|enum)\b')
+  if [[ "$rg_decls" -lt 2 ]]; then
+    echo "  ✗ 区间核对的正对照没过：官方 $rg_offrel 的第 $rg_range 段只含 $rg_decls 条声明"
+    echo "    （我们这边：$rg_rel）——行号漂了，这段核对现在比的是空气，别信它的读数"
+    exit 1
+  fi
+  # 变异：往我们文件的归一化流里追加一条假声明，必须让 diff 变非空。
+  rg_mut=$(diff -w -B <(norm "$rg_our"; printf 'public record PortDiffProbe(string A) : IconData;\n') \
+                   <(printf '%s\n' "$rg_slice") || true)
+  rg_base=$(diff -w -B <(norm "$rg_our") <(printf '%s\n' "$rg_slice") || true)
+  if [[ "$rg_mut" == "$rg_base" ]]; then
+    echo "  ✗ 区间核对没被抓到：往 $(basename "$rg_our") 追加假声明后 diff 一字没变——这条是摆设"
+    exit 1
+  fi
+  echo "  ✓ 变异自证：区间核对（$rg_offrel:$rg_range，$rg_decls 条声明）对追加的假声明有反应"
 fi
 
 # 实质差异不是失败：搬的时候确实可能要改（例如类型换名）。它是要人看一眼的东西。

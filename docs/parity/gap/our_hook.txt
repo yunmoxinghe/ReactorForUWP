@@ -1,4 +1,5 @@
 UseCallback
+UseCommand
 UseContext
 UseEffect
 UseEffectInternal
@@ -7,6 +8,7 @@ UseElementRef
 UseMemo
 UseNavigation
 UseNavigationLifecycle
+UseObservable
 UseReducer
 UseRef
 UseState
