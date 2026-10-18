@@ -65,12 +65,19 @@ internal sealed class PasswordBoxHandler : ElementHandler<PasswordBoxElement, Pa
 
         if (newElement.MaxLength is { } max && control.MaxLength != max)
         {
-            // 这一笔是"改区间把受控值夹走"那一族的又一个成员：
-            // 收紧 MaxLength 时，已有的 Password 到底会不会被控件截短，
-            // **没有源码可查**（Windows.UI.Xaml 那一支不开源，WinUI 2 的 PasswordBox
-            // 就是它；能查到的文档只说它约束输入，没说会不会改已有内容）。
-            // 于是按第 14 节定的同一条原则处理——不猜，开窗：
-            // 窗内没等到事件时代价是零，漏罩则是一发假回调。
+            // 这一笔是"改区间把受控值夹走"那一族的又一个成员。2026-10-18 复核：
+            // 原写"没有源码可查（Windows.UI.Xaml 那一支不开源）"——**不成立**，
+            // PasswordBox 的实现在 dxaml/xcp/core/native/text/Controls/PasswordBox.cpp（883 行），
+            // :139-141 就是 MaxLength 的 property-change 分支（走 TextBoxBase.cpp:3260-3262），
+            // 缩容那段在 PasswordBoxBase.cpp:656-659（算 newMaxLength）/:678-681（把 caret 往前挪）
+            // /:739-742 与 :938-944（OnMaxLenghtChanged 回调里重算）——**全都看得到**。
+            // 而属性校验那一段（PasswordBox.cpp:494 起的 MaxLength 分支）只验正整数、不做截断。
+            // 【改正】这里原写"官方入仓测试给了间接证据（TextBoxkeyInput.cpp:420-421 的
+            // if (false) // a known issue）"——**读岔了**：那条管的是程序化设 TextRanges 之后
+            // caret 没落位，与 MaxLength 无关；测试里也没有一条把"已有长文本 + 改小 MaxLength"跑过。
+            // ⇒ 最后一跳 OnTxPropertyBitsChange(TXTBIT_MAX_LENGTH) 落在 WinUIEdit.dll
+            // （UWP 那支 msftedit.dll），**裁不裁仍无源码、无测试**（docs/winui2-source-notes.md §0′.1 第 4 行）。
+            // 窗照开（代价为零），但它防的是 PasswordChanged 回声，不是截断。
             using (PasswordEcho.Silence(control))
             {
                 control.MaxLength = max;

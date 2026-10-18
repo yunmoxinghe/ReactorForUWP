@@ -260,8 +260,10 @@ internal static class SelectionRestore
 
 /// <summary>下拉框。</summary>
 /// <remarks>
-/// <b>受控时序与 <see cref="RadioButtonsHandler"/> 同源，但依据不同：</b>RadioButtons 那份
-/// 有 WinUI 源码行号可引，ComboBox 属于 XAML 核心的 <c>Selector</c>（未开源）。能确定的是
+/// <b>受控时序与 <see cref="RadioButtonsHandler"/> 同源，且两边现在都有源码可引：</b>RadioButtons 那份
+/// 有 WinUI 源码行号可引，ComboBox 属于 XAML 核心的 <c>Selector</c>
+/// （<c>dxaml/xcp/dxaml/lib/Selector_Partial.cpp</c>，4,694 行；2026-10-18 复核更正：
+/// 这里原写"未开源"，是照 WinUI 2 的 <c>dev/X/X.cpp</c> 猜路径没猜着，不是真没有）。能确定的是
 /// 它同样具备那三个特征——① items 在下拉首次打开前不 realize；② 重建 items 会重置选中；
 /// ③ 受控写回会触发 <c>SelectionChanged</c> 回声。所以这里套同一套闸门，
 /// 不是把它的行为假定成 RadioButtons，而是<b>这套闸门对任何 Selector 都成立</b>：
@@ -501,7 +503,11 @@ internal sealed class ComboBoxHandler : ElementHandler<ComboBoxElement, ComboBox
     /// </summary>
     /// <remarks>
     /// <b>判据零（事件参数）对 ComboBox 同样成立。</b><c>ComboBox</c> 是 XAML 核心的
-    /// <c>Selector</c>（未开源，拿不到行号），但它抛的同样是
+    /// <c>Selector</c>（源码在 <c>dxaml/xcp/dxaml/lib/Selector_Partial.cpp</c>：
+    /// 属性分派 <c>:147</c>、<c>OnSelectedIndexChanged :547</c>、
+    /// <c>RaiseSelectionChanged :1000</c>；换 <c>ItemsSource</c> 时先清选择——
+    /// <c>:418</c> 的注释逐字写着 <c>// If we do not have a pending selected index, clear selection</c>），
+    /// 但它抛的同样是
     /// <c>SelectionChangedEventArgs</c>：<c>Items.Clear()</c> 那一发的
     /// <c>AddedItems</c> 是空的。判据不依赖"为什么会抛"，只依赖"参数里有没有真东西"，
     /// 所以可以共用。
@@ -821,8 +827,15 @@ internal sealed class RadioButtonHandler : ElementHandler<RadioButtonElement, Ra
             // 改组名 = 让控件重新去组里做一次互斥，组内已有选中项时自己可能被取消
             // （Checked / Unchecked 就是这么来的）。而本 handler 的订阅是**常驻**的
             // （Rebind:588-598 只换回调、从不退订），所以这一刻一定有人接那一发。
-            // 具体会不会取消、取消几次没有源码可查（Windows.UI.Xaml 的 RadioButton
-            // 不开源），按第 14 节那条代价不对称处理：开窗，不猜。
+            // 2026-10-18 复核：这里原写"取消几次没有源码可查（RadioButton 不开源）"——不成立，
+            // 实现在 dxaml/xcp/dxaml/lib/RadioButton_Partial.cpp：:71-74 把 GroupName 分派给
+            // :144 OnGroupNamePropertyChanged，其函数体逐字是 Unregister(旧名) → Register(新名)
+            // → UpdateRadioButtonGroup()，一路走到 :473 对"同 parent、非自己、已勾选"的兄弟
+            // 调 put_IsChecked。所以"写一次组名会真的改掉兄弟的勾选、而且是程序化写 IsChecked"
+            // 是源码确证 —— 窗照开，理由从"代价不对称"换成"确证会抛"。
+            // 另一条同源的确定性：DP 层先比 propertyChangedValue = (oldValue != args.m_value)
+            // （components/DependencyObject/PropertySystem.cpp:2653，true 才 NotifyPropertyChanged
+            // :1621-1623），所以外面那层 `oldElement.GroupName != group` 的短路和内核行为一致。
             using (CheckEcho.Silence(control))
             {
                 control.GroupName = group;
@@ -1629,10 +1642,14 @@ internal abstract class ItemsViewHandler<TElement, TControl> : ElementHandler<TE
             //       // OnSelectionModeChanged will update all Selection related properties
             //       IFC(UpdateVisibleAndCachedItemsSelectionAndVisualState(false));
             // 注释是源码里逐字写着的：它会更新**所有**与选中相关的属性。
-            // 具体收敛成什么（Multiple → Single 留第一个、→ None 全清）取决于
-            // OnSelectionModeChanged 的函数体，那一段没取到（文件被截断），
-            // 所以这里不猜值，只开窗——与 Slider 那半同样的代价不对称：
-            // 窗没等到事件时代价是零，漏罩则是一发假回调。
+            // 2026-10-18 复核：函数体拿到了（原写"那一段没取到、文件被截断"是因为当时没有本地
+            // clone）——dxaml/xcp/dxaml/lib/ListViewBase_Partial_Selection.cpp:51 起，
+            // 切 None 那支 :68 IFC(ClearSelection()) 全清，切 Single 那支 :78
+            // IFC(MakeSingleSelection(selectedIndex, FALSE, NULL)) 留一个，
+            // 两支出来 :86 统一 UpdateCVSynchronizationState()，整函数由 :58/:89 那对
+            // m_isInOnSelectionModeChanged 守卫罩重入。
+            // 所以"写 SelectionMode 必然批量改选择态"是源码确证：窗照开（官方自己不做抑制，
+            // 抑制是我们的责任），但"不能猜值"这条限制已经解除——要补受控纠偏时按上面的语义写。
             using (SelectionEcho.Silence(control))
             {
                 control.SelectionMode = newMode;

@@ -112,10 +112,19 @@ internal sealed class TextBoxHandler : ElementHandler<TextBoxElement, TextBox>
             value => control.PlaceholderText = value ?? string.Empty);
         PropWriter.Set(oldElement.Header, newElement.Header, value => control.Header = value);
 
-        // MaxLength 写下去时旧订阅还挂着。它不一定会动 Text（官方文档只说"限制输入
-        // 长度"，没说会截断已有文本），但**万一**控件把已有文本截短并抛 TextChanged，
-        // 那一发同样是渲染路径内部产生的、不可能是用户输入 —— 与 Slider 那边
-        // "夹取家族"同一个理由，开一段静默窗。
+        // MaxLength 写下去时旧订阅还挂着。2026-10-18 复核：这一支**有源码**
+        // （dxaml/xcp/core/native/text/Controls/TextBox.cpp:201 → TextBoxBase.cpp:3260-3262
+        // OnMaxLengthChanged → m_pTextServices->OnTxPropertyBitsChange(TXTBIT_MAXLENGTHCHANGE)）。
+        // 黑盒只剩最后一跳：那个 ITextServices 来自 LoadLibraryExWAbs(L"WinUIEdit.dll")
+        // （同文件 :3707），UWP 那支对应 msftedit.dll，仓内无实现。
+        // 【改正】这里原写"入仓官方测试给了间接答案"——**读岔了**：
+        // TextBoxkeyInput.cpp:420-421 那个 if (false) // a known issue 管的是"程序化设
+        // TextServicesManager.TextRanges 之后 caret 没落位"，与 MaxLength 无关；
+        // 而 :287 CheckTextBoxMaxLength() 一族全是"先给文本再设上限"的新控件，
+        // 没有一条把"已有长文本 + 改小 MaxLength"跑过。
+        // ⇒ "改小会不会裁掉已有文本"至今**既无源码也无测试证据**，是闭源残差（见
+        // docs/winui2-source-notes.md §0′.1 第 4 行）。要钉死只能真机一测，别在这写结论。
+        // 窗照开（代价为零），但它真正要防的是回声而不是截断。
         using (TextEcho.Silence(control))
         {
             ApplyShape(control, newElement);
@@ -282,10 +291,14 @@ internal sealed class SliderHandler : ElementHandler<SliderElement, Slider>
         SliderElement newElement,
         Slider control)
     {
-        // 写 Minimum / Maximum 会把 Value 夹到新区间（RangeBase 的取值"may be coerced"：
-        // 文档给的字面事实是 Minimum > 默认 Maximum 时 Maximum 被拉到等于 Minimum，
-        // 说明这几个属性之间确实互相夹；Value 那一端是否同样被夹在生成代码里，
-        // 本机拿不到源码，见 docs/winui2-source-notes.md 第 16 节）。
+        // 写 Minimum / Maximum 会把 Value 夹到新区间。2026-10-18 复核：这一条从"文档级"升成
+        // **源码级**了——夹取逻辑既不在 .g.cpp 也不在文档，在
+        // dxaml/xcp/core/core/elements/RangeBase.cpp：:50 CRangeBase::CoerceAndSetValue、
+        // :77 CRangeBase::SetValue，:95 在取值路径上 CoerceAndSetValue(&args, min, max)、
+        // :117 在 Minimum 变更路径上 CoerceAndSetValue(nullptr, newMin, max)；
+        // 回抛 ValueChanged 在 dxaml/lib/RangeBase_Partial.cpp 的 OnValueChangedImpl。
+        // （原注释写"Value 那一端是否被夹在生成代码里、本机拿不到源码"——两处都不成立：
+        // 这类 .g.cpp 全仓有 778 份且在磁盘上，而逻辑根本不在那儿。）
         // 那一发 ValueChanged 抛在**旧订阅还挂着**的时候（RebindSlider 在下面才退订），
         // 而我们事先不知道会被夹成什么值，所以没法用 Expect 去配它 —— 开一段静默窗：
         // 这段窗在渲染路径内部，其中的事件不可能是用户输入。

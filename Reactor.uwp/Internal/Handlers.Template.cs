@@ -473,9 +473,18 @@ internal sealed class BreadcrumbBarHandler
         // 也就是<b>主人一死就把集合清空</b>。而此刻 <c>ItemsSource</c> 依赖属性还抓着
         // 同一份引用 —— 表现会是"条目凭空变空"，且时机随 GC，难复现。
         //
-        // ⚠ 这一段是<b>防御性推断，不是已证实的 bug</b>：<c>CItemCollection</c>
-        //   的所有权语义在闭源内核里，本仓库拿不到源码证明/证伪它真的会清。
-        //   代价（每控件多挂一个空 ItemsControl）≈ 0，收益是彻底绕开这个疑问，故选钉住。
+        // ⚠ 2026-10-18 复核：这一段原写"防御性推断，不是已证实的 bug（CItemCollection 的
+        //   所有权语义在闭源内核里，证不了也伪不了）"——**错了，而且错得最贵**：实现就在
+        //   dxaml/xcp/components/Collection/ 里（blob 在本地对象库，`git cat-file blob HEAD:` 可直读）：
+        //     Inc/collectionbase.h:118  xref::weakref_ptr<CDependencyObject> m_pOwner;  // 弱引用
+        //     ItemCollection.cpp:52     CItemCollection::SetOwner → :56 CDOCollection::SetOwner
+        //     ItemCollection.cpp:69     owner 变 null 时 ClearLogicalParentForItems()
+        //     ItemCollection.cpp:172-178 Clear() 同样先 ClearLogicalParentForItems() 再清集合
+        //   ⇒ "载体被回收就把集合清空"是源码写着的，不是可能性；这条从推断升成**确证**。
+        //   而且 `dxaml/xcp/core/core/elements/ItemsControl.cpp` 与我们
+        //   `tools/winui2-ref/dxaml/ItemsControl/ItemsControl.cpp` 去 CR 后 diff 为 0 行，
+        //   所以这条证据直接适用于我们跑的那套 UWP/WinUI 2，不是"WinUI 3 那一支的参考"。
+        //   代价（每控件多挂一个空 ItemsControl）≈ 0，钉住是唯一正确处置。
         Carriers[bar] = carrier;
 
         // 取证放在赋值<b>之前</b>：这样"数据源对不对"和"repeater 认不认"能分开看——

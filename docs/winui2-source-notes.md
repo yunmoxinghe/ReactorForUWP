@@ -4,6 +4,67 @@
 > 改 `Reactor.uwp/Internal/Handlers.*.cs` 之前先看这里——这里的每一条都带
 > `文件:行号`，能直接翻到 WinUI 的原文去复核。
 
+## 0′. 2026-10-18 复核：本文件"拿不到源码"那批断言，9 条被推翻
+
+本机现在有 `D:\fluentapps\repos\test\microsoft-ui-xaml` 的 clone（`main`，HEAD `7b68d3e0`），
+本文件写于它还不存在的时候——那时只能靠 `WebFetch` 服务端取，取不回落盘副本，于是留下了一批
+"没有源码 / 证不了也伪不了 / 404"的记法。**逐条重测后的账**在下面各自的段落里就地改了，
+这里先记三条会影响以后复核方法的硬事实：
+
+① **这个 clone 是 `--filter=blob:none` 的 partial clone + sparse-cone**，所以
+   `git ls-tree` 能列出一个路径 ≠ 本地有这个文件的内容。`git sparse-checkout list` 只有 7 个锥：
+   `docs/performance`、`dxaml/test/managed/{Lifetime,foundation}`、`dxaml/xcp/components/lifetime`、
+   `dxaml/xcp/core`、`dxaml/xcp/dxaml/idl`、`dxaml/xcp/dxaml/lib`。
+   锥外的 `controls/dev/**`（tracked 5,500 个文件）要**按需回源**才拿得到
+   ——实测 `git cat-file blob HEAD:controls/dev/Expander/Expander.cpp` 成功，但那是拉了一个 blob
+   一个往返，别把它当离线仓库使；一个目录目录地读会把网络打满。
+   `dxaml/xcp/components/**` 与 `dxaml/test/**` 的 blob 实测**已在本地对象库**，离线直读：
+   `ItemCollection.cpp`、`Inc/collectionbase.h`、`DependencyObject/PropertySystem.cpp`、
+   以及官方文本键入测试 `dxaml/test/native/external/foundation/text/TextBoxkeyInput.cpp`
+   都是这样读出来的（`git cat-file blob HEAD:<path>`，无网络）。
+
+② **当初那批 404 全是照 WinUI 2 的 `dev/X/X.cpp` 猜路径猜出来的。** WinUI 3 那支的命名是
+   实现体 `X_Partial.cpp`、WinRT 壳 `dxaml/lib/winrtgeneratedclasses/X.g.cpp`（磁盘上 778 份），
+   而属性级逻辑常常两处都不在，在 `core/core/elements/X.cpp`。三个实例：
+   `RadioButton_Partial.cpp`（775 行）、`Selector_Partial.cpp`（4,694 行）、
+   `ListViewBase_Partial_Selection.cpp`（`OnSelectionModeChanged` 的函数体就在 `:51`）。
+
+③ **`dxaml/xcp` 这一支可以当我们实际跑的那套 UWP/WinUI 2 的源码证据**，这条以前只能算推断，
+   现在是实测：把 `tools/winui2-ref/dxaml/ItemsControl/ItemsControl.cpp` 与
+   `dxaml/xcp/core/core/elements/ItemsControl.cpp` 去掉 CR 之后 `diff`，输出 **0 行**
+   （17,859 B vs 18,392 B 的差额就是 CRLF 的行数）。辅助硬证：
+   `dxaml/xcp/components/unittest.props:72` 链的是内部 `onecoreuap.lib`，
+   `dxaml/Xaml.NTLegacy.Cpp.targets:58-60` 钉 `_WIN32_WINNT=0x0A00 / NTDDI_VERSION=0x0A000007`
+   （RS5 17763），核心命名空间是 OS 时代的 `DirectUI::`，
+   `dxaml/Xaml.NTLegacy.props` 的注释自承这套工程是从 NT 构建树 "lifted" 出来的。
+
+**仍然开不了盒的三处**（这三条是真闭合，别再写进"待复核"队列）：
+
+- `Microsoft.UI.Xaml.Internal.dll`：官方 `GettingStarted.md:196-197` 原话
+  *"excluding `Microsoft.UI.Xaml.Internal.dll` (which will not be OSS)"*。
+- XAML 编译器：`GettingStarted.md:192-193` *"not yet fully shared and therefore isn't buildable.
+  The build uses a prebuilt version instead"*。
+- OS 内部 feature gate：`WI_IS_FEATURE_PRESENT(Feature_*)` 在已检出树里覆盖 88 个文件、8 个 gate，
+  而这些宏与 `Feature_*` **本仓无定义**；`dxaml/use-public-sdk.props:7` 强制注入
+  `XAML_USE_PUBLIC_SDK`（内部 Windows 构建不定义它）。⇒ 同一份源码，OS 产物与 OSS 产物可以不同，
+  所以"读 xcp 读到的分支"若落在某个 `Feature_*` 里，仍要按具体行为另证。
+
+另外，官方 Reactor 那一侧（`microsoft-ui-reactor`）**整仓 0 个二进制**，
+连 `src/Reactor.Wrappers.Generator/`（11 个 `.cs`、合计 2,787 行）都是源码——
+所以本仓库文档里"我们没有那套生成器"是**取舍**，不是"拿不到"，别把它写成后者。
+
+### 0′.1 四条被改判的行为，按证据等级记（都现读过）
+
+| 行为 | 结论 | 等级 | 出处 |
+|---|---|---|---|
+| 程序化写 `GroupName` 会改到兄弟的勾选 | 会：`Unregister(旧) → Register(新) → UpdateRadioButtonGroup()`，末尾对"同 parent、非自己、已勾选"的兄弟调 `put_IsChecked` | **源码确证** | `dxaml/xcp/dxaml/lib/RadioButton_Partial.cpp:71-74`、`:144-168`、`:473` |
+| 写**同一个** `GroupName` 值会不会再跑一遍 | 不会：DP 层先算 `propertyChangedValue = (oldValue != args.m_value)`，只有 true 才 `NotifyPropertyChanged` ⇒ 我们跳过冗余 DP 写入与官方同构 | **源码确证** | `dxaml/xcp/components/DependencyObject/PropertySystem.cpp:2653`（紧邻 `SetEffectiveValueViaMethodCall` 之前）、`:1621-1623` |
+| 换 `ItemsSource` 时选择态怎么变 | 先清：`// If we do not have a pending selected index, clear selection`（`:418`），且官方注释承诺属性顺序无关（`Selector_Partial.h:633`）；越界值在 `nCount==0` 时存 pending、`nCount>0` 时 `E_INVALIDARG` | **源码确证** | `dxaml/xcp/dxaml/lib/Selector_Partial.cpp:403`、`:418`、`:547`、`:1000` |
+| `MaxLength` 改小会不会截断已有文本 | **仍然开不了盒**（本轮先记一句改正：这里原先写"官方测试把断言做成 `if (false)`"是**读岔了**——那个 `if (false) // a known issue` 在 `TextBoxkeyInput.cpp:420-421`，管的是**程序化设 `TextServicesManager.TextRanges` 后 caret 没落位**，与 MaxLength 无关）。真正的路径到了内核门口就断：`TextBoxBase.cpp:3682` 起算 `Text().Length() > newLength`，:3696-3698 把 caret 往前挪（这段**可见**），但截断动作在 :3707 交出去的那一步——`m_sptxtservices->OnTxPropertyBitsChange(TXTBIT_MAX_LENGTH, dwMaxLength)`，`ITextServices` 实现在 `LoadLibraryExWAbs(L"WinUIEdit.dll")`（:3657/:3785）里，UWP 那支对应 `msftedit.dll`。同一族在 `PasswordBoxBase.cpp:656-742` 与 `:938-944` 也是这句。 ⇒ **闭源残差**，而且入仓的官方文本测试没有一条把"已有长文本 + 改小 MaxLength"跑过（`VerifyTextBoxMaxLength` / `CheckTextBoxMaxLength`(:287) / `SetMaxLengthHelper` 都是先给文本再设上限的新控件，:609-614 设的 10 也从未超过当前串长），所以连**间接**证据都谈不上 | **闭源残差**（可见到 :3698，之后交给闭源文本引擎） | `core/native/text/Controls/TextBoxBase.cpp:3682-3707`、`PasswordBoxBase.cpp:656-659/:678-681/:739-742/:938-944`、`dxaml/test/native/external/foundation/text/TextBoxkeyInput.cpp:287/:420-421/:609-614` |
+
+第 2 行那条对我们最要紧：`PropWriter` 的"值相等就不写"不是我们自己的乐观假设，
+它和内核的行为一致——同值写入在官方也不产生 `NotifyPropertyChanged`。
+
 ## 0. 怎么拿到源码（以及为什么必须自己拉一遍）
 
 官方仓库 `microsoft/microsoft-ui-xaml`，**WinUI 2 的发布分支是 `release/2.8`**
@@ -118,8 +179,13 @@ m_selectionChangedEventSource(*this,
    作者是 `OnChildUnchecked`，不是用户选中了某一项，**吞掉**。
    - 判据是"有没有非 null"，**不是 `Count > 0`**——取消那发的 Count 就是 1，
      只看数量会把最该拦的一发放过去。
-   - 判据依赖 args，**不依赖"为什么会抛"**，所以 ComboBox（未开源的 `Selector`）
+   - 判据依赖 args，**不依赖"为什么会抛"**，所以 ComboBox（`Selector`）
      可以共用同一套。
+     （2026-10-18 更正：原话写的是"未开源的 `Selector`"，**这是错的**——
+     `dxaml/xcp/dxaml/lib/Selector_Partial.cpp` 4,694 行就在磁盘上，
+     `OnSelectedIndexChanged` 在 `:547`、`RaiseSelectionChanged` 在 `:1000`、
+     属性分派在 `:147`；`ComboBox.g.h` 也证得到 `ComboBox` 直接派生自 `DirectUI::Selector`。
+     判据本身不受影响，但依据等级从"猜"升成了"源码"。）
 2. **值照旧往依赖属性写**，不走"等 Loaded 了再补"——依赖属性就是 WinUI 自己认的权威，
    它在 `OnRepeaterLoaded` 会自己补。我们额外补一次只在 `ReadyGate.Arm` 的回调里做，且幂等。
 3. **未就绪**（`m_blockSelecting == true` 期间）的事件一律不放行 —— 见 `ReadyGate`。
@@ -246,7 +312,20 @@ m_selectionChangedEventSource(*this, SelectionChangedEventArgs({ prev }, { new }
 也就是说"主人一死就把集合清空"——若载体被回收，面包屑会在 GC 时机上凭空变空。
 `CItemCollection` 的所有权语义在闭源内核里，**证不了也伪不了**。
 处置：按"代价近零"把载体钉进 `WeakTable`（弱键，随控件自动回收），把这个疑问整体绕开。
-这是防御性推断，**不是已证实的 bug**，别在别处引述成结论。
+
+> **2026-10-18 改判：上面那句"证不了也伪不了"是错的，恰恰能证——本文件最大的一条错判。**
+> 实现不在闭源内核里，在 `dxaml/xcp/components/Collection/`：`Inc/collectionbase.h:118` 原话
+> `xref::weakref_ptr<CDependencyObject> m_pOwner; // The Owner of the Collection.`
+> （`:123` 还有一位 `m_fOwnerIsFallback`，注释写明 owner 会被临时设成 NamescopeOwner 兜底）；
+> `ItemCollection.cpp:52` `CItemCollection::SetOwner` → `:56` 转 `CDOCollection::SetOwner`，
+> 一旦 owner 变 null 就在 `:69` 调 `ClearLogicalParentForItems()`；`:172-178` 的 `Clear()`
+> 同样先 `ClearLogicalParentForItems()` 再 `CDOCollection::Clear()`。
+> 也就是说**载体 `ItemsControl` 被回收 ⇒ 集合被清空**这条链是源码写着的，不是我们担心的可能性。
+> 于是"把载体钉进 `WeakTable`"从防御性推断**升级成有源码依据的必要修复**；
+> `Handlers.Template.cs` 里那句"防御性、别引述成结论"要按这个口径改。
+> 取回方式记一下：`components/Collection` 在 sparse-cone 之外、磁盘上没有，
+> 但 blob 在本地对象库里，`git cat-file blob HEAD:dxaml/xcp/components/Collection/ItemCollection.cpp`
+> 直接读得到（这条与 `controls/dev/**` 不同，后者必须回源，见 §0′①）。
 
 **回归网**：`tests/Reactor.Core.Tests/BreadcrumbItemsTests.cs`（之前这条线零覆盖）。
 内容 diff 与引用判定都 Link 的是真代码（`Seq` / `ItemsSourcePolicy`），不是副本。
@@ -655,6 +734,12 @@ UnreportedUserActions > 0 || State == ControlIndex
 
 > 这是本文件第一次出现"拿不到本地副本"的情况。以后复核时先看这一节，
 > 别把"没写行号"当成"没查过源码"。
+>
+> **2026-10-18 更新：`Selector_Partial.cpp` 现在有本地副本了**，就在
+> `dxaml/xcp/dxaml/lib/Selector_Partial.cpp`（4,694 行，磁盘上，sparse-cone 覆盖得到）。
+> 上面那套"只用两个窗口重叠区定行号"的约束对这一支不再必要——但**别删记录**：
+> `144-148` 那几行是按老办法核过的，改成按新副本重核时行号会整体挪位，
+> 挪完之后要在这一节留一句"行号已按本地副本重打"，不然以后对不上。
 
 ### 12.1 三条硬事实
 
@@ -869,7 +954,7 @@ onChanged(((TextBox)s).Text);
 | `curl` / `gh` | 照旧全部 `000`（本机 `http_proxy` 拦 `github.com` 的 CONNECT） |
 | 实际取回方式 | `WebFetch`（服务端取） |
 | 取回的份 | ① `release/2.8/dev/NumberBox/NumberBox.cpp`（WinUI 2，我们的 `NumberBox` 就是这一支）<br>② `release/2.8/dev/NumberBox/NumberBox.idl`<br>③ `main/dxaml/xcp/dxaml/lib/RangeBase_Partial.cpp`（`Slider` 的真身，`Windows.UI.Xaml` 内核） |
-| 没取到的 | `RangeBase.g.cpp`（**生成**代码，仓库里没有），以及 `Windows.UI.Xaml` 的 `PasswordBox` 行为 —— 下面各自标了"这一段没有源码" |
+| 没取到的 | ~~`RangeBase.g.cpp`（**生成**代码，仓库里没有），以及 `Windows.UI.Xaml` 的 `PasswordBox` 行为~~<br>**2026-10-18：两处都不成立。**`dxaml/xcp/dxaml/lib/winrtgeneratedclasses/RangeBase.g.cpp` 在磁盘上（全仓这类 `.g.cpp` 有 778 份）；`PasswordBox` 的控件源码也在磁盘上（`core/native/text/Controls/PasswordBox.cpp`，883 行）。**真正取不到只剩一跳**，见 §0′ 的"开不了盒的三处"与下面的 MaxLength 那节 |
 
 > 路径这次是**先列目录再取文件**：`WebFetch` 猜路径连着 404 了三次
 > （`main/dev/...` 是 WinUI 2 时代的布局，WinUI 3 的 `main` 已经把 `dev/` 去掉了）。
@@ -927,11 +1012,18 @@ void NumberBox::CoerceValue()
 - `Value` → `OnValueChangedImpl`，注释原文 *Raises the ValueChanged routed event.*，
   里面 `pEventSourceNoRef->Raise(...)`。
 
-**"改边界会不会夹 `Value`"这一段在生成代码里（`RangeBase.g.cpp`），仓库里没有这份文件，
-本机也取不到** —— 所以这一条对 `Slider` 是**文档级**依据，不是源码级：
+**~~"改边界会不会夹 `Value`"这一段在生成代码里（`RangeBase.g.cpp`），仓库里没有这份文件，
+本机也取不到** —— 所以这一条对 `Slider` 是**文档级**依据，不是源码级：**（2026-10-18 作废：
+两个前提都错。`.g.cpp` 在磁盘上，而夹取逻辑根本不在 `.g.cpp` 里——它在
+`dxaml/xcp/core/core/elements/RangeBase.cpp`：`:50` `CRangeBase::CoerceAndSetValue`、
+`:77` `CRangeBase::SetValue`，`:95` 在取值路径上 `CoerceAndSetValue(&args, min, max)`、
+`:117` 在 `Minimum` 变更路径上 `CoerceAndSetValue(nullptr, newMin, max)`，
+配套的 `dxaml/lib/RangeBase_Partial.cpp` 里 `OnValueChangedImpl` 负责回抛 `ValueChanged`。
+** ⇒ 所以这一条现在是**源码级**依据：写 `Minimum` / `Maximum` 一定会走到回写 `Value` 的那条路，
+文档那句 *"may be coerced"* 只是它对外的说法。
 `RangeBase.Value` 的文档写着 *"may be coerced"*，`Minimum` 的备注给了一个字面例子
 （*Minimum 大于默认 Maximum 时，Maximum 被设成等于 Minimum*），说明这几个属性之间
-**确实互相夹**。
+**确实互相夹**——这句保留，但它不再是唯一依据。
 
 结论按强度分开记：`NumberBox` 有源码；`Slider` 只有文档。修法对两者一视同仁，
 是因为**（a）** 静默窗即使永远没等到事件，代价也是零（它只在渲染路径里开着）；
@@ -983,7 +1075,7 @@ void NumberBox::CoerceValue()
 | `curl` / `gh` / `--noproxy` | 照旧全部 `000`（本机 `http_proxy` 拦 `github.com` 的 CONNECT，绕开代理也是 000） |
 | 实际取回方式 | `WebFetch`（服务端取） |
 | 取回的份 | ① `main/dxaml/xcp/dxaml/lib/ListViewBase_Partial.cpp`<br>② `main/dxaml/xcp/dxaml/lib/Selector_Partial.cpp`（**反向**结论：这个文件里没有 SelectionMode）<br>③ `release/2.8/dev/NavigationView/NavigationView.cpp` |
-| **没取到的** | `ListViewBase::OnSelectionModeChanged` 的**函数体**（文件被截断，只拿到调用点）；`RadioButton.cpp`（404） |
+| **没取到的** | ~~`ListViewBase::OnSelectionModeChanged` 的**函数体**（文件被截断，只拿到调用点）；`RadioButton.cpp`（404）~~<br>**2026-10-18：两处都取到了，是本地 clone 到位之后的直接收益。**函数体在 `dxaml/xcp/dxaml/lib/ListViewBase_Partial_Selection.cpp:51`（`:58`/`:89` 那对 `m_isInOnSelectionModeChanged` 守卫就是它自己的重入保护）；`RadioButton` 的实现在 `dxaml/xcp/dxaml/lib/RadioButton_Partial.cpp`（775 行），仓库里确实没有字面叫 `RadioButton.cpp` 的文件——**404 是照 WinUI 2 的 `dev/X/X.cpp` 猜路径猜的，不是不开源** |
 
 > **先问"在不在基类"再来回找。** 第一次直奔 `Selector_Partial.cpp` 找 SelectionMode，
 > 拿回来的答复是：`SelectionMode` **不是 `Selector` 基类的依赖属性**，
@@ -1011,9 +1103,19 @@ case KnownPropertyIndex::ListViewBase_SelectionMode:
 
 注释是**源码里逐字写着**的：`OnSelectionModeChanged will update all Selection related
 properties`。至于具体收敛成什么（Multiple → Single 留第一个、→ None 全清），
-在 `OnSelectionModeChanged` 的函数体里，**那一段没取到**——所以这一条只有"会动"，
+在 `OnSelectionModeChanged` 的函数体里，~~**那一段没取到**——所以这一条只有"会动"，
 没有"动成几"、也没有"动几次"。这一点决定了修法只能是开窗，不能是猜值（见 16.2 那套
-代价不对称的论证，此处同理）。
+代价不对称的论证，此处同理）。~~
+
+> **2026-10-18：函数体拿到了，"动成几"有答案了。**`dxaml/xcp/dxaml/lib/ListViewBase_Partial_Selection.cpp:51`
+> 起：切到 `None` 那支在 `:68` `IFC(ClearSelection())`——**全清**；切到 `Single` 那支在 `:78`
+> `IFC(MakeSingleSelection(selectedIndex, FALSE, NULL))`——**留一个**（带动画标志传 FALSE、
+> 不 BringIntoView）；两支出来后统一在 `:86` `IFC(UpdateCVSynchronizationState())`，
+> 整个函数由 `:58` / `:89` 那对 `m_isInOnSelectionModeChanged` 守卫罩着重入。
+> 所以 `ItemsViewHandler.Update` 写 `SelectionMode` 之后**必然**有一串选择态被批改，
+> 静默窗这件事照旧要做（官方自己没做抑制，抑制是我们的责任）；
+> 但"值不能猜"这条限制解除了——往下要补受控纠偏时，可以按 `:68` / `:78` 的实际语义写，
+> 不用再停在"只知道会动"。
 
 ### 17.2 `NavigationView`：清空 `MenuItems` 会把选中一起带走（有源码）
 
@@ -1054,8 +1156,18 @@ void NavigationView::OnSelectionModelSelectionChanged(...)
 | ① | `ItemsViewHandler.Update` 写 `SelectionMode` | 17.1（源码） | 静默窗 |
 | ② | `NavigationViewHandler.Update` 的 `ApplyMenuItems` | 17.2（源码） | 静默窗 **+** 重建后补发受控选中值 |
 | ③ | `NavigationViewHandler.Update` 写 `PaneDisplayMode` | 同一个 `UpdateRepeaterItemsSource`：Top / Left 切换会把另一侧的 repeater 源置空、这一侧重建 | 静默窗 |
-| ④ | `PasswordBoxHandler.Update` 写 `MaxLength` | **没有源码**（Windows.UI.Xaml 那一支不开源），文档只说它约束输入 | 静默窗（代价不对称） |
-| ⑤ | `RadioButtonHandler.Update` 写 `GroupName` | **没有源码**（`RadioButton.cpp` 404） | 静默窗（代价不对称） |
+| ④ | `PasswordBoxHandler.Update` 写 `MaxLength` | ~~**没有源码**（Windows.UI.Xaml 那一支不开源），文档只说它约束输入~~<br>**2026-10-18 改判**：控件这一支**有源码**（`core/native/text/Controls/PasswordBox.cpp` 883 行，`:139-141` 就是 `MaxLength` 的 property-change 分支，走 `TextBoxBase.cpp:3260-3262`）。黑盒只剩最后一跳：`ITextServices::OnTxPropertyBitsChange(TXTBIT_MAXLENGTHCHANGE)` 全仓**仅此一处引用、无实现**（在不开源的文本引擎里），官方那两份 passwordbox 集成测试（`dxaml/test/native/external/controls/passwordbox/PasswordBoxIntegrationTests.cpp`、`foundation/text/PasswordBoxTests.cpp`）里也 grep 不到 `MaxLength` 用例——**"改小会不会截断已有文本"确实无源码可证，但理由是这一跳，不是"那一支不开源"**。<br>
+【2026-10-18 二次改正】这一段原先写"**入仓的官方测试给了间接答案**：`dxaml/test/native/external/foundation/text/TextBoxkeyInput.cpp:420-421` 逐字是
+`// Check that setting text programmatically adheres to MaxLength` + `if (false) // a known issue`"——**读岔了**。
+那个 `if (false)` 块（:418-429）断的是"程序化设 `TextServicesManager.TextRanges` 之后 caret 没按设的位置落"，
+它的断言对象是 `VerifyTextBoxCaretPosition(textBox, 0/6)`，**与 MaxLength 无关**；
+而同文件 `:287` `CheckTextBoxMaxLength()` 与 `:609-614` 那批用例全是"先给文本、再对一个新控件设上限"，
+没有一条把"已有长文本 + 改小 MaxLength"跑过 ⇒ **连间接证据都谈不上**，
+本行原结论"强指不裁剪"作废，改成**闭源残差、未证实**（§0′.1 第 4 行同口径）。
+可见的最后一步是 `PasswordBoxBase.cpp:656-659` 算出 `newMaxLength`、`:678-681` 把 caret 往前挪、
+`:739-742`/`:938-944` 在 `OnMaxLenghtChanged` 里重算——**内核确实为缩容写了代码**，
+但真正裁不裁由下一步交出去的 `ITextServices`（`WinUIEdit.dll` / UWP 的 `msftedit.dll`）决定 | 静默窗（依据换成"最后一跳闭源 + 代价不对称"；结论：窗该开，但它管的是回声，不是截断） |
+| ⑤ | `RadioButtonHandler.Update` 写 `GroupName` | ~~**没有源码**（`RadioButton.cpp` 404）~~<br>**2026-10-18 改判：源码确证。**`dxaml/xcp/dxaml/lib/RadioButton_Partial.cpp`（775 行）：`:71-74` 把 `RadioButton_GroupName` 分派给 `:144` `OnGroupNamePropertyChanged`，其函数体 `:144-168` 逐字是 `Unregister(旧名) → Register(新名) → UpdateRadioButtonGroup()`，而 `UpdateRadioButtonGroup` 一路走到 `:473` 对兄弟调 `put_IsChecked(...)`——**写一次 GroupName 会真的把同组其他已勾选的按钮改掉，并且是程序化写 `IsChecked`**（`ToggleButton_Partial.cpp:188` 那条 "Raises the Checked routed event" 注释在同一支里） | 静默窗（依据从"猜不准"升成"确证会抛"：**必须**罩住） |
 
 ② 的**第二半不是假回调，是丢状态**：只按"声明值变了才写"判的话，重建把选中清空之后
 永远补不回来（声明值压根没变）⇒ 选中态永久丢失，界面表现为"换了一次菜单项，
