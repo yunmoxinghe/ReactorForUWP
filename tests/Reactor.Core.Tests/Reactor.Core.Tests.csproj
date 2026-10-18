@@ -108,6 +108,10 @@
          这一组是给 §A12 第④条那句"官方有、我们没搬"改判补的锁——winmd 与编译探针证明
          UWP 六个属性都在，所以它不再是天花板，只是没搬。 -->
     <Compile Include="AccessibilityRefTests.cs" />
+    <!-- 富文本一族（Block / Paragraph / Inline / Run / Hyperlink / LineBreak / InlineUIContainer）：
+         这一族没有生成器兜着，"记录上声明了、渲染端不写"和"比较里漏一条"都是无声的，
+         所以按方法体窗口把两头都钉住，并用两处变异自证哨兵有电。 -->
+    <Compile Include="RichTextFamilyTests.cs" />
   </ItemGroup>
 
   <ItemGroup>

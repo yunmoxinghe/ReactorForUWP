@@ -73,15 +73,15 @@ public sealed class SampleCodePresenter : Component<CodePresenterProps>
     /// 源码 → 富文本段落。<b>每行一个 <c>Paragraph</c></b>：源码的行与视觉的行
     /// 因而一一对应，复制出来的缩进也是干净的。
     /// </summary>
-    private static Element[] BuildBlocks(string? source)
+    private static RichTextParagraph[] BuildBlocks(string? source)
     {
         if (string.IsNullOrEmpty(source))
         {
-            return Array.Empty<Element>();
+            return Array.Empty<RichTextParagraph>();
         }
 
         var lines = source.Replace("\r\n", "\n").Split('\n');
-        var blocks = new List<Element>(lines.Length);
+        var blocks = new List<RichTextParagraph>(lines.Length);
 
         for (var i = 0; i < lines.Length; i++)
         {
@@ -99,17 +99,17 @@ public sealed class SampleCodePresenter : Component<CodePresenterProps>
         return blocks.ToArray();
     }
 
-    private static Element[] RunsOf(string line)
+    private static RichTextInline[] RunsOf(string line)
     {
         var tokens = CSharpScanner.Scan(line);
-        var runs = new Element[tokens.Count];
+        var runs = new RichTextInline[tokens.Count];
 
         for (var i = 0; i < tokens.Count; i++)
         {
             runs[i] = Run(tokens[i].Text).Foreground(tokens[i].Brush);
         }
 
-        return runs.Length == 0 ? new Element[] { Run(" ") } : runs;
+        return runs.Length == 0 ? new RichTextInline[] { Run(" ") } : runs;
     }
 
     /// <summary>

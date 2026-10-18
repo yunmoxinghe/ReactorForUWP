@@ -4063,6 +4063,15 @@ internal static class EchoContractTests
         ("Internal/Handlers.Views.cs", "Invoked",
             "SwipeItem：与命令条 / 菜单同一个形状（见 SwipeControlHandler.ApplyItems 的注释），"
             + "整组重建、`+=` 挂在刚 new 出来的那个实例上，没有 Patch 路径可叠"),
+        ("Internal/Handlers.Text.cs", "Click",
+            "富文本行内链接（官方 issue #479 的点击模式）：`+=` 在 SetClickCallback，"
+            + "罩在 `if (target.GetValue(ClickSlotProperty) is not ClickSlot)` 之下——"
+            + "同一个原生 Hyperlink 的跳板至多订一次，之后每轮换绑只改槽里的 Action"
+            + "（官方那条\"改映射不改订阅\"的语义，映射从弱表换成了附加属性，"
+            + "因为按 sender 查表在 RCW 换包装时会静默失灵，见 DetachedContractTests.SenderIdentity）；"
+            + "退回导航模式与整篇重建都走 ClearClickCallback 真的 `-= 同一份委托`。"
+            + "登记而不是算幂等的原因：守卫查的是附加属性而不是表的 ContainsKey，"
+            + "而配对退订在另一个方法里，两种形状都不落进那两道口径"),
         ("Input/FocusManager.cs", "CurrentChanged",
             "ElementRef<T> 的 typed 转发器（官方 Input/FocusManager.cs 原样搬运）："
             + "`+=` 写在 add 访问器里、罩在 `if (!_typedCurrentChangedForwarderAttached)` 之下，"

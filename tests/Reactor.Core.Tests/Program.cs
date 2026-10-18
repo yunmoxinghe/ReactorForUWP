@@ -65,6 +65,8 @@ internal static class Program
         TypeRampTests.Run();
         // 引用边一族：六条无障碍成员的形状 / 双臂 / 卸载收口，期望值现读官方克隆。
         AccessibilityRefTests.Run();
+        // 富文本一族：声明的旋钮两头都认（渲染 + 相等判定），哨兵自带两处变异对照。
+        RichTextFamilyTests.Run();
         GalleryIndexTests.Run();
 
         Console.WriteLine();
