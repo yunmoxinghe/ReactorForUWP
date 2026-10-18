@@ -18,19 +18,51 @@ public static partial class Factories
 {
     public static TextBlockElement TextBlock(string content) => new(content);
 
-    // 文本样式工厂（官方 reactor.api.txt:29-198）：返回预配置样式的 TextBlock。
-    // UWP 侧没有 WinUI 3 的 Typography 资源键，先给裸 TextBlock，让调用点能编过。
-    // 样式差异留到真机验证时再调（行为层偏离，见 official-parity.md §B 类）。
-    public static TextBlockElement Body(string content) => new(content);
-    public static TextBlockElement BodyLarge(string content) => new(content);
-    public static TextBlockElement BodyStrong(string content) => new(content);
-    public static TextBlockElement Caption(string content) => new(content);
-    public static TextBlockElement Display(string content) => new(content);
-    public static TextBlockElement Heading(string content) => new(content);
-    public static TextBlockElement SubHeading(string content) => new(content);
-    public static TextBlockElement Subtitle(string content) => new(content);
-    public static TextBlockElement Title(string content) => new(content);
-    public static TextBlockElement TitleLarge(string content) => new(content);
+    // 文本斜坡工厂：官方分两条路做，这里也照两条路做（不是"先给裸 TextBlock"）。
+    //
+    // ① 字面量那条路——官方 src/Reactor/Elements/Dsl.cs:79-120：
+    //    Heading = FontSize 28 + Weight 700 + HeadingLevel Level1，
+    //    SubHeading = 20 + 600 + Level2，Caption = 12。三条都写死数字，不碰样式键。
+    // ② 样式键那条路——官方 src/Reactor/Elements/Factories.NamedStyles.cs:41-70：
+    //    Title / Subtitle / Body / BodyStrong / BodyLarge / TitleLarge / Display
+    //    各自 .ApplyStyle("XxxTextBlockStyle")。我们这条已经等价：StyleKey 由
+    //    StyleSheet.Resolve 先查自定义表、再落到 Application.Current.Resources
+    //    （ResourceDictionary 自己遍历 MergedDictionaries，XamlControlsResources 里的
+    //    WinUI 样式因此能命中）。
+    //
+    // 【键存在性，本机取证】把 Microsoft.UI.Xaml 2.8.7 的 NuGet 包里的
+    // tools/AppX/x64/Release/Microsoft.UI.Xaml.2.8.appx 解出 resources.pri（10.6 MB）
+    // 按 UTF-16 扫这些键：Base/Caption/Body/BodyStrong/Subtitle/Title/TitleLarge/Display
+    // 八个**在**；**BodyLargeTextBlockStyle 与 HeaderTextBlockStyle 不在**。
+    // 所以 BodyLarge 额外兜一条 .FontSize(18)（官方 XML 文档写的就是"18px regular body text"），
+    // 行高一类的其余差别仍然没有——这一条属于"能补的补到、补不全的明说"，
+    // 真机仍要验样式确实命中（无头面只能验到键与写法）。
+    public static TextBlockElement Body(string content) =>
+        TextBlock(content).ApplyStyle("BodyTextBlockStyle");
+    public static TextBlockElement BodyLarge(string content) =>
+        TextBlock(content).ApplyStyle("BodyLargeTextBlockStyle").FontSize(18);
+    public static TextBlockElement BodyStrong(string content) =>
+        TextBlock(content).ApplyStyle("BodyStrongTextBlockStyle");
+    public static TextBlockElement Caption(string content) =>
+        TextBlock(content).FontSize(12);
+    public static TextBlockElement Display(string content) =>
+        TextBlock(content).ApplyStyle("DisplayTextBlockStyle");
+    public static TextBlockElement Heading(string content) =>
+        TextBlock(content)
+            .FontSize(28)
+            .FontWeight(new Windows.UI.Text.FontWeight(700))
+            .HeadingLevel(Windows.UI.Xaml.Automation.Peers.AutomationHeadingLevel.Level1);
+    public static TextBlockElement SubHeading(string content) =>
+        TextBlock(content)
+            .FontSize(20)
+            .FontWeight(new Windows.UI.Text.FontWeight(600))
+            .HeadingLevel(Windows.UI.Xaml.Automation.Peers.AutomationHeadingLevel.Level2);
+    public static TextBlockElement Subtitle(string content) =>
+        TextBlock(content).ApplyStyle("SubtitleTextBlockStyle");
+    public static TextBlockElement Title(string content) =>
+        TextBlock(content).ApplyStyle("TitleTextBlockStyle");
+    public static TextBlockElement TitleLarge(string content) =>
+        TextBlock(content).ApplyStyle("TitleLargeTextBlockStyle");
 
     /// <summary>
     /// 官方 <c>Card(child)</c> 命名样式工厂（对齐 Factories.NamedStyles.cs:28）：
