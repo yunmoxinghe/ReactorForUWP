@@ -67,6 +67,7 @@ internal static class TypeRampTests
         var offExt = Read(official, "src", "Reactor", "Elements", "ElementExtensions.cs");
         var offRec = Read(official, "src", "Reactor", "Core", "Reconciler.cs");
         var offUpdate = Read(official, "src", "Reactor", "Core", "Reconciler.Update.cs");
+        var offElem = Read(official, "src", "Reactor", "Core", "Element.cs");
 
         Program.Check("官方 Dsl.cs 的 Heading/SubHeading/Caption 确是字面量（28/700/Level1、20/600/Level2、12）",
             dsl.Contains("FontSize = 28", StringComparison.Ordinal) &&
@@ -108,6 +109,21 @@ internal static class TypeRampTests
 
         Program.Check("官方更新路径把「没有修饰符」规范化成空包（Reconciler.Update.cs:267），所以清臂开得火",
             offUpdate.Contains("modifiers ?? new ElementModifiers()", StringComparison.Ordinal));
+
+        // 官方 .AccessibilityHidden() 的身份要钉住：它是那条视图臂的<b>简写</b>，
+        // 不是第四个槽——官方 AccessibilityModifiers 里压根没有这个字段
+        // （Core/Element.cs 全文没有 AccessibilityHidden 这三个字）。
+        // 这条判据决定我们该抄哪一种：开新槽就得处理"和 .AccessibilityView(Control) 同时给"的冲突，
+        // 官方没那个冲突，因为它没那个槽。
+        Program.Check("官方 AccessibilityHidden 只是 AccessibilityView(Raw) 的简写、不是新槽",
+            offExt.Contains(
+                "public static T AccessibilityHidden<T>(this T el) where T : Element =>",
+                StringComparison.Ordinal) &&
+            offExt.Contains(
+                "new AccessibilityModifiers { AccessibilityView = Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw }",
+                StringComparison.Ordinal) &&
+            !offElem.Contains("AccessibilityHidden", StringComparison.Ordinal),
+            "官方那边改了：要么它也成了独立字段（那我们要跟着开槽并处理冲突），要么这条简写出入过 Dsl");
 
         // ── ② 十条工厂逐条对上官方的值 / 键 ────────────────────────────
         var keys = new[]
@@ -203,6 +219,25 @@ internal static class TypeRampTests
         Program.Check("两条辅助臂各自都带 ClearValue（没有清路＝只做了一半）",
             Count(applier, "native.ClearValue(property);") == 2,
             $"ClearValue {Count(applier, "native.ClearValue(property);")} 处");
+
+        // 我们这一侧的 .AccessibilityHidden()：必须只是那条视图臂的简写。
+        // 判"落回 Raw"而不是判"名字存在"——名字存在而另开一个 bool 字段，
+        // 上面那条反查哨兵（⑦）会因为它不是 modifiers 里的槽而照样绿，
+        // 界面上却是两条路各写各的。
+        Program.Check("我们的 AccessibilityHidden 落回 AccessibilityView(Raw) 那一条臂",
+            Regex.IsMatch(
+                extInput,
+                @"public static T AccessibilityHidden<T>\(this T el\)\s*where T : Element =>\s*" +
+                @"AutomationAccessibilityView\(el, AccessibilityView\.Raw\);"),
+            "要么没给（迁移语料里 Icon(…).AccessibilityHidden() 会 CS1061），" +
+            "要么写法改了却不再走那条臂（两条路各写各的）");
+
+        Program.Check("这个简写没有另开槽、也没有第二处写入点",
+            !modifiers.Contains("AccessibilityHidden", StringComparison.Ordinal) &&
+            !applier.Contains("AccessibilityHidden", StringComparison.Ordinal) &&
+            !reconciler.Contains("AccessibilityHidden", StringComparison.Ordinal),
+            "出现了独立的 AccessibilityHidden 槽或写入点：与官方形状不符，" +
+            "且要处理它与 .AccessibilityView(...) 同时给出时的优先级");
 
         // ── ⑦ 反查哨兵：声明了的槽必须有消费点 ─────────────────────────
         // 这条是本组存在的理由：旧账里"工厂是裸的""槽没接线"都没人拦，

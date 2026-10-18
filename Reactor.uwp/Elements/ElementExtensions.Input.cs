@@ -252,6 +252,24 @@ public static partial class ElementExtensions
         Set(el, m => m with { AutomationAccessibilityView = view });
 
     /// <summary>
+    /// 把这个元素从读屏视图里整个藏掉（装饰性图标常用）。
+    /// 官方 <c>.AccessibilityHidden()</c>（<c>ElementExtensions.cs:3102-3107</c>）明写
+    /// 它是 <c>.AccessibilityView(AccessibilityView.Raw)</c> 的<b>简写</b>，
+    /// 例子里给的正是本次补的独立图标：<c>Icon(decorativeGlyph).AccessibilityHidden()</c>。
+    /// </summary>
+    /// <remarks>
+    /// <b>这里也只做简写，不加新的修饰符字段</b>：直接落回
+    /// <see cref="AutomationAccessibilityView{T}"/> 那个已存在的槽，
+    /// 于是"两条写法必须同行为"这句是<b>结构性</b>的，不靠两处实现各自记得改。
+    /// 反过来，若哪天给它单开一个 bool 字段，就要面对"同时给了
+    /// <c>.AccessibilityView(Control)</c> 和 <c>.AccessibilityHidden()</c>"这种冲突——
+    /// 官方没有那个字段，所以也没有那个冲突。
+    /// </remarks>
+    public static T AccessibilityHidden<T>(this T el)
+        where T : Element =>
+        AutomationAccessibilityView(el, AccessibilityView.Raw);
+
+    /// <summary>
     /// <c>AutomationProperties.AcceleratorKey</c>：<b>只告知</b>读屏快捷键文本，
     /// 不注册快捷键（注册用 <see cref="KeyboardAccelerator{T}"/>）。
     /// </summary>
