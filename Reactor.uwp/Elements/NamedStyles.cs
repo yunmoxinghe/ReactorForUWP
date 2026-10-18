@@ -134,6 +134,24 @@ public static partial class ElementExtensions
         Set(el, m => m with { RequestedTheme = theme });
 
     /// <summary>
+    /// 官方名 <c>.RequestedTheme(...)</c>（<c>ElementExtensions.cs:171</c>）：
+    /// 与 <see cref="Theme{T}"/> 写<b>同一条槽</b>（<c>ElementModifiers.RequestedTheme</c>），
+    /// 只是名字跟官方一致。官方例子里两种用法都常见：
+    /// <c>VStack(children).RequestedTheme(ElementTheme.Dark)</c>、
+    /// <c>panel.RequestedTheme(ElementTheme.Default)</c>（恢复系统默认）。
+    /// </summary>
+    /// <remarks>
+    /// <b>为什么两条都留</b>：官方只有 <c>RequestedTheme</c> 这一个名字，
+    /// <c>Theme</c> 是我们先有的写法，改名会打断已发布的语料；两条各写一份实现才是
+    /// 真风险（改一条漏一条），所以这条做成<b>转发</b>——
+    /// 行为一致是结构性的，不靠两处记得同步。
+    /// 官方那条走 <c>ModifyLayout(el, new LayoutModifiers { … })</c>，修饰符按族分箱；
+    /// 我们是单箱 <c>ElementModifiers</c>，机制不同、语义相同。
+    /// </remarks>
+    public static T RequestedTheme<T>(this T el, ElementTheme theme) where T : Element =>
+        Theme(el, theme);
+
+    /// <summary>
     /// 声明该页面自己管理标题栏区域（宿主不再自动下压一个标题栏高度）。
     /// 只在根元素上生效。
     /// </summary>

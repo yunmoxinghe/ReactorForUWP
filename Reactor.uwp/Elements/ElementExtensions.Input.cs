@@ -164,6 +164,26 @@ public static partial class ElementExtensions
         Set(el, m => m with { ContextMenu = flyout });
 
     /// <summary>
+    /// 官方名 <c>.WithContextFlyout(...)</c>（<c>ElementExtensions.cs:588</c>）：
+    /// 声明式右键浮出层，收一份<b>元素描述</b>（<c>MenuFlyout(...)</c> /
+    /// <c>CommandBarFlyout(...)</c>），由框架物化成原生 <c>FlyoutBase</c>。
+    /// </summary>
+    /// <remarks>
+    /// <b>与 <see cref="ContextMenu"/> 是同一条槽的别名</b>，不是第二条通路：
+    /// 两边都写 <c>ElementModifiers.ContextMenu</c>，物化仍走 <c>FlyoutSlot</c> 那一个入口
+    /// （收哪几种、给了不认识的怎么留痕，全在那一条里）。
+    /// <para>
+    /// <b>槽名本身是一处已知偏离</b>：官方那个修饰符字段叫 <c>ContextFlyout</c>
+    /// （<c>Core/Element.cs:2146</c>，类型同样是 <c>Element?</c>），我们叫 <c>ContextMenu</c>。
+    /// 这一批只对齐<b>调用面</b>的名字，没动槽名——改槽名会连带动到 applier、
+    /// <c>FlyoutContent</c> 与既有哨兵，且会打断我们自己已发布的写法，
+    /// 所以留作单独一批，记在 <c>docs/official-parity.md</c> 的残差里。
+    /// </para>
+    /// </remarks>
+    public static T WithContextFlyout<T>(this T el, Element contextFlyout) where T : Element =>
+        ContextMenu(el, contextFlyout);
+
+    /// <summary>
     /// 选中文本时弹出的浮出层，<b>声明式</b>写法（对应 XAML 里
     /// <c>&lt;TextBox.SelectionFlyout&gt;&lt;TextCommandBarFlyout/&gt;</c>）。
     /// </summary>
@@ -242,6 +262,30 @@ public static partial class ElementExtensions
     public static T AutomationLiveSetting<T>(this T el, AutomationLiveSetting setting)
         where T : Element =>
         Set(el, m => m with { AutomationLiveSetting = setting });
+
+    /// <summary>
+    /// 官方名 <c>.LiveRegion(...)</c>（<c>ElementExtensions.cs:3122</c>）：
+    /// <c>AutomationProperties.LiveSetting</c> 的链式写法，默认 <see cref="AutomationLiveSetting.Polite"/>。
+    /// 例：<c>TextBlock(statusMessage).LiveRegion()</c>。
+    /// </summary>
+    /// <remarks>
+    /// <b>与 <see cref="AutomationLiveSetting{T}"/> 是同一条槽的别名</b>，不是第二个字段：
+    /// 这里只做<b>改名 + 补官方那个默认值</b>（我们那条必须显式给值，官那条可以不给），
+    /// 于是"两条写法同行为"是结构性的。官方没有 <c>AutomationLiveSetting(...)</c> 这个名字，
+    /// 它是我们的既有写法，留着不改（改名会打断已在用的语料）。
+    /// <para>
+    /// <b>下面那个默认值必须写全限定名</b>——这是本文件现撞的一次 CS0119：
+    /// 在这个类的作用域里 <c>AutomationLiveSetting</c> 先绑到<b>同名的那条扩展方法</b>，
+    /// 于是 <c>AutomationLiveSetting.Polite</c> 报"是一个方法，这在给定的上下文中无效"。
+    /// 官方那条签名（<c>… .Peers.AutomationLiveSetting.Polite</c>）同样把类型名写全，
+    /// 大概也是被同一件事绊的。
+    /// </para>
+    /// </remarks>
+    public static T LiveRegion<T>(this T el,
+        Windows.UI.Xaml.Automation.Peers.AutomationLiveSetting mode =
+            Windows.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite)
+        where T : Element =>
+        AutomationLiveSetting(el, mode);
 
     /// <summary>
     /// <c>AutomationProperties.AccessibilityView</c>：纯装饰元素应设

@@ -120,6 +120,13 @@
          五族分派按官方 *IconData 名单反查三处 switch，另加一条"双 import 文件里
          不许裸写 IconElement"的同名消歧判据（新增公开类型撞了平台名，写反了编译器不响）。 -->
     <Compile Include="IconFamilyTests.cs" />
+    <!-- 官方名 fluent 别名三条（RequestedTheme / LiveRegion / WithContextFlyout）：
+         探针响的是 CS1061 报出的"类型.成员"串，名字层不判"这个名字落在哪条槽"，
+         于是加一条同名空转发也能打绿。这组钉三条链：官方那头写到哪个槽（现读官方
+         ElementExtensions.cs + Element.cs）、我们这条必须是转发到既有方法、
+         那条槽在 Elements/ 里只有一个写入点且在 Internal/ 真被读走。
+         另钉一处已知分歧：官方槽名 ContextFlyout、我们叫 ContextMenu（本批只对齐调用面）。 -->
+    <Compile Include="FluentAliasTests.cs" />
   </ItemGroup>
 
   <ItemGroup>

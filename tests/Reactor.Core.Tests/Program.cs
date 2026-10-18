@@ -71,6 +71,8 @@ internal static class Program
         HeaderFluentTests.Run();
         // 独立图标一族：形状/工厂现读官方，resolver 五族与同名消歧反查本库。
         IconFamilyTests.Run();
+        // 官方名 fluent 别名三条：判的不是"名字在不在"，是"转发 + 槽只有一个写入点 + 真被读走"。
+        FluentAliasTests.Run();
         GalleryIndexTests.Run();
 
         Console.WriteLine();
