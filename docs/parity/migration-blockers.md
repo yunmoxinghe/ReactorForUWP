@@ -61,7 +61,7 @@ WinUI 2 winmd）里有这个字符串没有**。三问依次判，判到就停�
 | 次数 | 名字 | 官方 src 里的位置 | 大致是什么 |
 |---|---|---|---|
 | 7 | `ButtonElement.Resources` | Reactor |  |
-| 3 | `Page` | Reactor | 数据族（异步值 / 分页 / 加载态） |
+| 3 | `Page` | Reactor |  |
 | 2 | `AccessibilityScanner` | Reactor |  |
 | 2 | `BorderElement.RequestedTheme` | Reactor |  |
 | 2 | `ImageElement.AccessibilityHidden` | Reactor |  |
@@ -89,6 +89,39 @@ WinUI 2 winmd）里有这个字符串没有**。三问依次判，判到就停�
 | 1 | `UseWindow` | Reactor | 缺的钩子 |
 | 1 | `UseWindowPosition` | Reactor | 缺的钩子 |
 | 1 | `UseWindowSize` | Reactor | 缺的钩子 |
+
+### 审计：real 里与 UWP 面**同名**的名字（可能是平台类型，不是我们的缺口）
+
+判据"官方 src 声明过这个 name"看的是**名字**，而 `Page` 这种短名在官方 Reactor 里
+是一个泛型记录（分页载荷），在 XAML 里是一个平台页基类——CS0246 报出来的字符串一模一样。
+下面这些名字**同时**在 UWP 元数据面上出现过，所以每条都要人工核对归属。
+**这是审计，不是换桶**：换桶得重算新旧读数的等式（见脚本头注坑 8），而这里只增信息不改判定。
+
+| 次数 | 名字 | 响的错误码 | 卡住的文件 | 核对结论 |
+|---|---|---|---|---|
+| 1 | `Animations` | CS0103  | apps/animated-list-demo/App.cs  | **是真缺口**：CS0103（上下文里没有这个可调用名）= 缺工厂 / 缺静态成员，不是缺类型；UWP 面上那个同名字符串是 TypeRef 噪声（边界 4）。 |
+| 1 | `Icon` | CS0103  | apps/a11y-showcase/App.cs  | **是真缺口**：CS0103（上下文里没有这个可调用名）= 缺工厂 / 缺静态成员，不是缺类型；UWP 面上那个同名字符串是 TypeRef 噪声（边界 4）。 |
+| 1 | `MenuFlyoutItemBase` | CS0246  | apps/regedit/App.cs  | **是真缺口**：官方 `Core/Element.cs:2819` 声明 `public abstract record MenuFlyoutItemBase`，与 XAML 同名但是 Reactor 的类型；补的时候注意别与 `Windows.UI.Xaml.Controls.MenuFlyoutItemBase` 在同一个 using 下撞 CS0104。 |
+| 1 | `MenuItems` | CS0103  | CommandingDemo/App.cs  | **是真缺口**：CS0103（上下文里没有这个可调用名）= 缺工厂 / 缺静态成员，不是缺类型；UWP 面上那个同名字符串是 TypeRef 噪声（边界 4）。 |
+| 3 | `Page` | CS0246  | ReactorGallery/ControlPages/Navigation/FrameSamplePages.cs TransitionComparison.Xaml/PageA.xaml.cs TransitionComparison.Xaml/PageB.xaml.cs  | **不是缺口**：三处都是 `class X : Page`（XAML 页基类，UWP 面有 `Windows.UI.Xaml.Controls.Page`）；官方那个 `Page<,>` 我们早就有（`Core/InfiniteResource.cs`）。且这三个文件是 `.xaml.cs`，见下一个审计段。 |
+
+### 审计：XAML code-behind（`.xaml.cs`）——探针形状卡住的语料
+
+探针工程是 `Library`、没有 XAML 管线，所以 code-behind 里的 `InitializeComponent()`
+永远编不过（它由兄弟 `.xaml` 的生成器提供）。这些文件现在多半被基类那一层的声明级
+错误吞着（坑 6），补完基类也只会把 `InitializeComponent` 顶出来——**它们不该被算进
+"补一个 API 就整文件转绿"的靶子**。列在这里是为了让那张表可信。
+
+| 文件 | 本轮卡住它的名字 |
+|---|---|
+| `InteropFirst/App.xaml.cs` | Application(writestyle), LaunchActivatedEventArgs(writestyle), Window(writestyle) |
+| `InteropFirst/MainWindow.xaml.cs` | Window(writestyle), WindowEventArgs(external) |
+| `ReactorHostControlDemo/App.xaml.cs` | Application(writestyle), LaunchActivatedEventArgs(writestyle), Window(writestyle) |
+| `ReactorHostControlDemo/MainWindow.xaml.cs` | Window(writestyle) |
+| `TransitionComparison.Xaml/App.xaml.cs` | Application(writestyle), LaunchActivatedEventArgs(writestyle), Window(writestyle) |
+| `TransitionComparison.Xaml/MainWindow.xaml.cs` | Microsoft.UI.Xaml.Media.Animation(writestyle), Window(writestyle) |
+| `TransitionComparison.Xaml/PageA.xaml.cs` | Page(real) |
+| `TransitionComparison.Xaml/PageB.xaml.cs` | Page(real) |
 
 ### 按文件反推：补哪个名字能让**整个文件**转绿
 

@@ -585,7 +585,11 @@ MD
       *Element) k='缺的元素类型' ;;
       Use*) k='缺的钩子' ;;
       Command*|*Command*) k='命令族' ;;
-      AsyncValue*|LoadState|Page*) k='数据族（异步值 / 分页 / 加载态）' ;;
+      # 这一档原先带 `Page*`，而它把 XAML 基类那三处 `Page` 也标成了"数据族（分页）"——
+      # 官方 `Page<TItem, TCursor>`（Core/InfiniteResource.cs:11）与 `PageA : Page`
+      # （XAML 页基类）是**两个东西**，元数在计数前已被剥掉（见边界 2），名字层分不出来。
+      # 标签会教人怎么读这张表，所以宁可不标；同名撞车交给下面那个审计段去点名。
+      AsyncValue*|LoadState) k='数据族（异步值 / 加载态）' ;;
       Microsoft.UI.Reactor.Hooks*) k='钩子分节' ;;
       Microsoft.UI.Reactor.Data*) k='数据分节' ;;
       Microsoft.UI.Reactor.Layout*) k='布局分节' ;;
@@ -593,6 +597,49 @@ MD
       *) k='' ;;
     esac
     echo "| $n | \`$name\` | ${proj:-?} | $k |"
+  done
+  echo
+  echo "### 审计：real 里与 UWP 面**同名**的名字（可能是平台类型，不是我们的缺口）"
+  echo
+  echo '判据"官方 src 声明过这个 name"看的是**名字**，而 `Page` 这种短名在官方 Reactor 里'
+  echo '是一个泛型记录（分页载荷），在 XAML 里是一个平台页基类——CS0246 报出来的字符串一模一样。'
+  echo '下面这些名字**同时**在 UWP 元数据面上出现过，所以每条都要人工核对归属。'
+  echo '**这是审计，不是换桶**：换桶得重算新旧读数的等式（见脚本头注坑 8），而这里只增信息不改判定。'
+  echo
+  echo '| 次数 | 名字 | 响的错误码 | 卡住的文件 | 核对结论 |'
+  echo '|---|---|---|---|---|'
+  awk -F'\t' '$3=="real"{print $2}' "$W/bucketed.txt" | sort -u | while read -r n; do
+    grep -qxF "$n" "$W/meta.txt" || continue
+    cnt=$(awk -F'\t' -v k="$n" '$3=="real" && $2==k {s+=$1} END{print s+0}' "$W/bucketed.txt")
+    codes=$(grep -F "'$n'" "$W/err.txt" | grep -oP 'error CS[0-9]{4}' | sort -u | sed 's/error //' | tr '\n' ' ')
+    files=$(grep -F "'$n'" "$W/err.txt" | cut -d'(' -f1 | sort -u | tr '\n' ' ')
+    # 结论这一列是人写的，不是算出来的；新名字出现在这张表上时必须现读官方声明再填，
+    # 不许留空让下一轮把它当"待补 API"排进队。
+    case "$n" in
+      Page) v='**不是缺口**：三处都是 `class X : Page`（XAML 页基类，UWP 面有 `Windows.UI.Xaml.Controls.Page`）；官方那个 `Page<,>` 我们早就有（`Core/InfiniteResource.cs`）。且这三个文件是 `.xaml.cs`，见下一个审计段。' ;;
+      MenuFlyoutItemBase) v='**是真缺口**：官方 `Core/Element.cs:2819` 声明 `public abstract record MenuFlyoutItemBase`，与 XAML 同名但是 Reactor 的类型；补的时候注意别与 `Windows.UI.Xaml.Controls.MenuFlyoutItemBase` 在同一个 using 下撞 CS0104。' ;;
+      Icon|Animations|MenuItems) v='**是真缺口**：CS0103（上下文里没有这个可调用名）= 缺工厂 / 缺静态成员，不是缺类型；UWP 面上那个同名字符串是 TypeRef 噪声（边界 4）。' ;;
+      *) v='**待核对**：还没现读官方声明，别按这张表排期。' ;;
+    esac
+    echo "| $cnt | \`$n\` | ${codes:-?} | ${files} | $v |"
+  done
+  echo
+  echo "### 审计：XAML code-behind（\`.xaml.cs\`）——探针形状卡住的语料"
+  echo
+  echo '探针工程是 `Library`、没有 XAML 管线，所以 code-behind 里的 `InitializeComponent()`'
+  echo '永远编不过（它由兄弟 `.xaml` 的生成器提供）。这些文件现在多半被基类那一层的声明级'
+  echo '错误吞着（坑 6），补完基类也只会把 `InitializeComponent` 顶出来——**它们不该被算进'
+  echo '"补一个 API 就整文件转绿"的靶子**。列在这里是为了让那张表可信。'
+  echo
+  echo '| 文件 | 本轮卡住它的名字 |'
+  echo '|---|---|'
+  grep -P '\.xaml\.cs$' "$MANIFEST" | while read -r f; do
+    # perfile.txt 的第 3、4 列是**打包**的：同一文件的所有名字用 \001 连成一格（生成段就这形状），
+    # 直接 printf "%s(%s)" 会把 0x01 写进文档——实测渲染成 `Application^ALaunchActivated...`。
+    names=$(awk -F'\t' -v k="$f" \
+      '$2==k {n=split($3,a,"\001"); split($4,b,"\001"); s=""; for(i=1;i<=n;i++) s=s (i>1?", ":"") a[i] "(" b[i] ")"; print s}' \
+      "$W/perfile.txt")
+    echo "| \`$f\` | ${names:-本轮无卡点} |"
   done
   echo
   echo "### 按文件反推：补哪个名字能让**整个文件**转绿"
