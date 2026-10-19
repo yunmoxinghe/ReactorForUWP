@@ -418,4 +418,8 @@ public static partial class ElementExtensions
     /// <summary>无障碍层级深度（AutomationProperties.HierarchyLevel）。</summary>
     public static T HierarchyLevel<T>(this T el, int level) where T : Element =>
         Set(el, m => m with { HierarchyLevel = level });
+
+    /// <summary>表单必填（<c>AutomationProperties.IsRequiredForForm</c>），读屏会补一句"必填"。</summary>
+    public static T Required<T>(this T el) where T : Element =>
+        Set(el, m => m with { IsRequiredForForm = true });
 }
