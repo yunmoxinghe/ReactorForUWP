@@ -590,6 +590,12 @@ public record ElementModifiers
     public Action<object, Windows.UI.Xaml.RoutedEventArgs>? OnLostFocus { get; init; }
     public Action<Windows.UI.Xaml.UIElement, Windows.UI.Xaml.Input.CharacterReceivedRoutedEventArgs>? OnCharacterReceived { get; init; }
 
+    /// <summary>预览按键按下（<c>UIElement.PreviewKeyDown</c>，隧道阶段）。</summary>
+    public Action<object, Windows.UI.Xaml.Input.KeyRoutedEventArgs>? OnPreviewKeyDown { get; init; }
+
+    /// <summary>预览按键抬起（<c>UIElement.PreviewKeyUp</c>，隧道阶段）。</summary>
+    public Action<object, Windows.UI.Xaml.Input.KeyRoutedEventArgs>? OnPreviewKeyUp { get; init; }
+
     /// <summary>本元素向其子树提供的 Context 值（见 <see cref="Context{T}"/>）。</summary>
     public IReadOnlyDictionary<ContextBase, object?>? ContextValues { get; init; }
 
@@ -718,6 +724,8 @@ public record ElementModifiers
         OnGotFocus = other.OnGotFocus ?? OnGotFocus,
         OnLostFocus = other.OnLostFocus ?? OnLostFocus,
         OnCharacterReceived = other.OnCharacterReceived ?? OnCharacterReceived,
+        OnPreviewKeyDown = other.OnPreviewKeyDown ?? OnPreviewKeyDown,
+        OnPreviewKeyUp = other.OnPreviewKeyUp ?? OnPreviewKeyUp,
         ContextValues = other.ContextValues ?? ContextValues,
     };
 }

@@ -337,6 +337,14 @@ public static partial class ElementExtensions
     public static T OnCharacterReceived<T>(this T el, Action<Windows.UI.Xaml.UIElement, Windows.UI.Xaml.Input.CharacterReceivedRoutedEventArgs> handler) where T : Element =>
         Set(el, m => m with { OnCharacterReceived = handler });
 
+    /// <summary>预览按键按下（隧道阶段，先于 OnKeyDown）。</summary>
+    public static T OnPreviewKeyDown<T>(this T el, Action<object, Windows.UI.Xaml.Input.KeyRoutedEventArgs> handler) where T : Element =>
+        Set(el, m => m with { OnPreviewKeyDown = handler });
+
+    /// <summary>预览按键抬起（隧道阶段，先于 OnKeyUp）。</summary>
+    public static T OnPreviewKeyUp<T>(this T el, Action<object, Windows.UI.Xaml.Input.KeyRoutedEventArgs> handler) where T : Element =>
+        Set(el, m => m with { OnPreviewKeyUp = handler });
+
     // ── B类补遗续：BiDi 布局 / XYFocus / AccessKey ────────────
 
     /// <summary>逻辑起始边距（BiDi-aware，LTR=左，RTL=右）。</summary>
