@@ -3744,6 +3744,19 @@ internal static class EchoContractTests
             UnwaivedSubscriptions(DemoSubscription(DemoSubFlaw.UnsubscribedElsewhere)).Count == 1,
             "配对退订的口径放到\"同一个类\"就废了：这正是要拦的形状（Patch 每次叠一层）");
 
+        // 钩子形状：订阅点紧跟在同一个方法里的一个局部函数之后（`void handler(…)` 写完再
+        // `settings.Changed += handler`，退订写在 cleanup 里）。这一族的窗口曾经是那个
+        // 局部函数的块——配对退订被切到窗外，真订阅被误报成没人认领。
+        Program.Check(
+            "合成样本：钩子形状，+= 在局部函数之后、-=(cleanup) 在同法 → 不报警",
+            UnwaivedSubscriptions(DemoHookSubscription(false)).Count == 0,
+            "窗口还是切在兄弟块上：环境钩子那一族会被误报");
+
+        Program.Check(
+            "合成样本：钩子形状，+= 在局部函数【里面】、退订在块外 → 必须报警",
+            UnwaivedSubscriptions(DemoHookSubscription(true)).Count == 1,
+            "窗口放宽到整个方法了：块里没有配对的订阅会蒙混过关，这一道正是要拦它");
+
         MutationsOfRealSubscriptions();
     }
 
@@ -4236,6 +4249,8 @@ internal static class EchoContractTests
     private static (int Start, int End, string Name) EnclosingMethod(
         IReadOnlyList<string> lines, int[] depths, int index)
     {
+        var skipped = false;
+
         for (var j = index; j >= 0; j--)
         {
             if (depths[j] > depths[index] || !IsMethodSignature(lines[j]))
@@ -4245,18 +4260,69 @@ internal static class EchoContractTests
 
             var name = MethodSignature.Match(lines[j]).Groups[1].Value;
 
+            var end = -1;
+
             for (var k = j + 1; k < lines.Count; k++)
             {
                 if (depths[k] == depths[j] + 1 && Balance(lines[k]) < 0)
                 {
-                    return (j, k, name);
+                    end = k;
+                    break;
                 }
             }
 
-            return (j, lines.Count - 1, name);
+            // 候选块没罩住这一行 ⇒ 这个签名不是这一行的<b>外层</b>方法，而是写在它前面的
+            // 一个兄弟块（局部函数、一段 lambda）。拿兄弟块当窗口会把同一方法里的配对退订
+            // 切到窗外，于是"有 cleanup 的真订阅"被报成没人认领——环境钩子那一族
+            // （UseEffect 的委托里先写 `void handler(…)` 再 `x.Event += handler`）
+            // 就是撞在这个形状上第一次报红的。
+            if (end >= 0 && end < index)
+            {
+                skipped = true;
+                continue;
+            }
+
+            return (j, end < 0 ? lines.Count - 1 : end, name);
+        }
+
+        // 往上只找到过"兄弟块"，说明这一行落在一个不是方法签名的块里
+        // （事件的 add/remove 访问器、裸 lambda 体）。这时退回<b>最近的那一层花括号块</b>，
+        // 不能退回整文件：整文件会把 add 与 remove 两个访问器并成一个窗口，
+        // 于是"配对跨了访问器"的订阅被算成同块配对——那正是登记表里
+        // `Input/FocusManager.cs 的 CurrentChanged` 那条写明<b>不并进</b>口径的理由。
+        // Start 取 0 是有意的：守卫那一行（`if (!x.ContainsKey(…))`）就在块口的上一层，
+        // 从块口往下找会把它切在外面；GuardLine 自己会验"这个 if 的块罩不罩得住这一行"，
+        // 放宽下界不会把远处的守卫算成它的守卫。
+        if (skipped)
+        {
+            return (0, EnclosingBlockEnd(lines, depths, index), "?");
         }
 
         return (0, lines.Count - 1, "?");
+    }
+
+    /// <summary>罩住这一行的那一层花括号，它的收尾行在哪（找不到就退回文件尾）。</summary>
+    private static int EnclosingBlockEnd(IReadOnlyList<string> lines, int[] depths, int index)
+    {
+        var opener = -1;
+
+        for (var j = index - 1; j >= 0; j--)
+        {
+            if (depths[j] == depths[index] - 1 && Balance(lines[j]) > 0)
+            {
+                opener = j;
+                break;
+            }
+        }
+
+        if (opener < 0) return lines.Count - 1;
+
+        for (var k = index; k < lines.Count; k++)
+        {
+            if (depths[k] == depths[index] && Balance(lines[k]) < 0) return k;
+        }
+
+        return lines.Count - 1;
     }
 
     private static bool IsMethodSignature(string line)
@@ -4347,12 +4413,54 @@ internal static class EchoContractTests
         return lines;
     }
 
+    /// <summary>
+    /// 钩子形状的合成源码：一个 <c>UseEffect</c> 的委托里先写局部函数、再订阅，
+    /// 退订写在同一个方法返回的 cleanup 里。
+    /// </summary>
+    /// <param name="subscribeInsideLocalFunction">
+    /// true 把订阅挪进那个局部函数的块里——那时同法里的退订<b>不算</b>配对，
+    /// 口径是"罩住它的那一块"，不是"同一个方法"。
+    /// </param>
+    private static List<string> DemoHookSubscription(bool subscribeInsideLocalFunction)
+    {
+        var lines = new List<string>
+        {
+            "internal sealed class DemoHookContext",
+            "{",
+            "    private MotionState UseMotionState()",
+            "    {",
+            "        var (state, _) = UseState(new MotionState());",
+            "        UseEffect(() =>",
+            "        {",
+            "            void OnChanged(object sender, object args)",
+            "            {",
+        };
+
+        lines.Add(subscribeInsideLocalFunction
+            ? "                settings.Changed += OnChanged;"
+            : "                state.Flag = true;");
+
+        lines.Add("            }");
+
+        if (!subscribeInsideLocalFunction)
+        {
+            lines.Add("            settings.Changed += OnChanged;");
+        }
+
+        lines.Add("            return () => settings.Changed -= OnChanged;");
+        lines.Add("        });");
+        lines.Add("        return state;");
+        lines.Add("    }");
+        lines.Add("}");
+
+        return lines;
+    }
+
     private enum DemoSubFlaw
     {
         None,
         Paired,
         Bare,
-
         /// <summary>`+=` 在每次 Patch 都走的 Update 里，`-=` 只在 Unmount（不算配对）。</summary>
         UnsubscribedElsewhere,
     }
