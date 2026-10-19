@@ -155,6 +155,53 @@ public static partial class ElementExtensions
     public static T WithBorder<T>(this T el, ThemeRef themeRef, double thickness = 1) where T : Element =>
         Set(el, m => m with { BorderBrush = ThemeResource.Brush(themeRef.ResourceKey), BorderThickness = new Thickness(thickness) });
 
+    // ── Lightweight Styling (per-control resource overrides) ────────
+    //
+    // 对齐官方 src/Reactor/Elements/ElementExtensions.cs:1428（同一段落、同一个位置：
+    // WithBorder 之后、Flex 语法糖之前）。官方这一段只有 4 行方法体，本体在
+    // Elements/ResourceBuilder.cs（记录 + 五条 Set）与 Internal/ResourceOverridesApplier.cs
+    // （注入 fe.Resources）。三处缺一处就是"只贴个名字"，这里三处都在。
+
+    /// <summary>
+    /// Configures per-control resource overrides via WinUI's lightweight styling
+    /// mechanism. Overrides are injected into <see cref="FrameworkElement.Resources"/>
+    /// so the control's <see cref="Windows.UI.Xaml.VisualStateManager"/> picks them
+    /// up automatically — hover, pressed, and disabled states all respect the overrides
+    /// without requiring a custom template.
+    /// <para>
+    /// <b>Brand-colored button:</b>
+    /// <code>
+    /// Button("Submit").Resources(r => r
+    ///     .Set("ButtonBackground", "#0078D4")
+    ///     .Set("ButtonBackgroundPointerOver", "#106EBE")
+    ///     .Set("ButtonBackgroundPressed", "#005A9E"))
+    /// </code>
+    /// </para>
+    /// <para>
+    /// <b>Scoped cascading:</b> resources set on a parent panel cascade to child
+    /// controls, matching WinUI's resource lookup behavior.
+    /// </para>
+    /// </summary>
+    /// <remarks>
+    /// 这一条写的不是 <see cref="ElementModifiers"/>，而是记录级槽
+    /// <see cref="Element.ResourceOverrides"/>——官方同形（<c>el with { ResourceOverrides = builder.Build() }</c>），
+    /// 理由记在那个槽的注释里。
+    /// <para>
+    /// <b>语义差一条（诚实记账）。</b>官方文档那句"子控件继承父面板上的资源覆盖"在两边都
+    /// 只是 XAML 资源查找的自然结果：<c>fe.Resources</c> 只写在这只控件自己身上，
+    /// 父面板那条要生效得靠子控件在同一个键上找不到更近的值。真正的运行期手感
+    /// （UWP 默认样式是否消费 <c>ButtonBackground</c> 这批键名、ThemeRef 那一族切主题是否跟着变）
+    /// 本仓库无法在无头面断言，只能真机看；已记入 docs/official-parity.md 的 §C5。
+    /// </para>
+    /// </remarks>
+    public static T Resources<T>(this T el, Action<Microsoft.UI.Reactor.Elements.ResourceBuilder> configure)
+        where T : Element
+    {
+        var builder = new Microsoft.UI.Reactor.Elements.ResourceBuilder();
+        configure(builder);
+        return (T)(el with { ResourceOverrides = builder.Build() });
+    }
+
     // ── CornerRadius（对齐官方 ElementExtensions.cs:1346-1357）────
     //
     // 三个重载：单值、四角、CornerRadius 结构。行为层偏离：UWP/WinUI 2 的

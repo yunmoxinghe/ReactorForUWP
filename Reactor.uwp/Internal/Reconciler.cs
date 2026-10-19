@@ -147,6 +147,16 @@ internal sealed class Reconciler
         }
 
         ApplyModifiers(native, element.Modifiers, oldModifiers: null);
+
+        // 逐控件资源覆盖（lightweight styling）与修饰符是同一批工作：官方在挂载期
+        // （Reconciler.Mount.cs:196）与更新期（Reconciler.Update.cs:311）各调一次
+        // ApplyResourceOverrides，少任何一次都不是"少一点效果"而是"这条 fluent 是假的"。
+        // 只在这一项声明了覆盖时才动手：官方同判据，没声明的控件一次 Resources 写入都不会有。
+        if (element.ResourceOverrides is not null && native is FrameworkElement mountedFe)
+        {
+            ResourceOverridesApplier.ApplyResourceOverrides(mountedFe, null, element.ResourceOverrides);
+        }
+
         return native;
     }
 
@@ -241,6 +251,17 @@ internal sealed class Reconciler
         }
 
         ApplyModifiers(native, next.Modifiers, old.Modifiers);
+
+        // 资源覆盖的更新侧，与挂载侧成对（官方 Reconciler.Update.cs:311 同判据：
+        // <b>新旧任一侧有</b>就要动手——只有旧的有、新的整条撤掉，正是"该拆键"的那一轮）。
+        // 拆与写都由 ApplyResourceOverrides 按控件上登记的 managed 键来算，
+        // 不依赖 old 是否为 null（官方 issue #675 那一笔，方法注释里有）。
+        if ((next.ResourceOverrides is not null || old.ResourceOverrides is not null) &&
+            native is FrameworkElement patchedFe)
+        {
+            ResourceOverridesApplier.ApplyResourceOverrides(
+                patchedFe, old.ResourceOverrides, next.ResourceOverrides);
+        }
     }
 
     /// <summary>

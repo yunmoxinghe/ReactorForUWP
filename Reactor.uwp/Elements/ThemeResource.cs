@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using Windows.UI;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Media;
@@ -56,25 +57,42 @@ public static class ThemeResource
     /// 要画别的颜色就自己 <c>new SolidColorBrush(...)</c>。
     /// </para>
     /// </remarks>
-    public static Brush Brush(string key)
+    public static Brush Brush(string key) =>
+        TryBrush(key, out var brush) ? brush : new SolidColorBrush(Colors.Transparent);
+
+    /// <summary>
+    /// <see cref="Brush"/> 的"能不能解出来"那一半：<b>资源键不存在时返回 false</b>，
+    /// 而不是发一把透明画笔。
+    /// </summary>
+    /// <remarks>
+    /// 加这一层是为了 <c>Internal/ResourceOverridesApplier</c>：官方那条
+    /// <c>ApplyResourceOverrides</c>（<c>src/Reactor/Core/Reconciler.cs:5685</c>）在
+    /// <c>ThemeRef.Resolve</c> 解不到时<b>既不写键也不登记</b>，让控件保持默认外观；
+    /// 直接复用 <see cref="Brush"/> 就变成"把 <c>ButtonBackground</c> 涂成透明"，
+    /// 比默认外观更糟（典型时机：<c>XamlControlsResources</c> 还没合并进来那一轮渲染）。
+    /// <see cref="Brush"/> 现在就是把这一层的结果包一层兜底，取值路径一字未动：
+    /// 纯色 → 共享活引用；非纯色资源 → 资源本体；都没有 → false（对外仍是透明）。
+    /// </remarks>
+    internal static bool TryBrush(string key, [MaybeNullWhen(false)] out Brush brush)
     {
         if (ResolveColor(key) is not { } color)
         {
-            // 资源不存在，或不是纯色：给资源本体（共享实例，与 XAML 同行为）；
-            // 都没有就退回透明。
-            return Get<Brush>(key) ?? new SolidColorBrush(Colors.Transparent);
+            // 资源不存在，或不是纯色：非纯色就给资源本体（共享实例，与 XAML 同行为）；
+            // 都没有就是解不出来。
+            brush = Get<Brush>(key)!;
+            return brush is not null;
         }
 
         lock (Gate)
         {
-            if (Live.TryGetValue(key, out var live))
+            if (!Live.TryGetValue(key, out var live))
             {
-                return live;
+                live = new SolidColorBrush(color);
+                Live[key] = live;
             }
 
-            live = new SolidColorBrush(color);
-            Live[key] = live;
-            return live;
+            brush = live;
+            return true;
         }
     }
 

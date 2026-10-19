@@ -25,6 +25,44 @@ public abstract record Element
     public ElementModifiers? Modifiers { get; init; }
 
     /// <summary>
+    /// 逐控件资源覆盖（WinUI 的 lightweight styling）。非 null 时，协调器把这批键值
+    /// 注入该控件自己的 <c>FrameworkElement.Resources</c>，让控件的视觉状态管理器
+    /// 直接吃到新值——不替换模板，hover/pressed/disabled 三态一起跟着走。
+    /// 由链式扩展 <c>.Resources(r => r.Set("ButtonBackground", "#0078D4"))</c> 写入。
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>为什么这一条在 <see cref="Element"/> 上，不在 <see cref="ElementModifiers"/> 上。</b>
+    /// 官方也把它放在记录级（<c>Core/Element.cs:316</c>，fluent 写的是
+    /// <c>el with { ResourceOverrides = builder.Build() }</c>，<c>Elements/ElementExtensions.cs:1432</c>），
+    /// 语义原因很实在：Modifiers 的每一条都是"往控件某个属性上写一个值"，
+    /// 而这一族是"往控件的资源字典里注入一批键"——生命周期不同（要撤时得知道哪些键
+    /// 是我们写进去的，见 <c>Internal/ResourceOverridesApplier</c>），
+    /// 叠放语义也不同（<see cref="ElementModifiers.Merge"/> 是后写覆盖，
+    /// 资源覆盖却是同一份字典里逐键覆盖 + 撤键）。放在 Modifiers 里会跟着
+    /// <c>Merge</c> 串一条不属于它的规则。
+    /// </para>
+    /// <para>
+    /// <b>官方那一层的形状差。</b>官方这个槽只是入口，实体装在
+    /// <c>ElementExtras</c> 这个"行为类附加项"桶里（同桶还有 ThemeBindings / Attached /
+    /// ContextValues 等 14 条，为的是两者都空时整桶为 null、快路可以一次判掉）。
+    /// 本库没有那个桶——所有附加项都摊在记录上，所以这里就是一个直接的
+    /// <c>init</c> 属性。<b>这一处不改变可观察行为</b>：写入口、读出口、相等语义都一致。
+    /// </para>
+    /// <para>
+    /// <b>相等语义（官方 issue #675 的那一笔）。</b>它是记录属性，所以每一条元素记录
+    /// 自动生成的值相等都会把它比进去；比的是
+    /// <see cref="Microsoft.UI.Reactor.Elements.ResourceOverrides"/> 自己定义的
+    /// 结构化相等（Literals 按值、ThemeRefs 按 ResourceKey），不是字典引用。
+    /// 于是"改了一条覆盖 / 把整条 <c>.Resources()</c> 撤掉"必然让新旧记录不等，
+    /// 元素被赶进 <c>Patch</c>——那条路上有拆键与重注入；反过来内容没变时判等，
+    /// 虚拟化容器就跳过这一趟。<c>Handlers.Virtual.cs:348</c> 与
+    /// <c>Handlers.Template.cs:921</c> 就是靠这条性质干活的两个调用点。
+    /// </para>
+    /// </remarks>
+    public Microsoft.UI.Reactor.Elements.ResourceOverrides? ResourceOverrides { get; init; }
+
+    /// <summary>
     /// 字符串可直接当元素用（等价于 <c>Factories.TextBlock(text)</c>）。
     /// 对齐官方 Reactor 的语法糖：<c>VStack("标题", Button("确定"))</c>。
     /// </summary>
