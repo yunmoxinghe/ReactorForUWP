@@ -63,6 +63,7 @@ internal static class InputApplier
         ElementModifiers? oldModifiers)
     {
         ApplyTabOrder(native, mods);
+        ApplyContentAlignment(native, mods);
         ApplyContextFlyout(reconciler, native, mods);
         ApplySelectionFlyout(reconciler, native, mods);
         ApplyKeyboardAccelerators(native, mods);
@@ -107,6 +108,47 @@ internal static class InputApplier
                 () => control.AllowFocusOnInteraction,
                 allowFocus,
                 v => control.AllowFocusOnInteraction = v);
+        }
+    }
+
+    // ── 内容对齐 ────────────────────────────────────────────────
+
+    /// <summary>
+    /// <c>Control.HorizontalContentAlignment</c> / <c>VerticalContentAlignment</c>。
+    /// </summary>
+    /// <remarks>
+    /// 与 <c>ApplyTabOrder</c> 同一族：<b>只在 <c>Control</c> 上有</b>，
+    /// 给 <c>Panel</c> / <c>Border</c> 写就是留痕并被忽略（照样 <c>WarnOnce</c>，
+    /// 不留"看起来设上了"的假象）。这一对是 <c>.HAlignContent()</c> /
+    /// <c>.VAlignContent()</c>（以及官方全名那两条别名）唯一的落点。
+    /// </remarks>
+    private static void ApplyContentAlignment(UIElement native, ElementModifiers mods)
+    {
+        if (mods.HorizontalContentAlignment is null && mods.VerticalContentAlignment is null)
+        {
+            return;
+        }
+
+        if (native is not Control control)
+        {
+            WarnOnce(native, "HorizontalContentAlignment / VerticalContentAlignment");
+            return;
+        }
+
+        if (mods.HorizontalContentAlignment is { } horizontal)
+        {
+            SetStruct(
+                () => control.HorizontalContentAlignment,
+                horizontal,
+                v => control.HorizontalContentAlignment = v);
+        }
+
+        if (mods.VerticalContentAlignment is { } vertical)
+        {
+            SetStruct(
+                () => control.VerticalContentAlignment,
+                vertical,
+                v => control.VerticalContentAlignment = v);
         }
     }
 
