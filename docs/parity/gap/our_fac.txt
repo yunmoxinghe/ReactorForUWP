@@ -41,13 +41,17 @@ GridView
 Group
 HStack
 Heading
+Hyperlink
 HyperlinkButton
+Icon
 If
 Image
 ImageIcon
 InfoBadge
 InfoBar
+InlineUI
 Line
+LineBreak
 ListBox
 ListView
 Menu

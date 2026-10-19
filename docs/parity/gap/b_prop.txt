@@ -13,16 +13,13 @@ DisplayMode
 ExpandedModeThresholdWidth
 Expanding
 FlexPadding
-FontFamily
 FooterMenuItems
-HorizontalAlignment
 Icon
 Initials
 Interval
 IsActive
 IsAddTabButtonVisible
 IsClosable
-IsColorFontEnabled
 IsEditable
 IsLightDismissEnabled
 IsPaneOpen
@@ -30,6 +27,7 @@ IsPrimaryButtonEnabled
 IsReadOnly
 IsSecondaryButtonEnabled
 IsSpellCheckEnabled
+IsTextSelectionEnabled
 IsTodayHighlighted
 ItemInvoked
 MaxDate
@@ -50,7 +48,6 @@ PreferredPlacement
 PreviousButtonVisibility
 PullDirection
 QueryIcon
-RequestedTheme
 SelectionMode
 ShowMode
 SnapsTo
@@ -62,4 +59,3 @@ TickFrequency
 TickPlacement
 Transition
 ValidationMode
-VerticalAlignment
