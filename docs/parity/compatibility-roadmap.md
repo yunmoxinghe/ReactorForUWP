@@ -1,8 +1,8 @@
 # 官方示例集兼容推进计划表
 
-> 基准：探针实测 @ `4dbfe45`（库的 `Compile Remove` 修好 + 探针致命闸门 + 富文本一族落地；354 个官方 `.cs` 示例文件），§0 的数已在 **P1 收官**后同口径复测（见 W1）
+> 基准：探针实测 @ `2aafb8c`（P1 收官之后又落了一批**名字层三条别名**；354 个官方 `.cs` 示例文件），§0 的数已在 **P1.5 复测**后同口径重跑（见 W1.5）
 > 口径：官方 samples → 我们库（UWP + WinUI 2 双层）
-> 节奏基准：近 4 天完成约 4–5 个 API 族（`.Set` 三层 76 重载 + Flex 语法 + a11y 全族 + 10 个文本斜坡工厂 + 测试文档 + 富文本一族 + 独立图标一族）
+> 节奏基准：近 5 天完成约 5–6 个 API 族（`.Set` 三层 76 重载 + Flex 语法 + a11y 全族 + 10 个文本斜坡工厂 + 测试文档 + 富文本一族 + 独立图标一族 + 名字层三条别名）
 
 ## 0. 现状读数（必须对齐的前提）
 
@@ -12,14 +12,24 @@
 | 编译零错误 | **214（61%）** |
 | 可搬动（零错误 + 只卡形状码） | **219** |
 | 脏文件 | 140 |
-| 去重后错误 / 独立卡点 / 分桶覆盖 | 496 条 / 467 点 / 417 个「名字 × 位置」对 |
-| 脏文件分桶 | writestyle **92 点 / 34 名** / real **38 点 / 26 名** / otherpkg **219 点 / 19 名** / external **68 点 / 47 名** |
+| 去重后错误 / 独立卡点 / 分桶覆盖 | 491 条 / 462 点 / 412 个「名字 × 位置」对 |
+| 脏文件分桶 | writestyle **92 点 / 34 名** / real **33 点 / 22 名** / otherpkg **219 点 / 19 名** / external **68 点 / 47 名** |
 
 > 读数口径：探针在 `tests/Reactor.Migration` 工程**永久引入**桥接别名表（`Reactor.uwp/MigrationBridge/Usings.cs`），并且现在带致命闸门——**库编译失败时探针直接 `exit 1`，不再拿旧 dll 出声**。所以上表是"库真编得过"前提下的消费方一线读数。
 >
 > 本表是 **P1 收官后**的 `--full` 复测（`Header` 六条 fluent + `Icon` 三条工厂与 `Core.IconElement` + `AccessibilityHidden` 简写）。上一档同口径读数是 **42 点 / 29 名**，两者可直减：差的 4 点 / 3 名就是 `Header`(1) `Icon`(1) `ImageElement.AccessibilityHidden`(2)——`Icon` 那一点关闭后先显形成 `IconElement.AccessibilityHidden`(1)，同批被 `AccessibilityHidden` 一并关掉，所以净数是 4 点而非 3 点。零错误 214 与搬得动 219 没动：那几个文件的其余卡点（`AccessibilityScanner`(2) 之类）还压着。
 >
 > 中间态是实测过的，不是推出来的：本批先只落 `Icon` 一族时跑了一次 `--full`，real 仍是 41 点 / 28 名，队列里那一格的名字从 `Icon` 换成 `IconElement.AccessibilityHidden`（`Icon(icon)` 现在编得过，紧接着的 `.AccessibilityHidden()` 才第一次有机会被报出来——**同一个调用点的两个卡点，前一个把后一个吞掉了**，坑 13 的那件事在名字层也成立）。落完 `AccessibilityHidden` 才是上表这个数。
+
+> **P1.5（`2aafb8c`，名字层三条别名）之后同口径复测**：real **38/26 → 33 点 / 22 名**。
+> 关掉的四个名字都是"槽早就有、公开名不同"那一族：`BorderElement.RequestedTheme`(2) 与
+> `StackElement.RequestedTheme`(1)（我们叫 `Theme<T>`）、`StackElement.WithContextFlyout`(1)
+> （我们叫 `ContextMenu<T>`）、`TextBlockElement.LiveRegion`(1)（我们叫 `AutomationLiveSetting<T>`）。
+> 三条都做成**转发**，不开第二个字段（判据见 `FluentAliasTests`，出处 `official-parity.md` §A16）。
+> 两把尺子这次同向但不等：api_gap 缺口 414 → **411**（−3 名，修饰符面 −3，其余四面一字未动），
+> 探针 −5 点 / −4 名是因为 `RequestedTheme` 一名卡两点——**两本账各自复测，不许互借**（`api-gap.md` §20.1）。
+> **零错误文件数仍 214、脏文件仍 140**：这四个名字各自所在的文件还压着别的卡点，
+> 所以"补一个名字就整文件转绿"那张表本轮还是 4 行（`Page` 3 + `Reconciler` / `Diagnostics` / `MenuFlyoutItemBase` 各 1）。
 
 **旧读数作废清单（写在这里，防止再被拿去对比）：**
 
@@ -39,10 +49,12 @@
 | otherpkg | 219 / 19 | 范围决策 | Charting 157 + Wrappers 25 = 立项搬库 |
 | external | 68 / 47 | 不是我们的账 | Copilot SDK / Sqlite / CommunityToolkit.WinUI / Win2D（部分 UWP 不可用） |
 
-**real 桶具名缺口（26 名 / 38 点，探针实测全列）：**
-`ButtonElement.Resources`(7) `Page`(3) `AccessibilityScanner`(2) `BorderElement.RequestedTheme`(2) `Reconciler`(2) `WindowSpec`(2) `Animations`(1) `CommandHost`(1) `MenuFlyoutItemBase`(1) `MenuItems`(1) `Validation.ValidationRuleDsl`(1) `Validation.ValidationVisualizerDsl`(1) `Reactor.Diagnostics`(1) `NavigationViewElement.WithNavigation`(1) `RenderEachTime`(1) `StackElement.RequestedTheme`(1) `StackElement.Resources`(1) `StackElement.WithContextFlyout`(1) `TextBlockElement.LiveRegion`(1) `TitleBarElement.WithNavigation`(1) `UseColorScheme`(1) `UseIsDarkTheme`(1) `UseReducedMotion`(1) `UseWindow`(1) `UseWindowPosition`(1) `UseWindowSize`(1)
+**real 桶具名缺口（22 名 / 33 点，探针实测全列）：**
+`ButtonElement.Resources`(7) `Page`(3) `AccessibilityScanner`(2) `Reconciler`(2) `WindowSpec`(2) `Animations`(1) `CommandHost`(1) `MenuFlyoutItemBase`(1) `MenuItems`(1) `Validation.ValidationRuleDsl`(1) `Validation.ValidationVisualizerDsl`(1) `Reactor.Diagnostics`(1) `NavigationViewElement.WithNavigation`(1) `RenderEachTime`(1) `StackElement.Resources`(1) `TitleBarElement.WithNavigation`(1) `UseColorScheme`(1) `UseIsDarkTheme`(1) `UseReducedMotion`(1) `UseWindow`(1) `UseWindowPosition`(1) `UseWindowSize`(1)
 
-> 与上一档（29 名 / 42 点）的差集：`Header`重载(1) 由六条标签 fluent 关闭、`Icon`(1) 与 `ImageElement.AccessibilityHidden`(2) 由 `Core.IconElement` + 三条工厂 + `.AccessibilityHidden()` 简写关闭（本批，见 `api-gap.md` §19）。
+> 与上一档（26 名 / 38 点）的差集：`BorderElement.RequestedTheme`(2) `StackElement.RequestedTheme`(1)
+> `StackElement.WithContextFlyout`(1) `TextBlockElement.LiveRegion`(1) 由 P1.5 那三条**名字层别名**关闭（见 §0 的 P1.5 注与 `api-gap.md` §20）。
+> 再上一档（29 名 / 42 点）关掉的是 `Header`重载(1)、`Icon`(1)、`ImageElement.AccessibilityHidden`(2)（P1，`api-gap.md` §19）。
 
 > 与旧名单的差集，逐个有出处：`RichTextParagraph`(2) 本轮富文本一族关闭；`Panel`(1) `Symbol`(1) `UserControl`(1) 是错桶产物（它们是 writestyle 的名字，别名表已覆盖）；新增的 `StackElement.Resources`(1) `StackElement.WithContextFlyout`(1) `TextBlockElement.LiveRegion`(1) `UseColorScheme`(1) `UseIsDarkTheme`(1) 是声明级错误解除后新显形的 body 层缺口。
 
@@ -50,7 +62,7 @@
 
 `Page`(3 点) **不是缺口**。三处卡点全是 `class X : Page`——XAML 页基类，UWP 面上就有 `Windows.UI.Xaml.Controls.Page`；官方那个分页载荷 `Page<TItem, TCursor>`（`Core/InfiniteResource.cs:11`）我们早就搬了（`Reactor.uwp/Core/InfiniteResource.cs`）。判据把两个东西记成了一个，因为**元数在计数前就被剥掉**（边界 2），名字层分不出来。这三份文件还都是 `.xaml.cs`：`InitializeComponent()` 由兄弟 `.xaml` 的生成器提供，而探针工程是 `Library`、没有 XAML 管线 ⇒ **它们在探针里永远编不过**（现在被基类那层的声明级错误吞着，坑 6）。
 
-- 所以**有效队列 = 35 点 / 25 名**；探针照旧报 38 / 26，**不改桶**——换桶要重算新旧读数的等式（脚本头注坑 8），审计段只增信息。
+- 所以**有效队列 = 30 点 / 21 名**；探针照旧报 33 / 22，**不改桶**——换桶要重算新旧读数的等式（脚本头注坑 8），审计段只增信息。
 - 同批被点名的另外四个名字经核对**是真缺口**，别跟着 `Page` 一起误判：`MenuFlyoutItemBase`（官方 `Core/Element.cs:2819` 确实声明了同名 abstract record，补时要防与 `Windows.UI.Xaml.Controls.MenuFlyoutItemBase` 撞 CS0104）、`Icon` / `Animations` / `MenuItems`（都响 CS0103 = 缺工厂 / 缺静态成员，不是缺类型）。四个里 `Icon` 已在 P1 关闭（`Core.IconElement` + 三条工厂，见 §0），剩下三个仍在 P2。
 
 **按文件反推（排期真正该看的数）**：只有 1 个卡点的文件 97 个，其中 real 独占 6 个——但 `Page` 那 3 个刚被改判出局，**真靶子是 3 个**：`Reconciler`(1 文件)、`Microsoft.UI.Reactor.Diagnostics`(1 文件)、`MenuFlyoutItemBase`(1 文件)。逐个量过口径之后它们都不"快"：`Reconciler` 要动公共扩展面（见 P2-a）、`Diagnostics` 是官方 `src/Reactor/Diagnostics/` 一整目录 773 行、菜单族是数据记录族。
@@ -64,7 +76,7 @@
 | **P0 脚手架（已完成）** | W0（1–2 天） | ① 桥接别名表做成 NuGet `contentFiles` 自动注入<br>② 写 `Microsoft.UI.*`→`Windows.UI.*` 改写脚本（保留 `Controls` 一支）<br>③ 探针永久引入别名表 | `Reactor.uwp/MigrationBridge/Usings.cs` + csproj contentFiles + `tools/migration/rewrite_usings.ps1` | 别名表随包交付；改写脚本 dry-run 167 文件 / 259 处命中、0 处误伤 Controls | ~~低~~ **实际踩坑**：别名表被 glob 编进本库 ⇒ 全库 CS1537 编不过，而探针吃旧 dll 照出读数。已修：`Compile Remove` + 探针库失败 `exit 1` 闸门 |
 | **P1 快赢（已完成，2026-10-19）** | W1 | ① `Header`(重载) 1 点：官方 `Elements/ElementExtensions.cs` 六条 fluent（1463 TextBox / 1503 ComboBox / 1535 Slider / 1560 ToggleSwitch / 1606 PasswordBox / 1620 AutoSuggestBox），落在 `Elements/ElementExtensions.Header.cs`，与我们自有的零参 `Header<T>()` 具名样式 fluent 按元数共存<br>② `Icon` 1 点：`Core/IconElement.cs` + `Factories.Template.cs` 三条工厂（`Dsl.cs:1956/1959/1962`）+ `IconResolver`/`IconElementHandler`，顺带把同一调用点上被吞掉的 `AccessibilityHidden`(1) 与 `ImageElement.AccessibilityHidden`(2) 一起关闭（`ElementExtensions.Input.cs`，官方口径是 `AccessibilityView(Raw)` 的简写） | 补 3 名 / 4 点：real 42/29 → **38/26** | 签名级 + 一族 handler，不动既有模型 | ~~低~~ **实际踩坑三条**（全部现读取证，出处见 `api-gap.md` §19.4 与 `official-parity.md` §A15 的投影事实表）：①`IconElement` 与平台控件同名，五个文件得加 `WuControls` 限定，写反方向编译器不响 ⇒ 哨兵盯"双 import 文件里不许裸写"；②文档里先前那句"UWP 有 `Geometry.Parse`、本机探针实测可编"是**错的**（CS0117 当场打回，`Windows.winmd` 现读确认没有），改成装 `Path` 读 `Data` 的机制；③另外两句"实测"也被现读推翻——平台 `IconElement` 派生自 **`FrameworkElement` 不是 `Control`**（`ilspycmd -t` 一验），UWP 与 WinUI 3 的 `Symbol` 表**逐名逐值相同、各 197 条**（两份本机元数据对拍，diff 零差异），所以"官方独有符号名要靠字形兜底"那句不成立。同一批还按官方 `IconResolver.cs:57` 补回了漏掉的那半截兜底（空符号名给 `SymbolIcon(Placeholder)` 而不是 null→抛），**补完复跑 `--full` 读数一字未动**（38/26），因为那条只在运行期发作 |
 | **P2-a 公共扩展面** | W2 | `Reconciler`(2 点 / 1 文件)：官方 `Core/Reconciler.cs:31` 是 `public sealed partial class`，第三方控件靠 `RegisterType<TElement, TControl>(mount, update, unmount)`（:1061）注册；我们是 `internal sealed class Reconciler`（`Reactor.Uwp.Internal`）+ `ElementHandler.Register<TElement, THandler>()` 静态表——**两条路不同形**，这不是"改个修饰符"能了事的，是"第三方控件接入面"这一整个决定 | 公共面 + 注册语义对齐 | `monaco-editor` / `regedit` 这类自定义元素示例能编 | **高**（碰公共 API 形状，需拍板） |
-| **P2 中活** | W2–W3 | 窗口与钩子族 11 点：`WindowSpec`(2) `UseWindow` `UseWindowPosition` `UseWindowSize` `UseReducedMotion` `UseColorScheme` `UseIsDarkTheme` `TitleBar/NavigationView.WithNavigation`(各 1) `StackElement.WithContextFlyout`<br>a11y / record 属性层 14 点：`ButtonElement.Resources`(7) `StackElement.Resources`(1) `AccessibilityScanner`(2) `BorderElement.RequestedTheme`(2) `StackElement.RequestedTheme`(1) `TextBlockElement.LiveRegion`(1)（`ImageElement.AccessibilityHidden`(2) 已由 P1 的简写关闭）<br>菜单数据族（`MenuFlyoutItemBase` + `MenuItems` + `MenuFlyoutContentElement`，官方 `Element.cs:2817-2840` 那组**数据记录**，我们目前是 `MenuFlyoutItemElement` 那种元素形状——同形分歧，不许用继承垫片糊过去）<br>命令宿主（`CommandHost` 1 点：`Core.CommandHostElement` + `Core.Command[]`）<br>内联函数组件（`RenderEachTime` 1 点：官方 `FuncElement` 走 `MountFuncComponent` + 独立 hook 作用域 + `Element.cs:947` 的相等 arm）<br>`Animations`（官方 `Core/Animation.cs` 95 行，`Animate(kind, action)` 环境事务栈）<br>Validation DSL 2 点<br>Diagnostics 命名空间（官方 `src/Reactor/Diagnostics/` 一整目录 **773 行**，与我们已有的 `Microsoft.UI.Reactor.Core.Diagnostics` 是**两个命名空间**）<br>**图标模型分歧**（P1 补完 `Icon` 之后才看得见的那笔账）：官方 `Dsl.cs:1940-1952` 的 `SymbolIcon` / `FontIcon` / `BitmapIcon` / `PathIcon` / `ImageIcon` 五个工厂返回的是 **`IconData`**，我们这五个同名工厂返回的是**元素记录**（`FontIconElement` 那一族，`Elements.Template.cs`）；官方另外把图标数据铺成槽属性、槽名就叫 `IconElement`（`Core/Element.cs:2738/2823/2831/2835/2839/2867/2874` 七处 `public IconData? IconElement { get; init; }`），我们的同名槽位一律是 `Element?`（`Elements.Menus.cs:37/81/106/143`、`Elements.Shell.cs:113/148`、`Elements.Template.cs:150/196/226`、`Elements.Input.cs:103` 等），本库里**没有**一个叫 `IconElement` 的属性。后果是 `Icon(FontIcon("…"))` 这类调用从"名字不存在"改口成 **CS1503 参数类型对不上**（本批实测：CS1503 30 → 31）。**这条不进点/名等式**——CS1503 是形状码、探针不收进名字表（脚本 line 320 只收 CS1501），所以它的账要在图标模型那一批单独结：要么把五个老工厂改成返回数据（打散所有图标槽调用点），要么给 `IconData` 与元素记录之间补一层显式转换。**不许**用继承垫片糊（同 P2 菜单族那条纪律） | | 补 24 名 / 33 点。等式闭合：有效队列 25 名 / 35 点 = P2-a（1 名 / 2 点）+ 本行（24 名 / 33 点）；38/26 是探针口径，多出的 `Page` 3 点 / 1 名已改判不计。P1 那一档收掉的 3 名 / 4 点不再出现在这里（上一行） | **核心示例集（排除 Charting/外部包 app）编译零错误** | 中–高（吞报分批显形，留缓冲） |
+| **P2 中活** | W2–W3 | 窗口与钩子族 10 点：`WindowSpec`(2) `UseWindow` `UseWindowPosition` `UseWindowSize` `UseReducedMotion` `UseColorScheme` `UseIsDarkTheme` `TitleBar/NavigationView.WithNavigation`(各 1)（`StackElement.WithContextFlyout` 已由 P1.5 的别名关闭）<br>**record 属性层 / 资源注入 10 点**：`ButtonElement.Resources`(7) `StackElement.Resources`(1) `AccessibilityScanner`(2)——**`Resources` 这一族不是一条 fluent 而是五件配套**：官方 `ResourceBuilder.cs` 全文 88 行 + `ElementExtensions.cs:1428` + 记录级 `ResourceOverrides` 槽（`Core/Element.cs:316`，实存 `ElementExtras`）+ `Reconciler.cs:5603/5627` 的 `ApplyResourceOverrides`（往 `fe.Resources[key]` 注入）+ `ResourceOverridesEqual`（`Element.cs:1479`，issue #675）+ `ChildDiffHints.cs:119` / `ChildReconciler.cs:199/769`（带 `ThemeRefs` 的子树不许走快路径）。**门槛**：本库 `ThemeRef` / `ThemeBindings` 全仓 grep 零命中，官方 `Set(string, ThemeRef)`（`Core/Theme.cs:11`）连同主题切换重解一整套都没有 ⇒ 要么连 `ThemeRef` 一起搬，要么只做 `Literals` 并把 `ThemeRef` 明写成残差；**只补 fluent 名字不做注入按本仓库规矩算假闭环**（`api-gap.md` §20.5、`official-parity.md` §C5）<br>菜单数据族（`MenuFlyoutItemBase` + `MenuItems` + `MenuFlyoutContentElement`，官方 `Element.cs:2817-2840` 那组**数据记录**，我们目前是 `MenuFlyoutItemElement` 那种元素形状——同形分歧，不许用继承垫片糊过去）<br>命令宿主（`CommandHost` 1 点：`Core.CommandHostElement` + `Core.Command[]`）<br>内联函数组件（`RenderEachTime` 1 点：官方 `FuncElement` 走 `MountFuncComponent` + 独立 hook 作用域 + `Element.cs:947` 的相等 arm）<br>`Animations`（官方 `Core/Animation.cs` 95 行，`Animate(kind, action)` 环境事务栈）<br>Validation DSL 2 点<br>Diagnostics 命名空间（官方 `src/Reactor/Diagnostics/` 一整目录 **773 行**，与我们已有的 `Microsoft.UI.Reactor.Core.Diagnostics` 是**两个命名空间**）<br>**图标模型分歧**（P1 补完 `Icon` 之后才看得见的那笔账）：官方 `Dsl.cs:1940-1952` 的 `SymbolIcon` / `FontIcon` / `BitmapIcon` / `PathIcon` / `ImageIcon` 五个工厂返回的是 **`IconData`**，我们这五个同名工厂返回的是**元素记录**（`FontIconElement` 那一族，`Elements.Template.cs`）；官方另外把图标数据铺成槽属性、槽名就叫 `IconElement`（`Core/Element.cs:2738/2823/2831/2835/2839/2867/2874` 七处 `public IconData? IconElement { get; init; }`），我们的同名槽位一律是 `Element?`（`Elements.Menus.cs:37/81/106/143`、`Elements.Shell.cs:113/148`、`Elements.Template.cs:150/196/226`、`Elements.Input.cs:103` 等），本库里**没有**一个叫 `IconElement` 的属性。后果是 `Icon(FontIcon("…"))` 这类调用从"名字不存在"改口成 **CS1503 参数类型对不上**（P1 实测：CS1503 30 → 31，P1.5 复测仍是 31）。**这条不进点/名等式**——CS1503 是形状码、探针不收进名字表（脚本 line 320 只收 CS1501），所以它的账要在图标模型那一批单独结：要么把五个老工厂改成返回数据（打散所有图标槽调用点），要么给 `IconData` 与元素记录之间补一层显式转换。**不许**用继承垫片糊（同 P2 菜单族那条纪律） | | 补 20 名 / 28 点。等式闭合：有效队列 21 名 / 30 点 = P2-a（1 名 / 2 点）+ 本行（20 名 / 28 点）；33/22 是探针口径，多出的 `Page` 3 点 / 1 名已改判不计。P1（3 名 / 4 点）与 P1.5（4 名 / 5 点）收掉的都不再出现在这一行 | **核心示例集（排除 Charting/外部包 app）编译零错误** | 中–高（吞报分批显形，留缓冲） |
 | **P3 行为验证** | W2–W4（并行） | 40/52 逐行相同文件中 2 个只编不跑的、`InfiniteResource`、`a11y` 全族、富文本一族（选区 / 内联 UI 状态 / 泄漏 / 滚动位置）运行时上真机或台架验收 | 行为认账清单 | 编过 = 跑过 | 高（平台天花板 + 只能用户跑） |
 | **P4 写法层收口** | 与 P2 并行 | 别名表补 `Window` / `Application` / `LaunchActivatedEventArgs` 三支（先 grep 确认不是本库工厂）；把 `rewrite_usings.ps1` 写进消费方迁移文档 | writestyle 92 点里可桥接的部分 | "装包即用"覆盖到官方示例最常见的写法 | 低（设计红线：禁命名空间级别名、禁给工厂名做别名） |
 | **范围外** | 永不 | Charting 6 app / CommunityToolkit（wct-controls）/ 外部 SDK（Copilot/Sqlite/Win2D）/ 行为一致 | — | 明确写进"不在兼容范围" | 平台 / 范围 |
@@ -83,15 +95,28 @@
 ### W1（真·快赢周）✅ 已完成（2026-10-19）
 - `Header` 六条 fluent 重载（官方 `ElementExtensions.cs` 行号见 P1 行）+ `Icon` 三条工厂（`Dsl.cs:1956/1959/1962`，`IconData` 已在库内）——**实际落地不止这两处**：`Icon` 那一条要的是"独立图标能站进内容槽"，光给工厂没有意义，所以同批给了 `Core/IconElement.cs`、`IconResolver`（五族数据 → 平台控件/IconSource + 同族就地改）、`IconElementHandler`、以及新的复用钩子 `IElementHandler.CanReuse`（换族必须重建，`Reconciler.CanPatch` 第三臂）
 - 顺手关闭同批显形的 `.AccessibilityHidden()`（官方口径：`AccessibilityView(Raw)` 的简写，不开新槽）
-- 哨兵：`HeaderFluentTests`（接收者集合现读官方）、`IconFamilyTests`（形状/工厂/五族分派/**Symbol 臂兜底两侧不对称对齐**/同名消歧，**三处变异自证**）、`TypeRampTests` 加三条简写身份判据、`SetContractTests` 补"限定名反查"这条尺子盲区。无头现行 **1919 项全绿**
+- 哨兵：`HeaderFluentTests`（接收者集合现读官方）、`IconFamilyTests`（形状/工厂/五族分派/**Symbol 臂兜底两侧不对称对齐**/同名消歧，**三处变异自证**）、`TypeRampTests` 加三条简写身份判据、`SetContractTests` 补"限定名反查"这条尺子盲区。当批无头 **1919 项全绿**（W1.5 之后现行 **1947**）
 - **写文档时又被现读推翻三条自己的"实测"断言**（`Geometry.Parse` 不存在、平台 `IconElement : FrameworkElement` 不是 `Control`、UWP 与 WinUI 3 的 `Symbol` 表逐名逐值相同各 197 条），取证与更正全在 `api-gap.md` §19.4；同一批按官方 `IconResolver.cs:57` 补回漏掉的空符号名兜底（`SymbolIcon(Placeholder)` 而不是 null→抛），**补完复跑 `--full` 退出码 0、读数一字未动**——那条只在运行期发作，探针量不到（`official-parity.md` §C5 已记账）
 - 周末读数目标：real 42→40 点、29→27 名（`Page` 那 3 点属探针口径，不计进度）。**实际到 38 / 26**——比承诺多收一名，是 `AccessibilityHidden` 那 2 点在计划里根本没出现（它是被 `Icon` 的吞报压住的 body 层缺口，坑 13 在名字层的又一例）
 - 同周并行开 P2-a 的**拍板**：公共扩展面要不要按官方形状放开（`public Reconciler` + `RegisterType`），这一条决定 `monaco-editor` / `regedit` 两个 app 的成败，也决定"第三方控件接入"这条墙要不要拆——**仍未拍板，等你一句话**
 - **不再承诺"一批转绿 6 个文件"**：那 6 个里有 3 个是 `.xaml.cs`，探针里永远编不过。本批复测这个数仍是 6，而零错误文件数一点没动（214）——`Header`/`Icon` 这两处补的都是**大文件里的一格**，它们所在文件还压着别的名字，所以进度只能看点数/名数那一列，不能看转绿数
 
+### W1.5（名字层三条别名）✅ 已完成（2026-10-19，`2aafb8c`）
+- `RequestedTheme<T>` / `LiveRegion<T>`（默认 `Polite`）/ `WithContextFlyout<T>` 三条公开名落地，
+  **全部是转发**到既有的 `Theme<T>` / `AutomationLiveSetting<T>` / `ContextMenu<T>`，
+  没开第二个字段、没写第二处实现——探针队列里那 4 名 / 5 点（38/26 → **33/22**）量的就是"名字不同"
+- 新哨兵 `FluentAliasTests`（28 项）：三条链（官方写到哪条槽 → 我们是转发 → 槽只有一个写入点且
+  在 `Internal/` 真被读走）+ 两种变异（改名 / 复制出第二个写入点）+ 一条空气对照（注释里的别名不算数）
+- 撞到并记下一条 CS0119：`AutomationLiveSetting.Polite` 作默认值时，类作用域里那个名字先绑到**同名扩展方法**，
+  类型名被挡住 ⇒ 参数类型与默认值都写全限定名（官方那条签名同样是全限定写的，出处 `api-gap.md` §20.3）
+- 留下一条已知分歧没动：官方槽名 `ContextFlyout`（`Element.cs:2146`）vs 我们的 `ContextMenu`（`Element.cs:208`），
+  本批只对齐调用面；判据 `DeviationPin` 盯着它（`official-parity.md` §C5）
+- 验证边界：库 Debug 0 警告 0 错误、无头 **1947 项全绿**、`port_diff.sh` 退出码 0、`--full` 退出码 0。
+  三条都是转发到既有实现 ⇒ **本批没有新增运行期风险，也没有新增运行期证据**（真机账仍是那三条各自的旧账）
+
 ### W2（中活 A）
 - 窗口与钩子族一整组（`WindowSpec`/`UseWindow`/`UseWindowPosition`/`UseWindowSize`/`UseReducedMotion`/`UseColorScheme`/`UseIsDarkTheme`）
-- `TitleBar/NavigationView.WithNavigation` `StackElement.WithContextFlyout`
+- `TitleBar/NavigationView.WithNavigation`（`StackElement.WithContextFlyout` 已在 W1.5 关闭）
 - `Animations`（官方 95 行环境事务栈）+ `RenderEachTime`/`FuncElement`
 - `a11y` 全族 + 富文本一族 **运行时** 验收（不再只编不跑；这两族都有只能真机看的账）
 - 周末：核心 app 大面积转绿
@@ -99,7 +124,13 @@
 ### W3（中活 B + 缓冲）
 - 菜单数据族（`MenuFlyoutItemBase` + `MenuItems`）+ 命令宿主（`CommandHost`）
 - Validation DSL（2 名）、Diagnostics 命名空间（773 行，看是否值得整目录搬——先只补 `source-map-explorer` 用到的那几个入口）
-- record 属性层 6 名（`ButtonElement.Resources`(7) `StackElement.Resources`(1) `AccessibilityScanner`(2) `BorderElement.RequestedTheme`(2) `StackElement.RequestedTheme`(1) `TextBlockElement.LiveRegion`(1)）——`ImageElement.AccessibilityHidden`(2) 已在 P1 关闭
+- record 属性层 3 名 / 10 点（`ButtonElement.Resources`(7) `StackElement.Resources`(1) `AccessibilityScanner`(2)）——
+  `ImageElement.AccessibilityHidden`(2) 已在 P1 关闭，`BorderElement.RequestedTheme`(2)
+  `StackElement.RequestedTheme`(1) `TextBlockElement.LiveRegion`(1) 已在 W1.5 关闭。
+  **`Resources` 这一族不是"补一条 fluent"**：官方是 `ResourceBuilder` + 记录级 `ResourceOverrides`
+  + `ApplyResourceOverrides` 注入 `fe.Resources[key]` + `ResourceOverridesEqual` + 两处"不许走快路径"，
+  而本库 `ThemeRef` / `ThemeBindings` 一个字都没有 ⇒ 要么连 `ThemeRef` 一起搬，要么只做 `Literals`
+  并把 `ThemeRef` 明写成残差（`api-gap.md` §20.5 / `official-parity.md` §C5）
 - 图标模型分歧（`IconData` vs 元素记录，见 P2 行末那条）：先量清"改五工厂"与"给 `IconData`↔元素显式转换"两条路的调用点影响面，再决定动哪一侧；**这是 P2 里唯一会打散既有示例的一族**，排在窗口族与菜单族之后
 - 吞报显形补丁（每补一批顶一批，本周围进缓冲）
 - 周末：**核心示例集（排除 Charting / 外部包 app）编译零错误**
@@ -135,6 +166,8 @@
 | **（P0 已完成）** | 桥接别名表 + 改写脚本 + 库的 `Compile Remove` + 探针致命闸门 + 两个审计段 | 消费方 NuGet 装包即获桥接；探针读数从此可信、同名撞车会自己点名 |
 | **（富文本一族已完成）** | 裸记录树 + 八条工厂 + fluent + 真渲染 + `RichTextFamilyTests` 哨兵 | real 桶 `RichTextParagraph`(2) 关闭；§C5 新增三条真机账 |
 | **（P1 已完成，2026-10-19）** | `Header` 六条 fluent 重载 + `Core.IconElement` 与 `Icon` 三条工厂（含 resolver / handler / `CanReuse` 钩子）+ `.AccessibilityHidden()` 简写 + 四组哨兵 | real 42→**38** 点、29→**26** 名（比承诺多收一名，见 W1）；顺带把"限定名反查"这条尺子盲区补上 |
+| **（P1.5 已完成，2026-10-19，`2aafb8c`）** | 名字层三条别名 `RequestedTheme` / `LiveRegion` / `WithContextFlyout`（三条都是转发到既有实现）+ `FluentAliasTests` 28 项 | real 38→**33** 点、26→**22** 名；api_gap 名义缺口 414→**411**；顺带记下 CS0119 那条坑与 `ContextMenu` 槽名分歧 |
+| **G（推荐，下一批）** | `Resources` 一族：`ResourceBuilder` + 记录级 `ResourceOverrides` + `ApplyResourceOverrides` 注入 + `ResourceOverridesEqual` + 两处"带 `ThemeRefs` 不许走快路径"，**并决定 `ThemeRef` 搬不搬** | 队列里最大的一块：8 点 / 2 名（`ButtonElement.Resources`(7) + `StackElement.Resources`(1)）。**只做 fluent 名字不做注入 = 假旋钮**，所以这一批必须先定"连 `ThemeRef` 一起搬"还是"只做 `Literals`、`ThemeRef` 记残差"——两种都写得出账，半截不算修 |
 | **D（推荐，成本最低）** | P4：别名表补 `Window`/`Application`/`LaunchActivatedEventArgs` | writestyle 92 点里的 13 点，不动库 API；与 P1 之后任何一族都不冲突 |
 | C（要你拍板） | P2-a：要不要按官方形状放开公共扩展面（`public Reconciler` + `RegisterType<TElement,TControl>(mount,update,unmount)`） | 决定 `monaco-editor`/`regedit` 两个 app 能不能搬，也决定"第三方控件接入"这堵墙拆不拆；**这是 API 决策不是补漏** |
 | F（要你拍板） | 图标模型分歧：五个同名工厂（`SymbolIcon`/`FontIcon`/`BitmapIcon`/`PathIcon`/`ImageIcon`）返回元素 vs 官方返回 `IconData`，官方那七处 `IconData? IconElement` 槽我们收 `Element` | 两条路都要打散既有调用点：改工厂返回类型，或给 `IconData`↔元素补显式转换。**不动它，`Icon(FontIcon("…"))` 这类写法在两边永远不同形**（本批 CS1503 30→31 就是它第一次出声） |

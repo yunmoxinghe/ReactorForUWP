@@ -12,12 +12,14 @@
 按符号名比，六个公开面里已经有两面接近或完全对齐（Theme 36/36、元素类型 71/98），
 真正的大口子只有一个：**fluent 修饰符**（官方 401 个名字，我们 109 个）。
 而 331 个缺口拆开看，**近三成是我们已经有了、只差一层 fluent 皮**（65 + 24 = 89）。
-〔现行复测读数（**§19，P1 快赢一族之后**）：修饰符 **401 / 127 / 85 / 缺 316**（三档 64 / 24 / 230）、
+〔现行复测读数（**§20，名字层三条别名之后**）：修饰符 **401 / 130 / 88 / 缺 313**（三档 63 / 24 / 228）、
 钩子 **54 / 16 / 13 / 缺 41**、工厂 **143 / 128 / 112 / 缺 31**、元素 **98 / 100 / 72 / 缺 26**、
-主题 0 ⇒ 五面名义缺口合计 **414**。
-上一档同口径复测是 §16 那一次（修饰符 401 / 109 / 70 / 缺 331，三档 65 / 24 / 244；
+主题 0 ⇒ 五面名义缺口合计 **411**。上一档是 §19 那一次（修饰符 401 / 127 / 85 / 缺 316，
+合计 414），两次同口径、可以直接减：**缺口 −3 = 修饰符 −3**，其余四面一字未动，
+−3 逐名就是那三条别名（`RequestedTheme` / `LiveRegion` / `WithContextFlyout`）。
+再上一档是 §16 那一次（修饰符 401 / 109 / 70 / 缺 331，三档 65 / 24 / 244；
 工厂 124、元素 101、合计 **433**）——两次都在坑 9 修正之后，**可以直接减**：
-缺口 −19 = 修饰符 −15 + 工厂 −3 + 元素 −1。本批能对上限的那三名是
+缺口 −19 = 修饰符 −15 + 工厂 −3 + 元素 −1。那批能对上限的那三名是
 `AccessibilityHidden`（修饰符）、`Icon`（工厂）、`IconElement`（元素），逐名核过；
 **其余 16 名落在 §17/§18 之间各批（无障碍全族、文本斜坡工厂、富文本 69 条 fluent）里，
 本节没有逐名追溯出处**——只保证两次读数同口径、差数算得回来。
@@ -47,7 +49,10 @@
 **跨这道修正不可减、不可拿来讲"缺口变大"**——中间隔着"库从编不过到编得过"这一步。〕
 本批（§A14 富文本一族）在这道修正之后又关掉 **2 点 / 1 名**（`RichTextParagraph`）；
 紧接着的 P1 快赢一族（§A15 / §19，`Header` 六条 + 独立图标 + `AccessibilityHidden` 简写）
-又关掉 **4 点 / 3 名** ⇒ 现行 **38 点 / 26 名**，四档逐名对号见 §19.1。
+又关掉 **4 点 / 3 名** ⇒ **38 点 / 26 名**，四档逐名对号见 §19.1；
+再一批名字层三条别名（§A16 / §20，`RequestedTheme` / `LiveRegion` / `WithContextFlyout`）
+又关掉 **5 点 / 4 名** ⇒ 现行 **33 点 / 22 名**（扣掉改判出局的 `Page` 3 点 / 1 名，
+有效队列 **30 点 / 21 名**），逐名对号见 §20.1。
 搬过来的每一族现在还有一条命令能证明它与官方逐行相同（`port_diff.sh`，§12/§14/§15/§17：
 现行读数 **52 比 / 40 同 / 12 实质差异 / 0 定位不到，退出码 0**；§12 那张表与 §15 里那两组
 "50 比 / 40 同 / 10 差异 / 0 定位不到"是**旧快照且当时已经不准**——见 §17）。
@@ -1083,10 +1088,11 @@ otherpkg 219/19 ｜ writestyle 92/34 ｜ external 68/47 ｜ real 42/29**，
 | 起点（§18.5 终态） | 富文本一族 | 499 / 470 | **42 点 / 29 名** | — |
 | 第二档 | `Header(string)` 六条（`Elements/ElementExtensions.Header.cs`） | 498 / 469 | **41 / 28** | `Header`重载(1) 关闭 |
 | 第三档 | `Core.IconElement` + 三条 `Icon(...)` 工厂 + `IconResolver` / `IconElementHandler` | 498 / 469 | **41 / 28**（数没动，**名字换了**） | `Icon`(1) 显形为 `IconElement.AccessibilityHidden`(1) |
-| 第四档（现行） | `.AccessibilityHidden()` 简写（`ElementExtensions.Input.cs:268`） | **496 / 467** | **38 / 26** | `IconElement.AccessibilityHidden`(1) + `ImageElement.AccessibilityHidden`(2) 一起关闭 |
+| 第四档（§A15 终态；现行已是 §20 的 33 / 22） | `.AccessibilityHidden()` 简写（`ElementExtensions.Input.cs:268`） | **496 / 467** | **38 / 26** | `IconElement.AccessibilityHidden`(1) + `ImageElement.AccessibilityHidden`(2) 一起关闭 |
 
-现行全量读数：`零错误 214 ｜ 搬得动 219 ｜ 脏 140 ｜ otherpkg 219/19 ｜ writestyle 92/34 ｜
-external 68/47 ｜ real 38/26`，分桶覆盖 **417** 个「名字 × 位置」对。
+§A15 那一批的全量读数：`零错误 214 ｜ 搬得动 219 ｜ 脏 140 ｜ otherpkg 219/19 ｜ writestyle 92/34 ｜
+external 68/47 ｜ real 38/26`，分桶覆盖 **417** 个「名字 × 位置」对（现行 §A16 之后是
+**491 / 462 / 412**、real **33/22**，其余四桶一字未动，见 §20.1）。
 逐名对号：起点 29 名 − `Header`重载 − `Icon` − `ImageElement.AccessibilityHidden` = **26 名**；
 42 点 − 1 − 1 − 2 = **38 点**。两处独立算式（点数、名数）与两次总差（501→…→496、470→467）互相咬合，
 `real` 之外没有别的桶被这批动过——这批补的全是 `src/Reactor` 核心包里的名字，不碰写法层和范围决策。
@@ -1225,3 +1231,110 @@ P1 补完 `Icon(...)` 之后，官方 `wct-controls` 里那两处 `Icon(FontIcon
 这半截只在运行期发作，探针编不出来，正是本节一直说的"形状与行为两本账不互通"。
 无头面引不到 `Windows.UI.Xaml`，造不出控件——**这四条不是待办清单里的一句补充说明，
 是本批交付物的已知未完成部分**，已记进 `docs/official-parity.md` §C5。
+
+## 20. 名字层三条别名（`RequestedTheme` / `LiveRegion` / `WithContextFlyout`）：两把尺子这次同向，以及这一族为什么最容易做假闭环（2026-10-19）
+
+### 20.1 读数
+
+| 尺子 | §19 末 | 本批 | 差 |
+|---|---|---|---|
+| 探针 real | **38 点 / 26 名** | **33 点 / 22 名** | −5 点 / −4 名 |
+| 探针 CS1061 | 15 条 | 10 条 | −5 |
+| 探针 去重错误 / 独立卡点 / 分桶覆盖 | 496 / 467 / 417 | **491 / 462 / 412** | −5 / −5 / −5 |
+| 探针 body 级吞报审计 | 67 | **62** | −5 |
+| 探针 **编译零错误的文件** | 214 | **214** | **0** |
+| api_gap 修饰符 | 401 / 127 / 85 / 缺 316（三档 64 / 24 / 230） | 401 / **130 / 88 / 313**（三档 63 / 24 / 228） | 缺口 −3 |
+| api_gap 其余四面 | 工厂 31、钩子 41、元素 26、主题 0 | **一字未动** | 0 |
+| api_gap 五面名义缺口合计 | 414 | **411** | −3 |
+| 无头套件 | 1919 全绿 | **1947 全绿**（+`FluentAliasTests` 28） | +28 |
+| `port_diff.sh` | 52 / 40 / 12 / 0、退出码 0 | **同**（本批没有逐行搬运的文件） | 0 |
+
+逐名对号（关的就是这四个 cell，`git diff docs/parity/migration-blockers.md` 可核）：
+
+| 点的名字 | 次数 | 这批怎么关的 |
+|---|---|---|
+| `BorderElement.RequestedTheme` | 2 | 官方 `ElementExtensions.cs:171` 的 `RequestedTheme<T>`，我们只有自家名 `Theme<T>` |
+| `StackElement.RequestedTheme` | 1 | 同上 |
+| `StackElement.WithContextFlyout` | 1 | 官方 `:588`，我们只有自家名 `ContextMenu<T>` |
+| `TextBlockElement.LiveRegion` | 1 | 官方 `:3122`（默认 `Polite`），我们只有 `AutomationLiveSetting<T>`（必须传参） |
+
+两把尺子**这次同向**（探针 −3 名、api_gap −3 名），但等式不等：探针 −5 点是因为
+`RequestedTheme` 一个名字卡两个调用点。**别把"同向"当常态**——§19.3 那条"六条 Header
+让探针少 1 点、让名义缺口少 0 个"仍然成立，两本账各自独立复测，不许互借。
+
+**"零错误文件数"这一行是本节要留意的地方**：关掉 5 个点、卡点数一路都在降，
+转绿文件却一个没多（214 → 214，脏文件 140 → 140）。这 5 点所在的那些文件各自还有别的卡点。
+所以点数下降 ≠ 文件转绿，而"补一个名字就整文件转绿"那张表（本轮 **6** 个文件）
+量的又是第三种东西。三个口径别混着讲进度。
+
+有效队列：33 点扣掉改判出局的 `Page`（3 点 / 1 名，是 XAML 页基类不是缺口）= **30 点 / 21 名**；
+其中 **`Resources` 一族独占 8 点**，见 §20.5。
+
+### 20.2 CS1061 这一族为什么最容易做假闭环
+
+探针报出来的串是"**类型.成员**"（`BorderElement.RequestedTheme`），名字层的 `api_gap.sh`
+只问"有没有这个名字"，于是两种**假修**都能打绿：
+
+①加一条同名方法、但转发到**另一份实现**（不是既有那条），界面上一开始是对的，
+改一条漏一条；②给官方名**单开一条槽**，名字对了，却凭空多出一个优先级问题
+——同时给 `.AccessibilityView(Control)` 和 `.AccessibilityHidden()` 该听谁的，
+官方没有这个冲突是因为它没有那个槽（§A15 里 `AccessibilityHidden` 同一条理）。
+
+所以 `FluentAliasTests` 判的是**三条链**，不是"名字在不在"：
+官方那头写到哪个槽（现读 `ElementExtensions.cs` 的函数体原文 + `Core/Element.cs:2146/2417/2517`
+三条 init 声明）→ 我们这条必须是**转发**到既有那条方法 →
+那条槽在 `Elements/` 里**只有一个写入点**、且在 `Internal/` 真被读走
+（`modifiers.RequestedTheme` / `mods.AutomationLiveSetting` / `mods.ContextMenu`）。
+另加两种变异自证（把别名改名 ⇒ 转发判据必须红；把转发换成"自己再写一份"
+⇒ 单写入点判据必须数到第二处）与一条空气对照（注释里写一句别名不算数）。
+`LiveRegion` 还多钉一条：默认值必须是 `Polite`，否则官方那句 `.LiveRegion()` 不传参会 CS7036。
+
+### 20.3 撞到的一条 CS0119：类作用域里**同名方法挡住枚举类型**
+
+`LiveRegion` 的默认值原先写 `AutomationLiveSetting.Polite`，编译报
+**CS0119「ElementExtensions.AutomationLiveSetting&lt;T&gt;(T, AutomationLiveSetting) 是一个方法，
+这在给定的上下文中无效」**——在这个类的作用域里，`AutomationLiveSetting` 这个名字**先绑到
+同名的那条扩展方法**，类型名被挡住。修法是把参数类型与默认值都写成全限定名
+（`Windows.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite`）。
+
+顺带一条对照：官方那条签名（`Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite`）
+**也是全限定写的**，多半被同一件事绊过——这类"官方原文的写法"里藏着坑，
+照着抄之前先问它为什么要写全。已把这条记进 `Handlers`/`Input` 那条注释与项目坑清单。
+
+### 20.4 一处已知分歧没动：槽名 `ContextMenu` vs 官方 `ContextFlyout`
+
+本批只对齐**调用面**的名字。官方那个右键浮出层的修饰符字段叫 `ContextFlyout`
+（`Core/Element.cs:2146`，类型 `Element?`），我们的叫 `ContextMenu`（`Core/Element.cs:208`，
+类型同样是 `Element?`）。改槽名连带动到 `InputApplier`、`FlyoutContent`、既有哨兵，
+以及我们**已发布的写法**（`.ContextMenu(...)` 本库自己的语料在用），是单独一批的活。
+这条分歧现在由 `FluentAliasTests.DeviationPin` 钉着：哪天槽名两边对上了而判据没跟着改，它会红。
+
+### 20.5 队列里下一件事：`Resources` 一族 8 点，但它带着四件配套
+
+`ButtonElement.Resources` **7 点** + `StackElement.Resources` **1 点**，是现行队列里最大的一块
+（其余 20 个名字各卡 1–2 点）。官方本体现读一遍，**它不是一条 fluent，是一族**：
+
+| 出处 | 内容 | 少了会怎样 |
+|---|---|---|
+| `Elements/ResourceBuilder.cs`（全文 88 行） | `ResourceOverrides` 记录（`Literals` + `ThemeRefs` 两张表）+ 五条 `Set` 重载（`string` / `Brush` / `ThemeRef` / `double` / `CornerRadius`） | fluent 收不了参数 |
+| `ElementExtensions.cs:1428` | `Resources<T>(this T el, Action<ResourceBuilder>)`，写的是 **`Element` 记录级**的 `ResourceOverrides`（`Core/Element.cs:316`，实际存 `ElementExtras`） | 名字都没有（CS1061） |
+| `Reconciler.cs:5603` / `:5627`（外加 `:5588` 那条 strip） | `ApplyResourceOverrides`：往 `fe.Resources[key]` 注入，`ThemeRef` 那半边按当前主题现解 | 编得过、界面上什么都不变（假旋钮） |
+| `Core/Element.cs:1479` 起（issue #675） | `ResourceOverridesEqual`：浅相等会把"只改了一个资源值"判成没变，跳过重注入 | 改了资源不刷新 |
+| `ChildDiffHints.cs:119` / `ChildReconciler.cs:199`、`:769` | 带 `ThemeRefs` 的子树**不许走快路径**，否则 #701 / #675 复发 | 主题一切换，子树里留旧值 |
+
+**门槛在我们这边**：本库全仓 grep `ThemeRef` 与 `ThemeBindings` **零命中**——官方那条
+`Set(string, ThemeRef)`（`Core/Theme.cs:11` 的 `readonly record struct ThemeRef(string ResourceKey)`）
+连同"主题变更时重解"这一整套我们都没有。所以这一族只有两种诚实做法：
+**连 `ThemeRef` 一起搬**（四件配套齐全），或**只做 `Literals` 那半边并把 `ThemeRef` 那半边
+明写成残差**。半截修复按项目规矩不算修（"引用官方口径就得把每一步实现完"），
+已列进 roadmap 的下一批，做法与代价在那里写清楚。
+
+### 20.6 本批的验证边界
+
+静态面：库 Debug **0 警告 0 错误**；无头套件 **1947 项全绿**；`port_diff.sh` 退出码 0；
+`run_probe.sh --full` 退出码 0，读数见上表（复测两遍一致）。
+**运行期为零**：`.RequestedTheme(ElementTheme.Dark)` 落在 `FrameworkElement.RequestedTheme` 上
+的子树继承、`.LiveRegion()` 对读屏的实际播报、`.WithContextFlyout(MenuFlyout(...))` 的物化与
+右键弹出——三条都是**转发到既有实现**，既有那条本来就有真机行为，所以本批没有新增运行期风险，
+但也**没有新增运行期证据**；要看眼验证的仍然是那三条各自的既有边界。
+

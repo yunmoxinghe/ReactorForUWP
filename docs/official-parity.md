@@ -565,8 +565,11 @@ descriptor 用我们自己的手写链替），而不是整层"只能码面对�
 **§A9 当时**的 real 队列就是那张 21 名的表（⚠ **不是现行数**——此后 `Panel` / `Symbol` /
 `UserControl` 三个名字被查出是错桶（它们是写法层，别名表已覆盖，见 §A13 与 api-gap §18.5），
 `RichTextParagraph` 由 §A14 关闭，`Header`重载 / `Icon` / `ImageElement.AccessibilityHidden`
-由本节 §A15 关闭；现行是 **38 点 / 26 名**，全列见 `docs/parity/compatibility-roadmap.md` §0
-与 `docs/parity/api-gap.md` §19.1，本段只留作"当时看到的是什么样"）：
+由本节 §A15 关闭，`BorderElement.RequestedTheme` / `StackElement.RequestedTheme` /
+`StackElement.WithContextFlyout` / `TextBlockElement.LiveRegion` 由 §A16 关闭；
+现行是 **33 点 / 22 名**（有效队列扣掉改判出局的 `Page` = 30 点 / 21 名），
+全列见 `docs/parity/compatibility-roadmap.md` §0
+与 `docs/parity/api-gap.md` §19.1 / §20.1，本段只留作"当时看到的是什么样"）：
 `Page` 3、`Reconciler` 2、`RichTextParagraph` 2、`WindowSpec` 2，
 其余 1 名的 `Animations` / `CommandHost` / `Header (重载)` / `MenuItems` / `MenuFlyoutItemBase` /
 `ValidationRuleDsl` / `ValidationVisualizerDsl` / `Diagnostics` / `Panel` / `RenderEachTime` /
@@ -1083,7 +1086,8 @@ AppTest 验的，那五条预言名（`Accessibility_DescribedBy_List_CommitOrde
 参数刻意用非空 `string` 与官方逐字一致——一加 `= null` 就凭空造出"零参那条也能接"的歧义路径，
 上面那件命名分歧会从"读代码要小心"升级成真的编译错误。
 
-**没锁住的一律补了哨兵**（`dotnet run --project tests/Reactor.Core.Tests -c Debug`，现行 **1919 项全绿**）：
+**没锁住的一律补了哨兵**（`dotnet run --project tests/Reactor.Core.Tests -c Debug`，
+本批 **1919 项全绿**；§A16 之后现行 **1947**）：
 `HeaderFluentTests`（15 项：接收者集合现读官方、取不到判红；逐条反查"记录声明了 + handler 真写进控件"两头；
 改名与注释两刀变异对照）、`IconFamilyTests`（28 项：记录形状、三条工厂的
 `type => arg : ret` 集合与官方对拍 + 三类入口正对照、五族分派齐全 + 删族变异、
@@ -1121,6 +1125,59 @@ CS0104 纪律 + 退回裸名的变异）、`TypeRampTests` +3（官方那条是�
 
 ③ **`Mount` 物化不出控件时我们抛**（→ 可见的"构建失败"占位块 + 日志），
 官方那条 null 路径由生成器处置，源码看不到 ⇒ 这一处的下游行为属已知盲区（同 §A13 的生成器盲区一条）。
+
+---
+
+### A16. 名字层三条别名：`RequestedTheme` / `LiveRegion` / `WithContextFlyout`（槽早就有，缺的只是名字） 【原文 + 源码确证】
+
+**官方口径（现读 `src/Reactor/Elements/ElementExtensions.cs` + `Core/Element.cs`）**：
+
+| 官方那条 | 官方函数体写到哪条槽 | 槽的声明 |
+|---|---|---|
+| `:171` `RequestedTheme<T>(this T el, ElementTheme theme)` | `ModifyLayout(el, new LayoutModifiers { RequestedTheme = theme })` | `Element.cs:2417` `public ElementTheme? RequestedTheme { get; init; }` |
+| `:3122` `LiveRegion<T>(this T el, …AutomationLiveSetting mode = …Polite)` | `ModifyA11y(el, new AccessibilityModifiers { LiveSetting = mode })` | `Element.cs:2517` `public Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting? LiveSetting { get; init; }` |
+| `:588` `WithContextFlyout<T>(this T el, Element contextFlyout)` | `Modify(el, new ElementModifiers { ContextFlyout = contextFlyout })` | `Element.cs:2146` `public Element? ContextFlyout { get; init; }` |
+
+**我们这边三条槽早就有、也早就接线**，缺的只是公开名——探针响的是 CS1061
+报出的"类型.成员"串（`BorderElement.RequestedTheme` 2 点、`StackElement.RequestedTheme` 1 点、
+`StackElement.WithContextFlyout` 1 点、`TextBlockElement.LiveRegion` 1 点）。落地方式是**转发**，
+不开第二个字段、不写第二处实现：
+
+| 我们的文件 | 新增公开名 | 转发到（既有那条） | 我们的槽 | 消费点（现读） |
+|---|---|---|---|---|
+| `Elements/NamedStyles.cs` | `RequestedTheme<T>` | `Theme<T>` | `ElementModifiers.RequestedTheme` | `Reconciler.cs:2123-2125` `WriteIfChanged(… framework.RequestedTheme …)` |
+| `Elements/ElementExtensions.Input.cs` | `LiveRegion<T>`（默认 `Polite`） | `AutomationLiveSetting<T>` | `…AutomationLiveSetting` | `InputApplier.cs:429` |
+| `Elements/ElementExtensions.Input.cs` | `WithContextFlyout<T>` | `ContextMenu<T>` | `…ContextMenu` | `InputApplier.cs:135` `if (mods.ContextMenu is { } menu)` |
+
+**这一族的假闭环风险单独立一组哨兵**（`FluentAliasTests`，28 项，已登记 csproj + `Program`）：
+名字层只问"有没有这个名字"，于是"同名但转发到另一份实现"与"给官方名单开一条槽"两种做法都能打绿。
+这组判的是三条链——官方那头写到哪个槽（外部预言，现读）→ 我们这条必须是转发 →
+那条槽在 `Elements/` 里**只有一个写入点**且在 `Internal/` **真被读走**；
+外加两种变异自证（把别名改名、把转发改成"自己再写一份"）与一条空气对照（注释里的别名不算数）。
+`LiveRegion` 还钉默认值：缺 `Polite` 的话官方那句 `.LiveRegion()` 会 CS7036。
+
+**撞到的一条 CS0119（值得记住，不是笔误）**：`AutomationLiveSetting.Polite` 作默认值时报
+"是一个方法，这在给定的上下文中无效"——在 `ElementExtensions` 的类作用域里，
+`AutomationLiveSetting` 先绑到**同名的那条扩展方法**，把枚举类型名挡住了。
+参数类型与默认值都改成全限定名才编得过。官方那条签名同样是全限定写的（`Microsoft.UI.Xaml.Automation.Peers.…`），
+多半被同一件事绊过：**官方原文里"写全名"的地方往往就是坑**。
+
+**一处已知分歧没动**：官方右键浮出层的修饰符字段叫 `ContextFlyout`、我们的叫 `ContextMenu`
+（两边类型都是 `Element?`）。本批只对齐调用面，改槽名连带动到 `InputApplier` /
+`FlyoutContent` / 既有哨兵 / 我们自己已发布的 `.ContextMenu(...)` 写法，留作单独一批；
+这条分歧由 `FluentAliasTests.DeviationPin` 钉着，哪天对上而判据没跟着改它会红（已同步进 §C5）。
+
+**尺子与读数**（两把尺子这次同向，但等式不等，别互借）：探针 real **38/26 → 33 点 / 22 名**
+（CS1061 15→10、去重错误 496→491、独立卡点 467→462、分桶覆盖 417→412），
+其中 `RequestedTheme` 一名卡两点；`api_gap.sh` 修饰符 **401 / 127 → 130 / 85 → 88 / 316 → 313**，
+其余四面一字未动 ⇒ 五面名义缺口 **414 → 411**，正好等于这三条别名。
+**"编译零错误的文件"仍是 214**：这 5 点所在文件各自还有别的卡点，点数下降 ≠ 文件转绿。
+库 Debug **0 警告 0 错误**，无头 **1947 项全绿**，`port_diff.sh` 退出码 0（本批无逐行搬运的文件），
+`run_probe.sh --full` 退出码 0。全表与逐名对号见 `docs/parity/api-gap.md` §20.1。
+
+**做不到、明说**：本批三条都是**转发到既有实现**，既有那条本来就有的真机行为没有新增，
+所以本批**没有新增运行期风险，也没有新增运行期证据**——`.RequestedTheme(Dark)` 的子树继承、
+`.LiveRegion()` 的读屏播报、`.WithContextFlyout(MenuFlyout(…))` 的右键弹出，仍然只有用户在 VS 里跑得出来。
 
 ---
 
@@ -1609,6 +1666,27 @@ grep -c "NavigationView" Reactor.uwp/Internal/Handlers.Shell.cs   # 当前 0
 - **`IconElementHandler.Mount` 物化不出控件时抛**，官方那条 null 路径由 `[WrapPolymorphic]`
   生成器处置、源码不在仓里 ⇒ 这一处下游行为属**生成器盲区**（与 §A13 记的那条同源），
   不是我们比官方多做了什么，是看不见官方做了什么。
+
+- **右键浮出层的槽名仍与官方不同（§A16 留下一条，只对齐了调用面）**：官方修饰符字段叫
+  `ContextFlyout`（`Core/Element.cs:2146`，`Element?`），我们的叫 `ContextMenu`
+  （`Core/Element.cs:208`，同样 `Element?`）。公开名 `.WithContextFlyout(...)` 本批已补，
+  它是转发到 `.ContextMenu(...)` 的别名，所以**行为已对齐、名字层差一个字段**。
+  改槽名要连带动到 `InputApplier.cs:135`、`FlyoutContent`、既有哨兵，以及我们自己
+  已发布的 `.ContextMenu(...)` 写法——那是单独一批的活，不是本批漏做。
+  这条分歧现在由 `FluentAliasTests.DeviationPin` 钉着：哪天两边对上而判据没跟着改，它会红。
+
+- **`Resources` 一族（探针队列里最大的 8 点）整套没做，而且门槛不在这条 fluent 上**：
+  官方 `ElementExtensions.cs:1428` 的 `Resources<T>` 只是入口，本体是
+  `Elements/ResourceBuilder.cs` 全文 88 行（`ResourceOverrides` 记录 + 五条 `Set` 重载）+
+  记录级 `ResourceOverrides` 槽（`Core/Element.cs:316`，实存 `ElementExtras`）+
+  `Reconciler.cs:5603` / `:5627` 的 `ApplyResourceOverrides`（往 `fe.Resources[key]` 注入、
+  `ThemeRef` 那半边按当前主题现解）+ `Core/Element.cs:1479` 起的 `ResourceOverridesEqual`
+  （issue #675：浅相等会跳过重注入）+ `ChildDiffHints.cs:119` 与 `ChildReconciler.cs:199/769`
+  （带 `ThemeRefs` 的子树不许走快路径）。**我们这边 `ThemeRef` 与 `ThemeBindings` 全仓 grep 零命中**，
+  官方那条 `Set(string, ThemeRef)`（`Core/Theme.cs:11`）连同"主题切换时重解"一整套都没有。
+  两种诚实做法：连 `ThemeRef` 一起搬（四件配套齐全），或只做 `Literals` 那半边并把 `ThemeRef`
+  那半边明写成残差——**只补 fluent 名字不做注入按本仓库规矩算假闭环**（坑 13：只贴声明抹掉点），
+  所以本批不做，排期与代价写在 `docs/parity/compatibility-roadmap.md`。
 
 - **三把尺子的退出码没人听**（本批实测翻出来的口径债，不是做不到，是**漏了**）：
   `port_diff.sh` 靠 `exit 2` 表示"有移植头定位不到官方文件"，`api_gap.sh` 与 `run_probe.sh`
