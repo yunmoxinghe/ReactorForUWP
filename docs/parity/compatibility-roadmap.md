@@ -1,6 +1,9 @@
 # 官方示例集兼容推进计划表
 
 > 基准：探针实测 @ `2aafb8c`（P1 收官之后又落了一批**名字层三条别名**；354 个官方 `.cs` 示例文件），§0 的数已在 **P1.5 复测**后同口径重跑（见 W1.5）
+> **现行读数（W1.6 之后）：探针 real 21 点 / 16 名**；§0 那张表停在 `2aafb8c` 的 33 点 / 22 名，
+> 中间的差值分三笔：`Resources` 一族 −8 点 / −2 名（→ 25 / 20，见 §20.5→§21.1 的基线）、
+> §21 那批 48 个修饰符名字 **−0**（名义 −46、点数不动）、W1.6 环境钩子 −4 点 / −4 名
 > 口径：官方 samples → 我们库（UWP + WinUI 2 双层）
 > 节奏基准：近 5 天完成约 5–6 个 API 族（`.Set` 三层 76 重载 + Flex 语法 + a11y 全族 + 10 个文本斜坡工厂 + 测试文档 + 富文本一族 + 独立图标一族 + 名字层三条别名）
 
@@ -114,8 +117,29 @@
 - 验证边界：库 Debug 0 警告 0 错误、无头 **1947 项全绿**、`port_diff.sh` 退出码 0、`--full` 退出码 0。
   三条都是转发到既有实现 ⇒ **本批没有新增运行期风险，也没有新增运行期证据**（真机账仍是那三条各自的旧账）
 
+### W1.6（环境钩子一族）✅ 已完成（2026-10-20，`7f65f6e`→`5756296`）
+- `Core/ColorScheme.cs`（零改动搬运，`port_diff` 逐行相同）+ `Core/RenderContext.Environment.cs`
+  （新增 partial）+ `Component.cs` 十条 `protected` 表达式体转发：色彩 / 高对比度 / 减少动效 /
+  窗口度量 / DPI / 断点，共 **8 条官方名**（钩子面 41 → **33**）。探针 real **25 点 / 20 名 → 21 / 16**——
+  §21.6 那 6 条钩子里关掉 4 条，剩下两条（`UseWindow` / `UseWindowPosition`）**故意没做**：
+  它们要官方的 `ReactorWindow`/`WindowSpec` 宿主层，UWP 面连窗口位置都取不到（winmd + 编译探针取证），
+  单独造壳就是 `api-gap.md` §21.3 那条假旋钮的重演 ⇒ 这两点与 `WindowSpec`(2 点) 是**同一批**的活
+- 槽位纪律钉进判据：`UseColorScheme` / `UseIsDarkTheme` **不消耗 hook 槽位**（与官方同形），
+  给它们加缓存会把官方组件之后每条钩子的槽号 +1
+- 新哨兵 `EnvironmentHookTests`（**87 项**，9 个分节、26 处变异自证，判据全在方法体上）；
+  第十二道（订阅必须幂等）撞到尺子自己的两处"窗口切歪"并修掉（局部函数被当成方法 / 兜底退到整文件
+  把 `add`/`remove` 合成一个窗口 ⇒ 台账判失效），两个方向各钉一条合成样本
+- `api_gap.sh` 钩子面那条**先剥注释再抽名字**：本批"没做的两条"那段注释里的
+  `UseWindow()` / `UseWindowPosition()` 曾被读成两条转绿（假降 41→31，真降 41→**33**），
+  三条自证（真声明要在 / 行首行尾注释里的名字要不在）钉在脚本里；残余记在 `api-gap.md` §22.2
+- 验证边界：库 Debug/Release 各 0 警告 0 错误、无头 **2132 项全绿**、`port_diff` 退出码 0、
+  `api_gap` 自证全过、`--full` 退出码 0。**运行期为零**：这一族每条都读真值、订真事件，
+  但触发靠人手（切主题 / 开高对比度 / 缩放窗口 / 跨屏 / 开关动画），探针只编不跑 ⇒ 五种情形一个没实测，
+  外加"每显示 vs 每窗口"那条 DPI 语义差（`api-gap.md` §22.8）
+
 ### W2（中活 A）
 - 窗口与钩子族一整组（`WindowSpec`/`UseWindow`/`UseWindowPosition`/`UseWindowSize`/`UseReducedMotion`/`UseColorScheme`/`UseIsDarkTheme`）
+  —— **钩子那四条已在 W1.6 关闭**，本组只剩 `WindowSpec` + 依赖它的 `UseWindow` / `UseWindowPosition`（3 条名 / 4 点）
 - `TitleBar/NavigationView.WithNavigation`（`StackElement.WithContextFlyout` 已在 W1.5 关闭）
 - `Animations`（官方 95 行环境事务栈）+ `RenderEachTime`/`FuncElement`
 - `a11y` 全族 + 富文本一族 **运行时** 验收（不再只编不跑；这两族都有只能真机看的账）

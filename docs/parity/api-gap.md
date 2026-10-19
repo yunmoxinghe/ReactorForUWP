@@ -1470,3 +1470,184 @@ C1 六条（`BorderInlineStart` + 无障碍高级五条）、隧道事件两条�
 探针那 0 变化本身就是本批最需要留的一条：**名义缺口降了 46 个，能搬的文件一个没多**。
 
 
+
+## 22. 环境钩子一族：钩子面 −8、探针 real −4 点／−4 名；外加尺子自己造出来的一条假转绿（2026-10-20）
+
+§21.6 说"下一批应当从钩子那 6 条起手"，本批就是那一批。落了 8 条官方名：
+`Core/ColorScheme.cs`（零改动搬运）、`Core/RenderContext.Environment.cs`（新增 partial，
+色彩／高对比度／减少动效／窗口度量／DPI／断点），`Component.cs` 上对应 10 条 `protected` 转发，
+`UiSettingsCapabilities` 拿到它的第一个订阅方。§21.6 那 6 条里**关掉 4 条**，
+`UseWindow` / `UseWindowPosition` 两条**故意没做**（理由见 §22.6，不是忘了）。
+
+### 22.1 两把尺子的读数——这次两把同向，但降幅不同，差在哪要写明白
+
+| 尺子 | 基线（`e814575`，= `3eeb66f` 源码 + 一笔纯文档提交） | 本批工作树 | 差 |
+|---|---|---|---|
+| api_gap 钩子 | 54 / 16 / 13 / 缺 **41** | 54 / 26 / 21 / 缺 **33** | 名字 **−8** |
+| api_gap 其余四面 | 工厂 31、修饰符 266、元素 26、主题 0 | **一字未动** | 0 |
+| api_gap 五面名义缺口合计 | 364 | **356** | −8（全部来自钩子那一面） |
+| 探针 real | **25 点 / 20 名** | **21 点 / 16 名** | **−4 / −4** |
+| 探针 去重错误 / 独立卡点 | 484 / 455 | **478 / 449** | −6 / −6 |
+| 探针 分桶覆盖 | 404 | **400** | −4 |
+| 探针 吞报（声明级 / body 级） | 418 / 55 | **418 / 49** | 0 / −6 |
+| 探针 错误码 CS0103 / CS8130 / CS1061 | 15 / 2 / 2 | **11 / 0 / 2** | −4 / **−2（码型消失）** / 0 |
+| 探针 **编译零错误的文件** | 214 | **214** | **0** |
+| 探针「补一个名字就整文件转绿」/ 真缺口独占文件 | 6 / 6 | **7 / 7** | **+1 / +1** |
+| 无头套件 | 2043 全绿（§21.7） | **2132 全绿** | **+89 = 本批一族 87 项 + 第十二道新增 2 项合成样本**（两个数对得上，不是"余数"） |
+| `port_diff.sh` | 54 / 40 / 14 / 0 | **55 / 41 / 14 / 0**、退出码 0 | 多的 1 个是本批新登记的 `Core/ColorScheme.cs`，**逐行相同** |
+
+基线的取法**两把不一样，各写各的**：钩子面是在 `e814575` 的源码上（`git archive` 解出来）**用修好后的规则重扫**的——
+本批改了 `api_gap.sh` 的钩子那条（§22.2），不重扫就没有同口径的基线；重扫结果与签进的清单**逐行一致**
+（16 名），所以 §21 表里那个 41 **没有被注释污染过**，污染只发生在本批新增的那个文件上。
+探针那一列**没有另建 worktree 重跑**：`e814575` 是纯文档提交（`git show --stat` 只有 `api-gap.md` +118），
+`3eeb66f`→本批之间探针的输入与脚本都没动，所以 HEAD 签进的那份报告就是同口径基线。
+
+**两把尺子的降幅为什么不一样**：本批补的 8 条名字里，官方示例真的调用过的只有 4 条
+（`UseColorScheme` / `UseIsDarkTheme` / `UseReducedMotion` / `UseWindowSize`）；
+`UseHighContrast` / `UseHighContrastScheme` / `UseDpi` / `UseBreakpoint` 四条示例里没人调，
+探针不认。这是 §21.2 那条教训的**同一件事、不同比例**：这次 4/8 命中，上一批 0/48 命中。
+
+**零错误文件为什么不动**：这 4 条钩子所在的 13 个示例文件（`StylingGallery/App.cs`、
+`docs/_pipeline/apps/{advanced,styling,theming-tokens,collections,animation}/App.cs`、
+`minesweeper`、`animated-list-demo`、`TodoApp/Program.cs`、`window-styles/Program.cs`、
+`ReactorGallery/ControlPages/{Collections/ListViewPage,Media/AnimatedIconPage}.cs`）
+**每一个都还卡着别的名字**，钩子只是把它们各自卡点里的一条拿掉。
+唯一可见的文件级效果是反着出来的：`animated-list-demo/App.cs` 本来卡两条
+（`UseReducedMotion` + `Animations`），钩子解掉后它只剩一条 ⇒ **从"多卡点"降到"真缺口独占"那一桶，
+6 → 7**。下一批的靶子因此多了一个（见 §22.7）。
+
+**清单文件（`docs/parity/gap/`）这一批才补齐，看数字不受影响**：签进的那份快照停在 `a6c3426`，
+`3eeb66f` 那 48 个名字改了源码没重跑 `--lists`（脚本头注早就写明要同批提交，还是漏了一整批）。
+本批重跑的逐条变化：`our_mod` 109 → **179**（+70）、`mod_gap` 331 → **266**、`b_true` 244 → **183**、
+`b_prop` 65 → 61、`our_fac` 124 → 128（`Icon` / `Hyperlink` / `InlineUI` / `LineBreak`）、
+`our_hook` 16 → 26、`our_elem` 101 → 100（掉的是 `RichParagraphElement` / `RichRunElement`——
+它们早就退成虚拟元素，只剩注释里提名字）。
+**汇总那五个数两边一致**（工厂 31 / 修饰符 266 / 元素 26 / 主题 0），因为 §21 的表读的是当场重扫的汇总，
+不是这份快照。⇒ 但这张快照现在**滞后了一整批**这件事本身值得记：
+谁拿 `comm` 去比"签进的清单 vs 我这一批"，就会把"没重跑"读成"没进展"——脚本头注那条警告的现行实例。
+
+### 22.2 本批最该留的一条：**尺子把"明说没做的两条钩子"读成了转绿**
+
+`api_gap.sh` 钩子面那条正则一直是裸名字：扫 `Core/` `Hooks/` 的**源码文本**，跟那一行是不是代码无关。
+本批 `RenderContext.Environment.cs` 末尾写了一段"没做的两条"，正文形状是
+`//  ① UseWindow() → ReactorWindow?` 与 `//  ② UseWindowPosition()`——
+于是**两条明确声明没做的钩子进了"我们有"的名单**，钩子缺口读成 **31**（看起来降了 10 条）。
+同批的哨兵（`EnvironmentHookTests` 的 `MissingHooksPin`，判的是方法体与声明）报绿，
+两边就打架了：**打架的时候错的是尺子，不是代码**。
+
+修法与口径：注释行不算声明。先丢行首为 `//` `///` `/*` `*` 的整行、再剥代码行之后的行尾注释，
+**然后**才抽名字。顺序这一条是硬道理——`grep -o` 只打印匹配到的那一段，名字前面那个 `//`
+在抽取时就被丢了，之后再过滤等于什么都没做（第一版补丁就栽在这里，改完一跑还是 31）。
+规则抽成了 `find_hook_scan`，真扫描与自证**共用同一个函数**，不留第二套扫描器
+（§19 那笔"三套扫描器三个读数"的账就是这么来的）。自证三条判据：真声明要在、
+行首注释里的名字要不在、行尾注释里的名字要不在——**正向判据也在**，否则"把钩子扫没了"
+同样会被读成缺口变小。改完本批读数是 **33**，比旧的 41 真降 **8** 条，与逐条点名的 8 条对得上。
+
+明知没修的残余：字符串字面量里的 `UseX(` 仍会被认成一个钩子。要排除它得写词法分析器，
+而五面里其余四面（工厂 / 修饰符 / 主题 / 元素）的正则都**要求出现声明关键字**
+（`public static` / `(this ` / `public static ThemeRef`），天然免疫；只有钩子这条是裸名字。
+⇒ **钩子面的读数比另外三面弱一档**，引用它之前先看这一条。
+
+同一条坑在无头套件那边也踩过一次，那笔是本批自己撞的：`EchoContractTests` 第十二道
+（订阅必须幂等）把本批报了 3 条"没有保护的订阅点"。根因不是代码——是
+`EnclosingMethod` 从订阅行往上找方法名时，**先撞上紧邻的局部函数**
+（`void handler(…)` / `void OnChanged(…)`），把窗口开在那条局部函数上，
+于是配对的 `-=`（在 `UseEffect` 的 cleanup 里）落在窗外。这条判据的口径是"同一方法内配对"，
+而局部函数不是那个方法。修法：窗口要**包住订阅行**（`end >= index`），包住不了就继续往上找；
+一条都包不住时退回**最近的括号块**而不是整个文件——退到整个文件会让
+`Input/FocusManager.cs` 的事件 `add`/`remove` 两个访问器块被合成一个窗口，
+跨访问器的 `-=` 就被算成"同窗口内配对"，那条订阅从"需要登记"变成"本来就有保护"，
+台账随之判**失效**（实测：2131 通过 / 1 失败，红的正是 staleness 那一条）。
+两个方向各钉了一条合成样本：`+=` 在局部函数之后、cleanup 在同法 ⇒ 不报警；
+`+=` 在局部函数**里面**、退订在块外 ⇒ 必须报警。
+
+### 22.3 这一族的取证：UWP 面上到底有什么，是**编出来的**不是想出来的
+
+§21 之前我一度按"UWP 没有窗口／主题类 API"排这一族，那是**幻觉**，被两条手段当场证伪：
+① 拿 `ilspycmd` 读 `Windows Kits\10\UnionMetadata\10.0.28000.0\Windows.winmd`；
+② 真写一个探针工程编一遍。落到的事实（本批代码就建在这几条上）：
+
+- `Windows.UI.Xaml.Window` **存在**：`Current` / `Bounds` / `Content` / `Visible` / `Activate` /
+  `SetTitleBar`，事件 `Activated` / `Closed` / `VisibilityChanged` / `SizeChanged`。
+- **坑**：`Window.SizeChanged` 的参数是 **`Windows.UI.Core.WindowSizeChangedEventArgs`**（属性是 `.Size`），
+  不是 `Windows.UI.Xaml.SizeChangedEventArgs`（那个是 `UIElement.SizeChanged` 的、属性是 `NewSize`/`PreviousSize`）。
+  写错就是 CS0234 + CS0123，两行都写在源码注释里了。
+- `ApplicationView` 有 `Title` / `VisibleBounds` / `VisibleBoundsChanged` / `IsFullScreen` /
+  `TryEnterFullScreenMode` / `TryResizeView` / `SetPreferredMinSize`，但**没有 `Bounds`、没有 `SizeChanged`、
+  没有 `ViewModeChanged`、没有窗口位置**——所以 `UseWindowPosition` 在 UWP 上没有可订阅的东西，
+  这是**取证结论**，不是推测。
+- `DisplayInformation.RawDpiY` 是 `float`（`(uint)` 要显式写）；`UISettings.AnimationsEnabled` /
+  `ColorValuesChanged` / `AnimationsEnabledChanged`、`AccessibilitySettings.HighContrast` /
+  `HighContrastScheme` / `HighContrastChanged` 全在。
+- `user32` 的 `GetDpiForSystem`（官方 `Core/DpiHelpers.cs` 那条 P/Invoke）**在打包应用里不可用** ⇒
+  本文件里那个 `SystemDpiSafe()` 直接返回 96，并把"为什么不能 P/Invoke"写在方法上。
+
+### 22.4 算法照搬，平台落点只换了四处
+
+官方那三段（`RenderContext.cs` 1290-1560 / 1877-1954 / 2131-2155 / 2356-2375）的形状、状态机、
+订阅与 cleanup 的写法原样搬，只在四处换实现，每处源码里都写了为什么：
+
+1. **高对比度走 `ColorValuesChanged`，不走 `HighContrastChanged`**。UWP 上后者也能用，
+   但官方用的是前者；两边跑同一算法，将来对齐官方才有可比性。落点仍读 `AccessibilitySettings` 的两个值。
+2. **`UseWindowSize(Window)` 是 1:1 搬运**，唯一改动是命名空间；参数类型的坑见 §22.3。
+3. **无参重载的"当前窗口"换成 `Window.Current`**，官方那条走的是
+   `ReactorApp.ActiveHost.OwningWindow.NativeWindow`——我们没有那一层（§22.6），
+   `Window.Current` 是 UWP 上唯一真存在的全局入口，且它可能为 null / 可能抛，所以包了 `try`。
+4. **`UseDpi` 读的是每显示**（`DisplayInformation.GetForCurrentView()`），官方读的是每窗口。
+   UWP 一应用一视图，"每窗口 ≡ 每显示"，所以单屏等价；**跨屏拖窗口时两者语义不同，这一条只有多屏真机能验**。
+
+### 22.5 槽位纪律：官方的 `UseColorScheme` 不占槽，所以我们一条也不能占
+
+官方 `UseColorScheme` / `UseIsDarkTheme` 是**纯读**的，不消耗 hook 槽位。
+"顺手给它加个 `UseState` 缓存"看着无害，实际会让官方组件里**之后每一条钩子的槽号 +1**——
+轻则 `HookOrderException`，重则状态串到别人的槽上（静默错值，最难查的那种）。
+所以这一族分两类，且**两类各钉了一条判据**（`EnvironmentHookTests` 的 `SlotConsumption`，
+在方法体里比，不在名字里比）：
+
+- 不占槽：`UseColorScheme` / `UseIsDarkTheme`（方法体里出现 `Use(State|Effect|Ref|Memo|Callback|Reducer)` 就红）；
+  `UseBreakpoint` 自己也不加槽，槽全部来自它调用的 `UseWindowSize`。
+- 占槽：`UseHighContrastState` / `UseReducedMotionState` / `UseWindowSize` / `UseDpi`
+  ——它们要订阅真事件，必须有状态槽和 cleanup，这是官方同族的形状。
+- 还有一条**顺序**判据：状态播种（`if (!state.Seeded)`）必须排在 `UseEffect(` **之前**，
+  否则首帧拿到的是默认值；变异自证里"把一个 `UseEffect(` 注到播种前面"专门判这条。
+- 无窗口时**照样烧同一组槽**（`UseWindowSize()` 的 null 分支里 `_ = UseState((0.0, 0.0)); UseEffect(() => { }, this);`），
+  这样"没窗口 → 有窗口"跨过去的那次渲染不会撞上槽类型检查。
+
+### 22.6 没做的两条：`UseWindow` / `UseWindowPosition`——不做 ≠ 没记账
+
+两条都卡在同一个前提上：官方返回的是它自己的窗口包装类型 `ReactorWindow`（`WindowSpec` 那一族），
+上面挂着 `Position`、`IsCovered`、`IsActive`、`Displays`、`ClosingGuard` 等一串；
+UWP 侧连"窗口位置"都取不到（§22.3 的取证结论）。
+**造一个空转的 `ReactorWindow` 就是把 §21.3 那条假旋钮重演一遍**——名字对上了、行为是假的，
+比缺口更糟。所以这一批的边界画在这里，并且钉了三条哨兵：官方有这两条、我们没有、
+且我们没有偷偷开一个 `ReactorWindow` 类型
+（`(class|record)\s+ReactorWindow` 在 `Core/` `Hooks/` 里必须零命中）。
+这两条的点与 `WindowSpec`（2 点）是同一批的活：窗口宿主层立起来的时候一起做，
+单做钩子只会得到假壳。
+
+### 22.7 队列现在长什么样
+
+有效队列 = 21 点扣掉改判出局的 `Page`（3 点，XAML 页基类，§21.6 已记）= **18 点 / 15 名**。
+
+| 类别 | 点 | 名字 | 与本批的关系 |
+|---|---|---|---|
+| 钩子（只剩 `UseWindow` / `UseWindowPosition`） | 2 | 2 | §21.6 那 6 条已关 4 条；剩两条与 `WindowSpec` 同源，**不许单独做**（§22.6） |
+| 验证 DSL（`ValidationRuleDsl` / `ValidationVisualizerDsl`） | 2 | 2 | 未动 |
+| 导航与类型（`Reconciler` 2、`WindowSpec` 2、`AccessibilityScanner` 2、`MenuFlyoutItemBase`、`MenuItems`、`Animations`、`CommandHost`、`RenderEachTime`、`Diagnostics`、`NavigationViewElement.WithNavigation`、`TitleBarElement.WithNavigation`） | 14 | 11 | 未动；但 `Animations` **本批起进入"独占文件"那一桶**（补它就整文件转绿 `animated-list-demo/App.cs`） |
+
+⇒ 下一批的入口换了：钩子这条矿本批挖完了（剩的两条要连着宿主做），
+"补一个名字就整文件转绿"那张表现在有 4 个真靶子——`Reconciler` / `Diagnostics` /
+`MenuFlyoutItemBase` / **`Animations`（新）**。任务队列里那笔 P1-b 要加上第四条。
+
+### 22.8 本批的验证边界
+
+静态面：库 Debug/Release 各 **0 警告 0 错误**；无头套件 **2132 项全绿 / 0 失败**
+（`EnvironmentHookTests` 一族 **87 项**、9 个分节、含 26 处变异自证，全绿）；`port_diff.sh` 退出码 0，
+`Core/ColorScheme.cs` **归一化后逐行相同**；`api_gap.sh` 三条自证全过；`run_probe.sh --full` 退出码 0。
+
+**运行期为零。** 这一族与 §21 那批的区别要说清楚：本批每一条都**读真值、订真事件、状态变了真的请求重渲染**，
+代码里没有任何装饰性分支（哨兵判的就是这个）；但**触发它们的全是人手上的动作**——
+切系统主题、开高对比度、缩放窗口、拖到另一块屏、开关动画效果。
+探针只编译不运行，无头套件读的是源码文本，所以这五种情形**一个都没有实测过**。
+`UiSettingsCapabilities` 有了第一个订阅方也是**静态事实**，不是运行期证据。
+⇒ 真机账（与 §C5、§A14 同一类）：这一族的五种事件触发 + §22.4 第 4 条那个跨屏 DPI 语义差。
