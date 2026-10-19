@@ -1595,6 +1595,9 @@ C1 六条（`BorderInlineStart` + 无障碍高级五条）、隧道事件两条�
    `Window.Current` 是 UWP 上唯一真存在的全局入口，且它可能为 null / 可能抛，所以包了 `try`。
 4. **`UseDpi` 读的是每显示**（`DisplayInformation.GetForCurrentView()`），官方读的是每窗口。
    UWP 一应用一视图，"每窗口 ≡ 每显示"，所以单屏等价；**跨屏拖窗口时两者语义不同，这一条只有多屏真机能验**。
+   **落地当时这一条取的是 `RawDpiY`，是错的**——那是面板物理密度；官方那个数是缩放 DPI
+   （`ReactorWindow.cs:556` 现读 `GetDpiForWindow`）。真机一轮实测 `rawY=158 / logicalDpi=144 / 150%`，
+   于是落点换成 `LogicalDpi` 并加了反向判据钉住，全过程与证据见 **§22.9**。
 
 ### 22.5 槽位纪律：官方的 `UseColorScheme` 不占槽，所以我们一条也不能占
 
@@ -1651,3 +1654,79 @@ UWP 侧连"窗口位置"都取不到（§22.3 的取证结论）。
 探针只编译不运行，无头套件读的是源码文本，所以这五种情形**一个都没有实测过**。
 `UiSettingsCapabilities` 有了第一个订阅方也是**静态事实**，不是运行期证据。
 ⇒ 真机账（与 §C5、§A14 同一类）：这一族的五种事件触发 + §22.4 第 4 条那个跨屏 DPI 语义差。
+**（进度：这一笔账后来偿了一半——2026-10-20 用新写的 `diag-env-hooks.ps1` 无人值守跑了一轮，
+窗口尺寸那两个方向都真验到了，并因此挖出 §22.4 第 4 条那个 DPI 落点写错。见 §22.9。本节保持落地当时的记录。）**
+
+
+### 22.9 这一族的运行期：自己跑了一轮，挖出一条静态面全绿的错
+
+（2026-10-20。§22.8 保持落地当时的记录不回改，这一节是它欠的那笔账的偿还进度。）
+
+**为什么这一族能没人动手就验一半。** 五种触发情形里，切主题 / 开高对比度 / 跨屏 / 关动画效果要改的是
+**系统设置**——那是本机的可用性，脚本不碰，仍然挂真人。但**缩放窗口**这一种不需要动手：
+`ApplicationView.TryResizeView` 与 `TryEnterFullScreenMode` 都能从应用内部改视图尺寸，
+走的和真人拖边框是**同一个** `Window.SizeChanged`。于是给实验室页加了两条 `LocalState` 开关，
+沿用本仓既有的"文件开关"写法（`probe-mode.txt`、`trace-input.txt` 同一族）：
+
+| 文件 | 作用 |
+|---|---|
+| `env-hooks.ndjson` | 每次渲染落一行十条读数 + 自动驾驶每一步的平台返回值；**页面自己不产 `ReactorRuns` 归档**（那是 `FactoryProbePage` 的），所以 `diag-run.ps1` 在这页会超时，另写了 `diag-env-hooks.ps1` |
+| `env-hooks-autopilot.txt` | 存在就依次走 `resize:700x600 → fullscreen → exit_fullscreen → resize:950x550 → resize:1000x700` |
+
+自动驾驶**只用 static + `DispatcherTimer`，不占 hook 槽位**——这一页要和官方组件比槽序，
+把 `UseEffect` 塞进来就等于在测试壳里破坏 §22.5 那条纪律。
+
+跑法一条命令：`.\diag-env-hooks.ps1`（内部 `dotnet build -p:Platform=x64 --no-restore` →
+同步 `UwpApp.dll` / `UwpApp.exe` / `Reactor.uwp.dll` / `Reactor.Uwp.Native.dll` 到
+`Get-AppxPackage.InstallLocation` → 写两个开关 → 冷启动落在第 23 页 → 轮询证据 → 静置 8 秒看有没有自激环 → 关掉应用）。
+**这里的原地构建不碰 §22.8 那条红线**：测试壳是松散布局部署，`InstallLocation` 就在 `bin\...\win-x64\AppX`，
+构建产物即部署内容，实测构建前后该目录的文件数（212）不变，包状态仍为 Ok；红线说的是打包示例 `samples/Reactor.Gallery`。
+
+**实测读数（本机 1920×1080 / 150%，有效工作区 1280×672）。**
+
+| 时间 | 渲染 | 尺寸 | ≥900 | ≥1400 | DPI | 平台读数 |
+|---|---|---|---|---|---|---|
+| 03:37 修复前 | 1 | 1280×672 | true | false | **158** | rawY=158.0 logicalDpi=144.0 scale=Scale150Percent |
+| 03:38 修复后 | 1 | 1280×672 | true | false | **144** | 同上 |
+| 03:38:45.6 | 2 | 700×599.3 | **false** | false | 144 | `try_resize[0]:700x600=True` |
+| 03:38:50.2 | 3 | 950×549.3 | **true** | false | 144 | `try_resize[3]:950x550=True` |
+| 03:38:51.8 | — | — | — | — | — | `try_fullscreen[1]=False`、`try_resize[4]:1000x700=False` |
+
+由此这五条从"只有源码级次序哨兵"升级为**运行期证据**：
+
+1. 这一族八条钩子在真挂载路径上**全部返回、一条不抛**（含高对比度与减少动效那两条共享 state 的），
+   槽位排布没把组件打崩；
+2. `Window.SizeChanged` **订阅真的接上了**：两次窗口变化各推进一行读数；
+3. **缩小与放大两个方向都验到了**（700 那步和 950 那步——后者宽度是涨上去的），
+   `UseBreakpoint(900)` 跟着 false / true 各翻一次；
+4. 状态更新真的请求了重渲染（渲染计数 1→2→3 与读数同步），
+   且自动驾驶结束后**静置 8 秒零新增行**——没有"钩子自己触发重渲染"的自激环；
+5. DPI 那条读到了**和官方同一个口径的数**（见下）。
+
+**挖出来的一错：`UseDpi()` 原来取的是物理面板 dpi，不是缩放 DPI。**
+这一条是本轮唯一只有跑起来才看得见的缺陷——编译 0 错、2132 项哨兵全绿、探针照常转绿，
+因为 `RawDpiY` 与 `LogicalDpi` 在静态面**完全同形**：同在 `DisplayInformation` 上、同为 `float`、
+同为"读一个 dpi"，`BodySide` 那条"体里必须有真落点"的判据两边都认。
+现读的对照量具给出 `rawY=158.0 / logicalDpi=144.0 / scale=Scale150Percent`，
+外部两条独立口径跟上：注册表 `HKCU\Control Panel\Desktop!LogPixels=144`、
+官方 `ReactorWindow.cs:556` 的 `NativeDpi.GetDpiForWindow(hwnd)`（失败兜 96，我们同号）。
+**144 才是官方那个数**；158 不在缩放档的任一整数档上，是这块面板的真实像素密度。
+带着 158 出去，官方语料里 `dpi > 120` 这类分支会在一台 150% 的机器上走到与官方不同的臂。
+落点改成 `LogicalDpi`，并在两处判据上钉住：`Case` 新增 `NotInBody` 反向判据
+（体里不许再出现 `RawDpiY`，专治"两个落点同时在、值取自错的那个"），
+`DpiSemanticsPin` 另判播种处与官方那份的出处，两处变异自证（换回 `RawDpiY` 必须转红）。
+无头套件 **2132 → 2139 项全绿**；`api_gap.sh` 钩子面读数不变（官方独有 33，语义修复不动名字）。
+
+**顺带记下的平台答复（都是现读，不是文档转述）**：
+`TryResizeView` 的两次 False 都不是"应用内不能放大"——950×550 就放大了；
+被拒的 1000×700 是**高度 700 落不进 672 的工作区**（四轮数据一致指向这条判据，平台没写原因，属推断）。
+`TryEnterFullScreenMode()` 在这台桌面机上返回 **False**。
+`UseBreakpoint(1400)` 的 **true 那一臂本机物理到不了**（工作区宽只有 1280），要换更大的屏或降缩放。
+
+**还欠的账（明说，别把"跑过一轮"读成"验完了"）**：
+① 主题切换、高对比度切换、减少动效开关三种情形的**实际翻转**——要动系统设置，仍挂真人；
+② `UseDpi` 的 `DpiChanged` 与两条 `ColorValuesChanged` / `AnimationsEnabledChanged` 的**触发**没验过，
+验到的只有"订阅在、页面活着、退订写在 cleanup 里"这一层静态形状；
+③ **卸载时的退订**没验——需要来回切页，脚本做不到（`-=` 的配对由第十二条契约的窗口判据兜着）；
+④ `≥1400` 的 true 臂（上一条已说）；
+⑤ 跨屏 DPI 的语义差（§22.4 第 4 条）本机只有一块屏，仍然是纸面推演。

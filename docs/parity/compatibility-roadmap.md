@@ -136,6 +136,17 @@
   `api_gap` 自证全过、`--full` 退出码 0。**运行期为零**：这一族每条都读真值、订真事件，
   但触发靠人手（切主题 / 开高对比度 / 缩放窗口 / 跨屏 / 开关动画），探针只编不跑 ⇒ 五种情形一个没实测，
   外加"每显示 vs 每窗口"那条 DPI 语义差（`api-gap.md` §22.8）
+- **同日追加：这笔真机账偿了一半，并当场挖出一条静态面全绿的错**（`api-gap.md` §22.9）。
+  实验室页加了 `LocalState` 两个开关 + 应用内改窗口尺寸的"自动驾驶"（不占 hook 槽位），
+  配 `diag-env-hooks.ps1` 一条命令无人值守取证：
+  挂载八条钩子全返回不抛、`Window.SizeChanged` 缩小与**放大**两个方向都推进读数、
+  `UseBreakpoint(900)` false/true 各翻一次、跑完静置 8 秒零新增行（无自激环）。
+  **改掉的错**：`UseDpi()` 原读 `RawDpiY`＝面板物理密度（实测 158），官方那个数是缩放 DPI
+  （`GetDpiForWindow`，实测同号的 144）——两个落点在静态面完全同形，编译/哨兵/探针一起放过。
+  落点换 `LogicalDpi`，`Case` 新增 `NotInBody` 反向判据 + `DpiSemanticsPin`，无头 **2132 → 2139 项全绿**；
+  两把尺子读数不动（钩子面官方独有 33、探针 real **21 点 / 16 名**）——语义修复不体现在名字面上，本该如此。
+  还欠的：主题 / 高对比度 / 减少动效三种**翻转**要动系统设置（本机可用性，脚本不碰）、
+  卸载退订那条路径、`≥1400` 断点的 true 臂（本机工作区宽 1280 到不了）、跨屏 DPI 语义差
 
 ### W2（中活 A）
 - 窗口与钩子族一整组（`WindowSpec`/`UseWindow`/`UseWindowPosition`/`UseWindowSize`/`UseReducedMotion`/`UseColorScheme`/`UseIsDarkTheme`）
