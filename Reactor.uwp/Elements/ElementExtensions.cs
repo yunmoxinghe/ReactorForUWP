@@ -269,4 +269,113 @@ public static partial class ElementExtensions
     /// </param>
     public static T ToolTip<T>(this T el, Element content) where T : Element =>
         Set(el, m => m with { ToolTipContent = content });
+
+    // ── B类补遗：UWP 有对应 API，加字段 + fluent（20 个）───────
+
+    /// <summary>字体族（<c>Control.FontFamily</c>）。</summary>
+    public static T FontFamily<T>(this T el, Windows.UI.Xaml.Media.FontFamily family) where T : Element =>
+        Set(el, m => m with { FontFamily = family });
+
+    /// <summary>命中测试可见性（<c>UIElement.IsHitTestVisible</c>）。</summary>
+    public static T IsHitTestVisible<T>(this T el, bool isHitTestVisible = true) where T : Element =>
+        Set(el, m => m with { IsHitTestVisible = isHitTestVisible });
+
+    /// <summary>提示气泡方位（<c>ToolTipService.Placement</c>）。</summary>
+    public static T ToolTipPlacement<T>(this T el, Windows.UI.Xaml.Controls.Primitives.PlacementMode placement) where T : Element =>
+        Set(el, m => m with { ToolTipPlacement = placement });
+
+    /// <summary>提示气泡的定位目标引用。</summary>
+    public static T ToolTipPlacementTarget<T>(this T el, Microsoft.UI.Reactor.Input.ElementRef target) where T : Element =>
+        Set(el, m => m with { ToolTipPlacementTargetRef = target });
+
+    // Event handlers
+    public static T OnSizeChanged<T>(this T el, Action<object, Windows.UI.Xaml.SizeChangedEventArgs> handler) where T : Element =>
+        Set(el, m => m with { OnSizeChanged = handler });
+
+    public static T OnPointerPressed<T>(this T el, Action<object, Windows.UI.Xaml.Input.PointerRoutedEventArgs> handler) where T : Element =>
+        Set(el, m => m with { OnPointerPressed = handler });
+
+    public static T OnPointerMoved<T>(this T el, Action<object, Windows.UI.Xaml.Input.PointerRoutedEventArgs> handler) where T : Element =>
+        Set(el, m => m with { OnPointerMoved = handler });
+
+    public static T OnPointerReleased<T>(this T el, Action<object, Windows.UI.Xaml.Input.PointerRoutedEventArgs> handler) where T : Element =>
+        Set(el, m => m with { OnPointerReleased = handler });
+
+    public static T OnPointerEntered<T>(this T el, Action<object, Windows.UI.Xaml.Input.PointerRoutedEventArgs> handler) where T : Element =>
+        Set(el, m => m with { OnPointerEntered = handler });
+
+    public static T OnPointerExited<T>(this T el, Action<object, Windows.UI.Xaml.Input.PointerRoutedEventArgs> handler) where T : Element =>
+        Set(el, m => m with { OnPointerExited = handler });
+
+    public static T OnPointerCanceled<T>(this T el, Action<object, Windows.UI.Xaml.Input.PointerRoutedEventArgs> handler) where T : Element =>
+        Set(el, m => m with { OnPointerCanceled = handler });
+
+    public static T OnPointerCaptureLost<T>(this T el, Action<object, Windows.UI.Xaml.Input.PointerRoutedEventArgs> handler) where T : Element =>
+        Set(el, m => m with { OnPointerCaptureLost = handler });
+
+    public static T OnPointerWheelChanged<T>(this T el, Action<object, Windows.UI.Xaml.Input.PointerRoutedEventArgs> handler) where T : Element =>
+        Set(el, m => m with { OnPointerWheelChanged = handler });
+
+    public static T OnTapped<T>(this T el, Action<object, Windows.UI.Xaml.Input.TappedRoutedEventArgs> handler) where T : Element =>
+        Set(el, m => m with { OnTapped = handler });
+
+    public static T OnDoubleTapped<T>(this T el, Action<object, Windows.UI.Xaml.Input.DoubleTappedRoutedEventArgs> handler) where T : Element =>
+        Set(el, m => m with { OnDoubleTapped = handler });
+
+    public static T OnRightTapped<T>(this T el, Action<object, Windows.UI.Xaml.Input.RightTappedRoutedEventArgs> handler) where T : Element =>
+        Set(el, m => m with { OnRightTapped = handler });
+
+    public static T OnHolding<T>(this T el, Action<object, Windows.UI.Xaml.Input.HoldingRoutedEventArgs> handler) where T : Element =>
+        Set(el, m => m with { OnHolding = handler });
+
+    public static T OnGotFocus<T>(this T el, Action<object, Windows.UI.Xaml.RoutedEventArgs> handler) where T : Element =>
+        Set(el, m => m with { OnGotFocus = handler });
+
+    public static T OnLostFocus<T>(this T el, Action<object, Windows.UI.Xaml.RoutedEventArgs> handler) where T : Element =>
+        Set(el, m => m with { OnLostFocus = handler });
+
+    public static T OnCharacterReceived<T>(this T el, Action<Windows.UI.Xaml.UIElement, Windows.UI.Xaml.Input.CharacterReceivedRoutedEventArgs> handler) where T : Element =>
+        Set(el, m => m with { OnCharacterReceived = handler });
+
+    // ── B类补遗续：BiDi 布局 / XYFocus / AccessKey ────────────
+
+    /// <summary>逻辑起始边距（BiDi-aware，LTR=左，RTL=右）。</summary>
+    public static T MarginInlineStart<T>(this T el, double value) where T : Element =>
+        Set(el, m => m with { MarginInlineStart = value });
+
+    /// <summary>逻辑结束边距（BiDi-aware，LTR=右，RTL=左）。</summary>
+    public static T MarginInlineEnd<T>(this T el, double value) where T : Element =>
+        Set(el, m => m with { MarginInlineEnd = value });
+
+    /// <summary>逻辑起始内边距（BiDi-aware）。</summary>
+    public static T PaddingInlineStart<T>(this T el, double value) where T : Element =>
+        Set(el, m => m with { PaddingInlineStart = value });
+
+    /// <summary>逻辑结束内边距（BiDi-aware）。</summary>
+    public static T PaddingInlineEnd<T>(this T el, double value) where T : Element =>
+        Set(el, m => m with { PaddingInlineEnd = value });
+
+    /// <summary>方向键键盘导航模式（UWP Creators Update 15063+）。</summary>
+    public static T XYFocusKeyboardNavigation<T>(this T el, Windows.UI.Xaml.Input.XYFocusKeyboardNavigationMode mode) where T : Element =>
+        Set(el, m => m with { XYFocusKeyboardNavigation = mode });
+
+    /// <summary>方向键上导航目标引用。</summary>
+    public static T XYFocusUp<T>(this T el, Microsoft.UI.Reactor.Input.ElementRef target) where T : Element =>
+        Set(el, m => m with { XYFocusUpRef = target });
+
+    /// <summary>方向键下导航目标引用。</summary>
+    public static T XYFocusDown<T>(this T el, Microsoft.UI.Reactor.Input.ElementRef target) where T : Element =>
+        Set(el, m => m with { XYFocusDownRef = target });
+
+    /// <summary>方向键左导航目标引用。</summary>
+    public static T XYFocusLeft<T>(this T el, Microsoft.UI.Reactor.Input.ElementRef target) where T : Element =>
+        Set(el, m => m with { XYFocusLeftRef = target });
+
+    /// <summary>方向键右导航目标引用。</summary>
+    public static T XYFocusRight<T>(this T el, Microsoft.UI.Reactor.Input.ElementRef target) where T : Element =>
+        Set(el, m => m with { XYFocusRightRef = target });
+
+    /// <summary>访问键显示请求事件（UWP Fall Creators Update 16299+）。</summary>
+    public static T OnAccessKeyDisplayRequested<T>(this T el, Action<Windows.UI.Xaml.UIElement, Windows.UI.Xaml.Input.AccessKeyDisplayRequestedEventArgs> handler) where T : Element =>
+        Set(el, m => m with { OnAccessKeyDisplayRequested = handler });
 }

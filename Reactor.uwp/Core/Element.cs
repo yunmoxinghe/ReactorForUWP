@@ -534,6 +534,54 @@ public record ElementModifiers
     /// </remarks>
     public System.Action<object>[]? Setters { get; init; }
 
+    // ── B类补遗：UWP 有对应 API，缺字段 + fluent（全量）───────
+
+    /// <summary>字体族（<c>Control.FontFamily</c>）。</summary>
+    public Windows.UI.Xaml.Media.FontFamily? FontFamily { get; init; }
+
+    /// <summary>命中测试可见性（<c>UIElement.IsHitTestVisible</c>）。</summary>
+    public bool? IsHitTestVisible { get; init; }
+
+    /// <summary>提示气泡方位（<c>ToolTipService.Placement</c> 附加属性）。</summary>
+    public Windows.UI.Xaml.Controls.Primitives.PlacementMode? ToolTipPlacement { get; init; }
+
+    /// <summary>提示气泡的定位目标引用（<c>ToolTipService.PlacementTarget</c>）。</summary>
+    public Microsoft.UI.Reactor.Input.ElementRef? ToolTipPlacementTargetRef { get; init; }
+
+    // BiDi-aware layout properties (UWP Anniversary Update 14393+)
+    public double? MarginInlineStart { get; init; }
+    public double? MarginInlineEnd { get; init; }
+    public double? PaddingInlineStart { get; init; }
+    public double? PaddingInlineEnd { get; init; }
+
+    // XYFocus directional navigation (UWP Creators Update 15063+)
+    public Windows.UI.Xaml.Input.XYFocusKeyboardNavigationMode? XYFocusKeyboardNavigation { get; init; }
+    public Microsoft.UI.Reactor.Input.ElementRef? XYFocusUpRef { get; init; }
+    public Microsoft.UI.Reactor.Input.ElementRef? XYFocusDownRef { get; init; }
+    public Microsoft.UI.Reactor.Input.ElementRef? XYFocusLeftRef { get; init; }
+    public Microsoft.UI.Reactor.Input.ElementRef? XYFocusRightRef { get; init; }
+
+    // AccessKey display event (UWP Fall Creators Update 16299+)
+    public Action<Windows.UI.Xaml.UIElement, Windows.UI.Xaml.Input.AccessKeyDisplayRequestedEventArgs>? OnAccessKeyDisplayRequested { get; init; }
+
+    // Event handlers (all exist on UWP UIElement)
+    public Action<object, Windows.UI.Xaml.SizeChangedEventArgs>? OnSizeChanged { get; init; }
+    public Action<object, Windows.UI.Xaml.Input.PointerRoutedEventArgs>? OnPointerPressed { get; init; }
+    public Action<object, Windows.UI.Xaml.Input.PointerRoutedEventArgs>? OnPointerMoved { get; init; }
+    public Action<object, Windows.UI.Xaml.Input.PointerRoutedEventArgs>? OnPointerReleased { get; init; }
+    public Action<object, Windows.UI.Xaml.Input.PointerRoutedEventArgs>? OnPointerEntered { get; init; }
+    public Action<object, Windows.UI.Xaml.Input.PointerRoutedEventArgs>? OnPointerExited { get; init; }
+    public Action<object, Windows.UI.Xaml.Input.PointerRoutedEventArgs>? OnPointerCanceled { get; init; }
+    public Action<object, Windows.UI.Xaml.Input.PointerRoutedEventArgs>? OnPointerCaptureLost { get; init; }
+    public Action<object, Windows.UI.Xaml.Input.PointerRoutedEventArgs>? OnPointerWheelChanged { get; init; }
+    public Action<object, Windows.UI.Xaml.Input.TappedRoutedEventArgs>? OnTapped { get; init; }
+    public Action<object, Windows.UI.Xaml.Input.DoubleTappedRoutedEventArgs>? OnDoubleTapped { get; init; }
+    public Action<object, Windows.UI.Xaml.Input.RightTappedRoutedEventArgs>? OnRightTapped { get; init; }
+    public Action<object, Windows.UI.Xaml.Input.HoldingRoutedEventArgs>? OnHolding { get; init; }
+    public Action<object, Windows.UI.Xaml.RoutedEventArgs>? OnGotFocus { get; init; }
+    public Action<object, Windows.UI.Xaml.RoutedEventArgs>? OnLostFocus { get; init; }
+    public Action<Windows.UI.Xaml.UIElement, Windows.UI.Xaml.Input.CharacterReceivedRoutedEventArgs>? OnCharacterReceived { get; init; }
+
     /// <summary>本元素向其子树提供的 Context 值（见 <see cref="Context{T}"/>）。</summary>
     public IReadOnlyDictionary<ContextBase, object?>? ContextValues { get; init; }
 
@@ -625,6 +673,37 @@ public record ElementModifiers
             (var b, null) => b,
             (var b, var a) => [.. a, .. b],
         },
+        // B类补遗字段合并（全量）
+        FontFamily = other.FontFamily ?? FontFamily,
+        IsHitTestVisible = other.IsHitTestVisible ?? IsHitTestVisible,
+        ToolTipPlacement = other.ToolTipPlacement ?? ToolTipPlacement,
+        ToolTipPlacementTargetRef = other.ToolTipPlacementTargetRef ?? ToolTipPlacementTargetRef,
+        MarginInlineStart = other.MarginInlineStart ?? MarginInlineStart,
+        MarginInlineEnd = other.MarginInlineEnd ?? MarginInlineEnd,
+        PaddingInlineStart = other.PaddingInlineStart ?? PaddingInlineStart,
+        PaddingInlineEnd = other.PaddingInlineEnd ?? PaddingInlineEnd,
+        XYFocusKeyboardNavigation = other.XYFocusKeyboardNavigation ?? XYFocusKeyboardNavigation,
+        XYFocusUpRef = other.XYFocusUpRef ?? XYFocusUpRef,
+        XYFocusDownRef = other.XYFocusDownRef ?? XYFocusDownRef,
+        XYFocusLeftRef = other.XYFocusLeftRef ?? XYFocusLeftRef,
+        XYFocusRightRef = other.XYFocusRightRef ?? XYFocusRightRef,
+        OnAccessKeyDisplayRequested = other.OnAccessKeyDisplayRequested ?? OnAccessKeyDisplayRequested,
+        OnSizeChanged = other.OnSizeChanged ?? OnSizeChanged,
+        OnPointerPressed = other.OnPointerPressed ?? OnPointerPressed,
+        OnPointerMoved = other.OnPointerMoved ?? OnPointerMoved,
+        OnPointerReleased = other.OnPointerReleased ?? OnPointerReleased,
+        OnPointerEntered = other.OnPointerEntered ?? OnPointerEntered,
+        OnPointerExited = other.OnPointerExited ?? OnPointerExited,
+        OnPointerCanceled = other.OnPointerCanceled ?? OnPointerCanceled,
+        OnPointerCaptureLost = other.OnPointerCaptureLost ?? OnPointerCaptureLost,
+        OnPointerWheelChanged = other.OnPointerWheelChanged ?? OnPointerWheelChanged,
+        OnTapped = other.OnTapped ?? OnTapped,
+        OnDoubleTapped = other.OnDoubleTapped ?? OnDoubleTapped,
+        OnRightTapped = other.OnRightTapped ?? OnRightTapped,
+        OnHolding = other.OnHolding ?? OnHolding,
+        OnGotFocus = other.OnGotFocus ?? OnGotFocus,
+        OnLostFocus = other.OnLostFocus ?? OnLostFocus,
+        OnCharacterReceived = other.OnCharacterReceived ?? OnCharacterReceived,
         ContextValues = other.ContextValues ?? ContextValues,
     };
 }
