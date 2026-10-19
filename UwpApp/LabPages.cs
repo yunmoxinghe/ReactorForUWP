@@ -678,3 +678,45 @@ public sealed class DiagFixturePage : Component
         });
     }
 }
+
+/// <summary>
+/// 环境钩子实验室：W1.6 那一族（<c>RenderContext.Environment.cs</c>）的**运行期**验收页。
+/// </summary>
+/// <remarks>
+/// 为什么单独一页：这一族每条都读真值、订真事件，但触发全靠人手动——
+/// 无头套件只读源码文本、探针只编不跑，五种情形（切主题 / 开高对比度 / 缩放窗口 /
+/// 跨屏 / 开关动画效果）一个都证不了（<c>api-gap.md</c> §22.8 明写了这笔账）。
+/// 这一页把那些值当场显示出来，最后一条"渲染次数"是给"事件真的推到重渲染"用的证据：
+/// 环境的值变了而次数不动，说明订阅没接上或 cleanup 提前退了。
+/// </remarks>
+public sealed class EnvHooksLabPage : Component
+{
+    public override Element Render()
+    {
+        var renders = UseRef(0);
+        renders.Current++;
+
+        var scheme = UseColorScheme();
+        var isDark = UseIsDarkTheme();
+        var highContrast = UseHighContrast();
+        var hcScheme = UseHighContrastScheme();
+        var reducedMotion = UseReducedMotion();
+        var (width, height) = UseWindowSize();
+        var wide = UseBreakpoint(900);
+        var ultrawide = UseBreakpoint(1400);
+        var dpi = UseDpi();
+
+        return VStack(
+            TextBlock("环境钩子实验室（W1.6）——下面每一条都是现读的，不是缓存的快照"),
+            TextBlock($"① 色彩方案：{scheme}　　是否深色：{isDark}"),
+            TextBlock($"② 高对比度：{highContrast}　　方案名：{hcScheme ?? "(不是高对比度)"}"),
+            TextBlock($"③ 减少动效：{reducedMotion}"),
+            TextBlock($"④ 窗口尺寸：{width:F0} × {height:F0}　　≥900：{wide}　　≥1400：{ultrawide}"),
+            TextBlock($"⑤ DPI：{dpi}"),
+            TextBlock($"—— 本组件已渲染 {renders.Current} 次（环境变了这个数字要动）"),
+            TextBlock("怎么验：切系统主题 / 开高对比度主题 / 拖窗口边角缩放 / 换到另一块屏 / "
+                      + "在设置里关\"动画效果\"。每一样都应该让上面某一行和渲染次数一起变。"),
+            TextBlock("已知的账：①②是应用全局的，元素级 RequestedTheme 覆盖不改这两条；"
+                      + "⑤ 读的是每显示（UWP 一应用一视图，单屏与官方的每窗口等价，跨屏语义不同）。"));
+    }
+}

@@ -68,6 +68,11 @@ public sealed class TestShellApp : Component
         // 6 秒），让 winapp_diag.py 那两条从未被触发过的告警自己响一次 ——
         // 不验过就不能信它。详见页面注释。
         new TestCase("诊断量具自检", () => Component<DiagFixturePage>()),
+
+        // 环境钩子实验室（W1.6 那一族的运行期验收）：色彩方案 / 高对比度 / 减少动效 /
+        // 窗口尺寸与断点 / DPI 现读现显，最后一条"渲染次数"是给"环境事件真的推到重渲染"用的。
+        // **加在数组末尾**：前面那些下标是 diag-run.ps1 的 -Mode 参数在用的，不能挪号。
+        new TestCase("环境钩子实验室", () => Component<EnvHooksLabPage>()),
     };
 
     /// <summary>默认落在 M1（原生桥池化 + 折叠）：这是要长期守住的那一档。</summary>
