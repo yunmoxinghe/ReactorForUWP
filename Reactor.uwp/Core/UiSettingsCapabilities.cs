@@ -11,8 +11,9 @@
 //   3) 注释里那两个 SDK 号按本项目的口径改了：官方写 10.0.22621 / 最低 10.0.17763，
 //      我们编译用 10.0.26100 / 最低 10.0.19041（见 README「跑起来」的环境行）。
 //      这一段只是把"哪些 API 在当前投影里可见"的原因说清楚，代码本身没跟着动。
-// 当前本框架没有订阅方（TransitionEngine 按需读 UISettings.AnimationsEnabled，
-// 不订阅事件），此类作为能力探针基础设施先行落地，与官方同名同姓。
+// 订阅方：Core/RenderContext.Environment.cs 的 UseReducedMotion()（先落地了这个探针，
+// 之后才有第一个真订 AnimationsEnabledChanged 的地方）。
+// TransitionEngine 只按需读 UISettings.AnimationsEnabled、不订事件，走的是另一条口径。
 // ============================================================
 
 namespace Microsoft.UI.Reactor.Core;

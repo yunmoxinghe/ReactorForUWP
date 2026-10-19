@@ -174,6 +174,59 @@ public abstract class Component
         Context.UseEffect(effectWithCleanup, dependencies);
     }
 
+    // ── 环境钩子一族（对齐官方 Component.cs:228-291 与 114-173、2136、2360-2375）─────
+    //
+    // 这一族全部是<b>转发</b>：真值读取、事件订阅、重渲染请求都在
+    // <see cref="RenderContext"/> 的 Environment 分文件里，本处一行都不实现。
+    // 每一条在 UWP 上都有真落点（详见那一段的平台落点注释）；官方那一族里
+    // 依赖逐窗口对象（ReactorWindow）的 UseWindow / UseWindowPosition 等
+    // <b>故意不在这里</b>——UWP 面上没有那一层，写成空转就是假旋钮。
+
+    /// <summary>应用全局色彩方案（Light / Dark）。每次渲染重读，不消耗 hook 槽位。</summary>
+    /// <remarks>不观察元素级 <c>.RequestedTheme(...)</c> 覆盖；强制颜色模式请用 <see cref="UseHighContrast"/>。</remarks>
+    protected ColorScheme UseColorScheme()
+        => Context.UseColorScheme();
+
+    /// <summary>应用全局色彩方案是 Dark 时为 <c>true</c>（就是 <c>UseColorScheme() == ColorScheme.Dark</c>）。</summary>
+    protected bool UseIsDarkTheme()
+        => Context.UseIsDarkTheme();
+
+    /// <summary>系统处于高对比度（强制颜色）时返回 <c>true</c>，切换时自动重渲染。</summary>
+    /// <remarks>与 <see cref="UseHighContrastScheme"/> 消耗同一组 hook 槽位，必须二选一。</remarks>
+    protected bool UseHighContrast()
+        => Context.UseHighContrast();
+
+    /// <summary>高对比度方案名；不在高对比度模式时为 <c>null</c>。与 <see cref="UseHighContrast"/> 二选一。</summary>
+    protected string? UseHighContrastScheme()
+        => Context.UseHighContrastScheme();
+
+    /// <summary>
+    /// 用户偏好减少动效时返回 <c>true</c>（读 <c>UISettings.AnimationsEnabled</c> 取反），
+    /// 偏好变化时自动重渲染。用于在结构性过渡上退让（WCAG 2.3.3）。
+    /// </summary>
+    protected bool UseReducedMotion()
+        => Context.UseReducedMotion();
+
+    /// <summary>给定窗口的 (宽, 高)（DIP），窗口改尺寸时重渲染。</summary>
+    protected (double Width, double Height) UseWindowSize(Windows.UI.Xaml.Window window)
+        => Context.UseWindowSize(window);
+
+    /// <summary>当前窗口的 (宽, 高)（DIP）；取不到窗口时返回 <c>(0, 0)</c>。</summary>
+    protected (double Width, double Height) UseWindowSize()
+        => Context.UseWindowSize();
+
+    /// <summary>给定窗口宽度 &gt;= <paramref name="minWidth"/> 时为 <c>true</c>；跨过断点时重渲染。</summary>
+    protected bool UseBreakpoint(Windows.UI.Xaml.Window window, double minWidth)
+        => Context.UseBreakpoint(window, minWidth);
+
+    /// <summary>当前窗口宽度 &gt;= <paramref name="minWidth"/> 时为 <c>true</c>；取不到窗口时返回 <c>false</c>。</summary>
+    protected bool UseBreakpoint(double minWidth)
+        => Context.UseBreakpoint(minWidth);
+
+    /// <summary>当前 DPI（UWP 下逐窗口与逐显示器是同一件事）；DPI 变化时重渲染。</summary>
+    protected uint UseDpi()
+        => Context.UseDpi();
+
     /// <summary>渲染前由宿主调用：重置 hook 读取游标，并绑定当前 Context 作用域。</summary>
     internal void BeginRender(ContextScope? contextScope = null) => Context.BeginRender(contextScope);
 

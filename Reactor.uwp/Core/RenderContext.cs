@@ -8,7 +8,7 @@ namespace Microsoft.UI.Reactor.Core;
 /// 组件渲染上下文：按调用顺序管理 hook 槽位，
 /// 并在状态变化时请求宿主重渲染。
 /// </summary>
-public sealed class RenderContext
+public sealed partial class RenderContext
 {
     private readonly List<HookState> _hooks = new(8);
     private int _hookIndex;
