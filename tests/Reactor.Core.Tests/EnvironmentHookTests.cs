@@ -47,7 +47,8 @@ internal static class EnvironmentHookTests
         string Name,              // 钩子名（可带「（某重载）」的尾巴，判据取裸名）
         string DeclNeedle,        // 我们这边 RenderContext 上的完整签名头（用来定位方法体）
         string[] BodyNeedles,     // 方法体里必须出现的平台落点（原文，逐个判）
-        string ComponentForward)  // Component 上必须有的转发形状（正则）
+        string ComponentForward,  // Component 上必须有的转发形状（正则）
+        string[]? NotInBody = null) // 方法体里不许出现的写法：专治"名字对上、语义没对上"
     {
     }
 
@@ -109,8 +110,12 @@ internal static class EnvironmentHookTests
 
         new("UseDpi",
             "public uint UseDpi()",
-            new[] { "RawDpiY", "display.DpiChanged += handler", "display.DpiChanged -= handler" },
-            @"protected uint UseDpi\(\)\s*=>\s*Context\.UseDpi\(\);"),
+            new[] { "LogicalDpi", "display.DpiChanged += handler", "display.DpiChanged -= handler" },
+            @"protected uint UseDpi\(\)\s*=>\s*Context\.UseDpi\(\);",
+            // 2026-10-20 真机实测：RawDpiY 是面板物理密度（这台 150% 的机器上 158），
+            // LogicalDpi 才是官方 GetDpiForWindow 那个数（144）。原来这条落点写的就是 RawDpiY，
+            // 编得过、名字也对，值却一直和官方差一个口径——所以把它钉成判据。
+            new[] { "RawDpiY" }),
     };
 
     public static void Run()
@@ -173,6 +178,7 @@ internal static class EnvironmentHookTests
         SharedStateSide(ctxCode);
         SlotConsumption(ctxCode);
         UnsubscribePairing(ctxCode);
+        DpiSemanticsPin(ctxCode, Read(official, "src", "Reactor", "Hosting", "ReactorWindow.cs"));
         ColorSchemeMapping(schemeCode);
         MissingHooksPin(officialCtxCode, officialCompCode, ctxCode, coreDir);
         MutationSelfProof(ctxCode, compCode);
@@ -225,6 +231,15 @@ internal static class EnvironmentHookTests
             Program.Check($"{c.Name} 的体里读到真落点：{needle}",
                 body.Contains(needle, StringComparison.Ordinal),
                 "体里没有这一句 = 这条钩子是空壳：名字在、编得过、界面上永远是同一个值");
+        }
+
+        // 反向往判据：体里不许出现某个"看着一样、量不一样"的写法。
+        // 只靠 BodyNeedles 判不住这一类——两个落点可以同时在场，值却是从错的那个取的。
+        foreach (var forbidden in c.NotInBody ?? Array.Empty<string>())
+        {
+            Program.Check($"{c.Name} 的体里不许出现另一种落点：{forbidden}",
+                !body.Contains(forbidden, StringComparison.Ordinal),
+                $"两个源同时在体里：判绿靠的是其中写对的那句，值却可能来自「{forbidden}」");
         }
     }
 
@@ -325,7 +340,64 @@ internal static class EnvironmentHookTests
             "退订没走 cleanup：DPI 一变就订一次，永远退不掉");
     }
 
-    // ── ⑥ ColorScheme 那条映射臂 ──────────────────────────────────
+    // ── ⑥ DPI 的语义（真机实测把它从"落点写哪个"升级成了"落点写错"） ──
+
+    /// <summary>
+    /// 钉住 <c>UseDpi</c> 取的是<b>缩放</b> dpi，与官方的 <c>GetDpiForWindow</c> 同号。
+    /// </summary>
+    /// <remarks>
+    /// 这一组的其它判据只问"体里有没有一句真落点"，答不了"这句落点取的是不是同一个量"。
+    /// <c>RawDpiY</c> 与 <c>LogicalDpi</c> 都是 <c>DisplayInformation</c> 上的 dpi、
+    /// 都是 <c>float</c>、都编得过，静态面完全同形；分清它们靠的是 2026-10-20 那一轮真机读数
+    /// （<c>rawY=158.0 / logicalDpi=144.0 / scale=Scale150Percent</c>，注册表 <c>LogPixels=144</c>）。
+    /// 所以这里既判我们的体，也判官方那份的出处还在不在——官方哪天把 Dpi 换成物理密度，
+    /// 这条会先红，而不是让迁移过来的组件悄悄走错分支。
+    /// </remarks>
+    private static void DpiSemanticsPin(string ctxCode, string? officialWindowCode)
+    {
+        Program.Check("官方 ReactorWindow.cs 在位（DPI 语义的外部预言）",
+            officialWindowCode is not null,
+            "官方克隆不在，这一组没有外部预言可依——宁可不判，也不凭记忆给绿");
+        if (officialWindowCode is not null)
+        {
+            Program.Check("官方的窗口 Dpi 现读是 GetDpiForWindow（缩放 dpi，失败兜 96）",
+                officialWindowCode.Contains("NativeDpi.GetDpiForWindow(hwnd)", StringComparison.Ordinal)
+                && officialWindowCode.Contains("dpi == 0 ? 96 : dpi", StringComparison.Ordinal),
+                "官方那条的口径变了：它的 Dpi 不再是缩放档或兜底不再是 96，我们的落点要跟着重判");
+        }
+
+        var useDpi = MethodBody(ctxCode, "public uint UseDpi()");
+        var seed = MethodBody(ctxCode, "private static uint CurrentDpiSafe()");
+        var both = useDpi is not null && seed is not null;
+        Program.Check("UseDpi 与播种处 CurrentDpiSafe 的方法体都取得到", both,
+            both ? string.Empty : "定位不到方法体，这一组判据作废");
+        if (!both)
+        {
+            return;
+        }
+
+        Program.Check("播种处读的是 LogicalDpi（与官方同号的那个 dpi）",
+            seed!.Contains("LogicalDpi", StringComparison.Ordinal),
+            "播种读不到缩放 dpi：第一帧就把物理密度当 DPI 交出去");
+
+        // 变异自证：两处源各换回 RawDpiY，对应的两条判据都要转红。
+        // 上面第一处判的是播种体本身，第二处判的是 UseDpi 体上的反向判据（NotInBody）。
+        var mutatedSeed = MethodBody(
+            ctxCode.Replace(seed, seed!.Replace("LogicalDpi", "RawDpiY")),
+            "private static uint CurrentDpiSafe()");
+        Program.Check("变异自证：播种换回 RawDpiY，播种判据转红",
+            mutatedSeed is not null && !mutatedSeed.Contains("LogicalDpi", StringComparison.Ordinal),
+            "换错了源还能过——播种那条判据是空的，钉不住语义");
+
+        var mutatedUse = MethodBody(
+            ctxCode.Replace(useDpi, useDpi!.Replace("sender.LogicalDpi", "sender.RawDpiY")),
+            "public uint UseDpi()");
+        Program.Check("变异自证：UseDpi 体内换成 RawDpiY，反向判据抓得到",
+            mutatedUse is not null && mutatedUse.Contains("RawDpiY", StringComparison.Ordinal),
+            "反向判据认不出这个写法——体里换成物理密度还会判绿");
+    }
+
+    // ── ⑦ ColorScheme 那条映射臂 ──────────────────────────────────
 
     private static void ColorSchemeMapping(string schemeCode)
     {
@@ -342,7 +414,7 @@ internal static class EnvironmentHookTests
             "那条臂没了：官方那句「运行中的 App 里 UseColorScheme 不返回 HighContrast」的前提就断了");
     }
 
-    // ── ⑦ 明说没做的两条：钉住，不假装这一族齐了 ──────────────────
+    // ── ⑧ 明说没做的两条：钉住，不假装这一族齐了 ──────────────────
 
     private static void MissingHooksPin(
         string officialCtx, string officialComp, string ctxCode, string coreDir)
@@ -367,7 +439,7 @@ internal static class EnvironmentHookTests
             "并把上面 MissingHooksPin 那两条撤掉），要么它是个空壳——后者是本仓库的假旋钮");
     }
 
-    // ── ⑧ 变异自证（只在内存里改，源码一个字不动） ────────────────
+    // ── ⑨ 变异自证（只在内存里改，源码一个字不动） ────────────────
 
     private static void MutationSelfProof(string ctxCode, string compCode)
     {

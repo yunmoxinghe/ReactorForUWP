@@ -348,12 +348,25 @@ public sealed partial class RenderContext
     /// </summary>
     /// <remarks>
     /// 【平台落点 4】官方读的是<b>逐窗口</b> DPI（<c>ReactorWindow.Dpi</c> +
-    /// <c>DpiChanged</c>），兜底走 <c>user32!GetDpiForSystem()</c>。
+    /// <c>DpiChanged</c>），而那个属性现读是 <c>NativeDpi.GetDpiForWindow(hwnd)</c>
+    /// （<c>ReactorWindow.cs:556</c>）——也就是<b>缩放 DPI</b>：100%→96、125%→120、150%→144。
     /// UWP 一个应用一个视图，"逐窗口"与"逐显示器"在这个模型里是同一件事，
-    /// 所以这里读 <c>DisplayInformation.GetForCurrentView().RawDpiY</c>、
-    /// 订 <c>DpiChanged</c>；兜底不能 P/Invoke user32（UWP 包不允许），
-    /// 官方那条兜底失败时也是回 96，数值一致，只是来源不同。
-    /// </remarks>
+    /// 所以这里读 <c>DisplayInformation.LogicalDpi</c>、订 <c>DpiChanged</c>；
+    /// 兜底不能 P/Invoke user32（UWP 包不允许），官方那条兜底失败时也是回 96，数值一致，只是来源不同。
+    /// <para>
+    /// <b>为什么不是 <c>RawDpiY</c>（2026-10-20 真机实测纠正）</b>：这一条原来写的是读
+    /// <c>RawDpiY</c>，源码、SDK 元数据、编译全都过得去，<b>但取的是物理面板 dpi，不是缩放 dpi</b>。
+    /// 实验室页把三个数一起摆出来现读了一次（<c>UwpApp/LabPages.cs</c> 的 <c>RawDiagnostics()</c>，
+    /// 证据在 <c>LocalState\env-hooks.ndjson</c>）：
+    /// <c>rawY=158.0</c>、<c>logicalDpi=144.0</c>、<c>scale=Scale150Percent</c>，
+    /// 而同一台机器注册表 <c>HKCU\Control Panel\Desktop!LogPixels=144</c>、物理分辨率 1920×1080。
+    /// 三个口径互相印证：<b>144 才是官方那个数</b>（注册表 <c>LogPixels</c> 与 <c>LogicalDpi</c> 同号，
+    /// 且 <c>ResolutionScale=Scale150Percent</c> 也对得上），而 <c>158</c> 不在缩放档的任一档上
+    /// （缩放档只有 96 / 120 / 144 / 160 / 192…这一族整数），它是这块面板的真实像素密度。
+    /// 拿 158 出去，官方组件里 <c>dpi &gt; 120</c> 这类分支会在一台 150% 的机器上走到和官方不同的臂上——
+    /// 这正是"名字对上、语义没对上"的那一类，只有跑起来才看得见。
+    /// </para>
+    /// </summary>
     public uint UseDpi()
     {
         var window = CurrentWindowOrNull();
@@ -374,12 +387,12 @@ public sealed partial class RenderContext
             if (info is not { } display) return () => { };
 
             void handler(global::Windows.Graphics.Display.DisplayInformation sender, object args)
-                => setDpi((uint)sender.RawDpiY);
+                => setDpi((uint)sender.LogicalDpi);
 
             display.DpiChanged += handler;
 
             // 订阅之后再读一次：播种到订阅这段窗口没有监听者，期间翻转的 DPI 会一直看不见。
-            var current = (uint)display.RawDpiY;
+            var current = (uint)display.LogicalDpi;
             if (current != 0 && current != dpi) setDpi(current);
 
             return () => display.DpiChanged -= handler;
@@ -401,16 +414,22 @@ public sealed partial class RenderContext
     {
         try
         {
-            // RawDpiY 在投影里是 single（96.0 / 120.0 / 144.0 这一族），
+            // LogicalDpi 在投影里是 single（96.0 / 120.0 / 144.0 这一族），
             // 官方那条钩子的返回类型是 uint，所以这里取整一次。
+            // 取的是**缩放** dpi：与官方 NativeDpi.GetDpiForWindow 同号。
+            // 别换回 RawDpiY——那是面板物理密度（真机实测 150% 下一边 144、一边 158），
+            // 换回去名字还是"DPI"，值却和官方不在同一口径上。
             var dpi = (uint)global::Windows.Graphics.Display.DisplayInformation
-                .GetForCurrentView().RawDpiY;
+                .GetForCurrentView().LogicalDpi;
             return dpi == 0 ? 96 : dpi;
         }
         catch (global::System.Exception) { return 96; }
     }
 
-    /// <summary>官方 <c>DpiHelpers.GetSystemDpiSafe()</c> 在 UWP 侧的等价物：96。</summary>
+    /// <summary>
+    /// 兜底不能 P/Invoke user32（UWP 包不允许），所以直接回 96——
+    /// 官方 <c>DpiHelpers.GetSystemDpiSafe()</c> 在失败时也是回 96，数值一致，只是来源不同。
+    /// </summary>
     private static uint SystemDpiSafe() => 96;
 
     // ════════════════════════════════════════════════════════════════
