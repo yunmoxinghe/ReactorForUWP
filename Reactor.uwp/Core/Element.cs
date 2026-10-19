@@ -88,6 +88,8 @@ public record ElementModifiers
 
     public HorizontalAlignment? HorizontalAlignment { get; init; }
     public VerticalAlignment? VerticalAlignment { get; init; }
+    public HorizontalAlignment? HorizontalContentAlignment { get; init; }
+    public VerticalAlignment? VerticalContentAlignment { get; init; }
     public double? FontSize { get; init; }
     public Brush? Foreground { get; init; }
     public Color? ForegroundColor { get; init; }
@@ -612,6 +614,8 @@ public record ElementModifiers
         MaxHeight = other.MaxHeight ?? MaxHeight,
         HorizontalAlignment = other.HorizontalAlignment ?? HorizontalAlignment,
         VerticalAlignment = other.VerticalAlignment ?? VerticalAlignment,
+        HorizontalContentAlignment = other.HorizontalContentAlignment ?? HorizontalContentAlignment,
+        VerticalContentAlignment = other.VerticalContentAlignment ?? VerticalContentAlignment,
         FontSize = other.FontSize ?? FontSize,
         Foreground = other.Foreground ?? Foreground,
         ForegroundColor = other.ForegroundColor ?? ForegroundColor,

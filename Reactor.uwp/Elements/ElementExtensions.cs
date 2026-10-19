@@ -102,6 +102,12 @@ public static partial class ElementExtensions
             VerticalAlignment = VerticalAlignment.Center,
         });
 
+    public static T HAlignContent<T>(this T el, HorizontalAlignment alignment) where T : Element =>
+        Set(el, m => m with { HorizontalContentAlignment = alignment });
+
+    public static T VAlignContent<T>(this T el, VerticalAlignment alignment) where T : Element =>
+        Set(el, m => m with { VerticalContentAlignment = alignment });
+
     // ── 外观 ──────────────────────────────────────────────────
 
     public static T Opacity<T>(this T el, double opacity) where T : Element =>
