@@ -90,8 +90,27 @@ find "$FW"/Elements "$FW"/Core -name '*.cs' -exec cat {} + | scan_our_modifiers 
 # 泛型钩子还要额外认一段 `<T>`：官方 dump 里写的是 `UseElementRef`（反射把泛型尾巴折掉了），
 # 而源码里声明是 `UseElementRef<T>(...)`，名字后面紧跟的是 `<` 不是 `(`，
 # 只按 `(?=\()` 抽就会把它继续算成"官方独有"（实测：第三批因此少认 1 个名字）。
-grep -rhoP '\bUse[A-Za-z0-9_]+(<[A-Za-z0-9_,\s]+>)?(?=\()' "$FW"/Core/ "$FW"/Hooks/ \
-  | sed -E 's/<.*$//' | sort -u > "$W/our_hook.txt"
+#
+# 【坑：注释会造名字】这条正则吃的是"任意一行里的 `UseXxx(`"，跟那一行是不是代码无关。
+# 环境钩子那一批第一次撞上：`Core/RenderContext.Environment.cs` 末尾
+# 写着"没做的两条"，正文是 `① UseWindow() → ReactorWindow?` 与 `② UseWindowPosition()`，
+# 于是**两条明说没做的钩子被读成"我们有了"**，钩子缺口从 33 假降到 31。
+# 同一批的哨兵（EnvironmentHookTests 的 MissingHooksPin）判的是方法体，读的是源码里的
+# 声明，照旧报绿——两边读数就会打架，而打架时错的是尺子。
+# 口径：注释行不算声明。丢掉行首是 `//` `///` `/*` `*` 的整行，再剥掉代码行之后的行尾注释。
+# 顺序很重要：**必须先剥注释再抽名字**——`grep -o` 只打印匹配到的那一段，
+# 名字前面那个 `//` 早在抽取时就被丢了，之后再怎么过滤都看不见"这行本来是注释"。
+# 残余（明知不修）：字符串字面量里的 `UseX(` 仍然会被认成一个钩子；要连它一起排除就得写
+# 词法分析器，而这一面的其余三条正则（工厂/修饰符/主题）靠"必须出现声明关键字"天然免疫，
+# 只有钩子这条是裸名字。所以**钩子面的读数比另外三面弱一档**，引用它之前先看这一条。
+find_hook_scan() {
+  find "$1"/Core "$1"/Hooks -name '*.cs' -exec cat {} + \
+    | grep -vE '^[[:space:]]*(///|//|/\*|\*)' \
+    | sed -E 's,[[:space:]]//.*$,,' \
+    | grep -oP '\bUse[A-Za-z0-9_]+(<[A-Za-z0-9_,\s]+>)?(?=\()' \
+    | sed -E 's/<.*$//' | sort -u
+}
+find_hook_scan "$FW" > "$W/our_hook.txt"
 grep -oP 'public static ThemeRef \K[A-Za-z0-9_]+' "$FW"/Core/Theme.cs | sort -u > "$W/our_theme.txt"
 # 元素类型面：Core 里也定义了记录（`ComponentElement` 就在 Core/Element.cs），
 # 只扫 Elements/ 会把它算成"官方独有"——本轮实测就栽过一次。
@@ -124,6 +143,26 @@ pair "修饰符 Modifiers" mod
 pair "钩子 Hooks" hook
 pair "主题 Theme" theme
 pair "元素类型 Element" elem
+
+echo
+echo "── 钩子面自证：'注释不算声明'这条规则得有牙齿 ──"
+# 同一条 `find_hook_scan` 跑一份合成源码（**不是**复制一份规则再各测各的——那正是
+# "拿两套扫描器扫同一份源码得到三个读数" 那一坑的成因）。三个判据：
+#   ① 真声明必须在（规则不能把钩子扫没了，否则缺口会假降）；
+#   ② 只在注释里出现的名字必须不在（本坑的正身：`// ① UseWindow() →` 造出过一条假转绿）；
+#   ③ 代码行尾注释里的名字必须不在（行首过滤挡不住这一形状）。
+S="$W/hook_selfcheck"; mkdir -p "$S/Core" "$S/Hooks"
+cat > "$S/Core/Sample.cs" <<'CS'
+// 官方有 UseOnlyInComment()，我们只是在移植头里提了它一次 —— 这不是声明。
+public sealed partial class RenderContext
+{
+    public ColorScheme UseRealHook() => ColorScheme.Light;   // UseTrailingComment() 也不算
+}
+CS
+SH="$(find_hook_scan "$S")"
+grep -qx UseRealHook <<<"$SH" && echo "  ✓ 正对照：真声明扫得到" || { echo "  ✗ 规则改坏了：真声明扫不到了" >&2; exit 1; }
+grep -qx UseOnlyInComment <<<"$SH" && { echo "  ✗ 注释里的名字又被当成声明了" >&2; exit 1; } || echo "  ✓ 注释里的名字不算声明（本坑的回归判据）"
+grep -qx UseTrailingComment <<<"$SH" && { echo "  ✗ 行尾注释里的名字又被当成声明了" >&2; exit 1; } || echo "  ✓ 行尾注释里的名字不算声明"
 
 echo
 echo "── 修饰符缺口拆三档（346 这一档最容易高估，必须拆）──"
