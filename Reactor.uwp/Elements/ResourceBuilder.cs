@@ -1,7 +1,9 @@
 // ============================================================
 // 移植自 Microsoft UI Reactor（WinUI 3 版）
 //   仓库：github.com/microsoft/microsoft-ui-reactor
-//   文件：src/Reactor/Elements/ResourceBuilder.cs（全文 88 行）
+//   文件：src/Reactor/Elements/ResourceBuilder.cs
+//   （全文 88 行，本文件按整篇核对——注记写在下一行，写进"文件："那一栏会让
+//    port_diff.sh 把括注当路径的一部分，实测 exit 2。）
 //   许可：MIT — Copyright (c) Microsoft Corporation.
 // 本文件以官方源码为基础，仅按 UWP/WinUI 2 平台差异做最小适配：
 //   using Microsoft.UI.Xaml        -> using Windows.UI.Xaml

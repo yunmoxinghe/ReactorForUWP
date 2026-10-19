@@ -553,6 +553,14 @@ public record ElementModifiers
     public double? MarginInlineEnd { get; init; }
     public double? PaddingInlineStart { get; init; }
     public double? PaddingInlineEnd { get; init; }
+    public Thickness? BorderInlineStart { get; init; }
+
+    // Accessibility advanced properties
+    public string? HelpText { get; init; }
+    public string? FullDescription { get; init; }
+    public string? ItemStatus { get; init; }
+    public int? PositionInSet { get; init; }
+    public int? HierarchyLevel { get; init; }
 
     // XYFocus directional navigation (UWP Creators Update 15063+)
     public Windows.UI.Xaml.Input.XYFocusKeyboardNavigationMode? XYFocusKeyboardNavigation { get; init; }
@@ -682,6 +690,12 @@ public record ElementModifiers
         MarginInlineEnd = other.MarginInlineEnd ?? MarginInlineEnd,
         PaddingInlineStart = other.PaddingInlineStart ?? PaddingInlineStart,
         PaddingInlineEnd = other.PaddingInlineEnd ?? PaddingInlineEnd,
+        BorderInlineStart = other.BorderInlineStart ?? BorderInlineStart,
+        HelpText = other.HelpText ?? HelpText,
+        FullDescription = other.FullDescription ?? FullDescription,
+        ItemStatus = other.ItemStatus ?? ItemStatus,
+        PositionInSet = other.PositionInSet ?? PositionInSet,
+        HierarchyLevel = other.HierarchyLevel ?? HierarchyLevel,
         XYFocusKeyboardNavigation = other.XYFocusKeyboardNavigation ?? XYFocusKeyboardNavigation,
         XYFocusUpRef = other.XYFocusUpRef ?? XYFocusUpRef,
         XYFocusDownRef = other.XYFocusDownRef ?? XYFocusDownRef,

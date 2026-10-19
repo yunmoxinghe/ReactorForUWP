@@ -378,4 +378,30 @@ public static partial class ElementExtensions
     /// <summary>访问键显示请求事件（UWP Fall Creators Update 16299+）。</summary>
     public static T OnAccessKeyDisplayRequested<T>(this T el, Action<Windows.UI.Xaml.UIElement, Windows.UI.Xaml.Input.AccessKeyDisplayRequestedEventArgs> handler) where T : Element =>
         Set(el, m => m with { OnAccessKeyDisplayRequested = handler });
+
+    // ── C1补遗：只需加字段的无障碍/布局属性 ─────────────────────
+
+    /// <summary>逻辑起始边框厚度（BiDi-aware）。</summary>
+    public static T BorderInlineStart<T>(this T el, Windows.UI.Xaml.Thickness thickness) where T : Element =>
+        Set(el, m => m with { BorderInlineStart = thickness });
+
+    /// <summary>无障碍帮助文本（AutomationProperties.HelpText）。</summary>
+    public static T HelpText<T>(this T el, string text) where T : Element =>
+        Set(el, m => m with { HelpText = text });
+
+    /// <summary>无障碍完整描述（AutomationProperties.FullDescription）。</summary>
+    public static T FullDescription<T>(this T el, string desc) where T : Element =>
+        Set(el, m => m with { FullDescription = desc });
+
+    /// <summary>无障碍项状态（AutomationProperties.ItemStatus）。</summary>
+    public static T ItemStatus<T>(this T el, string status) where T : Element =>
+        Set(el, m => m with { ItemStatus = status });
+
+    /// <summary>无障碍集合中的位置（AutomationProperties.PositionInSet）。</summary>
+    public static T PositionInSet<T>(this T el, int position) where T : Element =>
+        Set(el, m => m with { PositionInSet = position });
+
+    /// <summary>无障碍层级深度（AutomationProperties.HierarchyLevel）。</summary>
+    public static T HierarchyLevel<T>(this T el, int level) where T : Element =>
+        Set(el, m => m with { HierarchyLevel = level });
 }
