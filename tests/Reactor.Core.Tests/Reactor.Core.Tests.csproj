@@ -132,6 +132,16 @@
          两处真实消费者，期望值全部现读官方克隆。这一族的假闭环形态是"名字都搬来了、
          注入没人做"，编译面完全看不出来，所以判据一律落在方法体上（大括号配平取样）。 -->
     <Compile Include="ResourceFamilyTests.cs" />
+    <!-- 环境钩子一族（UseColorScheme / UseIsDarkTheme / UseHighContrast(Scheme) /
+         UseReducedMotion / UseWindowSize / UseBreakpoint / UseDpi）：这族的假闭环是
+         "名字与签名都在、体里返回常量"——编译面与探针都看不出来。判据一律落在方法体上：
+         真落点那一句必须在体里、订了事件必须退订、纯读的钩子不许占 hook 槽位
+         （占了我们这边，官方组件搬过来 hook 顺序整体错位一格）。
+         另钉一条明说没做的：UseWindow / UseWindowPosition 依赖官方自己的窗口对象，
+         UWP 面上没有那一层，所以判"官方有、我们没有、且我们没开一个空转的 ReactorWindow"。
+         本组只把这些文件当<b>文本</b>读，不 Link 进来——那一半 partial 引用的是
+         Window / UISettings 等投影类型，测试程序集里不需要也不该有它们的运行期。 -->
+    <Compile Include="EnvironmentHookTests.cs" />
   </ItemGroup>
 
   <ItemGroup>

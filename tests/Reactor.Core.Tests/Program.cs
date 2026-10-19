@@ -76,6 +76,8 @@ internal static class Program
         // Resources 一族：五条 Set 的签名、fluent 的落点、fe.Resources 注入、挂载与更新两条接线、
         // 结构化相等的真实消费者——四件缺一件都是假闭环，期望值现读官方克隆。
         ResourceFamilyTests.Run();
+        // 环境钩子一族：判方法体里那句真落点（读没读设置对象、订没订事件、纯读的有没有偷占 hook 槽位）。
+        EnvironmentHookTests.Run();
         GalleryIndexTests.Run();
 
         Console.WriteLine();
