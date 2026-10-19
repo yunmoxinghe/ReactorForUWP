@@ -73,6 +73,9 @@ internal static class Program
         IconFamilyTests.Run();
         // 官方名 fluent 别名三条：判的不是"名字在不在"，是"转发 + 槽只有一个写入点 + 真被读走"。
         FluentAliasTests.Run();
+        // Resources 一族：五条 Set 的签名、fluent 的落点、fe.Resources 注入、挂载与更新两条接线、
+        // 结构化相等的真实消费者——四件缺一件都是假闭环，期望值现读官方克隆。
+        ResourceFamilyTests.Run();
         GalleryIndexTests.Run();
 
         Console.WriteLine();

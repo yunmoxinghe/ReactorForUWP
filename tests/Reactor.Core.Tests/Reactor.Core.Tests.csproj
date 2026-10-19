@@ -127,6 +127,11 @@
          那条槽在 Elements/ 里只有一个写入点且在 Internal/ 真被读走。
          另钉一处已知分歧：官方槽名 ContextFlyout、我们叫 ContextMenu（本批只对齐调用面）。 -->
     <Compile Include="FluentAliasTests.cs" />
+    <!-- Resources 一族（.Resources(r => r.Set(...))）：官方五条 Set 的签名、fluent 的落点
+         （记录级槽，不是修饰符）、fe.Resources 注入、挂载与更新两条接线、结构化相等与其
+         两处真实消费者，期望值全部现读官方克隆。这一族的假闭环形态是"名字都搬来了、
+         注入没人做"，编译面完全看不出来，所以判据一律落在方法体上（大括号配平取样）。 -->
+    <Compile Include="ResourceFamilyTests.cs" />
   </ItemGroup>
 
   <ItemGroup>
