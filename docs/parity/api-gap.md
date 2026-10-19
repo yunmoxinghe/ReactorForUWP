@@ -1352,3 +1352,121 @@ P1 补完 `Icon(...)` 之后，官方 `wct-controls` 里那两处 `Icon(FontIcon
 右键弹出——三条都是**转发到既有实现**，既有那条本来就有真机行为，所以本批没有新增运行期风险，
 但也**没有新增运行期证据**；要看眼验证的仍然是那三条各自的既有边界。
 
+## 21. 一天加 48 个修饰符名字，名义缺口 −46、**探针一个点都没动**：fluent 这条矿挖到底了（2026-10-20）
+
+本批七笔提交（`bce4b62`→`3eeb66f`）：B 类 34 条（BiDi 布局 / XYFocus / 15 条事件回调 / AccessKey）、
+C1 六条（`BorderInlineStart` + 无障碍高级五条）、隧道事件两条、`ContentAlignment` 两条、
+官方同名别名九条、`Required()` 一条。全部是无条件可编的公开面追加，没有一条改动既有行为。
+
+### 21.1 两把尺子的读数——这次差到极端，所以必须同表放
+
+| 尺子 | 基线（`4334c0f`，本批第一笔之前） | 本批（`3eeb66f`） | 差 |
+|---|---|---|---|
+| api_gap 修饰符 | 401 / 131 / 89 / 缺 **312**（三档 63 / 24 / 227） | 401 / **179** / **135** / 缺 **266**（三档 61 / 24 / 183） | 名字 **−46** |
+| api_gap 其余四面 | 工厂 31、钩子 41、元素 26、主题 0 | **一字未动** | 0 |
+| api_gap 五面名义缺口合计 | 410 | **364** | **−46**（全部来自修饰符那一面） |
+| 探针 real | **25 点 / 20 名** | **25 点 / 20 名** | **0 / 0** |
+| 探针 去重错误 / 独立卡点 / 分桶覆盖 | 484 / 455 / 404 | **484 / 455 / 404** | **0 / 0 / 0** |
+| 探针 body 级吞报 | 55 | **55** | 0 |
+| 探针 **编译零错误的文件** | 214 | **214** | **0** |
+| 探针 CS1061（缺成员） | 2 | **2** | 0 |
+| 探针「补一个名字就整文件转绿」 | 6 | **6** | 0 |
+| 无头套件 | 基线未单跑（见下注） | **2043 全绿** | §20.1 记的 1947 到这里是 +96，**跨两批**（`Resources` 那批 + 本批），不当本批的数 |
+| `port_diff.sh` | 52 / 40 / 12 / 0、退出码 0 | **54 / 40 / 14 / 0**、退出码 0 | 多的 2 个是本族新登记的 `ResourceBuilder.cs` 与 `ResourceOverridesApplier.cs` |
+
+基线那一列不是抄文档：**在 `4334c0f` 上单独建了一个 worktree，把 `run_probe.sh --full`
+与 `api_gap.sh` 各重跑一遍取的**，跑完即 `worktree remove`。
+§20.1 末那个"探针 real 33 点 / 22 名"与这里基线的 25/20 差 8 点 / 2 名，那 8 点是
+`Resources` 一族（`§20.5` 预告的那一笔）在 `4334c0f` 之前的提交里关掉的——
+**分档只分到"本批 vs 本批之前"这一层，再往下不再主张**。
+
+### 21.2 这条是本文件那句老警告的最纯一例：名义 −46，实际 0
+
+§19.3 记的是"六条 `Header` 让探针少 1 点、让名义缺口少 **0** 个"（名义不动、实际动）；
+本批是它的**镜像**：名义动 46、实际一动不动，且六个口径（点 / 名 / 去重错误 / 独立卡点 /
+零错误文件 / CS1061 / 单名转绿文件）**全部同值**。
+
+机制很直白：api_gap 比的是官方 **程序集公开面**（`reactor.api.txt` 是 `Reactor.dll` 的反射 dump），
+探针比的是官方 **354 个示例的实际用法**。本批这 48 个名字里，官方示例一个都没调用过——
+`XYFocusUp` / `MarginInlineStart` / `OnPointerWheelChanged` / `PositionInSet` 这一族在
+官方 gallery 的桌面语料里不出现，`AccessibilityView` / `SoundMode` / `WithToolTip` 那九条别名
+更是"我们本来就有、只差官方名字"，示例里唯一用到这几个名字的调用点早在上一批就跟着
+`Resources` 一族一起转绿了（CS1061 从 §20 的 10 条降到基线的 2 条，**不是本批降的**）。
+
+⇒ **两条结论，都往回收**：
+① 排期继续按那句老规矩走——看探针，不看这两把名字尺子；
+② 更要紧的是：**fluent 修饰符这条矿已经挖到底了**。剩下 266 个"官方独有修饰符"里
+探针报不出来的那一大片，补完也不会搬来任何一个官方文件。真正卡住迁移的是那
+**25 点 / 20 名**，它们一个 fluent 都不缺，缺的是类型与钩子（见 §21.5）。
+
+### 21.3 本批唯一一条真 bug 是自家的：`ContentAlignment` 声明了、没接线
+
+`49cc42d` 给 `ElementModifiers` 加了 `HorizontalContentAlignment` / `VerticalContentAlignment`
+两条槽和 fluent，**`Internal/` 里一个读取点都没有**——设上去界面不动，是个假旋钮。
+抓它的正是 `FluentAliasTests` 那条"槽必须在 `Internal/` 被真读走"的反查哨兵：
+本批把这两条注册成 Case 的当场红。修在 `3da4b6a`（`ApplyContentAlignment`，
+只对 `Control` 生效，非 `Control` 走 `WarnOnce`，与 `ApplyTabOrder` 同族）。
+
+值得单独记一句的是**为什么会漏**：上一批加那两条时它们不在任何 Case 里，
+所以"没接线"没人管；这条判据是**同名的别名那一族**带来的，本批一注册就抓到旧账。
+**推论：新加槽的当批就该把它进反查表**，不然反查只覆盖登记过的那几条。
+（已把七条新 Case 一次注册齐，见 §21.4。）
+
+### 21.4 CS0119 那条遮蔽又响了一次，形态不同：**遮是类级的，拆文件不救**
+
+§20.3 记的是"参数类型与默认值要写全限定名"。本批撞上的是它的加强版：
+在 `ElementExtensions.cs` 里新增 `HorizontalAlignment<T>` / `VerticalAlignment<T>` /
+`AccessibilityView<T>` 这些**与枚举同名的方法**之后，编译报错的位置不在新方法里，
+而在**同一个 `partial` 类的另一个文件**——`Align` 的默认参数值（`HorizontalAlignment.Stretch`）、
+`Center` 的方法体、`ElementExtensions.Input.cs:314` 里 `AccessibilityHidden` 那句
+`AccessibilityView.Raw`，三处一起 CS0119。
+
+⇒ `partial` 拆文件**不隔离声明空间**。这条已经写进 `ElementExtensions.cs` 那段别名注释里。
+
+顺带一条判据要跟着改的地方：`TypeRampTests` 那条"我们的 `AccessibilityHidden` 落回
+`AccessibilityView(Raw)` 那一条臂"的正则原本只认简名，源码为了编过必须写全名，
+两者直接打架。做法是给那一处**放开可选的 `Windows.UI.Xaml.Automation.Peers.` 前缀**，
+判据本体（必须走 `AutomationAccessibilityView` 那条臂）一个字没松——
+放开的是拼法，不是判据，注释里写明了为什么必须放开。
+
+### 21.5 别名一律**转发**，且为此把 `Align` / `Center` 也收了
+
+`FluentAliasTests` 的 `Case` 从六个字段扩到七个（`OurFile` 拆成 `AliasFile` + `TargetFile`，
+因为别名与既有那条常常不在同一个文件），Case 从 3 条扩到 10 条；
+变异自证改在"别名 + 目标"两块文本的合并串上做，否则跨文件那几条拆不出第二个写入点。
+`DeviationPin` 多钉一条已知分歧：官方内容型气泡的槽叫 `RichToolTip`，我们的叫 `ToolTipContent`
+（现读 `Core/Element.cs:2128-2129`，官方 `ToolTip`(string) 与 `RichToolTip`(Element) 是两个槽，
+我们也是两个：`ToolTip` 与 `ToolTipContent`，等价）。
+
+为了让"一个槽只有一个写入点"这条真成立，本批把既有的 `Align` / `Center` 从
+"自己写两个槽"改成串接 `HAlign` / `VAlign`——这两个槽的写入点各降到 1 处。
+`WrapGridColumnSpan` / `WrapGridRowSpan` 两条官方名没有可转的既有同名条
+（官方拆行/列，我们是一条 `WrapSpan(row, column)`），改成**读回另一半再转 `WrapSpan`**，
+写入点仍然只有那一个，且另一半不会被顺手抹回默认值。
+
+### 21.6 队列现在长什么样（本批唯一的"进度"说法）
+
+有效队列 = 25 点扣掉改判出局的 `Page`（3 点 / 1 名，XAML 页基类）= **22 点 / 19 名**。
+按形状分三类，**没有一类是 fluent 修饰符**：
+
+| 类别 | 点 | 名字 | 要动的地方 |
+|---|---|---|---|
+| 钩子（`UseColorScheme` / `UseIsDarkTheme` / `UseReducedMotion` / `UseWindow` / `UseWindowPosition` / `UseWindowSize`） | 6 | 6 | `Hooks/`，六个都是窗口/主题类钩子，UWP 面要靠 `ApplicationView` + `UISettings` 桥 |
+| 验证 DSL（`…Validation.ValidationRuleDsl` / `…ValidationVisualizerDsl`）+ `WithErrorStyling` 那一族 | 2 | 2 | 新分节，官方在 `Controls/Validation/` |
+| 导航与类型（`NavigationViewElement.WithNavigation` / `TitleBarElement.WithNavigation` / `Reconciler` / `Diagnostics` / `MenuFlyoutItemBase` / `MenuItems` / `Animations` / `CommandHost` / `WindowSpec` / `AccessibilityScanner` / `RenderEachTime`） | 14 | 11 | 类型与既有类的公开面，逐条另账 |
+
+⇒ 下一批应当从**钩子那 6 条**起手：一个名字解一个点、六条同源（窗口/主题），
+是本表里唯一"补一小片就能见到点数下降"的入口。修饰符那 266 个名字继续补，
+只会让第一把尺子变小——那件事本批已经实测过了。
+
+### 21.7 本批的验证边界
+
+静态面：库 Debug **0 警告 0 错误**；无头套件 **2043 项全绿**；`port_diff.sh` 退出码 0；
+`run_probe.sh --full` 退出码 0，读数见 §21.1（基线与 HEAD 各跑一遍，同一口径、同一脚本）。
+**运行期为零**：本批新增的公开面里，只有 `ApplyContentAlignment` 是新接线的一条，
+它落在 `Control.HorizontalContentAlignment` / `VerticalContentAlignment` 上——
+默认样式是否真的消费这两个值，**只能真机看**，与 `§C5` 那一族同一笔账；
+其余 47 个名字是转发或既有槽的 fluent 入口，没有新增运行期路径，也就没有新增运行期证据。
+探针那 0 变化本身就是本批最需要留的一条：**名义缺口降了 46 个，能搬的文件一个没多**。
+
+
