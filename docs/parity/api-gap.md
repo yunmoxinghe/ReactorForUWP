@@ -1322,12 +1322,26 @@ P1 补完 `Icon(...)` 之后，官方 `wct-controls` 里那两处 `Icon(FontIcon
 | `Core/Element.cs:1479` 起（issue #675） | `ResourceOverridesEqual`：浅相等会把"只改了一个资源值"判成没变，跳过重注入 | 改了资源不刷新 |
 | `ChildDiffHints.cs:119` / `ChildReconciler.cs:199`、`:769` | 带 `ThemeRefs` 的子树**不许走快路径**，否则 #701 / #675 复发 | 主题一切换，子树里留旧值 |
 
-**门槛在我们这边**：本库全仓 grep `ThemeRef` 与 `ThemeBindings` **零命中**——官方那条
-`Set(string, ThemeRef)`（`Core/Theme.cs:11` 的 `readonly record struct ThemeRef(string ResourceKey)`）
-连同"主题变更时重解"这一整套我们都没有。所以这一族只有两种诚实做法：
-**连 `ThemeRef` 一起搬**（四件配套齐全），或**只做 `Literals` 那半边并把 `ThemeRef` 那半边
-明写成残差**。半截修复按项目规矩不算修（"引用官方口径就得把每一步实现完"），
-已列进 roadmap 的下一批，做法与代价在那里写清楚。
+**门槛不在 `ThemeRef`——这一句我写错过一次，当场更正**：上面这行原先写的是"本库全仓 grep
+`ThemeRef` 与 `ThemeBindings` **零命中**"，那是**一条判据写坏的 grep 造出来的断言**
+（我用的模式是 `record ThemeRef`，而本库那行是 `public readonly record struct ThemeRef`，
+`struct` 卡在中间，整条漏掉）。现读重验（`grep -rn "ThemeRef" Reactor.uwp --include=*.cs`）：
+
+- `ThemeRef` **早就在**：`Reactor.uwp/Core/Theme.cs:35` 的 `public readonly record struct ThemeRef(string ResourceKey)`，
+  含 `Resolve` / `ResolveForTheme` / `s_resolutionCache` / `InvalidateResolutionCache`（Issue #660 那一套），
+  失效点在 `Reactor.uwp/Hosting/ReactorHost.cs:105`；fluent 侧已有四条桥
+  （`Elements/ElementExtensions.cs:129/139/155/188`：`Background` / `BorderBrush` / `WithBorder` / `Foreground` 收 `ThemeRef`）。
+- **`ThemeBindings` 确实没有**（`grep -rn "ThemeBindings" Reactor.uwp` 零命中；官方那一族在
+  `Controls/Validation/ErrorStyling.cs:139-146`，属 Validation 批次，不是 `Resources` 的前置）。
+- **`ResourceBuilder` 与 `ResourceOverrides` 确实没有**（grep 零命中）——这才是这一族的门槛。
+
+所以 `Set(string, ThemeRef)` 那条重载**有现成依赖**，这一族真正要搬的是四件：
+`ResourceBuilder`（88 行，五条 `Set`）+ 记录级 `ResourceOverrides` 槽 + `ApplyResourceOverrides`
+注入 `fe.Resources[key]`（含 `ThemeRefs` 现解）+ `ResourceOverridesEqual` 与两处"不许走快路径"。
+**下一批不需要在两种做法之间拍板了**（原先那句"要么连 ThemeRef 一起搬、要么只做 Literals"
+是同一个假前提推出来的选项，作废）；要做就整套做，`ThemeRef` 那一半不是成本。
+教训按那条老规矩记：**"零命中"这种断言必须能指回一条当下可重跑的命令，而命令本身要先把
+被搜的写法确认存在**——模式漏一种写法，结论就整个反过来（同 §19.4 那三句"实测"一类）。
 
 ### 20.6 本批的验证边界
 

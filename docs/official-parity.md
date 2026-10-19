@@ -1682,10 +1682,20 @@ grep -c "NavigationView" Reactor.uwp/Internal/Handlers.Shell.cs   # 当前 0
   `Reconciler.cs:5603` / `:5627` 的 `ApplyResourceOverrides`（往 `fe.Resources[key]` 注入、
   `ThemeRef` 那半边按当前主题现解）+ `Core/Element.cs:1479` 起的 `ResourceOverridesEqual`
   （issue #675：浅相等会跳过重注入）+ `ChildDiffHints.cs:119` 与 `ChildReconciler.cs:199/769`
-  （带 `ThemeRefs` 的子树不许走快路径）。**我们这边 `ThemeRef` 与 `ThemeBindings` 全仓 grep 零命中**，
-  官方那条 `Set(string, ThemeRef)`（`Core/Theme.cs:11`）连同"主题切换时重解"一整套都没有。
-  两种诚实做法：连 `ThemeRef` 一起搬（四件配套齐全），或只做 `Literals` 那半边并把 `ThemeRef`
-  那半边明写成残差——**只补 fluent 名字不做注入按本仓库规矩算假闭环**（坑 13：只贴声明抹掉点），
+  （带 `ThemeRefs` 的子树不许走快路径）。**门槛是这四件配套，不是 `ThemeRef`**——
+  `ThemeRef` 本库早就有（`Core/Theme.cs:35` 那条 `readonly record struct`，含 `Resolve` /
+  `s_resolutionCache` / `InvalidateResolutionCache`，失效点在 `ReactorHost.cs:105`，
+  fluent 侧 `Background` / `BorderBrush` / `WithBorder` / `Foreground` 四条已在用它），
+  所以官方那条 `Set(string, ThemeRef)` **没有前置成本**；确实没有的是 `ResourceBuilder` +
+  `ResourceOverrides` + `ApplyResourceOverrides` + `ResourceOverridesEqual`（grep 零命中）。
+  （`ThemeBindings` 也没有，但那是官方 `Controls/Validation/ErrorStyling.cs:139-146` 那一族，
+  属 Validation 批次，不是这一族的前置。）
+  **这一条我先前写反了**：§20.5 最初那句"本库全仓 grep `ThemeRef` 与 `ThemeBindings` 零命中"
+  是用 `record ThemeRef` 这个模式搜的，而本库那行是 `public readonly record struct ThemeRef`——
+  `struct` 卡在中间，整条漏掉，结论因此整个反过来。**教训与 §19.4 那三句"实测"同一类**：
+  "零命中"这种断言必须能指回一条当下可重跑的命令，而命令本身要先确认被搜的写法真存在。
+  所以这一族**整套做**，"只做 `Literals`、把 `ThemeRef` 记残差"那条岔路作废（它建在同一个假前提上）；
+  **只补 fluent 名字不做注入按本仓库规矩算假闭环**（坑 13：只贴声明抹掉点），
   所以本批不做，排期与代价写在 `docs/parity/compatibility-roadmap.md`。
 
 - **三把尺子的退出码没人听**（本批实测翻出来的口径债，不是做不到，是**漏了**）：
