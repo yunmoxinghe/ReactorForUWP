@@ -224,11 +224,17 @@ internal static class TypeRampTests
         // 判"落回 Raw"而不是判"名字存在"——名字存在而另开一个 bool 字段，
         // 上面那条反查哨兵（⑦）会因为它不是 modifiers 里的槽而照样绿，
         // 界面上却是两条路各写各的。
+        //
+        // 那个可选的全名前缀是被 2026-10-20 那批"官方同名别名"逼出来的：
+        // ElementExtensions 里新增了 <c>AccessibilityView&lt;T&gt;(this T, AccessibilityView)</c>
+        // 之后，方法名把同名枚举遮掉（同声明空间，CS0119），这一处只能写全名。
+        // 全名与简名是同一个类型，不是"另开一条臂"——所以这里放的只是拼法，
+        // 判据（必须走 AutomationAccessibilityView 那个委托）一个字没松。
         Program.Check("我们的 AccessibilityHidden 落回 AccessibilityView(Raw) 那一条臂",
             Regex.IsMatch(
                 extInput,
                 @"public static T AccessibilityHidden<T>\(this T el\)\s*where T : Element =>\s*" +
-                @"AutomationAccessibilityView\(el, AccessibilityView\.Raw\);"),
+                @"AutomationAccessibilityView\(el, (?:Windows\.UI\.Xaml\.Automation\.Peers\.)?AccessibilityView\.Raw\);"),
             "要么没给（迁移语料里 Icon(…).AccessibilityHidden() 会 CS1061），" +
             "要么写法改了却不再走那条臂（两条路各写各的）");
 

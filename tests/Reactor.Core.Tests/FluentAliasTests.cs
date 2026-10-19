@@ -7,8 +7,11 @@ using System.Text.RegularExpressions;
 namespace Reactor.Core.Tests;
 
 /// <summary>
-/// 三条<b>官方名的 fluent 别名</b>：<c>RequestedTheme</c> / <c>LiveRegion</c> /
-/// <c>WithContextFlyout</c>——官方有这个名字、我们有那条槽，缺的只是名字。
+/// <b>官方名的 fluent 别名</b>一组（现 10 条）：<c>RequestedTheme</c> / <c>LiveRegion</c> /
+/// <c>WithContextFlyout</c> 三条是 2026-10-19 那批，<c>HorizontalAlignment</c> /
+/// <c>VerticalAlignment</c> / <c>HorizontalContentAlignment</c> / <c>VerticalContentAlignment</c> /
+/// <c>AccessibilityView</c> / <c>SoundMode</c> / <c>WithToolTip</c> 七条是 2026-10-20 那批——
+/// 都是官方有这个名字、我们有那条槽，缺的只是名字。
 /// </summary>
 /// <remarks>
 /// <para>
@@ -41,22 +44,53 @@ internal static class FluentAliasTests
         string Target,          // 我们既有那条方法名（别名必须转发到它）
         string Slot,            // 我们那条槽的字段名
         string OfficialSlot,    // 官方那条槽的字段名（现读官方函数体）
-        string OurFile,         // 我们这条声明落在哪个文件
+        string AliasFile,       // 我们这条<b>别名</b>声明落在哪个文件
+        string TargetFile,      // 被转发的<b>既有那条</b>落在哪个文件（常常与上面不同）
         string OfficialNeedle); // 官方函数体里“写到槽”的那一句原文
 
+    // 后七条是 2026-10-20 那一批：全是"官方有这个名字、我们有那条槽、缺的只是名字"。
+    // 其中 AccessibilityView / SoundMode 的既有那条在 ElementExtensions.Input.cs，
+    // 别名本体在 ElementExtensions.cs——所以这一组把"声明处"拆成了两个字段，
+    // 而不是假装别名与本体总在一个文件里。
     private static readonly Case[] Cases =
     {
         new("RequestedTheme", "Theme", "RequestedTheme", "RequestedTheme",
-            "NamedStyles.cs", "new LayoutModifiers { RequestedTheme = theme }"),
+            "NamedStyles.cs", "NamedStyles.cs", "new LayoutModifiers { RequestedTheme = theme }"),
         new("LiveRegion", "AutomationLiveSetting", "AutomationLiveSetting", "LiveSetting",
-            "ElementExtensions.Input.cs", "new AccessibilityModifiers { LiveSetting = mode }"),
+            "ElementExtensions.Input.cs", "ElementExtensions.Input.cs",
+            "new AccessibilityModifiers { LiveSetting = mode }"),
         new("WithContextFlyout", "ContextMenu", "ContextMenu", "ContextFlyout",
-            "ElementExtensions.Input.cs", "new ElementModifiers { ContextFlyout = contextFlyout }"),
+            "ElementExtensions.Input.cs", "ElementExtensions.Input.cs",
+            "new ElementModifiers { ContextFlyout = contextFlyout }"),
+        new("HorizontalAlignment", "HAlign", "HorizontalAlignment", "HorizontalAlignment",
+            "ElementExtensions.cs", "ElementExtensions.cs",
+            "new LayoutModifiers { HorizontalAlignment = alignment }"),
+        new("VerticalAlignment", "VAlign", "VerticalAlignment", "VerticalAlignment",
+            "ElementExtensions.cs", "ElementExtensions.cs",
+            "new LayoutModifiers { VerticalAlignment = alignment }"),
+        new("HorizontalContentAlignment", "HAlignContent", "HorizontalContentAlignment",
+            "HorizontalContentAlignment",
+            "ElementExtensions.cs", "ElementExtensions.cs",
+            "new LayoutModifiers { HorizontalContentAlignment = alignment }"),
+        new("VerticalContentAlignment", "VAlignContent", "VerticalContentAlignment",
+            "VerticalContentAlignment",
+            "ElementExtensions.cs", "ElementExtensions.cs",
+            "new LayoutModifiers { VerticalContentAlignment = alignment }"),
+        new("AccessibilityView", "AutomationAccessibilityView", "AutomationAccessibilityView",
+            "AccessibilityView",
+            "ElementExtensions.cs", "ElementExtensions.Input.cs",
+            "new AccessibilityModifiers { AccessibilityView = view }"),
+        new("SoundMode", "ElementSoundMode", "ElementSoundMode", "ElementSoundMode",
+            "ElementExtensions.cs", "ElementExtensions.Input.cs",
+            "new ElementModifiers { ElementSoundMode = mode }"),
+        new("WithToolTip", "ToolTip", "ToolTipContent", "RichToolTip",
+            "ElementExtensions.cs", "ElementExtensions.cs",
+            "new ElementModifiers { RichToolTip = tooltip }"),
     };
 
     public static void Run()
     {
-        Program.Section("官方名 fluent 别名三条 / 转发到既有实现 + 槽只有一个写入点");
+        Program.Section("官方名 fluent 别名十条 / 转发到既有实现 + 槽只有一个写入点");
 
         var root = RepoRoot();
         if (root is null)
@@ -98,19 +132,27 @@ internal static class FluentAliasTests
         var slices = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var c in Cases)
         {
-            var path = Path.Combine(elementsDir, c.OurFile);
-            if (!File.Exists(path))
+            var aliasPath = Path.Combine(elementsDir, c.AliasFile);
+            var targetPath = Path.Combine(elementsDir, c.TargetFile);
+            if (!File.Exists(aliasPath) || !File.Exists(targetPath))
             {
-                Program.Check($"读到 {c.OurFile}（{c.Name} 的声明处）", false, $"{path} 不在");
+                Program.Check($"读到 {c.AliasFile} / {c.TargetFile}（{c.Name} 的别名处与转发目标处）", false,
+                    $"{aliasPath} 或 {targetPath} 不在");
                 continue;
             }
 
-            var raw = File.ReadAllText(path);
-            var code = StripCode(raw);
-            slices[c.Name] = code;
+            var raw = File.ReadAllText(aliasPath);
+            var aliasCode = StripCode(raw);
+            var targetCode = StripCode(File.ReadAllText(targetPath));
+
+            // 变异那一步要在"别名 + 目标"这块合并文本上做：把转发拆成第二处写入时，
+            // 别名与目标可能在两个文件里，只给一个文件就数不出第二个写入点。
+            slices[c.Name] = string.Equals(aliasPath, targetPath, StringComparison.Ordinal)
+                ? aliasCode
+                : aliasCode + "\n" + targetCode;
 
             OfficialSide(c, StripCode(officialExt), StripCode(officialElem));
-            OursSide(c, code, raw);
+            OursSide(c, aliasCode, targetCode, raw);
             SlotSide(c, elementsDir, internalCode, StripCode(oursElem));
         }
 
@@ -138,15 +180,15 @@ internal static class FluentAliasTests
 
     // ── ② 我们那一头：必须是转发 ──────────────────────────────────
 
-    private static void OursSide(Case c, string code, string rawText)
+    private static void OursSide(Case c, string aliasCode, string targetCode, string rawText)
     {
         Program.Check($"我们的 {c.Name} 是转发到既有的 {c.Target}，不是第二处实现",
-            Forward(c.Name, c.Target).IsMatch(code),
+            Forward(c.Name, c.Target).IsMatch(aliasCode),
             $"要么没给（官方语料里 .{c.Name}(…) 会 CS1061），" +
             "要么它自己写了一份（两条路各写各的，改一条漏一条）");
 
-        Program.Check($"被转发的 {c.Target} 仍在原地（{c.OurFile}）",
-            HasDecl(code, c.Target),
+        Program.Check($"被转发的 {c.Target} 仍在原地（{c.TargetFile}）",
+            HasDecl(targetCode, c.Target),
             "把既有那条删了、只留官方名：我们自己的语料跟着断，等于拿事故换对齐");
 
         // LiveRegion 这条别名的价值有一半在默认值上：官方允许 .LiveRegion() 不传参。
@@ -196,6 +238,15 @@ internal static class FluentAliasTests
             && Regex.IsMatch(oursElem, @"public Element\? ContextMenu \{ get; init; \}"),
             "这条红了只有两种可能：槽名已两边对上（那要连 applier / FlyoutContent / " +
             "本组判据一起改，并把这条判据删掉），或类型与写法变了（那是真偏离，重读官方 Element.cs:2146）");
+
+        // 内容型提示气泡：官方把"字符串那一条"和"元素那一条"分成 ToolTip / RichToolTip 两个槽，
+        // 我们分成 ToolTip / ToolTipContent。名字对不上是事实，不是笔误——
+        // 官方那边 ToolTip(string) 与 WithToolTip(Element) 可以<b>同时</b>给、各写各的槽；
+        // 我们这两条也各写各的，所以这一处等价。哪天官方改了 RichToolTip，这条红。
+        Program.Check("已知分歧仍在：官方内容型气泡的槽叫 RichToolTip，我们叫 ToolTipContent",
+            Regex.IsMatch(officialElem, @"public Element\? RichToolTip \{ get; init; \}")
+            && Regex.IsMatch(oursElem, @"public Element\? ToolTipContent \{ get; init; \}"),
+            "官方那个槽改名了（或我们的改名了）：WithToolTip 那条 Case 的 OfficialSlot / Slot 要跟着改");
     }
 
     // ── ⑤ 变异自证（只在内存里改，源码一个字不动） ────────────────

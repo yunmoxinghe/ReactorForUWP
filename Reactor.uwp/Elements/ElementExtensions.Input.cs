@@ -311,7 +311,7 @@ public static partial class ElementExtensions
     /// </remarks>
     public static T AccessibilityHidden<T>(this T el)
         where T : Element =>
-        AutomationAccessibilityView(el, AccessibilityView.Raw);
+        AutomationAccessibilityView(el, Windows.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
 
     /// <summary>
     /// <c>AutomationProperties.AcceleratorKey</c>：<b>只告知</b>读屏快捷键文本，

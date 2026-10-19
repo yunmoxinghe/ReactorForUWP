@@ -89,18 +89,22 @@ public static partial class ElementExtensions
     public static T VAlign<T>(this T el, VerticalAlignment alignment) where T : Element =>
         Set(el, m => m with { VerticalAlignment = alignment });
 
+    // 下面这几处的枚举成员必须写全名：文件末尾那组"官方同名别名"里
+    // 有 <c>HorizontalAlignment&lt;T&gt;</c> / <c>VerticalAlignment&lt;T&gt;</c> 两个方法，
+    // 方法名与枚举类型同名，在这个类的声明空间里会把类型名遮掉（CS0119）。
+    // Align / Center 都写成对 HAlign、VAlign 的<b>串接</b>而不是自己再写一遍那两个槽：
+    // 一个槽两个写入点，改一条漏一条，"两条名字行为分叉"正是 FluentAliasTests 数写入点
+    // 要抓的事（它扫的是整个 Elements/ 目录，不是只看别名那一条声明）。
     public static T Align<T>(
         this T el,
-        HorizontalAlignment horizontal = HorizontalAlignment.Stretch,
-        VerticalAlignment vertical = VerticalAlignment.Stretch) where T : Element =>
-        Set(el, m => m with { HorizontalAlignment = horizontal, VerticalAlignment = vertical });
+        HorizontalAlignment horizontal = Windows.UI.Xaml.HorizontalAlignment.Stretch,
+        VerticalAlignment vertical = Windows.UI.Xaml.VerticalAlignment.Stretch) where T : Element =>
+        VAlign(HAlign(el, horizontal), vertical);
 
     public static T Center<T>(this T el) where T : Element =>
-        Set(el, m => m with
-        {
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-        });
+        VAlign(
+            HAlign(el, Windows.UI.Xaml.HorizontalAlignment.Center),
+            Windows.UI.Xaml.VerticalAlignment.Center);
 
     public static T HAlignContent<T>(this T el, HorizontalAlignment alignment) where T : Element =>
         Set(el, m => m with { HorizontalContentAlignment = alignment });
@@ -422,4 +426,81 @@ public static partial class ElementExtensions
     /// <summary>表单必填（<c>AutomationProperties.IsRequiredForForm</c>），读屏会补一句"必填"。</summary>
     public static T Required<T>(this T el) where T : Element =>
         Set(el, m => m with { IsRequiredForForm = true });
+
+    // ── 官方同名的别名一组（迁移用）─────────────────────────────
+    //
+    // 这一族不是新功能，是把已有的槽位再挂一个<b>官方那个名字</b>：官方的 fluent 名
+    // 与我们的不同（例如我们叫 <c>HAlign</c>，官方两个名字都有——<c>HAlign</c> 与
+    // <c>HorizontalAlignment</c>），名字对不上，官方那份源码搬过来就编不过。
+    //
+    // <b>每一条都必须是转发，不是第二处实现。</b>转发的理由不是好看：
+    // 一个槽两个写入点，将来改一处漏一处，两条名字就分叉成两种行为——
+    // 这正是 <c>tests/Reactor.Core.Tests/FluentAliasTests.cs</c> 那组哨兵钉的事，
+    // 它数的是"这个槽在 Elements/ 里出现几次 <c>with { Slot = … }</c>"，多于一次当场红。
+    // 签名照 <c>skills/reactor.api.txt</c> 的泛型修饰符段（563-749 行）。
+    //
+    // <b>枚举参数一律写全名。</b>这个方法名会遮掉同名枚举类型（同一个类的声明空间，
+    // 连 <c>partial</c> 拆到别的文件也照样遮），于是 <c>Align</c> 的默认参数值
+    // 与 <c>Center</c> 的方法体都要跟着改成全名——那是编译期 CS0119 逼出来的，
+    // 不是风格选择。
+
+    /// <summary>官方全名版水平对齐（转发到 <c>HAlign</c>，同一个槽位）。</summary>
+    public static T HorizontalAlignment<T>(
+        this T el, Windows.UI.Xaml.HorizontalAlignment alignment) where T : Element =>
+        HAlign(el, alignment);
+
+    /// <summary>官方全名版垂直对齐（转发到 <c>VAlign</c>，同一个槽位）。</summary>
+    public static T VerticalAlignment<T>(
+        this T el, Windows.UI.Xaml.VerticalAlignment alignment) where T : Element =>
+        VAlign(el, alignment);
+
+    /// <summary>官方全名版内容水平对齐（转发到 <c>HAlignContent</c>，同一个槽位）。</summary>
+    public static T HorizontalContentAlignment<T>(
+        this T el, Windows.UI.Xaml.HorizontalAlignment alignment) where T : Element =>
+        HAlignContent(el, alignment);
+
+    /// <summary>官方全名版内容垂直对齐（转发到 <c>VAlignContent</c>，同一个槽位）。</summary>
+    public static T VerticalContentAlignment<T>(
+        this T el, Windows.UI.Xaml.VerticalAlignment alignment) where T : Element =>
+        VAlignContent(el, alignment);
+
+    /// <summary>
+    /// 官方 fluent 名 <c>AccessibilityView</c>：转发到既有的
+    /// <c>AutomationAccessibilityView</c>，与 <c>AccessibilityHidden()</c> 同一条落点
+    /// （见 ElementExtensions.Input.cs 那一段的说明）。
+    /// </summary>
+    public static T AccessibilityView<T>(
+        this T el, Windows.UI.Xaml.Automation.Peers.AccessibilityView view) where T : Element =>
+        AutomationAccessibilityView(el, view);
+
+    /// <summary>官方 fluent 名 <c>SoundMode</c>：转发到既有的 <c>ElementSoundMode</c>。</summary>
+    public static T SoundMode<T>(
+        this T el, Windows.UI.Xaml.ElementSoundMode mode) where T : Element =>
+        ElementSoundMode(el, mode);
+
+    /// <summary>内容型提示气泡的官方另一条名字（转发到 <c>ToolTip(Element)</c>）。</summary>
+    public static T WithToolTip<T>(this T el, Element tooltip) where T : Element =>
+        ToolTip(el, tooltip);
+
+    // 下面两条不在上面那组"同名转发"里，因为官方那边<b>没有</c>对应的既有名字可转：
+    // 官方把 WrapGrid 的跨格拆成行/列两条，我们是一条 WrapSpan(rowSpan, columnSpan)。
+    // 所以这里走"读回另一半、再调既有的 WrapSpan"——写入点仍然只有 WrapSpan 那一处，
+    // 而另一半的值不会被这一条顺手抹回默认值。
+
+    /// <summary>在 <c>VariableSizedWrapGrid</c> 里横向占几格（官方拆成行/列两条）。</summary>
+    public static T WrapGridColumnSpan<T>(this T el, int columnSpan) where T : Element =>
+        el.WrapSpan(rowSpan: el.Modifiers?.WrapSpan?.RowSpan ?? 1, columnSpan: columnSpan);
+
+    /// <summary>在 <c>VariableSizedWrapGrid</c> 里纵向占几格（官方拆成行/列两条）。</summary>
+    public static T WrapGridRowSpan<T>(this T el, int rowSpan) where T : Element =>
+        el.WrapSpan(rowSpan: rowSpan, columnSpan: el.Modifiers?.WrapSpan?.ColumnSpan ?? 1);
+
+    /// <summary>
+    /// 内容型提示气泡 + 方位（官方那条两参重载）。两步都走既有转发：
+    /// 先 <c>ToolTip(Element)</c> 写内容，再 <c>ToolTipPlacement</c> 写方位。
+    /// </summary>
+    public static T WithToolTip<T>(
+        this T el, Element tooltip, Windows.UI.Xaml.Controls.Primitives.PlacementMode placement)
+        where T : Element =>
+        ToolTipPlacement(ToolTip(el, tooltip), placement);
 }
