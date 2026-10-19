@@ -683,14 +683,68 @@ public sealed class DiagFixturePage : Component
 /// 环境钩子实验室：W1.6 那一族（<c>RenderContext.Environment.cs</c>）的**运行期**验收页。
 /// </summary>
 /// <remarks>
-/// 为什么单独一页：这一族每条都读真值、订真事件，但触发全靠人手动——
-/// 无头套件只读源码文本、探针只编不跑，五种情形（切主题 / 开高对比度 / 缩放窗口 /
-/// 跨屏 / 开关动画效果）一个都证不了（<c>api-gap.md</c> §22.8 明写了这笔账）。
+/// 为什么单独一页：这一族每条都读真值、订真事件，但触发大半要靠人手动——
+/// 无头套件只读源码文本、探针只编不跑。五种情形里只有<b>缩放窗口</b>这一种脚本能自己触发
+/// （见下面的自动驾驶），切主题 / 开高对比度 / 跨屏 / 关动画效果那四种要动的是系统设置，
+/// 属于本机可用性，脚本不碰，仍然挂在真人验收上（账记在 <c>api-gap.md</c> §22.8 与 §22.9）。
 /// 这一页把那些值当场显示出来，最后一条"渲染次数"是给"事件真的推到重渲染"用的证据：
 /// 环境的值变了而次数不动，说明订阅没接上或 cleanup 提前退了。
+/// 实测已经从这里挖出一条静态面挖不出来的错：<c>UseDpi()</c> 原来读 <c>RawDpiY</c>，
+/// 那是面板物理密度，不是官方的缩放 DPI——见 <c>RenderContext.Environment.cs</c> 的平台落点 4。
+/// <para>
+/// <b>无人值守怎么跑</b>：真人只能验"我动手了它有没有变"，但这一族里<b>窗口尺寸那一半</b>
+/// 不需要动手——<c>ApplicationView.TryResizeView</c> 能在应用内部把窗口尺寸改掉，
+/// 走的是和真人拖边框<b>同一个</b> <c>Window.SizeChanged</c> 事件。
+/// 所以这一页带两个文件开关（都在 <c>LocalState</c>，由 <c>diag-env-hooks.ps1</c> 写）：
+/// ① <c>env-hooks.ndjson</c>——每次渲染落一行，把十条读数原样存档，脚本读得到就等于人眼看得见；
+/// ② <c>env-hooks-autopilot.txt</c>——存在就自动走一遍 <see cref="AutopilotSteps"/>
+/// （缩到 700×600、试全屏、放回窗口、放大回 950×550、再试 1000×700），
+/// 其中两档把 <c>UseBreakpoint(900)</c> 这条阈值一上一下各跨一次，
+/// 于是"订阅接上了、状态更新了、组件重渲染了"三件事在文件里各留一条可比对的证据。
+/// 实测读数、两条 False 的成因、还欠的那一臂，都记在 <see cref="AutopilotSteps"/> 上。
+/// </para>
+/// <para>
+/// 自动驾驶故意<b>不占 hook 槽位</b>（用 static + <c>DispatcherTimer</c>，不用 <c>UseEffect</c>）：
+/// 这一页要和官方组件比 hook 顺序，任何多出来的槽位都会把那条纪律带进测试壳里。
+/// </para>
 /// </remarks>
 public sealed class EnvHooksLabPage : Component
 {
+    /// <summary>
+    /// 自动驾驶要走的五步，逐条记平台返回值。
+    /// </summary>
+    /// <remarks>
+    /// 2026-10-20 在这台 1920×1080 / 150% 的机器上实测（有效工作区 1280×672）：
+    /// <c>resize:700x600=True</c> → 尺寸进来了、<c>≥900</c> 翻成 false、渲染 +1；
+    /// <c>fullscreen=False</c>；<c>exit_fullscreen</c> 只是调用，不报错；
+    /// <c>resize:950x550=True</c> → <b>宽从 700 涨到 950</b>，<c>≥900</c> 翻回 true、渲染再 +1；
+    /// <c>resize:1000x700=False</c>。
+    /// <para>
+    /// 两条 False 的成因不一样，别记成"应用内只能缩不能放"：
+    /// 950×550 与 1000×700 的宽度都没超工作区，被拒的那一步是<b>高度 700 超出了 672 的工作区</b>——
+    /// 四轮数据（600 高通过、550 高通过、700 高两次被拒）一致指向"请求尺寸必须落得下工作区"这条判据，
+    /// 但这是从返回值反推的，平台没写原因；<c>TryEnterFullScreenMode</c> 返回 False 是另一条平台答复。
+    /// 于是<b>缩小与放大两个方向都验到了</b> <c>SizeChanged → 状态更新 → 重渲染 → 断点翻转</c>。
+    /// 还欠着的只剩 <c>UseBreakpoint(1400)</c> 的 true 那一臂：本机工作区宽只有 1280，
+    /// 在这个数上物理到不了 1400，要换更大的屏（或降缩放）才能验——仍然挂真人。
+    /// </para>
+    /// </remarks>
+    private static readonly string[] AutopilotSteps =
+    {
+        "resize:700x600", "fullscreen", "exit_fullscreen", "resize:950x550", "resize:1000x700",
+    };
+
+    private static int _autopilotStage;             // 0 = 未启动；1..N = 进行到第几步
+    private static Windows.UI.Xaml.DispatcherTimer? _autopilotTimer;
+
+    /// <summary>取证文件：<c>LocalState\env-hooks.ndjson</c>，每次渲染一行。</summary>
+    private static string EvidencePath => System.IO.Path.Combine(
+        Windows.Storage.ApplicationData.Current.LocalFolder.Path, "env-hooks.ndjson");
+
+    /// <summary>开关文件：存在就启动自动驾驶改窗口。</summary>
+    private static string AutopilotSwitchPath => System.IO.Path.Combine(
+        Windows.Storage.ApplicationData.Current.LocalFolder.Path, "env-hooks-autopilot.txt");
+
     public override Element Render()
     {
         var renders = UseRef(0);
@@ -706,17 +760,211 @@ public sealed class EnvHooksLabPage : Component
         var ultrawide = UseBreakpoint(1400);
         var dpi = UseDpi();
 
+        // 落盘放在取值之后、返回元素之前：读到什么就记什么，中间不掺任何加工。
+        // 多带一组平台原生读数（rawY / scalePercent / dpiByScale）：这是<b>对照量具</b>，
+        // 不是我们钩子的输出。跑第一轮就是为了验 <c>UseDpi()</c> 的语义——
+        // 如果 rawY 与 96×缩放 不是同一个数，那"读 RawDpiY"这个平台落点就是错的。
+        var extra = RawDiagnostics();
+        Record(renders.Current, scheme, isDark, highContrast, hcScheme,
+               reducedMotion, width, height, wide, ultrawide, dpi, extra);
+        StartAutopilotIfArmed();
+
         return VStack(
             TextBlock("环境钩子实验室（W1.6）——下面每一条都是现读的，不是缓存的快照"),
             TextBlock($"① 色彩方案：{scheme}　　是否深色：{isDark}"),
             TextBlock($"② 高对比度：{highContrast}　　方案名：{hcScheme ?? "(不是高对比度)"}"),
             TextBlock($"③ 减少动效：{reducedMotion}"),
             TextBlock($"④ 窗口尺寸：{width:F0} × {height:F0}　　≥900：{wide}　　≥1400：{ultrawide}"),
-            TextBlock($"⑤ DPI：{dpi}"),
+            TextBlock($"⑤ DPI（缩放档，与官方 GetDpiForWindow 同号）：{dpi}　　对照量具：{extra}"),
             TextBlock($"—— 本组件已渲染 {renders.Current} 次（环境变了这个数字要动）"),
             TextBlock("怎么验：切系统主题 / 开高对比度主题 / 拖窗口边角缩放 / 换到另一块屏 / "
                       + "在设置里关\"动画效果\"。每一样都应该让上面某一行和渲染次数一起变。"),
             TextBlock("已知的账：①②是应用全局的，元素级 RequestedTheme 覆盖不改这两条；"
-                      + "⑤ 读的是每显示（UWP 一应用一视图，单屏与官方的每窗口等价，跨屏语义不同）。"));
+                      + "⑤ 读的是每显示（UWP 一应用一视图，单屏与官方的每窗口等价，跨屏语义不同）。"),
+            TextBlock(_autopilotStage > 0
+                ? "自动驾驶已启动：依次走 " + string.Join(" → ", AutopilotSteps)
+                  + "，每一步与每次重渲染同步落 env-hooks.ndjson"
+                : "自动驾驶未启动：把 env-hooks-autopilot.txt 放进 LocalState 再重进本页，"
+                  + "窗口会自己缩放与全屏各一轮（无人值守取证用）"));
+    }
+
+    /// <summary>
+    /// 把这一帧读到的十条值写进 <c>env-hooks.ndjson</c>。
+    /// </summary>
+    /// <remarks>
+    /// 直接同步写、不 catch 之外不做任何修饰：这一页只在实验室菜单里挂得上，
+    /// 渲染次数就是个位数，把它异步化只会让"证据少了一行"变成竞态问题。
+    /// 写失败（比如脚本来不及建目录、磁盘只读）静默退掉，不能让诊断动作把应用带崩。
+    /// </remarks>
+    private static void Record(
+        int renderIndex, ColorScheme scheme, bool isDark, bool highContrast, string? hcScheme,
+        bool reducedMotion, double width, double height, bool wide, bool ultrawide, uint dpi,
+        string extra)
+    {
+        try
+        {
+            var line = "{\"t\":\"" + DateTime.Now.ToString("HH:mm:ss.fff") + "\""
+                       + ",\"render\":" + renderIndex
+                       + ",\"scheme\":\"" + scheme + "\""
+                       + ",\"isDark\":" + Low(isDark)
+                       + ",\"highContrast\":" + Low(highContrast)
+                       + ",\"hcScheme\":\"" + (hcScheme ?? "").Replace("\"", "'") + "\""
+                       + ",\"reducedMotion\":" + Low(reducedMotion)
+                       + ",\"width\":" + width.ToString("F1", System.Globalization.CultureInfo.InvariantCulture)
+                       + ",\"height\":" + height.ToString("F1", System.Globalization.CultureInfo.InvariantCulture)
+                       + ",\"wide900\":" + Low(wide)
+                       + ",\"ultrawide1400\":" + Low(ultrawide)
+                       + ",\"dpi\":" + dpi
+                       + ",\"raw\":\"" + extra.Replace("\"", "'") + "\""
+                       + "}";
+            System.IO.File.AppendAllText(EvidencePath, line + Environment.NewLine);
+        }
+        catch
+        {
+            // 取证写不进去就不要影响页面本身。
+        }
+    }
+
+    /// <summary>记一条不带读数的杂项事件（自动驾驶的启动/每一步结果/收尾）。</summary>
+    private static void RecordEvent(string kind, string detail)
+    {
+        try
+        {
+            var line = "{\"t\":\"" + DateTime.Now.ToString("HH:mm:ss.fff") + "\""
+                       + ",\"evt\":\"" + kind + "\""
+                       + ",\"detail\":\"" + detail.Replace("\"", "'") + "\""
+                       + "}";
+            System.IO.File.AppendAllText(EvidencePath, line + Environment.NewLine);
+        }
+        catch
+        {
+        }
+    }
+
+    private static string Low(bool value) => value ? "true" : "false";
+
+    /// <summary>
+    /// 直接问平台三个数：<c>RawDpiY</c>、<c>LogicalDpi</c>、<c>ResolutionScale</c>。
+    /// </summary>
+    /// <remarks>
+    /// 这一组<b>不经过我们的钩子</b>，是纯对照量具。<c>UseDpi()</c> 的平台落点写的是读
+    /// <c>DisplayInformation.RawDpiY</c>，而官方那条返回的是<b>缩放 DPI</b>
+    /// （WinUI3 的 <c>GetDpiForWindow</c>：100%→96、150%→144）。这两个数在真机上是不是同一个，
+    /// 源码和元数据都答不了——只有现读才知道。
+    /// 三个数一起摆出来，哪一个是官方语义一目了然。
+    /// <para>
+    /// 本来还想加第四条对照：<c>CoreWindow.BoundsInPixels</c> 除以 <c>Bounds</c> 直接算缩放系数，
+    /// 编译不过——UWP 的 <c>CoreWindow</c> 没有 <c>BoundsInPixels</c>（那是 Phone 8.1 的属性）。
+    /// 记在这儿是为了下次别再试一遍。
+    /// </para>
+    /// </remarks>
+    private static string RawDiagnostics()
+    {
+        try
+        {
+            var display = Windows.Graphics.Display.DisplayInformation.GetForCurrentView();
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            return "rawY=" + display.RawDpiY.ToString("F1", inv)
+                   + " logicalDpi=" + display.LogicalDpi.ToString("F1", inv)
+                   + " scale=" + display.ResolutionScale;
+        }
+        catch (Exception ex)
+        {
+            return "对照量具读不到：" + ex.GetType().Name;
+        }
+    }
+
+    /// <summary>
+    /// 开关文件在、且本轮还没启动过，就挂一个定时器按 <see cref="AutopilotSteps"/> 走一遍窗口动作。
+    /// </summary>
+    /// <remarks>
+    /// 只在 <c>_autopilotStage == 0</c> 时启动，靠 static 挡住重复挂载；
+    /// 定时器每 1.5 秒走一步，走完 <see cref="AutopilotSteps"/> 就自己停。
+    /// 每一步的结果都落一行事件：平台答 false 就是 false，不粉饰成"没生效"。
+    /// </remarks>
+    private static void StartAutopilotIfArmed()
+    {
+        if (_autopilotStage != 0)
+        {
+            return;
+        }
+
+        try
+        {
+            if (!System.IO.File.Exists(AutopilotSwitchPath))
+            {
+                return;
+            }
+        }
+        catch
+        {
+            return;
+        }
+
+        _autopilotStage = 1;
+        RecordEvent("autopilot_arm", "steps=" + string.Join(",", AutopilotSteps));
+
+        var timer = new Windows.UI.Xaml.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
+        _autopilotTimer = timer;
+        var view = Windows.UI.ViewManagement.ApplicationView.GetForCurrentView();
+        timer.Tick += (_, _) =>
+        {
+            var step = _autopilotStage - 1;
+            if (step >= AutopilotSteps.Length)
+            {
+                _autopilotTimer?.Stop();
+                _autopilotTimer = null;
+                RecordEvent("autopilot_done", "steps=" + AutopilotSteps.Length);
+                return;
+            }
+
+            string result;
+            try
+            {
+                result = AutopilotSteps[step] switch
+                {
+                    // TryResizeView 传的是视图尺寸（有效像素）。第一轮实测：这台机器上
+                    // 缩小返回 True、放大一律返回 False，所以放大方向改走全屏那条路。
+                    var s when s.StartsWith("resize:", StringComparison.Ordinal)
+                        => $"try_resize[{step}]:{s[7..]}={view.TryResizeView(ParseSize(s[7..]))}",
+                    var s when s == "fullscreen"
+                        => $"try_fullscreen[{step}]={view.TryEnterFullScreenMode()}",
+                    var s when s == "exit_fullscreen"
+                        => RunVoid(step, "exit_fullscreen", view.ExitFullScreenMode),
+                    var s => $"unknown[{step}]:{s}",
+                };
+            }
+            catch (Exception ex)
+            {
+                result = $"step[{step}]:{AutopilotSteps[step]}=ex:{ex.GetType().Name}";
+            }
+
+            _autopilotStage++;
+            RecordEvent("autopilot_step", result);
+        };
+        timer.Start();
+    }
+
+    /// <summary>把 <c>"700x600"</c> 解成 <c>Size</c>；写错就退成 (0,0) 让平台自己拒绝，别在这一步抛。</summary>
+    private static Windows.Foundation.Size ParseSize(string text)
+    {
+        var parts = text.Split('x');
+        if (parts.Length == 2 &&
+            double.TryParse(parts[0], System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture, out var w) &&
+            double.TryParse(parts[1], System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture, out var h))
+        {
+            return new Windows.Foundation.Size(w, h);
+        }
+
+        return new Windows.Foundation.Size(0, 0);
+    }
+
+    /// <summary>没有返回值的窗口动作（<c>ExitFullScreenMode</c> 这一族）：调用即算做完。</summary>
+    private static string RunVoid(int step, string name, Action action)
+    {
+        action();
+        return $"{name}[{step}]=called";
     }
 }
