@@ -2,7 +2,7 @@
 #
 # 与 diag-run.ps1 的分工：那条脚本服务于压测页——它等的是 ReactorRuns/<runId>/summary.json，
 # 而那个归档目录只有 FactoryProbePage 会写。环境钩子页不产压测归档，它产
-# LocalState\env-hooks.ndjson：每次渲染一行十条读数。本脚本就围着这个文件取证。
+# LocalState\env-hooks.ndjson：每次渲染一行十条钩子读数 + 一行窗口宿主层读数。本脚本就围着这个文件取证。
 #
 # 为什么这一族能在没人动手的情况下验一半：
 # UseWindowSize / UseBreakpoint 的触发源是 Window.SizeChanged，而应用内部
@@ -11,6 +11,11 @@
 # 于是"订阅接上 → 状态更新 → 组件重渲染"三步在文件里各留可比对的证据。
 # 剩下几条（切主题 / 高对比度 / 跨屏 DPI / 关动画效果）要改的是系统设置，
 # 那是本机可用性，脚本不动它，仍然挂在真人验收上。
+#
+# 2026-10-20 起这一脚本同时服务 W2.1（窗口宿主层）：页面⑥那一行读的是
+# ReactorApp.PrimaryWindow 那个对象本身（id / Dpi / DipScale / IsActive / IsVisible /
+# Spec.Title）并单独计数 ReactorWindow 自己的四条事件。它抓出过一条静态面全绿的错：
+# 首帧跑在挂窗口之前，于是官方能拿到窗口的地方我们给的是 null（见 api-gap.md §23）。
 #
 # 用法：.\diag-env-hooks.ps1 [-NoBuild] [-WaitSec 75]
 # 退出码：0 拿到证据，1 没跑成。
@@ -118,7 +123,33 @@ $events = @()
 foreach ($l in $lines) {
   try { $o = $l | ConvertFrom-Json; if ($null -ne $o.evt) { $events += "  $($o.evt): $($o.detail)" } } catch { }
 }
-if ($events.Count) { "自动驾驶事件:`n" + ($events -join "`n") }
+if ($events.Count) { "窗口/自动驾驶事件:`n" + ($events -join "`n") }
+
+# 9) W2.1 窗口宿主层（ReactorWindow / UseWindow）单独一段结论。
+# 这一段量的是"窗口对象那一半"，与上面的 ④（UseWindowSize 钩子）分账：两条共用
+# Window.SizeChanged 这一个平台事件，各自计数才看得出是不是只接上了一条。
+"`n=== W2.1 窗口宿主层 ==="
+$winReads = @($reads | Where-Object { $null -ne $_.window })
+"带 window 字段的读数行 = $($winReads.Count) / $($reads.Count)"
+if ($reads.Count -gt 0) {
+  $r1 = $reads[0].window
+  "第 1 帧的 UseWindow = $r1"
+  if ($r1 -like 'UseWindow()=null*') {
+    "=== 挂早了没？第 1 帧拿不到窗口（官方那一帧拿得到）——OnLaunched 的首帧顺序被改回去了 ==="
+  }
+  $lastWin = $winReads[-1].window
+  "末帧的 UseWindow   = $lastWin"
+}
+$sizeEvts   = @($events | Where-Object { $_ -match 'win_size_changed' }).Count
+$dpiEvts    = @($events | Where-Object { $_ -match 'win_dpi_changed' }).Count
+$actEvts    = @($events | Where-Object { $_ -match 'win_activated' }).Count
+$deactEvts  = @($events | Where-Object { $_ -match 'win_deactivated' }).Count
+"ReactorWindow 事件计数 = size:$sizeEvts dpi:$dpiEvts act:$actEvts deact:$deactEvts"
+# 钩子那一路的窗口变化次数 = 读数行数 - 1（第 1 帧不是事件推的）
+"两条路对照            = 钩子推的渲染 $(($reads.Count - 1)) 次 vs 窗口对象报的 size 事件 $sizeEvts 次"
+if ($sizeEvts -eq 0 -and $reads.Count -gt 1) {
+  "=== 钩子在动而 ReactorWindow.SizeChanged 一次没报：窗口那半条订阅没接上 ==="
+}
 
 # 8) 收工：关掉应用，别留一个被脚本缩放过的小窗口在本机上。
 Get-Process -Name UwpApp -ErrorAction SilentlyContinue | Stop-Process -Force
