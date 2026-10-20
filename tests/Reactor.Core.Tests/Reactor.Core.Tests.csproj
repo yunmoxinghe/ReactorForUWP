@@ -137,11 +137,47 @@
          "名字与签名都在、体里返回常量"——编译面与探针都看不出来。判据一律落在方法体上：
          真落点那一句必须在体里、订了事件必须退订、纯读的钩子不许占 hook 槽位
          （占了我们这边，官方组件搬过来 hook 顺序整体错位一格）。
-         另钉一条明说没做的：UseWindow / UseWindowPosition 依赖官方自己的窗口对象，
-         UWP 面上没有那一层，所以判"官方有、我们没有、且我们没开一个空转的 ReactorWindow"。
+         另钉两条：UseWindowPosition 仍缺席（UWP 没有可读的窗口位置，也没有位置变化事件），
+         已落的 UseWindow 必须是"读 PrimaryWindow 那一次纯读"——不许自造窗口、不许占 hook 槽位。
          本组只把这些文件当<b>文本</b>读，不 Link 进来——那一半 partial 引用的是
          Window / UISettings 等投影类型，测试程序集里不需要也不该有它们的运行期。 -->
     <Compile Include="EnvironmentHookTests.cs" />
+    <!-- 窗口宿主层 W2.1（ReactorWindow / WindowSpec / WindowEvents / ReactorApp 那半）：
+         这一族的假闭环有两种，一种接上的写成空壳（编译与探针都不响），
+         一种把做不到的声明出来（探针因此少报几个缺口）。所以两头都判：
+         接上的判方法体里那句平台落点，没接的判"我们的源码里没有它的声明形状"。
+         成员面的账两侧现读、与钉死名单逐条比，注释里那份清单不算数。
+         与 EnvironmentHookTests 同做法：只当文本读，不 Link。 -->
+    <Compile Include="WindowHostTests.cs" />
+
+    <!-- 应用顶栏一族 W3.1：三种假闭环都判——① 记录留着而 handler 不在（编得过、渲染才抛），
+         ② handler 挂着但成员读都没读就写控件（编译与探针都不响），
+         ③ 把 UWP 接不到的也声明出来顶数（探针因此少报缺口）。
+         成员面与 fluent 面现读官方克隆两侧逐条比；模板那组数与字形是抄录钉死的字面量
+         （ microsoft-ui-xaml 是 sparse 签出，controls/dev/TitleBar/ 工作树没有文件），
+         这条边界写在类注释与 §24 里。只当文本读，不 Link。 -->
+    <Compile Include="TitleBarFamilyTests.cs" />
+    <!-- Frame 导航闸门 W3.3：这一族是**真跑**函数而不是比文本——官方刻意把决策收成
+         Func<Type, object?> 委托缝（FrameNavigation.cs:30-32 明写"为了让造不出 WinRT
+         对象的无头测试也能跑"），判据本体不碰任何控件实例。11 条逐条对官方
+         tests/Reactor.Tests/Hosting/FrameNavigationGuardTests.cs。
+         另加三条元数据对照：子类按 inherit:true 问也查不到（WinRT.Runtime.dll 里那个特性
+         声明了 AttributeUsage.Inherited=false）、以及 Inherited=true 的正对照组
+         ——官方 :57-59 那句"写成 true 就放行子类"的反事实就是这么现读推翻的，
+         少了对照组这两条断言与"继承链根本不走"同形。
+         它守的是"红"换不来的一件事：判据写歪之后断言照样绿，代价是进程 0xc0000005 消失。 -->
+    <Compile Include="FrameNavigationGuardTests.cs" />
+    <!-- Frame 一族的接线哨兵 W3.3：这一族只能【钉文本】——FrameHandler 的方法体要
+         Windows.UI.Xaml.Controls.Frame，无头工程连那个命名空间都没有（实测 CS0234）。
+         钉的是"闸门有没有真接上、三条事件订解对称、Handled 标在回调之前、导航是不是
+         mount-only、OnNavigatedState 那处改名一致"，运行期证据由 UwpApp/FrameNavProbePage.cs 出。
+         两面的分工写在类注释里，就是为了不让文本比对冒充运行期验证。 -->
+    <Compile Include="FrameWiringContractTests.cs" />
+    <!-- 反向嵌入族 W3.3：XamlPageElement / XamlHostElement 的声明面逐字对官方、
+         页面宿主必须过闸门、TypeKey 判据必须抢在 patch 之前，
+         外加一条反向判据——官方的 XamlInterop.Register(Reconciler) 我们【不许声明】
+         （Reconciler 是 internal，收它就是 CS0059；声明个空转入口算假接）。 -->
+    <Compile Include="XamlInteropContractTests.cs" />
   </ItemGroup>
 
   <ItemGroup>
@@ -234,6 +270,15 @@
     <!-- 诊断页那块「计数增量」显示屏：纯字符串算法，但它现在是人判定
          "这一发事件被谁吞了"的唯一依据，仪器本身也得有哨兵（见 DiagnosticsCountersTests） -->
     <Compile Include="..\..\samples\Reactor.Gallery\Pages\DiagnosticsCounters.cs" Link="Gallery\DiagnosticsCounters.cs" />
+    <!-- Frame 导航闸门 W3.3：链的是**决策缝本体**，不是宿主。切分是为了这条链——
+         整份官方文件（含 CurrentApplicationResolver / TryNavigate）在无头工程里编不过，
+         实测报 CS0234：裸 net10.0-windows 不给 Windows.UI.Xaml.Controls 与
+         Windows.UI.Xaml.Application（同一次编译里 global::WinRT.WindowsRuntimeTypeAttribute
+         是能编的，缺的只有 XAML 投影）。所以只链不用 XAML 类型的那半个 partial：
+         判据与话术在这里**真跑**，需要真 Frame 的那半由库工程 + 真机探针保证。
+         官方把四个成员放在一个文件里，因为它自己的测试工程引得到 Microsoft.UI.Xaml；
+         这是本族唯一一处结构偏离，语义与成员名单都没动。 -->
+    <Compile Include="..\..\Reactor.uwp\Hosting\FrameNavigation.cs" Link="Reactor\FrameNavigation.cs" />
   </ItemGroup>
 
   <!-- 自包含导航族（官方源码移植）。分两层：

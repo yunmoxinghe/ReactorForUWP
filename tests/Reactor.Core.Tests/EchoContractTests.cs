@@ -693,12 +693,22 @@ internal static class EchoContractTests
     /// 类块内第一个满足 <paramref name="pred"/> 的方法的行范围（含签名行）。
     /// </summary>
     /// <remarks>
-    /// 三种方法体形状都得认：块体（大括号配平）、单行表达式体（<c>=> ...;</c>）、
-    /// 以及<b>跨行</b>表达式体（签名一行、<c>=> ...;</c> 在下一行）。
+    /// 三种方法体形状都得认：块体（大括号配平）、单行表达式体（<c>=&gt; ...;</c>）、
+    /// 以及<b>跨行</b>表达式体（签名一行、<c>=&gt; ...;</c> 在下一行）。
     /// 最后那种最容易漏：只取签名行会把方法体判成空，
     /// 于是"这里什么都没释放"被误报成"压根没写过这个方法"。
     /// <c>ButtonHandler.Unmount</c> 正是跨行写法，第二道契约此前靠
     /// "Button 没有回声登记"绕开了这个洞，属于潜伏的失聪。
+    /// <para>
+    /// <b>第四种形状是 W3.1 现读出来的，而且它把反向判据整条弄瞎了。</b>签名自己跨行
+    /// （返回类型太长，参数表另起一行）时，上面那套按大括号配平的走法会在<b>第二行</b>
+    /// 就满足 <c>depth == 0 &amp;&amp; j &gt; i</c>，把方法体判成"签名 + 一行、共两行"。
+    /// 症状是"那个方法存在、但体里一个字都没有"——于是
+    /// <c>SlotTablesReadByExtraSlots</c> 在 SplitView / TwoPaneView 两处都读不到表，
+    /// <c>Handlers.Shell.cs</c> 与 <c>Handlers.Overlays.cs</c> 的槽表没被豁免，
+    /// 第六道反过来报"Unmount 里没摘掉 Slots"（而那不摘正是对的行为）。
+    /// 现在先把签名吃掉（走到第一个 <c>{</c> / <c>=&gt;</c> / <c>;</c>），再按三种形状判。
+    /// </para>
     /// </remarks>
     private static (int Start, int End) MethodRange(
         IReadOnlyList<string> lines, int start, int end, Func<string, bool> pred)
@@ -710,16 +720,27 @@ internal static class EchoContractTests
                 continue;
             }
 
-            // 单行表达式体（`=> Callbacks.Remove(control);`）：方法体就这一行。
-            if (lines[i].TrimEnd().EndsWith(";"))
+            // 先吃掉签名本身：多行签名不带大括号，从命中那一行直接开始配平，
+            // 会在第二行就把方法体判成空（见上面 remarks 里那条 W3.1 现读）。
+            var head = i;
+            while (head < end &&
+                   !lines[head].TrimEnd().EndsWith(";") &&
+                   !lines[head].Contains("=>") &&
+                   !lines[head].Contains("{"))
             {
-                return (i, i);
+                head++;
+            }
+
+            // 单行表达式体（`=> Callbacks.Remove(control);`）：方法体就这一行。
+            if (lines[head].TrimEnd().EndsWith(";"))
+            {
+                return (i, head);
             }
 
             // 跨行表达式体：一直吃到分号那一行。
-            if (lines[i].Contains("=>"))
+            if (lines[head].Contains("=>"))
             {
-                var tail = i;
+                var tail = head;
 
                 while (tail <= end && !lines[tail].TrimEnd().EndsWith(";"))
                 {
@@ -733,11 +754,11 @@ internal static class EchoContractTests
             // 按"缩进 4 就是下一个成员"判会立刻终止，把方法体判成空。
             var depth = 0;
             var stop = end;
-            for (var j = i; j <= end; j++)
+            for (var j = head; j <= end; j++)
             {
                 depth += Balance(lines[j]);
 
-                if (depth <= 0 && j > i)
+                if (depth <= 0 && j > head)
                 {
                     stop = j;
                     break;
@@ -916,6 +937,21 @@ internal static class EchoContractTests
         // SelectedPageIndex 会抛 SelectedIndexChanged —— 属性名与事件名不对称是官方的。
         ("IsZoomedInViewActive", @"ViewChangeCompleted\s*\+="),
         ("SelectedPageIndex", @"SelectedIndexChanged\s*\+="),
+        // NavigationView 的面板开合。这一条是本轮才成立的：以前元素上没有回调，
+        // 只能登记成非受控（见 UncontrolledByDesign 的原位注释）；现在
+        // <c>NavigationViewElement.OnPaneOpenChanged</c> 有了，handler 也真接住了回执。
+        // <b>通道只认 <c>RegisterPropertyChangedCallback</c>，不认 PaneOpened / PaneClosed
+        // 那两个事件订阅</b>——这不是随手挑的写法，是官方的机制选择
+        // （<c>Element.NavigationView.cs:39-50</c>，issue #916：被取消的 PaneClosing 之后
+        // DP 仍停在请求值，而那两个事件要等动画走完才到；本仓的论证在
+        // Handlers.Controls.cs 的 <c>PaneWatch</c> 注释里）。把事件留在通道里就等于
+        // 允许以后有人退回事件订阅还照样转绿，所以这里<b>故意只留一条</b>：
+        // 换成事件 → 第四道立刻看不见这个站点 → 反向判据"这条登记还承重吗"跟着报死。
+        // 注意 SplitView 的 IsPaneOpen <b>仍然不是受控的</b>（元素没回调、handler 既没订阅
+        // 也没监属性），这道按"同一个类块里既有写入又有通道"取站点，两个类因此自然分开。
+        // 抑制与否是另一件事：这一族的开合回声刻意<b>不</b>罩窗，理由写在
+        // Handlers.Controls.cs 的 Rebind 里（issue #916 那条收敛论证）。
+        ("IsPaneOpen", @"RegisterPropertyChangedCallback\s*\("),
     };
 
     /// <summary>
@@ -948,10 +984,26 @@ internal static class EchoContractTests
     /// 与"漏登记"的区别就在这份登记里：写进来的是决定，没写进来的是遗漏。
     /// 想把它变成真受控，得先在 Element / 工厂上加回调参数，那时它就该进
     /// <see cref="EchoProne"/>，并<b>同时</b>从这儿删掉。
+    /// <para>
+    /// <b>这份名单目前没有承重条目，这一点要说明白。</b>唯一还留在里面的
+    /// <c>RouteChanged</c> 只在"源码里出现 <c>.RouteChanged =</c> 且这个名字在
+    /// <see cref="UserEditable"/> 里"时才会被查到，两个条件今天都不成立
+    /// （仓库里只有 <c>handle.RouteChanged += ...</c> 这种订阅写法）。所以它现在
+    /// 是<b>决定记录</b>，不是闸；<see cref="UncontrolledByDesign"/> 这一族真正的
+    /// 承重检查在 <see cref="EchoProne"/> 那一侧（逐条撤登记，四种判据必须跟着变）。
+    /// 以前这里有一条只查 IsPaneOpen 的聚合反向对照，它把"名单里恰好只有一个
+    /// 被写到的名字"当成了"整份名单都在干活"——那条已经跟着 IsPaneOpen 升成
+    /// 真受控一起换掉了。
+    /// </para>
     /// </remarks>
     private static readonly (string Property, string Reason)[] UncontrolledByDesign =
     {
-        ("IsPaneOpen", "NavigationView 工厂没有开合回调参数 —— 用户点汉堡键改的是控件，state 不知情"),
+        // IsPaneOpen 从前登记在这里（"NavigationView 工厂没有开合回调参数"）。
+        // 那句话现在只对上 SplitView，对 NavigationView 已经不成立：元素加了
+        // OnPaneOpenChanged，handler 订阅了 PaneOpened / PaneClosed。按这份登记
+        // 自己的规矩（"想把它变成真受控……那时它就该进 EchoProne，并同时从这儿删掉"），
+        // 它已经搬进 EchoProne。SplitView 那一侧不需要在这里留名：它没有通道，
+        // 第四道按类块取站点，压根进不了视野。
         // IsExpanded 已改为真受控（ExpanderHandler 用 RegisterPropertyChangedCallback 盯
         // IsExpanded 依赖属性；SettingsExpander 仍不受控——它的 Expanded/Collapsed 是死事件，
         // tools/ctk-ref/SettingsExpander.Events.cs:12、17 声明了却没人抛），所以这份登记里不再保留它。
@@ -1274,27 +1326,107 @@ internal static class EchoContractTests
                 ? null
                 : $"{missed.Count} 处溜过去了：" + Environment.NewLine + string.Join(Environment.NewLine, missed));
 
-        // 反向对照的另一半：证明 UncontrolledByDesign 那份登记是<b>承重</b>的，
-        // 不是写上去好看的。整份拿掉之后，IsPaneOpen 必须立刻变成"没人认领"。
-        var stripped = new List<string>();
+        // 反向对照的另一半：登记条目都得承重。
+        // <b>这一处从前只查 IsPaneOpen 一条</b>——那时它是
+        // <see cref="UncontrolledByDesign"/> 里唯一真被源码写到的名字，"整份拿掉它
+        // 必须冒红"就等于逐条查。本轮 IsPaneOpen 升成真受控（元素加了
+        // <c>OnPaneOpenChanged</c>、handler 订阅了 PaneOpened / PaneClosed），
+        // 那句话本身就成了只能量旧形状的尺子：拿掉登记也不再冒红，因为认领它的
+        // 换成了 <see cref="EchoProne"/>。于是这里换成<b>逐条</b>查 EchoProne，
+        // 并把"登记条目是死的"这一类问题一律判红。
+        var dead = new List<string>();
 
-        foreach (var path in files)
+        foreach (var (property, channel) in EchoProne)
         {
-            stripped.AddRange(UnknownControlledWrites(File.ReadAllLines(path), path, true));
+            if (EchoProneEntryChangesAnything(property, files))
+            {
+                continue;
+            }
+
+            dead.Add($"{property}（通道 {channel}）：从 EchoProne 拿掉之后四种判据一条都没变 —— 这条登记是写上去好看的");
         }
 
         Program.Check(
-            "拿掉不受控登记，IsPaneOpen 必须立刻没人认领（那份登记得是承重的）",
-            stripped.Exists(v => v.Contains("IsPaneOpen")),
-            "登记条目是死的：删掉也没人报警，等于没登记 —— 而源码里真的在写这个属性");
+            $"EchoProne 逐条承重：拿掉任何一条通道登记，四种判据里至少一种跟着变（{EchoProne.Length} 条）",
+            dead.Count == 0,
+            dead.Count == 0 ? null : string.Join(Environment.NewLine, dead));
+    }
+
+    /// <summary>
+    /// 四种判据的读数：第四道的站点数与违约数、第五道的"没人认领"数、
+    /// 第九道的"裸写非受控属性"数。
+    /// </summary>
+    private static (int Sites, int SiteViolations, int Unclaimed, int BareWrites) Judgments(
+        IEnumerable<string> files)
+    {
+        var sites = 0;
+        var siteViolations = 0;
+        var unclaimed = 0;
+        var bareWrites = 0;
+
+        foreach (var path in files)
+        {
+            var raw = File.ReadAllLines(path);
+            sites += Sites(raw).Count;
+            siteViolations += ControlledWriteViolations(raw).Count;
+            unclaimed += UnknownControlledWrites(raw, path).Count;
+            bareWrites += UncontrolledWriteViolations(StripComments(raw)).Count;
+        }
+
+        return (sites, siteViolations, unclaimed, bareWrites);
+    }
+
+    /// <summary>
+    /// 把 <paramref name="property"/> 那条通道登记临时换成一条<b>永不成立</b>的登记，
+    /// 看四种判据里有没有任何一种跟着变。
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// 为什么要"换"不能"删"：<see cref="EchoProne"/> 是 <c>static readonly</c> 数组，
+    /// 字段本身不能重新赋值，只有内容能原地改（这里没有反射那一条路）。替身用的是
+    /// 名字 <c>"__unused__"</c>（<see cref="UserEditable"/> 里没这个名字，所以第五道
+    /// 那条 <c>Array.Exists</c> 认不出它）+ 正则 <c>(?!x)x</c>（永不匹配），
+    /// 二者合起来与"这一条不存在"等价。基线读数在同一个方法里现取，finally 原样放回。
+    /// </para>
+    /// <para>
+    /// <b>第九道那条判据也要看。</b>一条通道登记的作用不只是"让第四道认这个站点"，
+    /// 它还把这个属性从第九道的视野里摘出去（受控值归第四道管）。少了这一档，
+    /// 一条只在第九道起作用的登记就会被误判成死的。
+    /// </para>
+    /// </remarks>
+    private static bool EchoProneEntryChangesAnything(string property, List<string> files)
+    {
+        var index = Array.FindIndex(EchoProne, e => e.Property == property);
+
+        if (index < 0)
+        {
+            return false;
+        }
+
+        var baseline = Judgments(files);
+        var saved = EchoProne[index];
+        var wasControlled = ControlledValues.Remove(property);
+
+        EchoProne[index] = ("__unused__", "(?!x)x");
+
+        try
+        {
+            return Judgments(files) != baseline;
+        }
+        finally
+        {
+            EchoProne[index] = saved;
+
+            if (wasControlled)
+            {
+                ControlledValues.Add(property);
+            }
+        }
     }
 
     /// <summary>扫一份源码，列出"写了用户可改属性，但两处清单都没登记它"的地方。</summary>
-    /// <param name="ignoreUncontrolled">
-    /// 当作 <see cref="UncontrolledByDesign"/> 不存在——用来证明那份登记是承重的。
-    /// </param>
     private static List<string> UnknownControlledWrites(
-        IReadOnlyList<string> raw, string path, bool ignoreUncontrolled = false)
+        IReadOnlyList<string> raw, string path)
     {
         var lines = StripComments(raw);
         var result = new List<string>();
@@ -1311,8 +1443,7 @@ internal static class EchoContractTests
                 }
 
                 if (Array.Exists(EchoProne, e => e.Property == property) ||
-                    (!ignoreUncontrolled &&
-                     Array.Exists(UncontrolledByDesign, u => u.Property == property)))
+                    Array.Exists(UncontrolledByDesign, u => u.Property == property))
                 {
                     continue;
                 }
@@ -1909,7 +2040,9 @@ internal static class EchoContractTests
         ("ItemsViewHandler", "IsItemClickEnabled",
             "只决定点击时抛不抛 ItemClick；ItemClick 与 SelectionChanged 是两条独立的事件，它不改选中"),
         ("NavigationViewHandler", "Header", "只换标题文本；不改选中项"),
-        ("NavigationViewHandler", "IsPaneOpen", "开合面板不改选中项；且 PaneOpening / PaneClosed 我们没有订阅，那一发没人接"),
+        // IsPaneOpen 从前登记在这里。它现在归第四道管（EchoProne 里有通道），
+        // 这一道按自己的口径跳过受控值，登记留着就成了"没人用的豁免"——
+        // 那条承重检查会红。
         ("NavigationViewHandler", "IsSettingsVisible", "设置项的可见性；不动选中"),
         ("NavigationViewHandler", "IsBackButtonVisible", "返回键的可见性；不动选中"),
         ("NavigationViewHandler", "IsBackEnabled", "返回键能不能点；不动选中"),
@@ -1956,6 +2089,39 @@ internal static class EchoContractTests
             "响应式断点：只登记「窗口窄到多少才切紧凑」，写这一笔本身不触发形态切换，也不动选中"),
         ("NavigationViewHandler", "ExpandedModeThresholdWidth",
             "同上，另一侧断点（宽到多少切展开）；写这一笔不触发切换，也不动选中"),
+
+        // 面板可见性与框架内边距：两个"外壳"开关，都不在选中那条路上。
+        // 现读 release/2.8 dev/NavigationView/NavigationView.cpp:4272——
+        // IsTitleBarAutoPaddingEnabled 变了只调 UpdateTitleBarPadding()（改根上的
+        // top padding，:4870-4877 那句注释明写"关掉时不设顶部内边距"）；
+        // IsPaneVisible 改的是那一列的 Visibility，与 PaneOpened / PaneClosed 是两条属性。
+        ("NavigationViewHandler", "IsPaneVisible",
+            "整块面板的可见性；改 Visibility 不改选中项，也不抛 PaneOpened / PaneClosed（可见与开合是两条 DP）"),
+        ("NavigationViewHandler", "IsTitleBarAutoPaddingEnabled",
+            "框架内边距开关：源码只调 UpdateTitleBarPadding()（NavigationView.cpp:4272），挪的是内容区上边缘，碰不到选中"),
+
+        // 三个"输入怎么走"的开关：它们决定的是「下一次用户操作会不会改选中」，
+        // 而写这一笔的当下没有任何操作发生——与 ComboBox.IsTextSearchEnabled 同一条理由。
+        ("NavigationViewHandler", "SelectionFollowsFocus",
+            "只决定焦点跳到某项时选不跟着走；写这一笔当下没有焦点跳转，SelectedIndex 不动"),
+        ("NavigationViewHandler", "ShoulderNavigationEnabled",
+            "游戏柄肩键导航开关（winmd：NavigationViewShoulderNavigationEnabled，默认 Never）；"
+            + "UWP 桌面上没有这种输入，改它不动选中——登记只为说明它不牵动受控值，不代表本机验过效果"),
+        ("NavigationViewHandler", "OverflowLabelMode",
+            "溢出项前那个「更多」标签显不显示（MoreLabel / NoLabel）；标签形态与选中无关"),
+
+        // 两个长度：纯栅格数值。宽度变了不会让控件自己发起一次开合，也就不可能有
+        // "不是用户动的"那一发事件。
+        ("NavigationViewHandler", "OpenPaneLength", "面板展开时的宽度；纯布局数值，不动选中也不抛 PaneOpened"),
+        ("NavigationViewHandler", "CompactPaneLength", "图标条形态的宽度；同上"),
+
+        // 剩下四个内容槽位与上面的 Header / AutoSuggestBox 是同一条理由：换的是模板上
+        // 那一格的子树，选中项由 MenuItems / SelectedItem 决定。六个槽的控件写入都集中在
+        // Assign 这一处 switch（同一格只可能整个漏、不会漏三行）。
+        ("NavigationViewHandler", "PaneHeader", "面板顶部那一格的子树；换它不改选中项"),
+        ("NavigationViewHandler", "PaneFooter", "面板底部那一格的子树；同上"),
+        ("NavigationViewHandler", "PaneCustomContent", "内容区左侧的自定义格子（官方 PaneCustomContent）；换子树不改选中"),
+        ("NavigationViewHandler", "ContentOverlay", "盖在内容区上的那一层；它是覆盖物，不参与选中，也不发起开合"),
 
         // TabView：受控值是 TabView.SelectedIndex，下面这些写在两处——
         // 页签条自己（按钮可见性）与每个 TabViewItem（标签 / 关闭按钮 / 图标数据）。
@@ -2920,6 +3086,10 @@ internal static class EchoContractTests
     private static readonly (string Class, string Property, string Reason)[] InertCollectionByDesign =
     {
         ("Reconciler", "Children", "布局面板的子元素：Panel 没有选中类回执通道，改 Children 不抛 SelectionChanged"),
+        ("TitleBarHandler", "Children",
+            "顶栏那三个内容槽的宿主（自建 Grid / Viewbox）：这三个容器是本 handler 自己 new 的，"
+            + "不在任何控件的可视属性上，也没有 Selector 类回执通道，改它们的 Children 抛不出任何事件；"
+            + "槽里子树的回收走的是显式 UnmountNative / ExtraSlotsOf，不靠集合变更事件驱动"),
         ("NavigationHostLifecycle", "Children",
             "导航宿主的 Grid：与 Reconciler.Children 同形的纯布局面板，没有选中类回执通道；"
             + "Children 的增删就是页面切换本身（旧页卸、新页挂、过渡期两页重叠），"
@@ -4043,6 +4213,24 @@ internal static class EchoContractTests
             "宿主构造里订一次，宿主进程内只有一个"),
         ("Hosting/ReactorHost.cs", "MapChanged",
             "宿主构造里订一次；同上"),
+        // 窗口宿主层（W2.1）：五个订阅点全在 WireEvents 里，与 ObservableListDataSource 同形
+        // （构造订 / Dispose 摘），安全靠的是"这个方法每实例至多跑一次"，不是靠配对。
+        // 而"每实例一次"这一半由 ReactorApp.AttachPrimaryWindow 的 ??= 保证——
+        // 那一处若改成每次都 new，这五条登记立刻变成真漏（WindowHostTests 钉着 ??=）。
+        ("Hosting/ReactorWindow.cs", "SizeChanged",
+            "窗口宿主：`+=` 在 WireEvents（构造函数里唯一一次调用点），`-=` 在 UnwireEvents（Dispose）。"
+            + "实例由 ReactorApp.AttachPrimaryWindow 用 `??=` 建，一个进程只可能有一个，"
+            + "没有 Patch 路径可叠第二层"),
+        ("Hosting/ReactorWindow.cs", "Activated",
+            "同上（同一个 WireEvents / UnwireEvents 配对，同一个实例）"),
+        ("Hosting/ReactorWindow.cs", "VisibilityChanged",
+            "同上"),
+        ("Hosting/ReactorWindow.cs", "Closed",
+            "同上；这一条还要多一句：Dispose 是 Window.Closed 的回调里跑的，"
+            + "摘的就是当下正在派发的这一个事件，UWP 面上允许（先摘后返回不影响本轮派发）"),
+        ("Hosting/ReactorWindow.cs", "DpiChanged",
+            "同上，但源不同：订的是 DisplayInformation.GetForCurrentView() 那个对象，"
+            + "它按视图缓存，一个视图一个实例 ⇒ 同样叠不上第二层"),
         ("Internal/Handlers.Controls.cs", "ContainerContentChanging",
             "ListView / GridView：订在 Initialize（每控件一次），没有 Patch 路径；"
             + "用途是把项元素的 AutomationProperties.Name 传给虚拟化生成的项容器"
@@ -4073,6 +4261,16 @@ internal static class EchoContractTests
         ("Internal/Handlers.Overlays.cs", "Loaded",
             "TeachingTip：目标要等进了可视树才认得出（Mount 那一刻还问不到 Parent），"
             + "所以 `+=` 在 Mount（每实例一次），`-=` 在 Unmount —— 安全靠的是 Mount 只跑一次"),
+        // 顶栏（W3.1）：订的是 handler 自己 new 出来的内层那一行，不是宿主控件，
+        // 所以这条没有 Unmount 侧的 `-= `也带不走别人的订阅。
+        ("Internal/Handlers.TitleBar.cs", "SizeChanged",
+            "顶栏窄窗退紧凑那台小状态机（官方 TitleBar.cpp:163-193 的 OnSizeChanged 移植）："
+            + "`+=` 写在 BuildVisualTree 里，而它在整个 handler 里只有一个调用点——Mount；"
+            + "本类型没重写 CanReuse，基类默认 `=> true`（ElementHandler.cs:106-108），"
+            + "于是换帧走的是同一只控件上的 Update，不会二次 Mount，换新控件就是新实例。"
+            + "订的对象是 BuildVisualTree 里自己 new 的那个内层 layout Grid：它只挂在本次 Mount "
+            + "新建的宿主 Grid 下面，与控件同生同死，闭包只捕获同一棵子树的 parts，"
+            + "没有跨实例状态可叠第二层。与 BreadcrumbBar / NavigationHostLifecycle 同一形状。"),
         ("Internal/Handlers.Views.cs", "Invoked",
             "SwipeItem：与命令条 / 菜单同一个形状（见 SwipeControlHandler.ApplyItems 的注释），"
             + "整组重建、`+=` 挂在刚 new 出来的那个实例上，没有 Patch 路径可叠"),
@@ -8832,6 +9030,18 @@ internal static class EchoContractTests
     /// <c>Dictionary&lt;控件, 委托&gt;</c>——<b>强键</b>，漏摘就是真泄漏。
     /// </para>
     /// <para>
+    /// <b>但"槽位表"是这条规则的反例，而且是 W3.1 现读出来的一个真坑。</b>现读的卸载顺序是
+    /// <c>UnmountTree(Reconciler.cs:1045)</c> → <c>UnmountNode</c> → <c>handler.Unmount(:1135)</c>，
+    /// 而 <c>handler.ExtraSlotsOf</c> 是<b>同一个 UnmountTree 的下一步</b>(<c>:1081</c>)——
+    /// 也就是 <c>Unmount</c> 跑在 <c>ExtraSlotsOf</c> <b>之前</b>。所以那张既用来登记、
+    /// 又被 <c>ExtraSlotsOf</c> 读来"这棵子树里还有哪些槽要一起收"的表，
+    /// 在 <c>Unmount</c> 里 <c>Remove</c> 掉就等于让紧接着那一次问答报空：
+    /// 槽里的子树永不递归回收，里面的组件节点与事件绑定全留在协调器表里。
+    /// <c>SplitViewHandler</c> 与 <c>TwoPaneViewHandler</c> 原先正是这个形状（本轮已改）。
+    /// 于是这一道现在两头判：普通表"登记了必须摘"，槽表"被 ExtraSlotsOf 读了就不许摘"，
+    /// 并且对真源码逐个注入摘除行做变异自证——反向判据不能只是注释里的一句话。
+    /// </para>
+    /// <para>
     /// 判据（和前五道一样刻意做简单）：类里出现 <c>&lt;表&gt;.Set(</c> /
     /// <c>&lt;表&gt;[x] =</c> / <c>reconciler.RebindXxx(x, 非 null)</c>，
     /// 该类的 <c>Unmount</c> 里就必须出现<b>同一张表</b>的 <c>Remove</c>，
@@ -8850,11 +9060,13 @@ internal static class EchoContractTests
 
         var violations = new List<string>();
         var managed = 0;
+        var slotTables = 0;
 
         foreach (var path in files)
         {
             var lines = StripComments(File.ReadAllLines(path));
             managed += ClassSpans(lines).Count(span => Registrations(lines, span).Count > 0);
+            slotTables += ClassSpans(lines).Count(span => SlotTablesReadByExtraSlots(lines, span).Count > 0);
 
             foreach (var violation in TableLifetimeViolations(lines))
             {
@@ -8867,8 +9079,15 @@ internal static class EchoContractTests
             managed >= 18,
             "命中的类数骤降 = 改了正则或换了写法，这条契约正在悄悄失聪");
 
+        // 反向那一半也要有"我还看得见东西"的下限闸：ExtraSlotsOf 改了签名形状
+        // （比如换成 Expression-bodied 或挪到基类）就会一张都读不到，判据静默失效。
         Program.Check(
-            "每个按控件建表（或借 reconciler 重绑）的类，都在 Unmount 里摘掉了",
+            $"定位到被 ExtraSlotsOf 读的槽表（命中 {slotTables} 个类）",
+            slotTables >= 3,
+            "一张槽表都读不到 = 卸载问答那条反向判据已经瞎了（SplitView / TwoPaneView / TitleBar 至少三处）");
+
+        Program.Check(
+            "每张按控件建表（或借 reconciler 重绑）都在 Unmount 里摘掉了——被 ExtraSlotsOf 读的那张除外，它反过来不许摘",
             violations.Count == 0,
             violations.Count == 0
                 ? null
@@ -8900,7 +9119,26 @@ internal static class EchoContractTests
             TableLifetimeViolations(DemoTable(DemoTableFlaw.MissingDisarm)).Count == 1,
             "就绪闸的订阅留在控件身上没人解 —— 这类\"服务类登记\"此前没有任何契约在守");
 
+        // 反向那一半的三块样本：健康的槽表不报警、摘掉配对必须报警、
+        // 而且"摘了别的表"不能被误算成违约（Popup / TeachingTip 就是这种：有 Remove、没有 ExtraSlotsOf）。
+        Program.Check(
+            "合成样本：槽表留在弱表里不摘 → 不报警",
+            TableLifetimeViolations(DemoTable(DemoTableFlaw.SlotKept)).Count == 0,
+            "把\"卸载问答要读的表\"也判成必须摘，就是在逼源码把泄漏改回来");
+
+        Program.Check(
+            "合成样本：在 Unmount 里摘掉被 ExtraSlotsOf 读的槽表 → 必须报警",
+            TableLifetimeViolations(DemoTable(DemoTableFlaw.SlotRemoved)).Count == 1,
+            "SplitView / TwoPaneView 当年的写法就是这么一行，反向判据认不出来等于没这条");
+
+        Program.Check(
+            "合成样本：没有 ExtraSlotsOf 的类照常要求摘（反向判据不外溢）",
+            TableLifetimeViolations(DemoTable(DemoTableFlaw.MissingRemove)).Count == 1 &&
+            TableLifetimeViolations(DemoTable(DemoTableFlaw.None)).Count == 0,
+            "豁免一旦外溢，所有漏摘的强键表都会跟着一起变绿");
+
         MutationsOfRealTableReleases();
+        MutationsOfSlotTableRemovals();
     }
 
     /// <summary>
@@ -8961,14 +9199,99 @@ internal static class EchoContractTests
                 : $"{missed.Count} 处溜过去了：{Environment.NewLine}{string.Join(Environment.NewLine, missed)}");
     }
 
-    /// <summary>扫一份源码，列出"登记了却没在 Unmount 里摘掉"的类。</summary>
+    /// <summary>
+    /// 反向判据的自证：对<b>真源码</b>里每个"有 Unmount、又有被 ExtraSlotsOf 读的表"的类，
+    /// 往 Unmount 里注入一句摘除，反向判据每一次都必须报警。
+    /// </summary>
+    /// <remarks>
+    /// 合成样本只证明"它认得这种形状"；这里证明的是"今天这仓里那几个类正在它的视野里"。
+    /// 反过来也顺手钉住一件事：<c>Handlers.Shell.cs</c> 那条 <c>Slots.Remove</c> 本轮删掉了，
+    /// 删对了没有，由这条判据说了算——注入回去必须红，说明"不摘"才是那个不违约的形状。
+    /// </remarks>
+    private static void MutationsOfSlotTableRemovals()
+    {
+        var proofs = 0;
+        var missed = new List<string>();
+
+        foreach (var path in SourceFiles())
+        {
+            var lines = StripComments(File.ReadAllLines(path));
+
+            foreach (var span in ClassSpans(lines))
+            {
+                var tables = SlotTablesReadByExtraSlots(lines, span);
+
+                if (tables.Count == 0)
+                {
+                    continue;
+                }
+
+                var (unmount, _) = MethodRange(
+                    lines, span.Start, span.End, l => l.Contains("override void Unmount("));
+
+                if (unmount < 0)
+                {
+                    // 没有 Unmount 的类（Handlers.Shell.cs 本轮就是改成这样）不需要注入自证：
+                    // 它靠"根本没有那一句"就不违约，反向判据的视野由别的类提供。
+                    continue;
+                }
+
+                var arg = UnmountParameter.Match(lines[unmount]) is { Success: true } hit
+                    ? hit.Groups[1].Value
+                    : "control";
+
+                foreach (var key in tables)
+                {
+                    proofs++;
+
+                    var mutated = new List<string>(lines);
+                    mutated.Insert(unmount + 1, $"        {key[2..]}.Remove({arg});");
+
+                    if (TableLifetimeViolations(mutated).Count(v => v.Contains("ExtraSlotsOf")) == 0)
+                    {
+                        missed.Add($"{Path.GetFileName(path)}  {span.Name}  注入 {key[2..]}.Remove 之后反向判据没响");
+                    }
+                }
+            }
+        }
+
+        Program.Check(
+            $"变异：往真源码的 Unmount 里注入槽表摘除，每次都必须报警（{proofs} 处）",
+            proofs >= 2 && missed.Count == 0,
+            missed.Count == 0
+                ? $"只有 {proofs} 处样本，反向判据没跑起来（期望至少 2 处：TwoPaneView 与 TitleBar）"
+                : string.Join(Environment.NewLine, missed));
+    }
+
+    /// <summary>取 <c>Unmount</c> 的参数名（注入的摘除行要用它，写死 <c>control</c> 会认不出别的命名）。</summary>
+    private static readonly Regex UnmountParameter = new(
+        @"override void Unmount\(.*?,\s*[\w\.<>?\[\]]+\s+(\w+)\s*\)",
+        RegexOptions.Compiled);
+
+    /// <summary>扫一份源码，列出"登记了却没在 Unmount 里摘掉"的类，以及"在 Unmount 里摘掉了槽表"的类。</summary>
     private static List<string> TableLifetimeViolations(IReadOnlyList<string> lines)
     {
         var violations = new List<string>();
 
         foreach (var span in ClassSpans(lines))
         {
+            var slotRead = SlotTablesReadByExtraSlots(lines, span);
+            var released = Releases(lines, span);
+
+            // 反向那一半：这张表被本类的 ExtraSlotsOf 读过，就不许在 Unmount 里摘。
+            // 顺序现读：handler.Unmount 在 Reconciler.cs:1135，ExtraSlotsOf 在 :1081，
+            // 后者是同一个 UnmountTree 的下一步 ⇒ 先摘就必然让那一次问答报空。
+            foreach (var table in slotRead.Where(released.Contains).OrderBy(n => n, StringComparer.Ordinal))
+            {
+                violations.Add(
+                    $"{span.Name}  Unmount 里摘了 ExtraSlotsOf 要读的表（{table}）：" +
+                    "卸载问答跑在 handler.Unmount 之后，摘掉它等于让槽里的子树永不回收");
+            }
+
             var registered = Registrations(lines, span);
+
+            // 槽表不进"必须配对"那一堆——它按设计就不该在 Unmount 里动（弱键，控件回收即消失）。
+            registered.ExceptWith(slotRead);
 
             if (registered.Count == 0)
             {
@@ -8976,7 +9299,7 @@ internal static class EchoContractTests
                 continue;
             }
 
-            registered.ExceptWith(Releases(lines, span));
+            registered.ExceptWith(released);
 
             if (registered.Count == 0)
             {
@@ -8991,6 +9314,41 @@ internal static class EchoContractTests
         }
 
         return violations;
+    }
+
+    /// <summary>
+    /// 本类的 <c>ExtraSlotsOf</c> 方法体里读到的那几张表（按字段名给出，形如 <c>Registry</c>）。
+    /// </summary>
+    /// <remarks>
+    /// 认的是<b>读</b>这个动作（<c>TryGetValue</c> / <c>Get</c> / <c>ContainsKey</c> / 索引器），
+    /// 不是"类里有一张同名表"——那样会把 Popup / TeachingTip 那种
+    /// "有 Slots 但没有卸载问答"的类一起豁免掉，反向判据就变成一张空网。
+    /// </remarks>
+    private static HashSet<string> SlotTablesReadByExtraSlots(
+        IReadOnlyList<string> lines, (int Start, int End, string Name) span)
+    {
+        var read = new HashSet<string>(StringComparer.Ordinal);
+
+        var (start, end) = MethodRange(
+            lines, span.Start, span.End, l => l.Contains("ExtraSlotsOf("));
+
+        if (start < 0)
+        {
+            return read;
+        }
+
+        var body = string.Join('\n', lines.Skip(start).Take(end - start + 1));
+
+        // 只认这个类自己声明过的表字段，免得把 control.Children 之类扫进来。
+        foreach (var field in TableFields(lines, span.Start, span.End))
+        {
+            if (Regex.IsMatch(body, $@"(?<![.\w]){Regex.Escape(field)}\s*(?:\.\s*(?:TryGetValue|GetValueOrDefault|ContainsKey|Get|Set)\s*\(|\[)"))
+            {
+                read.Add("T:" + field);
+            }
+        }
+
+        return read;
     }
 
     /// <summary>把一条登记说成人话：前缀 <c>T:</c> 是表、<c>R:</c> 是 reconciler 重绑、<c>S:</c> 是服务类。</summary>
@@ -9206,6 +9564,30 @@ internal static class EchoContractTests
                 });
                 return lines;
 
+            case DemoTableFlaw.SlotRemoved or DemoTableFlaw.SlotKept:
+                // 卸载问答读同一张表 ⇒ 这张表按设计就不许在 Unmount 里摘。
+                var cut = lines.FindIndex(l => l.Contains("protected override void Unmount("));
+                lines.InsertRange(cut, new[]
+                {
+                    "    protected override IReadOnlyList<(UIElement Native, Element? Element)> ExtraSlotsOf(DemoTable control)",
+                    "    {",
+                    "        if (!Slots.TryGetValue(control, out var slot))",
+                    "        {",
+                    "            return Array.Empty<(UIElement, Element?)>();",
+                    "        }",
+                    "",
+                    "        return new[] { (control.Child, slot) };",
+                    "    }",
+                    "",
+                });
+
+                if (flaw == DemoTableFlaw.SlotKept)
+                {
+                    lines.RemoveAll(l => l.Contains("Slots.Remove(control);"));
+                }
+
+                return lines;
+
             default:
                 return lines;
         }
@@ -9219,6 +9601,12 @@ internal static class EchoContractTests
         NoUnmount,
         MissingDisarm,
         StringKeyed,
+
+        /// <summary>这张表又被 <c>ExtraSlotsOf</c> 读、又在 <c>Unmount</c> 里摘（SplitView 当年的写法）。</summary>
+        SlotRemoved,
+
+        /// <summary>同上，但 <c>Unmount</c> 里不摘——槽表留在弱表里，这才是对的。</summary>
+        SlotKept,
     }
 
     private static readonly Regex TableDeclaration = new(
@@ -9286,12 +9674,33 @@ internal static class EchoContractTests
     private static readonly Regex NavTopLevelOrdinal =
         new(@"\bMenuItems\.IndexOf\b|\bMenuItems\[", RegexOptions.Compiled);
 
-    /// <summary>第二十六道用：同一次放行的三个出口（下标 / 身份 / 设置项）。</summary>
+    /// <summary>
+    /// 第二十六道用：同一次放行的<b>六个</b>出口记号。
+    /// </summary>
+    /// <remarks>
+    /// 从前是三个（下标 / 身份 / 设置项）。涨到六个是因为
+    /// <c>WithNavigation</c> 那条 fluent 走的是官方的<b>带转场通道</b>
+    /// （<c>OnSelectedTagChangedWithTransition</c> / <c>OnSettingsSelectedWithTransition</c>），
+    /// 而它把公开那两条<b>显式写成 null</b>：少接一条转场出口的现象不是编译失败，
+    /// 是"点了菜单不导航"——静默，所以必须进这张表。
+    /// <para>
+    /// <b>公开那两条各占两个记号</b>：<c>current.SelectionTag?.Invoke(</c> 是设置项那一发的
+    /// <c>null</c> 上报（官方既有契约，出处见 <c>NavIdentity.ReportKey</c>），而
+    /// <c>current.SelectionTag is { }</c> 与 <c>current.Settings is { }</c> 盯的是<b>优先序</b>
+    /// （公开那条非空时轮不到带转场的那条，官方 <c>Element.NavigationView.cs:228-232</c>）。
+    /// 记号选成 <c>is { }</c> 而不是 <c>?.Invoke(</c>，顺带把"两条都调"也判违约：那条写法一出现，
+    /// 作者补的公开回调与自动导航同时生效——正是官方把公开那条留 <c>null</c> 要避开的事。
+    /// 合成样本里 <see cref="NavRegionFlaw.BothTagOutlets"/> 钉的就是这一种。
+    /// </para>
+    /// </remarks>
     private static readonly string[] NavOutlets =
     {
         "current.Selection?.Invoke(",
         "current.SelectionTag?.Invoke(",
-        "current.Settings?.Invoke(",
+        "current.SelectionTag is { }",
+        "current.SelectionTagWithTransition?.Invoke(",
+        "current.Settings is { }",
+        "current.SettingsWithTransition?.Invoke(",
     };
 
     /// <summary>第二十六道用：类的收尾括号在文件级作用域里必然顶格。</summary>
@@ -9317,11 +9726,13 @@ internal static class EchoContractTests
     /// <c>NavIdentity.Key</c> / <c>NavIdentity.Resolve</c> / <c>NavIdentity.ReportKey</c>。
     /// </para>
     /// <para>
-    /// <b>还有一条不是身份、是记账：回声登记只有一份。</b>放行之后有三个出口
-    /// （下标通道、身份通道、设置项），而 <c>EchoGuard.Consume</c> 匹配成功即删登记
+    /// <b>还有一条不是身份、是记账：回声登记只有一份。</b>放行之后有六个出口记号
+    /// （下标通道、设置项那一发的 <c>null</c> 上报、身份的两条通道各一个调用记号加一个
+    /// 优先序记号、设置项的两条通道同理），而 <c>EchoGuard.Consume</c> 匹配成功即删登记
     /// ——出口各问一次，第二问就已经查不到登记，会被当成用户输入。
     /// 所以这一道要求区域内 <c>SelectionEcho.Consume(</c> 恰好一处，
-    /// 三个出口一处都不能少（少了就是"某条通道静悄悄地不再回执"）。
+    /// 六个记号一处都不能少（少了就是"某条通道静悄悄地不再回执"，
+    /// 或者"两条通道一起回执、优先序没了"）。
     /// </para>
     /// <para>
     /// <b>第三批：序号必须来自跨两族的那条序列。</b>子项（<c>Children</c>）与底部项
@@ -9366,6 +9777,8 @@ internal static class EchoContractTests
                      NavRegionFlaw.IndexReadBack,
                      NavRegionFlaw.DoubleEchoConsume,
                      NavRegionFlaw.MissingSettingsOutlet,
+                     NavRegionFlaw.MissingTransitionOutlet,
+                     NavRegionFlaw.BothTagOutlets,
                      NavRegionFlaw.HandRolledResolve,
                      NavRegionFlaw.TopLevelOrdinal,
                  })
@@ -9504,6 +9917,18 @@ internal static class EchoContractTests
         /// <summary>身份通道有了，设置项那个出口没了。</summary>
         MissingSettingsOutlet,
 
+        /// <summary>
+        /// 带转场的那条 internal 通道没接：<b>编译得过、公开通道也照常回执</b>，
+        /// 现象只是"WithNavigation 点了不导航"——这一族最静默的一种坏法。
+        /// </summary>
+        MissingTransitionOutlet,
+
+        /// <summary>
+        /// 公开那条与带转场那条<b>都调</b>（优先序没了）：作者补一条公开回调想观察选中，
+        /// 自动导航照旧生效，两边互相顶。
+        /// </summary>
+        BothTagOutlets,
+
         /// <summary>落点在 handler 里手写一份查找。</summary>
         HandRolledResolve,
 
@@ -9548,7 +9973,10 @@ internal static class EchoContractTests
             "            if (SelectionEcho.Consume(control, index)) { return; }",
             "            current.Selection?.Invoke(index);",
             "            current.SelectionTag?.Invoke(key);",
-            "            current.Settings?.Invoke();",
+            "            if (current.Settings is { } settingsSelected) settingsSelected();",
+            "            else current.SettingsWithTransition?.Invoke(transition);",
+            "            if (current.SelectionTag is { } onTag) onTag(key);",
+            "            else current.SelectionTagWithTransition?.Invoke(key, transition);",
             "        };",
             "    }",
             "}",
@@ -9567,6 +9995,13 @@ internal static class EchoContractTests
                 break;
             case NavRegionFlaw.MissingSettingsOutlet:
                 lines.RemoveAt(32);
+                break;
+            case NavRegionFlaw.MissingTransitionOutlet:
+                lines.RemoveAt(35);
+                break;
+            case NavRegionFlaw.BothTagOutlets:
+                lines[34] = "            current.SelectionTag?.Invoke(key);";
+                lines[35] = "            current.SelectionTagWithTransition?.Invoke(key, transition);";
                 break;
             case NavRegionFlaw.HandRolledResolve:
                 lines[21] = "        var r = IndexOfTag(KeysOf(control), tag);";

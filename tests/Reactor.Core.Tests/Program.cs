@@ -78,6 +78,24 @@ internal static class Program
         ResourceFamilyTests.Run();
         // 环境钩子一族：判方法体里那句真落点（读没读设置对象、订没订事件、纯读的有没有偷占 hook 槽位）。
         EnvironmentHookTests.Run();
+        // 窗口宿主层 W2.1：接上的 17 条逐条判方法体，没接的 27 条逐条判"我们的源码里不许出现它"。
+        // 成员面的账现读官方两侧，名单与实测差一条就红——不靠注释里那份清单。
+        WindowHostTests.Run();
+        // 应用顶栏一族 W3.1：接上的 12 个成员逐条判方法体落点 + 注册，接不到的 5 条（NoIcon /
+        // AutoRefreshDragRegions / SuppressIcon / Set / WinUI TitleBar 类型名）逐条判"源码里不许出现它的声明形状"。
+        // 记录面与 fluent 面现读官方两侧；模板的数与字形是抄录（见类注释那条边界）。
+        TitleBarFamilyTests.Run();
+        // Frame 导航闸门 W3.3：决策缝本体真跑（11 条对齐官方同名测试 + 三条元数据对照，
+        // 其中那条"子类按 inherit:true 也查不到"就是本仓纠正过来的旧口径）。
+        // 这一族守的不是"红"，是"判据写歪就进程 0xc0000005 消失"。
+        FrameNavigationGuardTests.Run();
+        // Frame 一族的【接线】哨兵（W3.3）：闸门接上没有、三条事件订解对称、
+        // Handled 标在回调之前、导航 mount-only、OnNavigatedState 改名一致。
+        // 这一族只能钉文本（FrameHandler 要 XAML 投影），运行期证据在真机面。
+        FrameWiringContractTests.Run();
+        // 反向嵌入族（XamlPageElement / XamlHostElement）：声明面逐字对官方、
+        // 页面宿主过闸门、TypeKey 抢在 patch 之前，外加"官方那个 Register 入口不许出现"。
+        XamlInteropContractTests.Run();
         GalleryIndexTests.Run();
 
         Console.WriteLine();

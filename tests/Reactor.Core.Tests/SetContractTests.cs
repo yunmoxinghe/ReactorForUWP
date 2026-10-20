@@ -23,7 +23,8 @@ namespace Reactor.Core.Tests;
 /// <c>Action&lt;…&gt;</c>。注册表加一个元素而这里漏一条 → 红；类型配错 → 也红。
 /// </para>
 /// <para>
-/// Lock B 钉的是"官方 87 条里我们不给的那 24 条"必须<b>逐条还是这个理由</b>：
+/// Lock B 钉的是"官方 87 条里我们不给的那一批（<c>DeliberatelyUncovered</c>）"必须
+/// <b>逐条还是这个理由</b>：
 /// 名单一旦与实际覆盖算出来的差集不符就红——将来某个元素补上了 handler，
 /// 它就自动从"有意不给"变成"该给却没给"，这条断言会当场指出来，不留到迁移现场。
 /// 名单<b>自己</b>对不对，由 <c>OfficialSnapshotCrossCheck</c> 现读官方源码核（快照漏几，
@@ -94,18 +95,28 @@ internal static class SetContractTests
     };
 
     /// <summary>
-    /// 有意不给 <c>Set</c> 的官方目标（<b>24</b> 条），逐条理由见 <c>Elements/ElementSetExtensions.cs</c> 头注释。
+    /// 有意不给 <c>Set</c> 的官方目标（<b>23</b> 条），逐条理由见 <c>Elements/ElementSetExtensions.cs</c> 头注释。
     /// </summary>
     /// <remarks>
     /// 这里少一条就是"官方那条已经能给了"：曾经的 <c>IconElement</c> 挂在名单里，
     /// 理由是"我们只有具体图标元素、没有那条基类记录"；补上 <c>Core.IconElement</c>
     /// 之后它已经给了，于是当场从名单里出去——名单与实覆盖必须一起动，
     /// 因为下面那条差集判据比的是这两个集合，不是谁的记忆。
+    /// <para>
+    /// <b>W3.1 又走了一遍同一条路</b>：<c>TitleBarElement</c> 原来在名单里，理由是
+    /// "UWP 没有 <c>Microsoft.UI.Xaml.Controls.TitleBar</c> 那只控件"。顶栏有了 handler
+    /// （挂自搭的那行 <c>Grid</c>）之后，下面那条"有 handler 却不给＝漏"的判据立刻把它报红——
+    /// 于是补 <c>Set(Action&lt;Grid&gt;)</c> 并当场出列。<b>"官方那只好控件不存在"从来不是
+    /// 不给的理由</b>：只要挂载身份在，逃生阀就有一个等价落点（参数类型换成我们真挂上的那只，
+    /// 偏离记在文件头）。剩下的给不了都卡在另外三件事上——那只控件还没落地（<c>FlexElement</c>）、
+    /// 元素记录本身还没有（那 8 条与 6 条泛型）、或 <c>ApplyModifiers</c> 那个时机到不了
+    /// （浮出四类）。
+    /// </para>
     /// </remarks>
     private static readonly string[] DeliberatelyUncovered =
     {
         // UWP / WinUI 2 里没有那只控件，或我们的实现根本不挂它。
-        "FlexElement", "ScrollViewElement", "TitleBarElement",
+        "FlexElement", "ScrollViewElement",
         // 浮出路径：ApplyModifiers 到不了，给一条 Set 等于承诺一个不会执行的时机。
         "ContentDialogElement", "FlyoutElement", "MenuFlyoutElement", "CommandBarFlyoutElement",
         // 元素记录本身还没有（先补记录，那属 api-gap 的名字级队列）。
@@ -119,6 +130,37 @@ internal static class SetContractTests
         "WebView2Element",
         // 我们换了记录名，Set 在新名字上给了。
         "RatingControlElement", "WrapGridElement",
+    };
+
+    /// <summary>
+    /// <b>注册了、但按官方口径就不该有 <c>Set</c> 的那两个元素</b>（W3.3 反向嵌入族）。
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// 与 <see cref="DeliberatelyUncovered"/> 不是一回事：那张表是<b>官方 87 条里我们不给的</b>，
+    /// 会被下面那条差集判据逐条点名；这一张是<b>官方 87 条里根本没有的</b>名字，
+    /// 却因为"我们也注册了它们"而撞上"每个注册过的元素都有一条 Set"这条自建契约。
+    /// </para>
+    /// <para>
+    /// <b>为什么官方没有。</b>官方那两个是 <c>[WrapDecorator]</c> 生成的装饰器
+    /// （<c>src/Reactor/Hosting/XamlInterop.cs:25</c> 起的 <c>XamlPageElement</c>），
+    /// 注册走 <c>XamlInterop.Register(Reconciler)</c> 里的 <c>reconciler.RegisterType</c>
+    /// （<c>:111-130</c>），不进 <c>ElementExtensions.cs</c> 那 87 条的生成路——
+    /// 现读官方 <c>src/Reactor/Elements/ElementExtensions.cs</c>，
+    /// <c>XamlPageElement</c> / <c>XamlHostElement</c> 出现 0 次（本文件
+    /// <see cref="OfficialSetTargets"/> 那条"现读逐条相等（87 条）"的判据已经把这件事
+    /// 钉住了：名字不在 87 里，我们就不能给它配 <c>Set</c>）。
+    /// </para>
+    /// <para>
+    /// <b>为什么我们也不给。</b><c>Set</c> 是"在链式写法里改这只真实控件"的逃生阀，
+    /// 而这两个记录的位置参数<b>就是全部状态</b>：官方要的是"换记录 = 换页 / 换宿主"，
+    /// 不是"抱着同一只控件往里塞修饰符"。给它配一条 <c>Set</c> 反而会开出
+    /// "绕过 <c>FrameNavigation</c> 闸门直接摸 Frame"这条路。
+    /// </para>
+    /// </remarks>
+    private static readonly string[] DecoratorSetExempt =
+    {
+        "XamlPageElement", "XamlHostElement",
     };
 
     public static void Run()
@@ -393,6 +435,20 @@ internal static class SetContractTests
             }
         }
 
+        // 反向嵌入那两个装饰器<b>故意</b>不在 Set 家族里——官方那边同样没有。
+        // 官方的 <c>XamlPageElement</c> / <c>XamlHostElement</c> 是 <c>[WrapDecorator]</c>
+        // 生成的（<c>src/Reactor/Hosting/XamlInterop.cs:25</c> 起），注册走
+        // <c>XamlInterop.Register(Reconciler)</c> 里的 <c>reconciler.RegisterType</c>
+        // （<c>:111-130</c>），压根不走 <c>ElementExtensions</c> 那 87 条 <c>Set</c> 的生成路；
+        // 现读官方 <c>src/Reactor/Elements/ElementExtensions.cs</c>：
+        // 里面 <c>XamlPageElement</c> / <c>XamlHostElement</c> 各 0 次出现（下面那条判据钉它）。
+        // 迁移面据此也不给：<c>.Set</c> 是"链式改这个记录"的糖，而这两个记录的
+        // 位置参数本身就是全部状态，官方要的是"换记录 = 换页/换宿主"，不是往里塞修饰符。
+        foreach (var exempt in DecoratorSetExempt)
+        {
+            expected.Remove(exempt);
+        }
+
         Program.Check($"注册表里能定出真实控件的元素有 {expected.Count} 个（判据：Register + handler 基类实参都读得到）",
             expected.Count >= 70,
             "注册表或 handler 基类的写法变了，反查手法要跟着改");
@@ -443,6 +499,17 @@ internal static class SetContractTests
         Program.Check("每条 Set 的参数类型 == 该元素 handler 实际挂的那只控件",
             wrong.Count == 0, string.Join("；", wrong));
 
+        // 豁免表自己不许烂掉：三条反向判据，各挡一种"名单变成长期免检"的方式。
+        var staleExempts = DecoratorSetExempt.Where(n => !registered.ContainsKey(n)).ToList();
+        var inOfficial = DecoratorSetExempt.Where(n => OfficialSetTargets.Contains(n, StringComparer.Ordinal)).ToList();
+        var hasSet = DecoratorSetExempt.Where(n => overloads.ContainsKey(n)).ToList();
+
+        Program.Check($"豁免出列的 {DecoratorSetExempt.Length} 个名字仍然成立（注册了、官方没有、我们也确实没给）",
+            staleExempts.Count == 0 && inOfficial.Count == 0 && hasSet.Count == 0,
+            (staleExempts.Count == 0 ? string.Empty : $" 已不在注册表、该从豁免表删掉：{string.Join("、", staleExempts)}；") +
+            (inOfficial.Count == 0 ? string.Empty : $" 竟在官方 87 条名单里、那是漏跟不是豁免：{string.Join("、", inOfficial)}；") +
+            (hasSet.Count == 0 ? string.Empty : $" 已经配了 Set、豁免就是假的：{string.Join("、", hasSet)}"));
+
         // Lock B：官方名单与实际覆盖的差集，必须还是那份有意为之的名单。
         var official = OfficialSetTargets.ToHashSet(StringComparer.Ordinal);
 
@@ -457,7 +524,7 @@ internal static class SetContractTests
             .ToList();
         var declared = DeliberatelyUncovered.OrderBy(x => x, StringComparer.Ordinal).ToList();
 
-        Program.Check("官方 87 条 Set 目标里，我们没覆盖的那批 == 逐条写明理由的 24 条名单",
+        Program.Check($"官方 87 条 Set 目标里，我们没覆盖的那批 == 逐条写明理由的 {declared.Count} 条名单",
             uncovered.SequenceEqual(declared, StringComparer.Ordinal),
             $"实际未覆盖 {uncovered.Count} 条：{string.Join("、", uncovered)}；" +
             $"登记 {declared.Count} 条：{string.Join("、", declared)}");
@@ -466,7 +533,7 @@ internal static class SetContractTests
         var ungrounded = DeliberatelyUncovered
             .Where(expected.ContainsKey)
             .ToList();
-        Program.Check("登记为「有意不给」的 24 条，确实都还没有挂载身份（有 handler 却不给＝漏，不是选择）",
+        Program.Check($"登记为「有意不给」的 {DeliberatelyUncovered.Length} 条，确实都还没有挂载身份（有 handler 却不给＝漏，不是选择）",
             ungrounded.Count == 0,
             "这几条已经能给了，该补 Set 并把它从名单里删掉：" + string.Join("、", ungrounded));
 

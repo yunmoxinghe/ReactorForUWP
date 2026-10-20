@@ -31,13 +31,14 @@ namespace Reactor.Core.Tests;
 /// 取不到官方源码直接判红，没有外部预言不许给这组打绿。
 /// </para>
 /// <para>
-/// <b>明说没做的两条钉在</b> <see cref="MissingHooksPin"/>：官方的 <c>UseWindow</c> /
-/// <c>UseWindowPosition</c> 依赖它自己的窗口对象（<c>ReactorWindow</c> 的
-/// Position / DpiChanged / TaskbarItem / BeginDragMove 那一层）。UWP 面上没有那一层
-/// （SDK 元数据现读：<c>ApplicationView</c> 只有 Title / VisibleBounds /
-/// VisibleBoundsChanged / TryEnterFullScreenMode / TryResizeView 这一族，
-/// 没有可读的窗口位置，也没有位置变化事件）。那条判据认的是
-/// 「官方有、我们没有、且我们没有开一个空转的窗口类型」。
+/// <b>窗口那一族的两条进度钉在</b> <see cref="MissingHooksPin"/>。2026-10-20 之前两条都缺席：
+/// 官方 <c>UseWindow</c> 返回它自己的窗口对象，那上面挂着 Position / TaskbarItem /
+/// BeginDragMove 那一层，UWP 面上没有句柄可拿（SDK 元数据现读：<c>ApplicationView</c> 只有
+/// Title / VisibleBounds / VisibleBoundsChanged / TryEnterFullScreenMode / TryResizeView 这一族）。
+/// 现在 <c>UseWindow</c> 已随窗口宿主层落地（本库那个 <c>ReactorWindow</c> 只声明官方 44 条成员里
+/// UWP 真做得到的 17 条，成员面的账由 <c>WindowHostTests</c> 逐条钉，不在本组），
+/// 只剩 <c>UseWindowPosition</c> 一条仍亮着红灯——UWP 没有可读的窗口位置，
+/// 也没有位置变化事件，拿 <c>VisibleBoundsChanged</c> 冒充会产生错值。
 /// </para>
 /// </remarks>
 internal static class EnvironmentHookTests
@@ -414,12 +415,13 @@ internal static class EnvironmentHookTests
             "那条臂没了：官方那句「运行中的 App 里 UseColorScheme 不返回 HighContrast」的前提就断了");
     }
 
-    // ── ⑧ 明说没做的两条：钉住，不假装这一族齐了 ──────────────────
+    // ── ⑧ 明说没做的那一条 + 已落的那一条各钉一头 ──────────────────
 
     private static void MissingHooksPin(
         string officialCtx, string officialComp, string ctxCode, string coreDir)
     {
-        foreach (var name in new[] { "UseWindow", "UseWindowPosition" })
+        // UseWindow 于 2026-10-20 随窗口宿主层落地（W2.1），所以这一组只剩一条真缺席。
+        foreach (var name in new[] { "UseWindowPosition" })
         {
             Program.Check($"已知分歧仍在：官方有 {name}，我们这一族没有",
                 HasDecl(officialCtx, name)
@@ -429,14 +431,26 @@ internal static class EnvironmentHookTests
                 "并把这条判据删掉），或官方把它删了（那是真偏离，重读官方那一段）");
         }
 
-        // 最省事的假闭环是给这一族开一个空转的窗口类型：名字全绿、界面一动不动。
-        var ours = JoinStripped(coreDir, "*.cs");
-        var hooksDir = Path.Combine(Path.GetDirectoryName(coreDir)!, "Hooks");
-        var hookCode = Directory.Exists(hooksDir) ? JoinStripped(hooksDir, "*.cs") : "";
-        Program.Check("我们没有开一个空转的 ReactorWindow（窗口层是另一批的活）",
-            !Regex.IsMatch(ours + hookCode, @"(class|record)\s+ReactorWindow\b"),
-            "出现了 ReactorWindow 声明：要么这一族真补完了（那时改这条判据、" +
-            "并把上面 MissingHooksPin 那两条撤掉），要么它是个空壳——后者是本仓库的假旋钮");
+        // 落地的那一条反过来钉"它读的是宿主挂上去的那一个窗口"，
+        // 不是自己 new 一个、也不是返回一个每轮都变的新对象——
+        // 官方那边它是 `ActiveHostInternal?.OwningWindow` 一次纯读，不占槽。
+        var body = MethodBody(ctxCode, "public ReactorWindow? UseWindow()");
+        Program.Check("UseWindow 的方法体取的是 PrimaryWindow，不是自己造窗口",
+            body is not null
+            && body.Contains("ReactorApp.PrimaryWindow", StringComparison.Ordinal)
+            && !body.Contains("new ReactorWindow", StringComparison.Ordinal)
+            && !Regex.IsMatch(body, @"\bUse(?:State|Effect|Ref|Memo|Callback|Reducer)<*[>\(]"),
+            "体里没有那次纯读：要么它成了自造窗口的假钩子，要么它偷占了 hook 槽位" +
+            "（后者会让官方组件搬过来后 hook 顺序整体错位一格）");
+
+        // 空壳这一族最难防的形状是"类开了、成员全写装饰"。成员面的账不在本组判
+        // （本组只管钩子），交给 WindowHostTests 逐条钉；这里只钉那组判据的出处还在。
+        var hostingDir = Path.Combine(Path.GetDirectoryName(coreDir)!, "Hosting");
+        Program.Check("窗口宿主层三个文件在位（成员面的账在 WindowHostTests）",
+            File.Exists(Path.Combine(hostingDir, "ReactorWindow.cs")) &&
+            File.Exists(Path.Combine(hostingDir, "WindowSpec.cs")) &&
+            File.Exists(Path.Combine(hostingDir, "WindowEvents.cs")),
+            "文件挪了或没了：那一组的判据要跟着改，不许把找不到当成通过");
     }
 
     // ── ⑨ 变异自证（只在内存里改，源码一个字不动） ────────────────
@@ -590,10 +604,6 @@ internal static class EnvironmentHookTests
 
         return null;
     }
-
-    private static string JoinStripped(string dir, string pattern) =>
-        string.Join("\n", Directory.GetFiles(dir, pattern).OrderBy(p => p, StringComparer.Ordinal)
-            .Select(p => StripCode(File.ReadAllText(p))));
 
     private static string? Read(string root, params string[] parts)
     {
