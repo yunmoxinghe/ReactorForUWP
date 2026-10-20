@@ -9,6 +9,7 @@ using Windows.UI.Core;
 using Windows.UI.Xaml.Media;
 using UwpApp.Services;
 using static Microsoft.UI.Reactor.Factories;
+using MuxControls = Microsoft.UI.Xaml.Controls;
 
 namespace UwpApp;
 
@@ -263,11 +264,13 @@ public sealed class BlankTemplateApp : Component
                     // s.PanePosition == "Top" ? Top : Left —— 另一侧是 Left 不是 Auto。
                     // Auto 会在窗口变窄时自己折成紧凑面板，内容区左边缘跟着动，
                     // 看上去就是"内容没对齐"；Left 是恒定的。
-                    paneDisplayMode: paneIndex == 1 ? NavPaneDisplayMode.Top : NavPaneDisplayMode.Left,
+                    paneDisplayMode: paneIndex == 1
+                        ? MuxControls.NavigationViewPaneDisplayMode.Top
+                        : MuxControls.NavigationViewPaneDisplayMode.Left,
                     selectedIndex: current == PageSettings ? -1 : 0,
                     onItemInvoked: index => Navigate(index < 0 ? PageSettings : PageHome),
                     onBackRequested: GoBack,
-                    isBackButtonVisible: NavBackButtonVisible.Auto,
+                    isBackButtonVisible: MuxControls.NavigationViewBackButtonVisible.Auto,
                     isBackEnabled: canGoBack,
                     isSettingsVisible: true
                 ).AutomationId("MainNavigationView")

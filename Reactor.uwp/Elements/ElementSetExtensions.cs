@@ -10,7 +10,7 @@ using WuControls = Windows.UI.Xaml.Controls;
 namespace Microsoft.UI.Reactor;
 
 /// <summary>
-/// <c>.Set(c =&gt; …)</c>：命令式逃生阀族（对齐官方 <c>ElementExtensions</c> 的 87 个 <c>Set</c> 目标，本文件给 76 条）。
+/// <c>.Set(c =&gt; …)</c>：命令式逃生阀族（对齐官方 <c>ElementExtensions</c> 的 87 个 <c>Set</c> 目标，本文件给 77 条）。
 /// </summary>
 /// <remarks>
 /// <para>
@@ -42,13 +42,13 @@ namespace Microsoft.UI.Reactor;
 /// <c>Internal/SetterApplier.cs</c>。
 /// </para>
 /// <para>
-/// <b>数字对得上吗（可自行核对）</b>：官方 87 个目标名 ∩ 本文件 76 条 = <b>63</b> 条同名，
+/// <b>数字对得上吗（可自行核对）</b>：官方 87 个目标名 ∩ 本文件 77 条 = <b>64</b> 条同名，
 /// 本文件另有 <b>13</b> 条官方没有的（<c>RatingElement</c>、<c>VariableSizedWrapGridElement</c>
 /// 两个改名项，加上 <c>FontIconElement</c> / <c>BitmapIconElement</c> / <c>ImageIconElement</c>
 /// 这类"官方只给基类一条、我们按具体控件各给一条"，以及 <c>EmptyElement</c> / <c>GroupElement</c>
 /// / <c>NativeElement</c> / <c>NavigationHostElement</c> / <c>SettingsCardElement</c>
 /// / <c>SettingsExpanderElement</c> / <c>TwoPaneViewElement</c> / <c>VirtualizingListElement</c>
-/// 这些官方没有的元素）。63 + 24 = 87，76 − 13 = 63。
+/// 这些官方没有的元素）。64 + 23 = 87，77 − 13 = 64。
 /// 官方的 87 是这样数出来的，复核时请用这条口径而不是 <c>grep -c "Set&lt;"</c>：
 /// <c>grep -oE "\bSet(&lt;[A-Za-z]+&gt;)?\(this [A-Za-z0-9_.]+Element\b" src/Reactor/Elements/ElementExtensions.cs</c>
 /// 再剥掉 <c>&lt;T&gt;</c> 与 <c>Core.</c> 限定后 <c>sort -u</c>——泛型接收者（<c>ItemsViewElement&lt;T&gt;</c>
@@ -58,14 +58,19 @@ namespace Microsoft.UI.Reactor;
 /// 属 Win2D 互通包，我们整个 <c>Reactor.Advanced</c> 都不搬，故不进这张名单。
 /// </para>
 /// <para>
-/// <b>官方 87 条里我们给不了的 24 条，逐条写明理由</b>（不做"加了方法不生效"的半截占位）：
+/// <b>官方 87 条里我们给不了的 23 条，逐条写明理由</b>（不做"加了方法不生效"的半截占位）：
 /// <list type="bullet">
 /// <item><description><c>FlexElement</c>：官方参数类型是 <c>Layout.FlexPanel</c>，
 /// 而 978 行 <c>FlexPanel.cs</c> 尚未在 UWP 落地（任务 #15）——那只控件还不存在，无物可给。
 /// 本文件的 <c>Set</c> 重载以 handler 注册表为判据，<c>FlexPanel</c> 落地并注册后这条会由
 /// <c>SetContractTests</c> 的"有 handler 却不给＝漏"当场报出来。</description></item>
 /// <item><description><c>ScrollViewElement</c>：UWP 与 WinUI 2 都没有 <c>ScrollView</c> 控件。</description></item>
-/// <item><description><c>TitleBarElement</c>：<c>Microsoft.UI.Xaml.TitleBar</c> 是 WinUI 3 独有。</description></item>
+/// <item><description>这里原来还有一条 <c>TitleBarElement</c>（理由是"UWP 没有
+/// <c>Microsoft.UI.Xaml.Controls.TitleBar</c> 那只控件"），<b>本批出列了</b>：控件类型确实没有，
+/// 但顶栏不再是一句空壳——<c>TitleBarHandler</c> 照官方模板自搭出了那一行，
+/// 挂载身份注册在案，于是"有 handler 却不给 Set"就变成漏而不是选择
+/// （<c>SetContractTests</c> 那条反向判据当场把它报红，本轮据此补的）。给出去的那条
+/// 参数类型是 <c>Action&lt;Grid&gt;</c>，见下面"给了但控制件不同"那一段。</description></item>
 /// <item><description><c>ContentDialogElement</c> / <c>FlyoutElement</c> / <c>MenuFlyoutElement</c> /
 /// <c>CommandBarFlyoutElement</c>：这四类在我们这里走 <c>Internal/FlyoutContent.cs</c> 的
 /// <b>浮出</b>路径，不是 reconcile 常驻挂载的控件，<c>ApplyModifiers</c> 根本到不了它们；
@@ -98,10 +103,19 @@ namespace Microsoft.UI.Reactor;
 /// </list>
 /// </para>
 /// <para>
-/// <b>另外有一条给了但控制件不同的，必须单独说</b>：官方 <c>TabViewElement</c> 的参数类型是
-/// <c>TabView</c>，而 UWP 没有原生 <c>TabView</c>，我们的 <c>TabViewHandler</c> 挂的是自组
-/// <c>Grid</c>，所以这里的 <c>Set</c> 给的是 <c>Grid</c>——<b>这条是真实的平台偏离</b>，
-/// 迁移过去动到 <c>TabView</c> 独有成员会编译不过，不是静默失真。
+/// <b>另有两条给了、但控制件与官方不同的，必须单独说</b>（这两条是"接得住的接、接不住的那一半
+/// 让它编译不过"这条口径的下半句：声明出去的是<b>我们真实挂上的那只控件</b>，
+/// 不是照抄官方签名造一个空转类型）：
+/// <list type="bullet">
+/// <item><description><c>TabViewElement</c>：官方参数类型是 <c>TabView</c>，而 UWP 没有原生
+/// <c>TabView</c>，我们的 <c>TabViewHandler</c> 挂的是自组 <c>Grid</c>，所以这里的 <c>Set</c>
+/// 给的是 <c>Grid</c>。</description></item>
+/// <item><description><c>TitleBarElement</c>：官方参数类型是 <c>Microsoft.UI.Xaml.Controls.TitleBar</c>
+/// （WinUI 3 独有，UWP 侧连类型都解析不到），我们的 <c>TitleBarHandler</c> 挂的是照官方模板
+/// 自搭的那行 <c>Grid</c>，所以这里同样给 <c>Grid</c>。</description></item>
+/// </list>
+/// 两条都是<b>真实的平台偏离</b>：官方调用点里动到那只控件独有成员的，迁过来会编译不过，
+/// 不是静默失真。逐条判据另见 <c>docs/parity/api-gap.md</c> §24。
 /// </para>
 /// </remarks>
 public static class ElementSetExtensions
@@ -326,6 +340,13 @@ public static class ElementSetExtensions
     // 这条是真实的平台偏离，迁移中动到 TabView 独有成员会编译不过——不是静默失真。
     public static TabViewElement Set(this TabViewElement el, Action<WuControls.Grid> configure) =>
         AppendSetter(el, c => configure((WuControls.Grid)c));
+
+    // 顶栏同形：UWP 没有 Microsoft.UI.Xaml.Controls.TitleBar 那只控件（连类型都解析不到），
+    // TitleBarHandler 挂的是照官方模板自搭的那行 Grid。所以这条给 Action<Grid>——
+    // 官方调用点里动到 TitleBar 独有成员（Icon / LeftHeader / IsPaneToggleButtonVisible 之类）
+    // 的会编译不过，同样是"响的偏离"而不是静默失真。判据与近似逐条见 TitleBarElement 的头注释。
+    public static TitleBarElement Set(this TitleBarElement el, Action<Grid> configure) =>
+        AppendSetter(el, c => configure((Grid)c));
 
     public static BreadcrumbBarElement Set(this BreadcrumbBarElement el, Action<MuxControls.BreadcrumbBar> configure) =>
         AppendSetter(el, c => configure((MuxControls.BreadcrumbBar)c));

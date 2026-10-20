@@ -332,6 +332,16 @@ internal static class ElementHandlerRegistry
         Register<SettingsCardElement, SettingsCardHandler>();
         Register<SettingsExpanderElement, SettingsExpanderHandler>();
         Register<FrameElement, FrameHandler>();
+        // 反向嵌入那一族（官方 Hosting/XamlInterop.cs 的两个记录类型）。
+        // 写全名是因为官方把它们放在 `Microsoft.UI.Reactor.Hosting` 命名空间里，
+        // 迁移过来的调用点也是 `using Microsoft.UI.Reactor.Hosting;` + 裸名——
+        // 命名空间跟着官方，注册表这一侧就得写全名（同 :329 那条 IconElement 的理由）。
+        // 【官方那边的"注册入口"这里没有】XamlInterop.Register(Reconciler) 出不了：
+        // 我们的 Reconciler 是 internal（Internal/Reconciler.cs:29），public 方法签名里
+        // 放它是 CS0059；官方那三处调用点（各 Program.cs 的 configure: host => …）
+        // 也因此迁不过来。理由与代价写在 Hosting/XamlInterop.cs 文件头。
+        Register<Microsoft.UI.Reactor.Hosting.XamlPageElement, XamlPageHandler>();
+        Register<Microsoft.UI.Reactor.Hosting.XamlHostElement, XamlHostHandler>();
         Register<VirtualizingListElement, VirtualizingListHandler>();
 
         // 自包含导航栈路线（对齐官方 NavigationHost）：路由状态住在 NavHandle 里，
@@ -348,6 +358,12 @@ internal static class ElementHandlerRegistry
         Register<SplitViewElement, SplitViewHandler>();
         Register<CommandBarElement, CommandBarHandler>();
         Register<MenuBarElement, MenuBarHandler>();
+
+        // 应用顶栏：官方挂在 WinUI 3 的 TitleBar 控件上，那只控件在 UWP 不存在，
+        // 所以这里由 handler 自己按官方模板复刻一行（列序、尺寸、显隐与紧凑判据都对着
+        // microsoft-ui-xaml/controls/dev/TitleBar/ 抄，见 Handlers.TitleBar.cs 的类注释）。
+        // 注册之前，TitleBar(...) 是"记录编得过、一渲染就 NotSupportedException"的空壳。
+        Register<TitleBarElement, TitleBarHandler>();
 
         // 反馈类：评分与人物头像
         Register<RatingElement, RatingControlHandler>();

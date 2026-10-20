@@ -153,13 +153,15 @@ public sealed class ElementGallery : Component
 
                 // ── 导航 ────────────────────────────────────────
                 TextBlock("导航：NavigationView").FontSize(16),
+                // 形参顺序已按官方改为 (menuItems, content)，见
+                // <c>Elements/Factories.New.cs</c> 的那条备注。
                 new NavigationViewElement(
-                    VStack(TextBlock($"当前页：{navIndex}")),
                     new[]
                     {
                         new NavigationViewItemData("首页", "\uE10F"),
                         new NavigationViewItemData("设置", "\uE713"),
-                    })
+                    },
+                    VStack(TextBlock($"当前页：{navIndex}")))
                 {
                     SelectedIndex = navIndex,
                     OnSelectedIndexChanged = setNavIndex,

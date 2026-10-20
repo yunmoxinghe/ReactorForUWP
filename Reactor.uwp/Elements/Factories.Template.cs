@@ -340,23 +340,57 @@ public static partial class Factories
     /// 就是返回，走官方 <c>Frame.GoBack()</c>（反向过渡 + 真正的 Back 栈语义）；
     /// 否则走 <c>Frame.Navigate(...)</c>。不传（默认 <c>-1</c>）则一律按前进处理。
     /// </param>
-    /// <param name="onNavigated">
+    /// <param name="onNavigatedState">
     /// 每次导航完成后回报 <see cref="Frame"/> 的<b>真实</b>栈状态（含首次挂载那一次）。
     /// 拿它驱动 <c>NavigationView.IsBackEnabled</c>，按钮的可用性就等于真实能力，
     /// 而不是"组件以为栈有多深"——对齐官方 <c>NavigationHandle</c> 的
     /// <c>CanGoBack</c> 只读属性 + <c>Navigated</c> 事件。
+    /// <para>
+    /// <b>它以前叫 <c>onNavigated</c></b>：官方把 <c>OnNavigated</c> 这个名字给了
+    /// <c>Action&lt;Type&gt;</c>（导航完成后收到目标类型，<c>Element.cs:7517</c>），
+    /// 两个载荷共用一个名字就是"官方代码搬过来编得过、语义却是我们的"那种假对齐，
+    /// 所以这条改名让位。<b>破坏性变更</b>：按位置传的调用点不受影响，
+    /// 用 <c>onNavigated:</c> 具名传的要跟着改。
+    /// </para>
     /// </param>
     public static FrameElement Frame(
         Element? content,
         PageTransition transition = PageTransition.Entrance,
         int stackDepth = -1,
-        Action<FrameNavState>? onNavigated = null) =>
+        Action<FrameNavState>? onNavigatedState = null) =>
         new(content)
         {
             Transition = transition,
             StackDepth = stackDepth,
-            OnNavigated = onNavigated,
+            OnNavigatedState = onNavigatedState,
         };
+
+    /// <summary>
+    /// 挂载时导航到 <paramref name="sourcePageType"/> 一次的 WinUI/UWP <c>Frame</c>
+    /// （逐字对齐官方 <c>Dsl.cs:1843-1848</c> 的 <c>Frame(Type?, object?)</c>）。
+    /// </summary>
+    /// <remarks>
+    /// <c>Frame</c> 是给"本来就有 <c>.xaml</c> 文件"的页面做互操作用的。只在 C# 里声明的
+    /// <c>Page</c> 不在 XAML 编译器生成的那份元数据里，UWP 解析不了它；官方因此拒绝这种导航、
+    /// 把它报进 <c>.NavigationFailed(...)</c>，而不是放任进程崩溃。我们照搬，并且实测确认
+    /// 这条拒绝在 UWP 上是<b>必需的</b>：硬导航会让进程终结在 <c>coreclr.dll</c> 里
+    /// （2026-10-21 本机两次复现同一偏移，见 <c>Hosting/FrameNavigation.cs</c> 的 F1）。
+    /// <para>
+    /// 应用内部的导航请用 <c>UseNavigation&lt;TRoute&gt;</c> 配 <c>NavigationHost</c>，
+    /// 它不需要 XAML、不需要 <c>Page</c> 子类、也不需要无参构造。
+    /// </para>
+    /// <para>
+    /// <b>两个重载怎么分流</b>：第一个参数是 <c>Element?</c>（上面那条）还是 <c>Type?</c>
+    /// （这条），编译器按实参类型选，<c>Frame(myElement)</c> 与 <c>Frame(typeof(SomePage))</c>
+    /// 各走各的。<c>Frame()</c> 只落在这一条（那条首参无默认值）。唯一会撞 CS0121 二义性的是
+    /// <c>Frame(null)</c>——真要写空容器请用 <c>Frame()</c>。
+    /// </para>
+    /// </remarks>
+    public static FrameElement Frame(
+        Type? sourcePageType = null,
+        object? navigationParameter = null) =>
+        new() { SourcePageType = sourcePageType, NavigationParameter = navigationParameter };
+
 
     // ── 导航宿主（自包含栈路线）──────────────────────────────
 
@@ -395,40 +429,61 @@ public static partial class Factories
 
     /// <summary>
     /// NavigationView：显式指定菜单显示方式、返回按钮与回调。
-    /// 默认 <see cref="NavPaneDisplayMode.Left"/>（WinUI 设置类 App 的标准形态）。
+    /// 默认 <c>NavigationViewPaneDisplayMode.Left</c>（WinUI 设置类 App 的标准形态）。
     /// </summary>
+    /// <remarks>
+    /// <b>这是本库自己的模板向工厂，官方没有这条</b>（官方只有
+    /// <c>NavigationView(menuItems, content)</c> 那条工厂 + 一族 fluent）。
+    /// 留它是因为仓库里已有的模板向调用点都用它，而它有两处<b>故意</b>与记录不同：
+    /// <list type="bullet">
+    /// <item><description><c>paneDisplayMode</c> 默认给 <c>Left</c>，而记录的默认是
+    /// 控件的 <c>Auto</c>——模板向工厂要的是"设置类 App 的样子"，
+    /// 但<b>这条不改官方语义</b>：直接 <c>new NavigationViewElement(...)</c> 或用官方
+    /// 工厂的作者拿到的是 <c>Auto</c>，与官方一致。</description></item>
+    /// <item><description><c>header:</c> 收 <c>string</c>，记录上的 <c>Header</c>
+    /// 是 <c>Element?</c>。这里把字符串包成文本元素（走 <c>Factories.cs</c> 的
+    /// <c>HeaderText(header)</c> 这唯一一处转换），
+    /// 为的是让已有的 <c>header: "选一天"</c> 那一族调用点不用改；
+    /// 官方那侧要给富内容就直接写 <c>Header = VStack(...)</c>。</description></item>
+    /// </list>
+    /// </remarks>
+    /// <param name="paneDisplayMode">面板显示方式；这里默认 <c>Left</c>（记录的默认是 <c>Auto</c>，理由见上）。</param>
+    /// <param name="onItemInvoked">
+    /// 点击回调，收的是<b>可选中序列的序号</b>（落 <see cref="NavigationViewElement.OnItemInvokedIndex"/>，
+    /// 不是官方那条按身份的 <see cref="NavigationViewElement.OnItemInvoked"/>）。
+    /// </param>
     public static NavigationViewElement NavigationView(
         Element? content,
         IReadOnlyList<NavigationViewItemData> menuItems,
-        NavPaneDisplayMode paneDisplayMode = NavPaneDisplayMode.Left,
+        MuxControls.NavigationViewPaneDisplayMode paneDisplayMode = MuxControls.NavigationViewPaneDisplayMode.Left,
         int selectedIndex = 0,
         Action<int>? onSelectedIndexChanged = null,
         Action<int>? onItemInvoked = null,
         Action? onBackRequested = null,
-        NavBackButtonVisible isBackButtonVisible = NavBackButtonVisible.Auto,
+        MuxControls.NavigationViewBackButtonVisible isBackButtonVisible = MuxControls.NavigationViewBackButtonVisible.Auto,
         bool isBackEnabled = false,
         bool isSettingsVisible = true,
         string? header = null,
-        Element? searchBox = null,
+        AutoSuggestBoxElement? searchBox = null,
         bool isPaneToggleButtonVisible = true,
         string? paneTitle = null,
         double? compactModeThresholdWidth = null,
         double? expandedModeThresholdWidth = null) =>
-        new(content, menuItems)
+        new(menuItems, content)
         {
             PaneDisplayMode = paneDisplayMode,
             SelectedIndex = selectedIndex,
             OnSelectedIndexChanged = onSelectedIndexChanged,
-            OnItemInvoked = onItemInvoked,
+            OnItemInvokedIndex = onItemInvoked,
             OnBackRequested = onBackRequested,
             IsBackButtonVisible = isBackButtonVisible,
             IsBackEnabled = isBackEnabled,
             IsSettingsVisible = isSettingsVisible,
-            Header = header,
-            SearchBox = searchBox,
+            Header = HeaderText(header),
+            AutoSuggestBox = searchBox,
             IsPaneToggleButtonVisible = isPaneToggleButtonVisible,
             PaneTitle = paneTitle,
-            CompactModeThresholdWidth = compactModeThresholdWidth,
-            ExpandedModeThresholdWidth = expandedModeThresholdWidth,
+            CompactModeThresholdWidth = compactModeThresholdWidth ?? double.NaN,
+            ExpandedModeThresholdWidth = expandedModeThresholdWidth ?? double.NaN,
         };
 }

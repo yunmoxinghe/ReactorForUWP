@@ -2,9 +2,16 @@ namespace Microsoft.UI.Reactor;
 
 // 说明（"做不到就明说没修"）：以下枚举是官方 src/Reactor/Hosting/WindowEnums.cs 里的
 // **纯数据模型**成员，逐个对齐成员名与成员顺序照搬过来，让引用它们的调用点在 UWP 侧能编过、
-// 且写死的枚举字面量一致。承载这些枚举的 WindowSpec / ReactorWindow / AppWindow 主机层
-// 依赖 WinUI 3 的 Microsoft.UI.Windowing.AppWindow 与窗口消息泵，在 UWP（Windows.UI.Xaml）上
-// 没有等价实现，因此那两个类型仍然缺席——本文件只补齐"值语义"，不假装窗口宿主已经接通。
+// 且写死的枚举字面量一致。
+//
+// 2026-10-20 更新：承载这些枚举的窗口宿主层**已经接上 UWP 的那一半**——
+// Reactor.Uwp/Hosting/{WindowSpec,ReactorWindow,WindowEvents}.cs 只声明
+// CoreWindow / ApplicationView / CoreApplicationView.TitleBar 真做得到的那几条
+// （官方 37 个字段里留 8 个），其余依赖 Win32 句柄与 AppWindow 的字段与成员
+// **一律不声明**，引用它们的代码照常报错。本文件里那些"没有承载者"的枚举
+// （WindowStartPosition / WindowStyle / WindowCornerStyle / WindowLevel /
+// WindowSizeToContent / WindowResizeMode / WindowState）是**值语义已对齐、
+// 窗口侧尚无消费方**的状态——别把它们当成窗口层已经接通。取证见 §23。
 
 /// <summary>
 /// <see cref="WindowSpec"/> 打开时的初始摆放策略（官方 spec 036 §3.2 / §4.1）。

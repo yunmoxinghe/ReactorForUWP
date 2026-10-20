@@ -51,7 +51,9 @@ internal static class NavIdentity
     /// 没有 <c>NavigationViewItemData</c>，所以没法用作者给的 tag 寻址它。
     /// 作者的项仍然优先（见 <see cref="Resolve"/>），但官方那条
     /// <c>WithNavigation</c> 会把路由映射跳过这个值——也就是说这样一个项能选中却不导航。
-    /// 我们还没有 <c>WithNavigation</c>，所以这里只保留"别拿它当普通 tag 用"的告诫。
+    /// 我们这条也长在同一处：<c>Elements/ElementExtensions.NavigationView.cs</c> 的
+    /// <c>WithNavigation</c> 里 <c>tag != NavigationViewElement.SettingsTag</c> 那句，
+    /// 设置项改由 <c>settingsRoute</c> 参数单独决定是否导航。
     /// </remarks>
     public const string SettingsTag = "__reactor.navigationview.settings__";
 

@@ -269,24 +269,96 @@ public sealed record ScrollViewerElement(
 public sealed record ScrollViewElement(Element? Child = null, Action? OnViewChanged = null) : Element;
 
 /// <summary>
-/// WinUI 3 窗口标题栏（官方 reactor.api.txt:5878-5899）。
-/// UWP 侧没有 AppWindow.TitleBar API，补声明让调用点能编过。
-/// 行为层偏离：运行时无法真正接管系统标题栏，只能当普通内容容器用。
+/// 应用顶栏（官方记录体 <c>Element.cs:5117-5345</c>，公开成员面 <c>:5121-5191</c>，
+/// 挂在 WinUI 3 的 <c>Microsoft.UI.Xaml.Controls.TitleBar</c> 上）。
 /// </summary>
+/// <remarks>
+/// <para>
+/// <b>这一族现在是有真实现的</b>，实现文件 <c>Internal/Handlers.TitleBar.cs</c>：
+/// UWP 没有 <c>TitleBar</c> 那只控件，所以顶栏是<b>我们按官方模板自己搭的一行 Grid</b>——
+/// 列序、列宽、字形、字号、边距逐项抄自
+/// <c>microsoft-ui-xaml/controls/dev/TitleBar/TitleBar.xaml</c> 与
+/// <c>TitleBar_themeresources.xaml</c>（<c>TitleBarCompactHeight=32</c>、
+/// <c>TitleBarExpandedHeight=48</c>、图标 <c>16×16</c> + <c>Margin 0,0,16,0</c>、
+/// 返回键 <c>\uE72B</c>、汉堡键 <c>\uE700</c>、键宽 <c>40</c> + <c>Margin 2</c> +
+/// <c>FontSize 16</c>、左内缩 <c>2</c>、最小拖拽区 <c>48</c>）。
+/// </para>
+/// <para>
+/// <b>默认值跟的是官方"元素侧"，不是控件侧</b>（2026-10-21 现读源生成器
+/// <c>src/Reactor.Wrappers.Generator/WrapperGenerator.cs:478-495</c>：记录里的<b>非 nullable
+/// 值类型</b>属性被提升成 <c>Unconditional</c>，走 <c>.OneWay</c> 每次挂载/更新<b>无条件写</b>进控件）。
+/// 所以官方一个裸的 <c>TitleBar("x")</c> 写下去的是
+/// <c>IsBackButtonVisible=false</c>、<c>IsBackButtonEnabled=false</c>、
+/// <c>IsPaneToggleButtonVisible=false</c>——<b>两个按钮都不出现</b>：
+/// 那三条在记录里就是三个无初始化的 <c>bool</c>（<c>:5122/:5123/:5125</c>，C# 默认 <c>false</c>），
+/// 而它们一旦落到控件上，控件自己那份 DP 默认值就被这次无条件写入盖掉了
+/// （DP 默认值本身在 <c>TitleBar.idl</c> 与生成属性表里，本次现读没取到，
+/// 也不影响结论——结论只由"元素侧写了 false"决定）。这里三个默认值因此全写成 <c>false</c>：
+/// 想要返回键必须 <c>.BackButtonVisible(true).BackButtonEnabled(true)</c> 两条都给，
+/// 只给前一条在官方那边得到的是<b>一个禁用的返回键</b>，我们照抄这个结果、不"顺手修好"。
+/// 本库这一族<b>原先</b>写的是 <c>true/true/true</c>，那是"看着像、画出来不一样"的错位。
+/// </para>
+/// <para>
+/// <b>成员面比官方少两条，且是刻意的</b>（口径：接不了的一律不声明，让调用点在编译期就挂，
+/// 不许用空转的旋钮顶数）：
+/// <list type="bullet">
+/// <item><description><c>AutoRefreshDragRegions</c>——官方那条的语义是"每次布局重算拖拽区"
+/// （WinApp SDK ≥ 2.1.3，控件自己算、把可交互子件从拖拽区里排除）。UWP 的
+/// <c>Window.Current.SetTitleBar(元素)</c> 指定的就是<b>那一个元素</b>的区域，
+/// 没有"重算"这件事可做：我们把拖拽区做成一行 Grid 里<b>最底层的兄弟 Border</b>
+/// （可交互槽位盖在它上面、纯展示的图标与标题 <c>IsHitTestVisible=false</c> 落回它上面），
+/// 区域天然跟着布局走 ⇒ 这个开关在 UWP <b>没有落点</b>，不声明。</description></item>
+/// <item><description><c>SuppressIcon</c> 与 <c>.NoIcon()</c>——官方需要它，是因为顶栏默认会
+/// <b>继承窗口图标</b>（<c>TitleBarIconDefault.cs</c> 那 826 行的链条：
+/// <c>WindowSpec.Icon</c> → <c>Assets\AppIcon.ico</c> 约定）。UWP 没有窗口图标这个概念，
+/// 而本库的 <c>WindowSpec.Icon</c> 同样因"要 <c>WM_SETICON</c>/<c>AppWindow.SetIcon</c>"
+/// 没声明（<c>Hosting/WindowSpec.cs:29</c>）⇒ 我们这边默认就没有图标，
+/// "显式声明不要图标"改不出任何可观察结果 = 假旋钮，不声明。</description></item>
+/// </list>
+/// </para>
+/// <para>
+/// <b><see cref="HeightOption"/> 只接得住一半</b>：官方那一族改的是<b>两处</b>——系统 caption
+/// 高度（<c>AppWindow.TitleBar.PreferredHeightOption</c>）与控件自身高度，因为
+/// "WinUI 的 TitleBar 控件不跟着 caption 走，只设一边就会看到两边不一致"
+/// （<c>Element.cs:5141-5148</c>）。UWP 这边 <c>CoreApplicationViewTitleBar.Height</c>
+/// 是<b>只读</b>的（写它就是 <c>CS0200</c>，2026-10-21 编译探针实测），caption 高度动不了；
+/// 所以只有<b>自身高度</b>那半接得上：<c>Tall</c> → 48，其余 → <c>double.NaN</c>
+/// （与官方 <c>Element.cs:5318-5321</c> 那个"没有 owning window 时只按元素声明走"的分支同形）。
+/// <c>Collapsed</c> 因此与 <c>Standard</c> 在 UWP 不可区分——那半件事本来就落在接不到的 caption 上。
+/// 作者显式 <c>.Height(...)</c> 仍然盖过这里（协调器的 <c>ApplyModifiers</c> 在 handler 之后跑，
+/// <c>Reconciler.cs:243 → :253</c>，与官方"modifiers 赢"同序）。
+/// </para>
+/// <para>
+/// <b><see cref="PreferredTheme"/> 是近似落点</b>：官方写的是
+/// <c>AppWindow.TitleBar.PreferredTheme</c> 这一个开关；UWP 只有
+/// <c>ApplicationViewTitleBar</c> 那一组可写 <c>Color?</c>（<c>WindowSpec.cs:38-40</c> 记过这条），
+/// 所以这里按明暗<b>凑出</b>同一组按钮配色：唯一写入点是
+/// <c>Hosting/ReactorApplication.cs</c> 的 <c>ApplyCaptionColors(bool dark)</c>（:394），
+/// 枚举值折成深浅布尔的是同文件的 <c>CaptionIsDark</c>。
+/// 多条顶栏同时挂载时"最后声明者赢、它走了下一个接手"这套簿记照官方
+/// <c>ReactorWindow.cs:2030-2062</c>（<c>CurrentElementTitleBarTheme</c> 从表尾往前扫 =
+/// 最近那条活的声明赢；<c>SetElementTitleBarTheme</c> 的两条早退 :2053-2055）搬。
+/// </para>
+/// </remarks>
 public sealed record TitleBarElement(
     string Title,
     Action? OnBackRequested = null,
     Action? OnPaneToggleRequested = null,
     Element? Content = null,
     Element? RightHeader = null,
-    object? Icon = null, // IconData 占位
+    /// <summary>
+    /// 前导槽的图标。官方把这一项声明成 <c>IconData?</c>（<c>Element.cs:5181</c>），
+    /// 我们原先写成 <c>object?</c> 那个"占位"注释是假的——本库早有这一族数据
+    /// （<c>Core/IconData.cs</c>），写成 <c>object</c> 只是放弃了类型检查。
+    /// 物化走 <c>Core.IconElement</c> + 一个 16×16 的 <c>Viewbox</c>，
+    /// 与官方 <c>PART_Icon</c> 同一个形状。
+    /// </summary>
+    Microsoft.UI.Reactor.Core.IconData? Icon = null,
     WindowTitleBarHeight? HeightOption = null,
     WindowTitleBarTheme? PreferredTheme = null,
-    bool AutoRefreshDragRegions = true,
-    bool IsBackButtonEnabled = true,
-    bool IsBackButtonVisible = true,
-    bool IsPaneToggleButtonVisible = true,
-    bool SuppressIcon = false,
+    bool IsBackButtonEnabled = false,
+    bool IsBackButtonVisible = false,
+    bool IsPaneToggleButtonVisible = false,
     string? Subtitle = null) : Element;
 
 /// <summary>

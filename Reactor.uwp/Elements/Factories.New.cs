@@ -210,7 +210,7 @@ public static partial class Factories
     public static NavigationViewElement NavigationView(
         Element? content,
         params NavigationViewItemData[] menuItems) =>
-        new(content, menuItems ?? Array.Empty<NavigationViewItemData>());
+        new(menuItems ?? Array.Empty<NavigationViewItemData>(), content);
 
     /// <summary>
     /// NavigationView：<b>官方那条重载的原样副本</b>
@@ -226,17 +226,20 @@ public static partial class Factories
     /// <c>NavigationViewItemData[]</c>，两个类型互不相干，重载决议只可能选中一条。
     /// </para>
     /// <para>
-    /// <b>还剩一处搬不动：</b>官方是直接 <c>new NavigationViewElement(menuItems, content)</c>
-    /// ——它的记录构造子把 <c>MenuItems</c> 排在第一位（<c>Element.cs:4966-4969</c>），
-    /// 我们排的是 <c>Content</c> 在前。位置参数换不过去，只能走这条工厂。
-    /// 对齐它要把我们记录的形参顺序翻过来，那是破坏性改动，已登记在
-    /// <c>docs/parity/api-gap.md</c> 等一次统一的破坏性批次。
+    /// <b>从前那条"直接 new 记录搬不动"已经消掉了：</b>官方记录的构造子把
+    /// <c>MenuItems</c> 排在第一位（<c>Element.cs:4966-4969</c>），我们从前排的是
+    /// <c>Content</c>，位置参数换不过去。现在两边同为
+    /// <c>(menuItems, content = null)</c>，所以
+    /// <c>new NavigationViewElement(items, content)</c> 这一族搬过来直接编得过
+    /// ——登记在 <c>docs/parity/api-gap.md</c> 的那条破坏性欠账出列。
+    /// 类型仍有一处形状差照旧登记：官方是 <c>NavigationViewItemData[]</c>，
+    /// 我们是 <c>IReadOnlyList&lt;NavigationViewItemData&gt;</c>（赋值方向兼容，见 <c>Elements.New.cs</c>）。
     /// </para>
     /// </remarks>
     public static NavigationViewElement NavigationView(
         NavigationViewItemData[] menuItems,
         Element? content = null) =>
-        new(content, menuItems ?? Array.Empty<NavigationViewItemData>());
+        new(menuItems ?? Array.Empty<NavigationViewItemData>(), content);
 
     /// <summary>
     /// 一条普通菜单项，官方 <c>Dsl.cs:838</c> 的逐字副本。

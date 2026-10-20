@@ -361,33 +361,103 @@ public sealed record NavigationHostElement(
 /// 内容页容器，对应 XAML 的 <see cref="Frame"/>。
 /// </summary>
 /// <remarks>
-/// 这里的定位是"内容区宿主"而非真正的导航栈：页面切换由组件状态驱动
-/// （<c>UseState</c> 存当前页），协调器负责把新的页面元素树 patch 进去。
-/// 视觉上与模板的 <c>ContentFrame</c> 一致（Frame 本身没有外观）。
+/// <para>
+/// <b>两种用法，一条闸门</b>（本记录是官方 <c>FrameElement</c> 的<b>超集</b>，
+/// 官方那份在 <c>src/Reactor/Core/Element.cs:7502-7594</c>，只有五个成员、没有 <c>Content</c>）：
+/// </para>
+/// <list type="number">
+/// <item><description>
+/// <b>官方那条：导航到一个已有 <c>.xaml</c> 的页面</b>——传 <see cref="SourcePageType"/>
+/// （配 <see cref="NavigationParameter"/> 与三条导航回调）。挂载时导航一次（<b>mount-only</b>，
+/// 官方 <c>:7487-7493</c> 的口径），要重新导航就换 <c>.WithKey</c>。目标解析不了时
+/// <b>不会</b>交给 <c>Frame.Navigate</c>：那道闸门（<c>Hosting/FrameNavigation.cs</c>）
+/// 会拒绝并走 <see cref="OnNavigationFailed"/>，因为实测证明硬导航会让进程
+/// 以 0xc0000005 消失（<c>catch</c> 抓不到）。
+/// </description></item>
+/// <item><description>
+/// <b>我们多那条：内容驱动</b>——传 <see cref="Content"/>（一个 Reactor 元素树）。
+/// 页面切换由组件状态驱动（<c>UseState</c> 存当前页），协调器把新的页面元素树
+/// patch 进这次导航创建的 <c>Page.Content</c>，所以它不需要 <c>.xaml</c>、
+/// 不需要 <c>Page</c> 子类、也不需要无参构造——那正是官方拒绝纯代码页之后
+/// 留给应用的空档。配 <see cref="StackDepth"/> 与 <see cref="OnNavigatedState"/>
+/// 时，返回走真 <c>Frame.GoBack()</c>。
+/// </description></item>
+/// </list>
 /// <para>
 /// <b>新代码请走 <see cref="NavigationHostElement"/></b>：那才是与官方
 /// <c>NavigationHost</c> 逐字对齐的自包含路径（句柄持栈、过渡按导航模式选方向）。
-/// 本元素保留是为兼容已有用法——仓库内所有示例（TestShell / SampleShell /
+/// 本元素的第二条路保留是为兼容已有用法——仓库内所有示例（TestShell / SampleShell /
 /// BlankTemplateApp / Template MainPage）已全部迁到 NavigationHost。
 /// </para>
 /// <para>
-/// <b>过渡动画</b>：页面切换走官方 <c>Frame.Navigate(typeof(Page), null, infoOverride)</c>，
-/// 与模板 <c>ContentFrame.Navigate(typeof(HomePage))</c> 完全同一条路径——
-/// 过渡由 Frame 自带的 <c>NavigationThemeTransition</c> 驱动，
-/// <see cref="PageTransition"/> 只负责挑 <c>NavigationTransitionInfo</c>。
-/// 建出来的页面元素树注入这次导航创建的 <c>Page.Content</c>。
+/// <b>过渡动画</b>（只属于第二条路）：页面切换走官方
+/// <c>Frame.Navigate(typeof(Page), null, infoOverride)</c>，与模板
+/// <c>ContentFrame.Navigate(typeof(HomePage))</c> 完全同一条路径——过渡由 Frame 自带的
+/// <c>NavigationThemeTransition</c> 驱动，<see cref="PageTransition"/> 只负责挑
+/// <c>NavigationTransitionInfo</c>。建出来的页面元素树注入这次导航创建的 <c>Page.Content</c>。
 /// 只有当新旧页面<b>换了新的原生控件</b>（元素类型不同）时才会重建根元素；
 /// 同类型元素会被就地 patch，此时不播是对的（内容没换，本就不该播）。
+/// <b>官方那条路不传过渡</b>：官方 <c>FrameNavigation.cs:105-109</c> 只用 1 参 / 2 参重载，
+/// 过渡交给 <c>Frame.ContentTransitions</c> 自己挑，我们照搬（实测 F4：UWP 上第三个重载也在，
+/// 传与不传是我们的选择而不是平台的限制）。
 /// </para>
 /// </remarks>
-public sealed record FrameElement(Element? Content) : Element
+public sealed record FrameElement(Element? Content = null) : Element
 {
     /// <summary>页面切换过渡，默认 <see cref="PageTransition.Entrance"/>。</summary>
     public PageTransition Transition { get; init; } = PageTransition.Entrance;
 
+    // ── 官方那五个成员（Element.cs:7512-7527，名字与类型逐字对齐）────
+
+    /// <summary>
+    /// 挂载时要导航过去的 <c>Page</c> 派生类型。
+    /// </summary>
+    /// <remarks>
+    /// 必须是 XAML 元数据链<b>解析得了</b>的类型——实践上就是"有 <c>.xaml</c> 文件"的页面，
+    /// 因为只有 XAML 编译器会把它生成进宿主元数据。只在 C# 里声明的 Page 会被拒绝，
+    /// 并通过 <see cref="OnNavigationFailed"/> 报出来（不传那条回调就直接抛）。
+    /// <para>
+    /// <b>mount-only</b>：只有首次挂载会导航（官方 <c>:7487-7493</c> 的口径与理由——
+    /// 它在 <c>AfterChildrenMount</c> 里跑，因为属性的写发生在事件订阅之前，
+    /// 挂在写属性那一档就等于"导航时三个回调一个都还没订上"）。
+    /// 官方画廊自己就是这么重新导航的：把 <c>navTick</c> 拼进 <c>.WithKey($"frame-{navTick}")</c>
+    /// （<c>samples/.../FrameNavigationPage.cs:61-68</c>），元素换个键就是重新挂载。
+    /// </para>
+    /// </remarks>
+    public Type? SourcePageType { get; init; }
+
+    /// <summary>随这次导航传给页面的参数（官方 <c>:7514</c>）。</summary>
+    public object? NavigationParameter { get; init; }
+
+    /// <summary>导航成功后触发，收到新的 <c>SourcePageType</c>（官方 <c>:7517</c>）。</summary>
+    public Action<Type>? OnNavigated { get; init; }
+
+    /// <summary>
+    /// 导航开始前触发，收到目标的 <c>SourcePageType</c>（官方 <c>:7520</c>）。
+    /// <b>不支持取消</b>——官方那句原文是"要取消请用 <c>.Set(...)</c> 直接接
+    /// <c>Navigating</c> 事件"；我们这边同样：UWP 的
+    /// <see cref="Windows.UI.Xaml.Navigation.NavigatingCancelEventArgs.Cancel"/> 是可写的
+    /// （实测 F5），但 <c>Action&lt;Type&gt;</c> 这个契约里没有人能改它。
+    /// </summary>
+    public Action<Type>? OnNavigating { get; init; }
+
+    /// <summary>
+    /// 导航失败时触发，收到目标类型与异常（官方 <c>:7527</c>）。
+    /// </summary>
+    /// <remarks>
+    /// <b>挂上它就等于把失败标成已处理</b>（官方 <c>:7548-7554</c>：先
+    /// <c>args.Handled = true</c> 再调回调，顺序反了的话回调一抛，
+    /// UWP 还是会带着原始异常把应用带走）。没挂的话失败照原样外传——
+    /// 包括"目标解析不了被闸门拒绝"那一发（那时 UWP 根本没机会响
+    /// <c>NavigationFailed</c>，硬导航就是崩溃，所以只能由我们报或抛）。
+    /// </remarks>
+    public Action<Type, Exception>? OnNavigationFailed { get; init; }
+
+    // ── 我们多出来的两条（官方没有；名字刻意不撞官方那五个）──────
+
     /// <summary>
     /// 每次导航完成后，框架把 <see cref="Frame"/> 的<b>真实</b>栈状态回报给你
-    /// （含首次挂载时那一次）。
+    /// （含首次挂载时那一次）。内容驱动那条路用得到它。
     /// </summary>
     /// <remarks>
     /// 拿它驱动 <c>NavigationView.IsBackEnabled</c> 之类的界面状态，按钮的可用性
@@ -398,8 +468,14 @@ public sealed record FrameElement(Element? Content) : Element
     /// 不同的问题，就该有不同的答案来源——这也是官方 Reactor 只有一套栈所以不必纠结
     /// 的原因，这里用"回报"把两边的信息补齐。
     /// </para>
+    /// <para>
+    /// <b>它以前叫 <c>OnNavigated</c></b>：本批把 <c>OnNavigated</c> 这个名字还给官方那个
+    /// <c>Action&lt;Type&gt;</c> 契约（探针只按名字与形状判，同名两种载荷就是"官方代码搬过来
+    /// 编得过、语义却是我们的"那种假对齐），回报这条因此改名 <c>OnNavigatedState</c>。
+    /// 工厂的具名参数同步改成 <c>onNavigatedState</c>。
+    /// </para>
     /// </remarks>
-    public Action<FrameNavState>? OnNavigated { get; init; }
+    public Action<FrameNavState>? OnNavigatedState { get; init; }
 
     /// <summary>
     /// 当前页面栈的深度（<c>1</c> = 只有起始页）。

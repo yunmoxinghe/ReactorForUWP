@@ -146,15 +146,30 @@ internal sealed class Reconciler
                 $"不支持的元素类型: {element.GetType().FullName}");
         }
 
-        ApplyModifiers(native, element.Modifiers, oldModifiers: null);
-
-        // 逐控件资源覆盖（lightweight styling）与修饰符是同一批工作：官方在挂载期
-        // （Reconciler.Mount.cs:196）与更新期（Reconciler.Update.cs:311）各调一次
-        // ApplyResourceOverrides，少任何一次都不是"少一点效果"而是"这条 fluent 是假的"。
-        // 只在这一项声明了覆盖时才动手：官方同判据，没声明的控件一次 Resources 写入都不会有。
-        if (element.ResourceOverrides is not null && native is FrameworkElement mountedFe)
+        // 降级成占位块的那一条<b>不再走修饰符与 setter</b>。
+        //
+        // 【真机现读出来的坑，2026-10-21】那只 Border 不是元素声明里的控件，
+        // 而 <c>.Set(c => configure((Frame)c))</c> 这类 setter 的<strong>cast 是按声明控件写的</strong>
+        // （ElementSetExtensions.cs:358 就是那句 <c>(Frame)c)</c>）。
+        // 拿占位块去跑它，当场 InvalidCastException——而这一次抛点在上面的 try <strong>外面</strong>，
+        // 于是异常一路冒到<strong>父容器</strong>的构建里：实测一行
+        // "元素构建失败 StackElement: Unable to cast object of type 'Border' to type 'Frame'"，
+        // 后果是<strong>整棵容器</strong>一起被换成占位块，页面其余部分跟着没了。
+        // 这正好把这段降级想防的事（"一个元素的踩雷不该拖垮整页"）反着做了一遍。
+        // 官方没有这一档：它不把元素挂载期异常咽成占位块（见 <c>Handlers.XamlInterop.cs</c>
+        // 类注释里那条记录在案的偏离），所以这条保护是<strong>我们这套降级自带的义务</strong>。
+        if (!IsBuildFailure(native))
         {
-            ResourceOverridesApplier.ApplyResourceOverrides(mountedFe, null, element.ResourceOverrides);
+            ApplyModifiers(native, element.Modifiers, oldModifiers: null);
+
+            // 逐控件资源覆盖（lightweight styling）与修饰符是同一批工作：官方在挂载期
+            // （Reconciler.Mount.cs:196）与更新期（Reconciler.Update.cs:311）各调一次
+            // ApplyResourceOverrides，少任何一次都不是"少一点效果"而是"这条 fluent 是假的"。
+            // 只在这一项声明了覆盖时才动手：官方同判据，没声明的控件一次 Resources 写入都不会有。
+            if (element.ResourceOverrides is not null && native is FrameworkElement mountedFe)
+            {
+                ResourceOverridesApplier.ApplyResourceOverrides(mountedFe, null, element.ResourceOverrides);
+            }
         }
 
         return native;

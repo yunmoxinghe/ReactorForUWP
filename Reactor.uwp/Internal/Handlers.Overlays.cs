@@ -617,8 +617,13 @@ internal sealed class TwoPaneViewHandler : ElementHandler<TwoPaneViewElement, Mu
     protected override void Unmount(Reconciler reconciler, MuxControls.TwoPaneView control)
     {
         // 两个 pane 都由协调器收（见下面的 ExtraSlotsOf）——这里只管本类型自己的状态。
-        Slots.Remove(control);
-
+        //
+        // 【本轮改掉的一处真漏】这里原先写的是 Slots.Remove(control)。现读的卸载顺序是
+        // UnmountTree(Reconciler.cs:1045) → UnmountNode → handler.Unmount(:1135) →
+        // 然后才轮到同一个 UnmountTree 里的 ExtraSlotsOf(:1081)——也就是说 Remove 跑在
+        // ExtraSlotsOf **之前**，那一次只能报空，Pane1 / Pane2 里的子树从不递归回收：
+        // 里面的组件节点与事件绑定一直留在协调器表里（"切个两pane页内存只涨不落"那种形状）。
+        // 不 Remove 也不泄漏内存：Slots 是 WeakTable，键就是这只控件本身（见 WeakTable 类注释）。
         if (Handlers[control] is { } existing)
         {
             control.ModeChanged -= existing;

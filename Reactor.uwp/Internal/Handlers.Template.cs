@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Microsoft.UI.Reactor;
 using Microsoft.UI.Reactor.Core;
+using Microsoft.UI.Reactor.Hosting;
 using Microsoft.UI.Reactor.Navigation;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
@@ -1246,39 +1247,80 @@ internal sealed class SettingsExpanderHandler
     }
 }
 
-/// <summary>内容页容器（XAML 的 Frame）。页面切换由组件状态驱动。</summary>
+/// <summary>
+/// 内容页容器（XAML 的 <c>Frame</c>）。两条路共用一只控件、一套订阅：
+/// <see cref="FrameElement.SourcePageType"/> 走官方的 XAML 页互操作（mount-only + 闸门），
+/// <see cref="FrameElement.Content"/> 走本库的内容驱动（元素树注入导航出来的 <c>Page</c>）。
+/// </summary>
+/// <remarks>
+/// <para>
+/// <b>订阅的形状为什么是"静态委托 + 弱表反查元素"</b>：官方那三条
+/// <c>HandCodedEvent</c>（<c>Element.cs:7576-7593</c>）用的就是这一招——
+/// 委托必须是同一个实例，<c>+=</c>/<c>-=</c> 才配得上对，所以不能每帧 new 一个闭包；
+/// 而回调要读的是<b>当前</b>那一份元素（官方 <c>:7534</c> 的
+/// <c>GetElementTag(控件) is FrameElement live</c>），不是订阅时那份。
+/// 本库的对应物就是 <see cref="Live"/>：每帧换掉表里的元素，委托本身永不变。
+/// 表里查到的永远是"这次渲染的那份"，所以 <c>.Navigated(t =&gt; ...)</c> 里换回调
+/// 不需要重订阅——官方 <c>callbackPresent</c> 那套"按回调在不在决定订不订"的记账，
+/// 在这里换成"订一次、按当前元素分发"，两者对外的可见行为相同：
+/// 没挂回调时 <c>NavigationFailed</c> 一律<b>不标 Handled</b>、失败照原样外传（<see cref="Subscribe"/>）。
+/// </para>
+/// </remarks>
 internal sealed class FrameHandler : ElementHandler<FrameElement, Frame>
 {
+    /// <summary>控件 → <b>当前</b>那份元素（官方用 <c>Reconciler.SetElementTag</c> 干这件事）。</summary>
+    private static readonly WeakTable<Frame, FrameElement> Live = new();
+
+    /// <summary>
+    /// 三条导航事件挂在控件上的委托，兼当"订阅过没有"的守卫。
+    /// 为什么守卫不能拿别的表判断，见 <c>HyperlinkButtonHandler.ClickHandlers</c> 的注释
+    /// （那笔病是：卸载会摘键，重新挂载时被误判成"没挂过"，于是同一事件挂两份、每发都双份回调）。
+    /// </summary>
+    private static readonly WeakTable<Frame, NavigatedEventHandler?> NavigatedHandlers = new();
+
+    private static readonly WeakTable<Frame, NavigatingCancelEventHandler?> NavigatingHandlers = new();
+    private static readonly WeakTable<Frame, NavigationFailedEventHandler?> NavigationFailedHandlers = new();
+
+    /// <summary>
+    /// <c>Navigated</c> 每响一次自增。<b>内容驱动那条路用它判断"这次导航到底成没成"</b>，
+    /// 理由见 <see cref="TryNavigate"/>。
+    /// </summary>
+    private static readonly WeakTable<Frame, int> NavigatedTicks = new();
+
     protected override Frame Mount(Reconciler reconciler, FrameElement element)
     {
         var frame = new Frame();
 
-        // 显式写死为 0：GoBack 走的是"重建页面"路径，不是"恢复缓存的那个实例"。
-        // 不写死的话一旦有人把 CacheSize 调大、而 Page.NavigationCacheMode 又不是
-        // Disabled，GoBack 会把上一轮的 Page 原样端回来——那棵树我们已经卸载过了，
-        // 端回来就是个空壳。
-        // <para>
-        // <b>注意 0 不是 XAML 的默认值</b>（旧注释写错过）：官方默认是 <b>10</b>
-        // （微软性能文档原文 "By default, the cache size is 10 pages"）。这里之所以
-        // 和官方行为一致，靠的不是这个 0，而是 <b>Page.NavigationCacheMode 默认就是
-        // Disabled</b>——缓存压根不生效，CacheSize 填多少都一样。真要对齐得连
-        // NavigationCacheMode 一起管；否则一旦有人给 Page 设了 Enabled/Required，
-        // 官方缓存 10 页而我们缓存 0 页，行为就分叉了。
-        // </para>
-        frame.CacheSize = 0;
+        // 顺序是官方的顺序（:7485-7493 那段论证）：先能反查、先订上，再导航。
+        // 反过来写的代价看不见——首次导航在没有任何订阅的时候完成，
+        // 于是 .Navigating/.Navigated/.NavigationFailed 三条对"第一页"永远不响，
+        // 官方为此专门把导航从写属性那一档挪到 AfterChildrenMount。
+        Live.Set(frame, element);
+        Subscribe(frame);
 
         // XAML 里 <c>&lt;Frame.ContentTransitions&gt;</c> 就是这一层；模板没写，
         // 但显式给一份可以确保 NavigationThemeTransition 的存在（Frame 默认也用它）。
         frame.ContentTransitions = CreateTransitions(element.Transition);
 
-        if (element.Content is { } content)
+        if (element.SourcePageType is { } pageType)
         {
-            var page = reconciler.Build(content);
-            Navigate(frame, element.Transition, page, element.StackDepth >= 0);
+            NavigateToPageType(frame, element, pageType);
+
+            if (element.Content is not null)
+            {
+                ReactorLog.Warn(
+                    ReactorLogChannel.Patch,
+                    "Frame: SourcePageType 与 Content 同时给了——按官方那条走 SourcePageType，Content 被忽略");
+            }
+        }
+        else if (element.Content is { } content)
+        {
+            ApplyContentFrameSetup(frame);
+            Navigate(frame, element.Transition, reconciler.Build(content), element.StackDepth >= 0);
         }
 
         // 首次挂载也回报一次：应用拿它初始化"返回按钮该不该亮"，不必自己猜起始栈有多深。
-        ReportState(frame, element.OnNavigated);
+        ReportState(frame, element.OnNavigatedState);
 
         return frame;
     }
@@ -1292,11 +1334,34 @@ internal sealed class FrameHandler : ElementHandler<FrameElement, Frame>
         var oldContent = oldElement.Content;
         var newContent = newElement.Content;
 
+        // 先把"当前元素"换过来，再做任何可能触发事件的动作：
+        // 三条 trampoline 读的都是这张表，晚一步就会把这次导航报给上一份元素。
+        Live.Set(control, newElement);
+
+        // mount-only 那条路：换了 SourcePageType 不重新导航（官方 Element.cs:7487-7493 的口径）。
+        // 官方画廊自己也是靠换键来重新导航的（FrameNavigationPage.cs:61-68 的
+        // .WithKey($"frame-{navTick}")），所以这里跟着官方"什么都不做"，
+        // 但要响一声：静默不导航正是"点了没反应"的形状。
+        if (newElement.SourcePageType is { } newPageType &&
+            !Equals(oldElement.SourcePageType, newPageType))
+        {
+            ReactorLog.Warn(
+                ReactorLogChannel.Patch,
+                $"Frame: SourcePageType 从 {oldElement.SourcePageType?.Name ?? "-"} 换成 {newPageType.Name}"
+                + "，但按官方口径导航是 mount-only——要重新导航请换 .WithKey(...)");
+        }
+
         // 过渡集合只在类型变化时重建：每轮重渲染都 new 一个会被当成"变了"，
         // 导致过渡被反复初始化。
         if (oldElement.Transition != newElement.Transition)
         {
             control.ContentTransitions = CreateTransitions(newElement.Transition);
+        }
+
+        // 内容驱动那条路必须把缓存关掉（判据与理由见 ApplyContentFrameSetup）。
+        if (newElement.SourcePageType is null && newContent is not null)
+        {
+            ApplyContentFrameSetup(control);
         }
 
         // 页面元素树是注入到"这次导航创建的 Page"里的，不是 Frame.Content 本身。
@@ -1370,7 +1435,7 @@ internal sealed class FrameHandler : ElementHandler<FrameElement, Frame>
 
             // 无论退没退成都回报：栈空时状态没变，回报同一个值不会触发多余渲染，
             // 但保证"应用看到的永远是 Frame 的真实能力"。
-            ReportState(control, newElement.OnNavigated);
+            ReportState(control, newElement.OnNavigatedState);
             return;
         }
 
@@ -1381,7 +1446,177 @@ internal sealed class FrameHandler : ElementHandler<FrameElement, Frame>
             reconciler.Build(newContent),
             preserveBackStack: newElement.StackDepth >= 0);
 
-        ReportState(control, newElement.OnNavigated);
+        ReportState(control, newElement.OnNavigatedState);
+    }
+
+    /// <summary>
+    /// 卸载：三条订阅都要解绑、两张表都要摘（顺序见 <c>HyperlinkButtonHandler.Unmount</c>
+    /// 那条"先解绑再摘键"的纪律）。
+    /// </summary>
+    /// <remarks>
+    /// <b>为什么必须解绑</b>：<c>Frame</c> 是可能被复用/回收的控件，而事件是加在控件上的；
+    /// 不解绑的话旧元素的回调会被下一次导航再叫一次（本库 alpha.9 那一笔修的正是这个形状，
+    /// 见 <c>release-notes/alpha.9.md</c> 与 <c>DetachedContractTests</c>）。
+    /// <para>
+    /// <c>NavigatedTicks</c> 是纯记账、不参与父子关系，跟着摘掉；
+    /// 它不是 <c>ExtraSlotsOf</c> 那种"卸载顺序有讲究"的槽表（那条坑见 §22.9 之外的
+    /// <c>#18</c> 提交），所以这里摘它是对的。
+    /// </para>
+    /// </remarks>
+    protected override void Unmount(Reconciler reconciler, Frame control)
+    {
+        if (NavigatedHandlers.TryGetValue(control, out var navigated) && navigated is { } h1)
+        {
+            control.Navigated -= h1;
+            NavigatedHandlers.Remove(control);
+        }
+
+        if (NavigatingHandlers.TryGetValue(control, out var navigating) && navigating is { } h2)
+        {
+            control.Navigating -= h2;
+            NavigatingHandlers.Remove(control);
+        }
+
+        if (NavigationFailedHandlers.TryGetValue(control, out var failed) && failed is { } h3)
+        {
+            control.NavigationFailed -= h3;
+            NavigationFailedHandlers.Remove(control);
+        }
+
+        NavigatedTicks.Remove(control);
+        Live.Remove(control);
+    }
+
+    /// <summary>
+    /// 三条导航事件订一次、按<b>当前</b>元素分发。
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>委托里为什么用捕获的 <c>frame</c> 查表、不用回调给的 <c>sender</c></b>：
+    /// 本库 alpha.9 的统一形状（真机对照下 WinRT 交回的多数是同一个 RCW，
+    /// 但"同一个"不是契约，所以不赌）。
+    /// </para>
+    /// <para>
+    /// <b><c>NavigationFailed</c> 这一条是官方 <c>Element.cs:7545-7555</c> 的逐字移植</b>：
+    /// 先判"当前元素挂没挂回调"，没挂就<b>什么都不做</b>（不标 <c>Handled</c>，失败照原样
+    /// 由 UWP 外传——把没人处理的失败静默咽掉是另一类 bug）；挂了就先
+    /// <c>args.Handled = true</c> <b>再</b>调回调。顺序是官方的理由：回调自己抛的话，
+    /// 失败仍然得算已处理，否则 UWP 把原始导航异常再抛一次，应用照样倒。
+    /// </para>
+    /// <para>
+    /// 这里也顺手纠一处我们自己写错的旧口径：<c>TryNavigate</c> 的注释以前说
+    /// "UWP 的 <c>NavigationFailedEventArgs</c> 是空壳、一个成员都没有，所以标 Handled
+    /// 等于丢详情"。实测（<c>diag-frame-nav.ps1</c> 的 <c>api_shape</c> 那一行）：
+    /// <c>Exception/r、Handled/w、SourcePageType/r</c> 三条都在。
+    /// 那句话是从 SDK 头文件 <c>generated/winrt/impl/Windows.UI.Xaml.Navigation.0.h</c>
+    /// 读出来的<b>错位结论</b>——那个 <c>INavigationFailedEventArgs</c> COM 接口是
+    /// WinUI 3 那条投影链上的形状，UWP 给托管侧的是投影类型本身。
+    /// 所以"用 try/catch 代替标 Handled"这条偏离<b>不成立</b>，本批改回官方的做法
+    /// （两条一起：标 Handled 走事件，宽捕获留在 <c>FrameNavigation.TryNavigate</c> 里管
+    /// 那条"直接从 Navigate 抛出来"的路——实测 F6 证明这条路径在 UWP 真实存在）。
+    /// </para>
+    /// </remarks>
+    private static void Subscribe(Frame frame)
+    {
+        if (!NavigatedHandlers.ContainsKey(frame))
+        {
+            NavigatedEventHandler handler = (s, e) =>
+            {
+                NavigatedTicks.TryGetValue(frame, out var tick);
+                NavigatedTicks.Set(frame, tick + 1);
+
+                if (Live.TryGetValue(frame, out var live))
+                {
+                    live.OnNavigated?.Invoke(e.SourcePageType);
+                }
+            };
+
+            frame.Navigated += handler;
+            NavigatedHandlers.Set(frame, handler);
+        }
+
+        if (!NavigatingHandlers.ContainsKey(frame))
+        {
+            NavigatingCancelEventHandler handler = (s, e) =>
+            {
+                if (Live.TryGetValue(frame, out var live))
+                {
+                    live.OnNavigating?.Invoke(e.SourcePageType);
+                }
+            };
+
+            frame.Navigating += handler;
+            NavigatingHandlers.Set(frame, handler);
+        }
+
+        if (!NavigationFailedHandlers.ContainsKey(frame))
+        {
+            NavigationFailedEventHandler handler = (s, e) =>
+            {
+                if (!Live.TryGetValue(frame, out var live) || live.OnNavigationFailed is not { } callback)
+                {
+                    // 没挂回调就不标 Handled（官方 :7549 那句 callbackPresent 判据的实质）。
+                    return;
+                }
+
+                e.Handled = true;
+                callback(e.SourcePageType, e.Exception);
+            };
+
+            frame.NavigationFailed += handler;
+            NavigationFailedHandlers.Set(frame, handler);
+        }
+    }
+
+    /// <summary>
+    /// 官方那条路：导航到一个声明好的页类型，失败要么报进回调、要么抛出去。
+    /// 对齐官方 <c>Element.cs:7557-7569</c>（<c>NavigateOnMount</c>）。
+    /// </summary>
+    /// <remarks>
+    /// 拒绝时 UWP 根本没机会响 <c>NavigationFailed</c>（真给它就是个访问违例），
+    /// 所以这里用<b>同一个通道</b>把拒绝报出去；没挂回调就抛——
+    /// 托管异常是可捕获、可诊断的，访问违例两者都不是（官方 <c>XamlInterop.cs:45-46</c> 原话）。
+    /// </remarks>
+    private static void NavigateToPageType(Frame frame, FrameElement element, Type pageType)
+    {
+        var failure = FrameNavigation.TryNavigate(frame, pageType, element.NavigationParameter);
+        if (failure is null) return;
+
+        if (element.OnNavigationFailed is { } callback) callback(pageType, failure);
+        else throw failure;
+    }
+
+    /// <summary>
+    /// 内容驱动那条路的 Frame 设置：<b>只在这条路上</b>把 <c>CacheSize</c> 写死为 0。
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>为什么要写死 0</b>：GoBack 走的是"重建页面"路径，不是"恢复缓存的那个实例"。
+    /// 不写死的话，一旦有人把 CacheSize 调大、而 <c>Page.NavigationCacheMode</c> 又不是
+    /// Disabled，GoBack 会把上一轮的 Page 原样端回来——那棵树我们已经卸载过了，
+    /// 端回来就是个空壳。
+    /// </para>
+    /// <para>
+    /// <b>注意 0 不是 XAML 的默认值</b>（旧注释写错过）：官方默认是 <b>10</b>
+    /// （微软性能文档原文 "By default, the cache size is 10 pages"）。内容这条路之所以
+    /// 和官方行为一致，靠的不是这个 0，而是 <b>Page.NavigationCacheMode 默认就是
+    /// Disabled</b>——缓存压根不生效，CacheSize 填多少都一样。
+    /// </para>
+    /// <para>
+    /// <b>为什么现在只在内容那条路上写</b>：官方的 <c>FrameElement</c> 根本不碰
+    /// <c>CacheSize</c>（<c>Element.cs:7502-7594</c> 里没有这一笔），而互操作那条路导航的是
+    /// "带 <c>.xaml</c> 的真页面"——那种页面自己可以声明
+    /// <c>NavigationCacheMode=Required/Enabled</c>，UWP 只在 <c>CacheSize &gt;= 1</c> 时
+    /// 才真的缓存。我们那个 0 一旦盖上去，就把应用写明的缓存意图抹掉了，
+    /// 那是比"分叉"更糟的<b>越权</b>。两条路的判据不同，所以各归各的。
+    /// </para>
+    /// </remarks>
+    private static void ApplyContentFrameSetup(Frame frame)
+    {
+        if (frame.CacheSize != 0)
+        {
+            frame.CacheSize = 0;
+        }
     }
 
     /// <summary>
@@ -1403,41 +1638,73 @@ internal sealed class FrameHandler : ElementHandler<FrameElement, Frame>
     }
 
     /// <summary>
-    /// 导航失败降级：绝不让异常冒泡出 reconcile 循环。
+    /// 内容驱动那条路的导航：绝不让异常冒泡出 reconcile 循环，且<b>必须真判成没成</b>。
     /// </summary>
     /// <remarks>
-    /// 官方 Reactor 在 <c>src/Reactor/Hosting/FrameNavigation.cs</c> 里对
-    /// <c>Frame.Navigate</c> 做了 fail-safe-to-default 的宽捕获，元素侧再订阅
-    /// <c>NavigationFailed</c> 标记 <c>Handled</c>，目的只有一个：一次导航失败不该
-    /// 把整轮 reconcile 带走。
     /// <para>
-    /// 这里用 <b>try/catch</b> 而不是"标 Handled"，是平台差异导致的合理偏离：
-    /// WinUI 3 的 <c>NavigationFailedEventArgs</c> 带 <c>Exception</c>，标了 Handled
-    /// 还能拿到详情；而 <b>UWP 的 <c>NavigationFailedEventArgs</c> 是个空壳</b>——
-    /// 只有无参构造（见 SDK <c>generated/winrt/impl/Windows.UI.Xaml.Navigation.0.h</c>，
-    /// <c>INavigationFailedEventArgs</c> 一个成员都没有）。标了 Handled 就等于
-    /// 把错误详情全丢掉，只剩一条没内容的日志。
+    /// 官方在 <c>src/Reactor/Hosting/FrameNavigation.cs</c> 里对 <c>Frame.Navigate</c> 做了
+    /// fail-safe-to-default 的宽捕获，元素侧再订阅 <c>NavigationFailed</c> 标记
+    /// <c>Handled</c>，目的只有一个：一次导航失败不该把整轮 reconcile 带走。
+    /// 我们两条都做（宽捕获在 <c>FrameNavigation.TryNavigate</c>，标 <c>Handled</c> 在
+    /// <see cref="Subscribe"/>），所以这里不再需要"用 try/catch 代替标 Handled"。
     /// </para>
     /// <para>
-    /// 不标 Handled 时 <c>Frame.Navigate</c> 会抛 <c>InvalidOperationException</c>，
-    /// 捕获它既拿到了真实原因，也达成了"不冒泡"的同一个目标。
+    /// <b>纠一条自己写错的旧口径</b>：这段注释以前断言"UWP 的
+    /// <c>NavigationFailedEventArgs</c> 是个空壳、一个成员都没有"，据此把标 <c>Handled</c>
+    /// 那条路判成"标了就等于丢详情"。本轮实测（<c>diag-frame-nav.ps1</c> 的
+    /// <c>api_shape</c> 行）：它有 <c>Exception/r、Handled/w、SourcePageType/r</c> 三条成员，
+    /// 与 WinUI 3 那个投影同名同形。那句"空壳"来自 SDK 头文件里
+    /// <c>generated/winrt/impl/Windows.UI.Xaml.Navigation.0.h</c> 的
+    /// <c>INavigationFailedEventArgs</c>——那是 COM 接口那一层，托管侧拿的是投影类型，
+    /// 把两层混成一层就得出"UWP 做不到"的假天花板。<b>旧结论作废</b>。
+    /// </para>
+    /// <para>
+    /// <b>为什么这里要数 <c>Navigated</c> 的次数</b>：内容这条路是
+    /// <c>frame.Navigate(typeof(Page), null, info)</c>，而标 <c>Handled</c> 这件事
+    /// 是<b>元素挂了 <c>OnNavigationFailed</c> 才发生</b>的。挂了回调时失败的形状会变成
+    /// "UWP 正常返回、详情走回调"，于是 try/catch 那一条臂<b>看不见失败</b>——
+    /// 后面的每一步（清 BackStack、把新元素树塞进 <c>frame.Content</c> 那个 Page）
+    /// 都建立在"新页面已经建出来"这个前提上，失败时继续走就会去操作<b>上一页</b>。
+    /// 拿一次真实事件当凭证比再猜一层要可靠：<c>Frame.Navigate</c> 是同步的
+    /// （实测 <c>Navigating</c> 与 <c>Navigated</c> 都在这一次调用里响完），
+    /// 所以调用前后一比就知道成没成。
     /// </para>
     /// </remarks>
     private static bool TryNavigate(Frame frame, NavigationTransitionInfo info)
     {
+        NavigatedTicks.TryGetValue(frame, out var tickBefore);
+
         try
         {
             frame.Navigate(typeof(Page), null, info);
-            return true;
         }
         catch (Exception ex)
         {
+            // 这条臂管"失败直接从 Navigate 里抛出来"那种形状——实测 F6：
+            // 目标能解析但不是 Page 时（Navigate(typeof(Border))），UWP 抛
+            // NullReferenceException 0x80004003，且**不响** NavigationFailed。
+            // 我们这条内容路固定导航 typeof(Page)，正常情况下撞不到它，
+            // 但它防的是"平台哪天在别的地方抛"——那时降级 + 日志，不带崩 reconcile。
             ReactorLog.Warn(
                 ReactorLogChannel.Patch,
                 $"Frame.Navigate 失败（已降级，未冒泡出 reconcile）: [{ex.GetType().Name}] {ex.Message}");
 
             return false;
         }
+
+        if (NavigatedTicks.TryGetValue(frame, out var tickAfter) && tickAfter == tickBefore)
+        {
+            // 没异常、也没响 Navigated：要么失败被我们的 trampoline 标了 Handled 交给
+            // 应用的 OnNavigationFailed，要么这次导航被 UWP 合并掉了。
+            // 两种都不该继续往下改页面内容。
+            ReactorLog.Warn(
+                ReactorLogChannel.Patch,
+                "Frame.Navigate 没产生 Navigated（失败已走 OnNavigationFailed，或被 UWP 合并）——不继续改页面内容");
+
+            return false;
+        }
+
+        return true;
     }
 
     /// <summary>

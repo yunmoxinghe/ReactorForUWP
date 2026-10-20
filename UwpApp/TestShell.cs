@@ -13,6 +13,7 @@ using System.Globalization;
 using Microsoft.UI.Reactor;
 using Microsoft.UI.Reactor.Core;
 using static Microsoft.UI.Reactor.Factories;
+using MuxControls = Microsoft.UI.Xaml.Controls;
 
 namespace UwpApp;
 
@@ -71,8 +72,21 @@ public sealed class TestShellApp : Component
 
         // 环境钩子实验室（W1.6 那一族的运行期验收）：色彩方案 / 高对比度 / 减少动效 /
         // 窗口尺寸与断点 / DPI 现读现显，最后一条"渲染次数"是给"环境事件真的推到重渲染"用的。
-        // **加在数组末尾**：前面那些下标是 diag-run.ps1 的 -Mode 参数在用的，不能挪号。
+        // 加在当时的末尾（**下标 23**）：前面那些下标是 diag-run.ps1 的 -Mode 参数在用的，不能挪号。
         new TestCase("环境钩子实验室", () => Component<EnvHooksLabPage>()),
+
+        // Frame 导航探针（W3.3 的前置实测）：纯原生 Frame 逐个试导航目标，把
+        // "投影特性 / IXamlMetadataProvider / 失败长什么样"落到 LocalState\frame-nav-probe.ndjson。
+        // 同样是<b>加在数组末尾</b>：0..23 的下标已经有脚本在用。
+        new TestCase("Frame 导航探针", () => Component<FrameNavProbePage>()),
+
+        // Frame / 反向嵌入实验室（W3.3 那一族的运行期验收）：内容驱动的 Frame、
+        // SourcePageType 那条互操作路、XamlPageElement / XamlHostElement 三个新 handler
+        // 全部经协调器挂一次，证据落 LocalState\frame-interop.ndjson。
+        // 与上一项的分工：那一项量的是<b>裸平台 Frame</b>（闸门为什么必须存在），
+        // 这一项量的是<b>我们接好之后的那条路</b>（闸门拦下了没有、事件回来了没有、
+        // 复用还是重建）。同样是<b>加在数组末尾</b>：0..24 的下标已经有脚本在用。
+        new TestCase("Frame 反向嵌入实验室", () => Component<FrameInteropLabPage>()),
     };
 
     /// <summary>默认落在 M1（原生桥池化 + 折叠）：这是要长期守住的那一档。</summary>
@@ -103,7 +117,7 @@ public sealed class TestShellApp : Component
         return NavigationView(
             content: NavigationHost(nav, name => Cases[IndexOfRoute(name)].Build()),
             menuItems: MenuItems,
-            paneDisplayMode: NavPaneDisplayMode.Left,
+            paneDisplayMode: MuxControls.NavigationViewPaneDisplayMode.Left,
             selectedIndex: index,
             // 与当前同页就不再进栈：句柄的 Push 不做去重，连点同一个菜单项
             // 会攒出一串重复的回退条目（旧写法 setIndex 是幂等的，没这一坑）。

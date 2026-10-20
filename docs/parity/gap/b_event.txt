@@ -4,14 +4,12 @@ Changed
 Click
 Closed
 ColorChanged
-Content
 DateChanged
 IsCheckedChanged
 IsExpandedChanged
 IsOnChanged
 ItemClicked
 ItemInvoked
-Navigated
 Opened
 QuerySubmitted
 RefreshRequested

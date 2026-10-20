@@ -4,6 +4,7 @@ using Windows.UI.Xaml.Controls;
 using Microsoft.UI.Reactor;
 using Microsoft.UI.Reactor.Core;
 using static Microsoft.UI.Reactor.Factories;
+using MuxControls = Microsoft.UI.Xaml.Controls;
 
 namespace Reactor.Gallery.Pages;
 
@@ -104,7 +105,8 @@ public sealed class ListsPage : Component
                 NavigationView(
                     TextBlock($"菜单选中：{(navIndex >= 0 && navIndex < navItems.Length ? navItems[navIndex].Content : "无")}"),
                     navItems,
-                    navTop ? NavPaneDisplayMode.Top : NavPaneDisplayMode.Left,
+                    navTop ? MuxControls.NavigationViewPaneDisplayMode.Top
+                           : MuxControls.NavigationViewPaneDisplayMode.Left,
                     navIndex,
                     i =>
                     {

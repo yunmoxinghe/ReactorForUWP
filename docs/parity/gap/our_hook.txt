@@ -21,6 +21,7 @@ UseReducedMotionState
 UseReducer
 UseRef
 UseState
+UseWindow
 UseWindowSize
 UsesWinUIDrillInSpecification
 UsesWinUISlideSpecification

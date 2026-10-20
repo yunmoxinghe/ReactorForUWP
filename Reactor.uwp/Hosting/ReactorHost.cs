@@ -50,6 +50,9 @@ public sealed class ReactorHost
     private readonly RenderBatcher _batcher = new();
     private Element? _tree;
 
+    /// <summary>首帧是否已经渲染过（<see cref="Mount"/> 的幂等位）。</summary>
+    private bool _mounted;
+
     /// <summary>
     /// 下一轮强制整树重建（不是 patch）。语言切换后置位——见 <see cref="OnQualifierChanged"/>。
     /// </summary>
@@ -67,7 +70,15 @@ public sealed class ReactorHost
     /// </summary>
     private readonly MapChangedEventHandler<string, string> _qualifierChanged;
 
-    public ReactorHost(Component root)
+    public ReactorHost(Component root) : this(root, eagerFirstRender: true)
+    {
+    }
+
+    /// <summary>
+    /// <paramref name="eagerFirstRender"/> 为 <c>false</c> 时构造完<b>不</b>渲染首帧，
+    /// 等 <see cref="Mount"/>。由 <c>ReactorApplication.OnLaunched</c> 用，理由见 <see cref="Mount"/>。
+    /// </summary>
+    internal ReactorHost(Component root, bool eagerFirstRender)
     {
         _root = root ?? throw new ArgumentNullException(nameof(root));
         _root.Context.RequestRerender = RequestRerender;
@@ -113,11 +124,58 @@ public sealed class ReactorHost
         _qualifierChanged = OnQualifierChanged;
         _resourceContext.QualifierValues.MapChanged += _qualifierChanged;
 
+        if (eagerFirstRender)
+        {
+            Mount();
+        }
+    }
+
+    /// <summary>
+    /// 渲染首帧。幂等：<b>已经渲染过就一次都不再渲染</b>。
+    /// </summary>
+    /// <remarks>
+    /// 【为什么要把它从构造函数里拆出来】官方的宿主构造时不吃根组件
+    /// （<c>ReactorHost(Window, ILogger?)</c>，<c>ReactorHost.cs:185</c> 现读），
+    /// 根是窗口建好之后由 <c>Mount(rootFactory())</c> 给进去的
+    /// （<c>ReactorWindow.MountAndActivate</c>，<c>ReactorWindow.cs:610-628</c> 现读），
+    /// 顺序是<b>先有窗口、再首帧</b>。我们这一侧的历史形状是"构造即渲染"，
+    /// 于是 <c>OnLaunched</c> 里首帧跑在 <c>AttachPrimaryWindow</c> 之前——
+    /// 真机 2026-10-20 第一轮取证直接把这条读出来了：第 1 帧的 <c>UseWindow()</c> 是
+    /// <c>null</c>（<c>"window":"UseWindow()=null（ReactorApp.PrimaryWindow 未挂上）"</c>），
+    /// 官方同一条在第一帧拿到的是窗口对象。静态面看不见这差别（两个形状都编得过、
+    /// 哨兵判的也是声明与体而不是时机），只有跑起来才现形。
+    /// <para>
+    /// 这里只把"首帧推后"这一半对齐官方，<b>不改</b>公开的 <c>ReactorHost(Component)</c> 签名：
+    /// 那条是本库 README 与测试壳在用的既有形状（<c>new ReactorHost(root)</c> 之后直接
+    /// <c>Window.Current.Content = host.Root</c>），改成必须显式 Mount 会把老写法变成白屏。
+    /// 默认仍是构造即渲染，只有宿主自己走推后那条。
+    /// </para>
+    /// </remarks>
+    internal void Mount()
+    {
+        if (_mounted)
+        {
+            return;
+        }
+
+        _mounted = true;
         Rerender();
     }
 
     /// <summary>挂到窗口（或任意 XAML 容器）上的真实根控件。</summary>
     public Frame Root { get; }
+
+    /// <summary>
+    /// 承载本宿主的窗口；由 <see cref="Microsoft.UI.Reactor.ReactorWindow"/> 的构造函数写入。
+    /// </summary>
+    /// <remarks>
+    /// 对齐官方 <c>ReactorHost.OwningWindow</c>（<c>ReactorHost.cs:163-168</c>：public get /
+    /// internal set 的后指针）。官方那边它是"当前宿主 ↔ 多窗口"之间的桥，
+    /// <c>UseWindow()</c> 就是靠 <c>ActiveHost.OwningWindow</c> 解析窗口的；
+    /// UWP 一个应用一个窗口，所以这里恒等 <c>ReactorApp.PrimaryWindow</c>，
+    /// 但**仍然要真写**——组件在挂上窗口之前读它应当拿到 <c>null</c>，不是拿到一个假对象。
+    /// </remarks>
+    public Microsoft.UI.Reactor.ReactorWindow? OwningWindow { get; internal set; }
 
     /// <summary>
     /// 组件状态变化时请求重渲染（可在任意线程调用）。
@@ -422,7 +480,10 @@ public sealed class ReactorHost
             }
 
             // 标题栏三个按钮的前景色不跟随应用主题（那是系统画的），要手动重设一次。
-            ReactorApplication.CustomizeTitleBar();
+            // 走 RefreshTitleBarCaption 而不是 CustomizeTitleBar：后者会把
+            // ExtendViewIntoTitleBar 强设回 true，把 WindowSpec 显式写的 false 冲掉；
+            // 而且顶栏元素声明过 PreferredTheme 时，重刷必须尊重那条声明而不是回到主题色。
+            ReactorApplication.RefreshTitleBarCaption();
         }
         finally
         {

@@ -238,62 +238,88 @@ public sealed record NavigationViewItemData(string Content, string? Icon = null,
     public bool IsHeader { get; init; }
 }
 
-/// <summary>菜单显示方式（对齐 WinUI 的 <c>NavigationViewPaneDisplayMode</c>）。</summary>
-public enum NavPaneDisplayMode
-{
-    /// <summary>左侧窄条（图标），展开后覆盖内容 — 默认。</summary>
-    LeftCompact = 0,
-
-    /// <summary>左侧常驻展开菜单（WinUI 设置类 App 的标准形态）。</summary>
-    Left = 1,
-
-    /// <summary>左侧极窄（只有图标，无文字标签）。</summary>
-    LeftMinimal = 2,
-
-    /// <summary>顶部横向菜单。</summary>
-    Top = 3,
-
-    /// <summary>自动（宽窗口 Left，窄窗口 LeftCompact）。</summary>
-    Auto = 4,
-}
-
 /// <summary>
-/// 返回按钮的显示方式（对齐 WinUI 的 <c>NavigationViewBackButtonVisible</c>）。
+/// WinUI 2 的 NavigationView：左侧菜单 + 内容区。
 /// </summary>
 /// <remarks>
-/// 数值与官方 idl 逐字一致：<c>Collapsed = 0, Visible = 1, Auto = 2</c>；
-/// 属性默认值也是官方那个 <c>Auto</c>（idl 里
-/// <c>[MUX_DEFAULT_VALUE("winrt::NavigationViewBackButtonVisible::Auto")]</c>）。
-/// 之前这里是 <c>bool</c>，只能表达"显示/不显示"，<c>Auto</c> 这一档被抹掉了。
+/// <para>
+/// <b>这一族的枚举类型一律用控件那两个（<c>Microsoft.UI.Xaml.Controls.NavigationViewPaneDisplayMode</c>
+/// / <c>NavigationViewBackButtonVisible</c>），不再自己造一份镜像枚举。</b>
+/// 官方就是这么写的——它的 <c>PaneDisplayMode</c> / <c>IsBackButtonVisible</c> 属性类型
+/// 就是同名平台的枚举，语料里 <c>PaneDisplayMode = Microsoft.UI.Xaml.Controls.NavigationViewPaneDisplayMode.LeftCompact</c>
+/// 逐字搬过来就是一条 <c>CS0029</c>（实测：<c>samples/NavigationDemo/App.cs:205-206</c>，
+/// 一条 CS0029 + 三条连带 CS0117）。镜像枚举是我们这边多出来的一层，
+/// 数值再一致也换不来"编得过"。
+/// </para>
+/// <para>
+/// 默认值也是现读的，不是抄的：<c>~/.nuget/packages/microsoft.ui.xaml/2.8.7/lib/uap10.0/Microsoft.UI.Xaml.winmd</c>
+/// 里 <c>NavigationView</c> 的 <c>[MUXPropertyDefaultValue]</c> 给出
+/// <c>PaneDisplayMode = Auto</c>、<c>IsBackButtonVisible = Auto</c>、<c>IsPaneOpen = true</c>、
+/// <c>OpenPaneLength = 320.0</c>、<c>CompactPaneLength = 48.0</c>、
+/// <c>CompactModeThresholdWidth = 641.0</c>、<c>ExpandedModeThresholdWidth = 1008.0</c>。
+/// 之前这里默认 <c>Left</c>，等于把"设置类 App 的标准形态"当成控件的默认形态。
+/// </para>
 /// </remarks>
-public enum NavBackButtonVisible
+public sealed record NavigationViewElement(
+    IReadOnlyList<NavigationViewItemData> MenuItems,
+    Element? Content = null) : Element
 {
-    /// <summary>始终不显示返回按钮（注意：官方默认值是 <see cref="Auto"/>，不是这个）。</summary>
-    Collapsed = 0,
-
-    /// <summary>始终显示返回按钮，不看平台。</summary>
-    Visible = 1,
-
     /// <summary>
-    /// 平台自决（<b>官方默认</b>）：Xbox 上隐藏、其余设备显示。
+    /// 页头（官方 <c>Element.cs</c> 的 <c>Element? Header</c>）。
     /// </summary>
     /// <remarks>
-    /// 依据 <c>NavigationView.cpp</c> 的 <c>ShouldShowBackOrCloseButton</c>：
-    /// <c>Visible || (Auto &amp;&amp; !IsOnXbox())</c>——Xbox 用手柄 B 键返回，
-    /// 所以控件在 Xbox 上不占那块位置。
+    /// <b>类型是 <see cref="Element"/>，不是 <c>string</c>。</b>控件那侧
+    /// <c>NavigationView.Header</c> 是 <c>object</c>，所以旧那版"写一个字符串进去"
+    /// 编得过；但官方这侧给的是元素子树，语料里 <c>Header = VStack(...)</c> 搬到
+    /// 字符串属性上就是一条 CS1503。字符串版走模板工厂的 <c>header:</c> 参数，
+    /// 它内部包成文本元素（见 <c>Factories.Template.cs</c>），落点仍是这一条。
+    /// <para>它是<b>内容槽</b>：每轮渲染换新实例会把用户正在交互的那棵子树带走，
+    /// 所以 handler 里能就地 patch 就 patch，只在元素类型换了才重建（与搜索框同一条规矩）。</para>
     /// </remarks>
-    Auto = 2,
-}
+    public Element? Header { get; init; }
 
-/// <summary>WinUI 2 的 NavigationView：左侧菜单 + 内容区。</summary>
-public sealed record NavigationViewElement(
-    Element? Content,
-    IReadOnlyList<NavigationViewItemData> MenuItems) : Element
-{
-    public string? Header { get; init; }
     public bool IsPaneOpen { get; init; } = true;
-    /// <summary>返回按钮的显示方式。默认 <see cref="NavBackButtonVisible.Auto"/>（对齐 WinUI 默认）。</summary>
-    public NavBackButtonVisible IsBackButtonVisible { get; init; } = NavBackButtonVisible.Auto;
+
+    /// <summary>
+    /// 面板开合的变化回执（官方 <c>OnPaneOpenChanged</c>，issue #916）。
+    /// </summary>
+    /// <remarks>
+    /// <b><see cref="IsPaneOpen"/> 是边沿触发的"声明一次转换"，不是镜像。</b>控件会因
+    /// 轻扫关闭、因窗口宽度自适应换形态而自己开合面板，这些都不碰作者声明的那个值；
+    /// 于是"用 state 驱动 IsPaneOpen"却不接这条回执时，下一次渲染写回的是控件
+    /// 已经持有的值——看起来"点了没反应"。接法就是把本回调直接接到驱动
+    /// <see cref="IsPaneOpen"/> 的那个 setter 上（语料 <c>GalleryShell.cs:237</c>
+    /// 就是 <c>OnPaneOpenChanged = setIsPaneOpen</c>）。
+    /// <para><b>落点是监听 <c>NavigationView.IsPaneOpen</c> 这个依赖属性</b>
+    /// （<c>RegisterPropertyChangedCallback</c>），<b>不是</b> <c>PaneOpened</c> /
+    /// <c>PaneClosed</c> 那两个事件——这一条是照官方的选择做的，官方的理由逐字读过来
+    /// （<c>Element.NavigationView.cs:39-50</c>，issue #916 那段）：DP 正是协调器 diff 的
+    /// 那个量，报出去的 bool 不可能与控件不一致；被取消的那次 <c>PaneClosing</c> 之后
+    /// DP 仍停在请求值，走事件就会把 app 一个"下一轮 diff 视为空写"的值递回去；
+    /// 而 <c>PaneOpened</c> / <c>PaneClosed</c> 要<b>等面板动画走完</b>才到。
+    /// <para>
+    /// 框架自己那一笔写也会把 app 刚给的值原样回声回去（一次空写 <c>setState</c>），
+    /// 官方刻意<b>不</b>抑制它，本库也不抑制——理由与上面那段是同一条：抑制要拿"登记值"
+    /// 与"控件值"比，而这一族的登记值就是作者声明的那个 bool，比出来的"是回声"与
+    /// "用户恰好拨回同一个值"分不开。
+    /// </para>
+    /// </para>
+    /// </remarks>
+    public Action<bool>? OnPaneOpenChanged { get; init; }
+
+    /// <summary>
+    /// 返回按钮的显示方式。默认 <c>Auto</c>（现读 2.8.7 winmd 的
+    /// <c>[MUXPropertyDefaultValue]</c>，也是官方那侧的默认）。
+    /// </summary>
+    /// <remarks>
+    /// <c>Auto</c> 的语义由控件自己决定（<c>NavigationView.cpp</c> 的
+    /// <c>ShouldShowBackOrCloseButton</c>：<c>Visible || (Auto &amp;&amp; !IsOnXbox())</c>
+    /// ——Xbox 用手柄 B 键返回，所以控件在 Xbox 上不占那块位置）。
+    /// 这条不能压成 <c>bool</c>：那样就表达不了"让平台决定"这一档。
+    /// </remarks>
+    public MuxControls.NavigationViewBackButtonVisible IsBackButtonVisible { get; init; } =
+        MuxControls.NavigationViewBackButtonVisible.Auto;
+
     public bool IsSettingsVisible { get; init; } = true;
 
     /// <summary>
@@ -357,6 +383,29 @@ public sealed record NavigationViewElement(
     public Action<string?>? OnSelectedTagChanged { get; init; }
 
     /// <summary>
+    /// 带过渡信息的选中回执——<b>官方那条 internal 通道</b>
+    /// （<c>Element.cs:4988</c>），只由 <c>WithNavigation</c> 写入，作者侧不开放。
+    /// </summary>
+    /// <remarks>
+    /// <b>为什么官方要另开一条而不是给公开那条加参数：</b>
+    /// <c>WithNavigation</c> 需要把控件推荐的过渡一起递给导航句柄（面板导航用 WinUI 的
+    /// 入场动效、顶部导航按选中项位置横向滑），而它<b>刻意把
+    /// <see cref="OnSelectedTagChanged"/> 留成 <c>null</c></b>——这样作者事后自己写上那条
+    /// 公开通道就能盖住自动导航（官方的原话与判据：<c>ElementExtensions.cs:2030-2036</c>）。
+    /// 分发的优先序在官方 <c>DispatchSelectionChanged</c>（<c>Element.NavigationView.cs:216-233</c>）：
+    /// 公开那条<b>在</b>就只走公开那条，<b>不在</b>才走这条带过渡的。
+    /// </remarks>
+    internal Action<string?, Navigation.NavigationTransition?>? OnSelectedTagChangedWithTransition { get; init; }
+
+    /// <summary>
+    /// 带过渡信息的设置项回执——官方的第二条 internal 通道（<c>Element.cs:4989</c>），
+    /// 同样只由 <c>WithNavigation</c> 写入，且只在 <c>settingsRoute</c> 非空时才有值。
+    /// 优先序与 <see cref="OnSelectedTagChangedWithTransition"/> 一样：
+    /// 公开的 <see cref="OnSettingsSelected"/> 在就先走公开的。
+    /// </summary>
+    internal Action<Navigation.NavigationTransition?>? OnSettingsSelectedWithTransition { get; init; }
+
+    /// <summary>
     /// 内置设置项被选中（由用户点，或把 <see cref="SelectedTag"/> 写成
     /// <see cref="SettingsTag"/>）。
     /// </summary>
@@ -367,8 +416,20 @@ public sealed record NavigationViewElement(
     /// </remarks>
     public Action? OnSettingsSelected { get; init; }
 
-    /// <summary>菜单显示方式。默认 <see cref="NavPaneDisplayMode.Left"/>（对齐 WinUI 模板）。</summary>
-    public NavPaneDisplayMode PaneDisplayMode { get; init; } = NavPaneDisplayMode.Left;
+    /// <summary>
+    /// 菜单显示方式。默认 <c>Auto</c>（现读 2.8.7 winmd 的
+    /// <c>[MUXPropertyDefaultValue("winrt::NavigationViewPaneDisplayMode::Auto")]</c>）。
+    /// </summary>
+    /// <remarks>
+    /// <b>默认值从前是 <c>Left</c>，那是一处语义错</b>：它把"设置类 App 的标准形态"
+    /// 当成了控件的默认形态，于是搬过来的官方代码少写这一条时拿到的东西不一样。
+    /// <c>Auto</c> 的真实行为按窗口宽度在 <c>Left</c> / <c>LeftCompact</c> 之间自适应
+    /// （阈值就是 <see cref="CompactModeThresholdWidth"/> 与
+    /// <see cref="ExpandedModeThresholdWidth"/>），形态变化会从
+    /// <see cref="OnDisplayModeChanged"/> 报出来。
+    /// </remarks>
+    public MuxControls.NavigationViewPaneDisplayMode PaneDisplayMode { get; init; } =
+        MuxControls.NavigationViewPaneDisplayMode.Auto;
 
     /// <summary>返回按钮是否可用（配合 <see cref="OnBackRequested"/> 实现返回栈）。</summary>
     public bool IsBackEnabled { get; init; }
@@ -377,18 +438,67 @@ public sealed record NavigationViewElement(
     public Action? OnBackRequested { get; init; }
 
     /// <summary>
-    /// 菜单项被点击（含 Settings 项以 -1 回调）。
-    /// 与 <see cref="OnSelectedIndexChanged"/> 的区别：即使点击的是当前已选中项也会触发，
-    /// 对应模板的 <c>NavView_ItemInvoked</c>。
+    /// 菜单项被点击，按<b>身份</b>回调（官方 <c>Action&lt;string?&gt;? OnItemInvoked</c>）。
     /// </summary>
-    public Action<int>? OnItemInvoked { get; init; }
+    /// <remarks>
+    /// 与 <see cref="OnSelectedTagChanged"/> 的区别：点<b>当前已选中</b>的那一项时
+    /// <c>SelectionChanged</c> 根本不抛，只有这一条会来（模板时代的 <c>NavView_ItemInvoked</c>
+    /// 就是用它做"重复点主页 → 回主页"）。
+    /// <para>
+    /// <b>内置设置项报的是 <see cref="SettingsTag"/> 本身</b>，不是 <c>null</c>——
+    /// 这与 <see cref="OnSelectedTagChanged"/> 恰好相反（那条对设置项报 null，
+    /// 是它一直如此的契约）。所以这一条不需要额外的"设置项被点"通道，
+    /// 语料 <c>GalleryShell.cs:219-229</c> 就是拿 <c>tag == SettingsTag</c> 自己翻译的。
+    /// </para>
+    /// <para>
+    /// <b>类型从前是 <c>Action&lt;int&gt;</c>（下标），那是签名差、不是实现差</b>：
+    /// 官方代码 <c>OnItemInvoked = tag => ...</c> 接到 <c>Action&lt;int&gt;</c> 上编不过。
+    /// 下标那版没删，改名叫 <see cref="OnItemInvokedIndex"/>，两条通道各走各的。
+    /// </para>
+    /// </remarks>
+    public Action<string?>? OnItemInvoked { get; init; }
+
+    /// <summary>
+    /// 菜单项被点击，按<b>可选中序列的序号</b>回调（<b>本库既有通道</b>，官方没有这条）。
+    /// </summary>
+    /// <remarks>
+    /// 序号与 <see cref="SelectedIndex"/> 是同一条序列（见 handler 的 <c>Selectables</c>：
+    /// 整棵 <c>MenuItems</c> 前序接整棵 <c>FooterMenuItems</c>）。
+    /// <b>反查不到就是 <c>-1</c>：设置项、以及任何不是我们造出来的容器都落到这一档</b>，
+    /// 于是"点了设置项"与"点了个野项"在这一条通道上分不开——要区分用
+    /// <see cref="OnItemInvoked"/>（它给设置项报 <see cref="SettingsTag"/>）。
+    /// </remarks>
+    public Action<int>? OnItemInvokedIndex { get; init; }
+
+    /// <summary>
+    /// 面板显示形态变化（官方 <c>Action&lt;NavigationViewDisplayMode&gt;? OnDisplayModeChanged</c>）。
+    /// </summary>
+    /// <remarks>
+    /// 报的是<b>控件实际落到的形态</b>（<c>Minimal</c> / <c>Compact</c> / <c>Expanded</c>），
+    /// 不是作者声明的 <see cref="PaneDisplayMode"/>——两者是不同的枚举，别混。
+    /// 它由宽度自适应触发，所以 <see cref="PaneDisplayMode"/> 为
+    /// <c>MuxControls.NavigationViewPaneDisplayMode#Auto|LeftCompact|LeftMinimal</c> 时
+    /// 也会自己来；接住它才能知道"现在面板到底是收着还是展开"。
+    /// </remarks>
+    public Action<MuxControls.NavigationViewDisplayMode>? OnDisplayModeChanged { get; init; }
+
+    /// <summary>
+    /// 层级父项被展开（官方 <c>Action&lt;string?&gt;? OnItemExpanding</c>，报<b>身份</b>）。
+    /// </summary>
+    /// <remarks>
+    /// 只有带 <see cref="NavigationViewItemData.Children"/> 的父项会抛；父项没写
+    /// <c>Tag</c> 时身份就是它的 <c>Content</c>（<c>NavIdentity.Key</c> 那一条），
+    /// 所以"两条同文字、又都没给 Tag"在这里同样撞成一个身份。
+    /// </remarks>
+    public Action<string?>? OnItemExpanding { get; init; }
+
+    /// <summary>层级父项被收起（官方 <c>Action&lt;string?&gt;? OnItemCollapsed</c>，报身份，含义同 <see cref="OnItemExpanding"/>）。</summary>
+    public Action<string?>? OnItemCollapsed { get; init; }
 
     /// <summary>是否始终显示页头（Header）。默认 <c>true</c>（对齐 WinUI 默认）。</summary>
     /// <remarks>
-    /// 官方 idl 的 <c>MUX_DEFAULT_VALUE</c> 就是 <c>true</c>，而 <c>Generic.xaml</c>
-    /// 的默认 Style 只覆盖了 <c>PaneToggleButtonStyle</c> / <c>IsTabStop</c> /
-    /// <c>CompactPaneLength</c> 三项，<b>没有</b>覆盖它——所以真值就是 true。
-    /// 之前默认 false，等于把"设了 Header 却看不见"写进了框架的默认行为。
+    /// 默认值现读自 2.8.7 的 winmd：<c>[MUXPropertyDefaultValue(value = "true")]</c>。
+    /// 之前这里默认 false，等于把"设了 Header 却看不见"写进了框架的默认行为。
     /// </remarks>
     public bool AlwaysShowHeader { get; init; } = true;
 
@@ -409,37 +519,147 @@ public sealed record NavigationViewElement(
     public string? PaneTitle { get; init; }
 
     /// <summary>
+    /// 这一条 pane 到底显不显示（官方 <c>IsPaneVisible</c>，winmd 里默认 <c>true</c>）。
+    /// </summary>
+    /// <remarks>
+    /// <b>它与 <see cref="IsPaneToggleButtonVisible"/>、<see cref="PaneDisplayMode"/>
+    /// 是三件事：</b>那条键管"汉堡键画不画"，这条管"<b>整条面板</b>占不占位置"，
+    /// 关掉以后只剩内容区。要"只要内容、连汉堡键都别留"得两条一起写。
+    /// </remarks>
+    public bool IsPaneVisible { get; init; } = true;
+
+    /// <summary>
+    /// 面板顶部要不要为窗口的标题条留白（官方 <c>IsTitleBarAutoPaddingEnabled</c>，
+    /// winmd 里默认 <c>true</c>）。
+    /// </summary>
+    /// <remarks>
+    /// <b>留白是控件自己算的，不是我们加的</b>：这一条只写 DP，画出来由控件的模板决定，
+    /// 所以它和 <c>Reactor.uwp</c> 窗口宿主那侧的 <c>_rootFrame.Padding</c> 是<b>两套
+    /// 互不相干的机制</b>——宿主那条的判据是"树里有没有 <c>TitleBarElement</c>"
+    /// （见 <c>Hosting/</c> 里的 <c>noPadding</c>），有就不加，把顶部那一行让给顶栏。
+    /// <para>
+    /// <b>UWP 面这条的实际观感没在本机验过</b>（要真机看顶部那几像素），
+    /// 账记在 <c>docs/parity/api-gap.md</c> 的运行期欠账里，别把"DP 写得进去"读成"效果验过了"。
+    /// </para>
+    /// </remarks>
+    public bool IsTitleBarAutoPaddingEnabled { get; init; } = true;
+
+    /// <summary>
+    /// 键盘焦点在菜单项之间移动时，选中要不要跟着走（官方 <c>SelectionFollowsFocus</c>，
+    /// winmd 里默认 <c>Disabled</c>）。
+    /// </summary>
+    /// <remarks>
+    /// <c>Disabled</c> 是官方默认：<b>Tab 过去不等于选中</b>，得按空格/回车才算。
+    /// 设成 <c>Enabled</c> 后每一发"焦点移动"都会走一次选中通道（<see cref="OnSelectedTagChanged"/>
+    /// 与回声判定一起跟上），所以驱动 state 的 app 会看到 state 随光标跑——这不是 bug，
+    /// 是这一档的语义。
+    /// </remarks>
+    public MuxControls.NavigationViewSelectionFollowsFocus SelectionFollowsFocus { get; init; } =
+        MuxControls.NavigationViewSelectionFollowsFocus.Disabled;
+
+    /// <summary>
+    /// 顶部模式的溢出按钮显示"More"文字还是只有箭头（官方 <c>OverflowLabelMode</c>，
+    /// winmd 里默认 <c>MoreLabel</c>）。
+    /// </summary>
+    /// <remarks>只在 <see cref="PaneDisplayMode"/> 为 <c>Top</c> 时有可见效果；
+    /// 左侧那几档压根不画这个按钮，写了也不报错。</remarks>
+    public MuxControls.NavigationViewOverflowLabelMode OverflowLabelMode { get; init; } =
+        MuxControls.NavigationViewOverflowLabelMode.MoreLabel;
+
+    /// <summary>
+    /// 手柄左右肩键能不能切换选中项（官方 <c>ShoulderNavigationEnabled</c>，
+    /// winmd 里默认 <c>Never</c>）。
+    /// </summary>
+    /// <remarks>
+    /// <b>UWP 面上这条是"写得进去、本机看不出效果"那一族</b>：DP 在（2.8.7 winmd
+    /// <c>public extern NavigationViewShoulderNavigationEnabled ShoulderNavigationEnabled</c>），
+    /// 但没有手柄就没有可观测行为。声明它换的是"官方代码搬过来编得过"，
+    /// 不是"我们实现了游戏pad导航"——那件事的落点是控件的，不是我们的。
+    /// </remarks>
+    public MuxControls.NavigationViewShoulderNavigationEnabled ShoulderNavigationEnabled { get; init; } =
+        MuxControls.NavigationViewShoulderNavigationEnabled.Never;
+
+    /// <summary>
+    /// 展开态面板宽度（官方 <c>OpenPaneLength</c>）。
+    /// </summary>
+    /// <remarks>
+    /// <b><c>NaN</c>（默认）= 不写，用控件默认（2.8.7 winmd 现读：<c>320.0</c>）。</b>
+    /// 这条"不写"是<b>粘的</b>（官方同一条）：把显式值改回 <c>NaN</c> 时跳过写入，
+    /// 不会把控件恢复成 320——控件那边留着的还是上一次显式给的那个值。
+    /// </remarks>
+    public double OpenPaneLength { get; init; } = double.NaN;
+
+    /// <summary>
+    /// 紧凑态（图标条）面板宽度（官方 <c>CompactPaneLength</c>，控件默认现读 <c>48.0</c>）。
+    /// <c>NaN</c> 的含义与粘性与 <see cref="OpenPaneLength"/> 相同。
+    /// </summary>
+    public double CompactPaneLength { get; init; } = double.NaN;
+
+    /// <summary>
     /// 窗口窄于这个宽度就切到紧凑（图标条）形态（官方 <c>CompactModeThresholdWidth</c>）。
     /// </summary>
     /// <remarks>
-    /// <b>null = 不写，用控件自己的默认。</b>故意不在这里抄一个具体数字：这两个阈值是
-    /// 官方<b>响应式断点</b>的一部分，会随模板与版本调整；抄进来就是把一个可能过期的
-    /// 数字当成契约。真要定制断点时再显式给值。
+    /// <b><c>NaN</c>（默认）= 不写，用控件默认。</b>2.8.7 winmd 现读出来是
+    /// <c>641.0</c>——注意官方 <c>Element.cs</c> 的属性注释里写的是"the WinUI default of 640"，
+    /// 那句注释与控件元数据差 1，我们按元数据记（这条以后要引用就引 winmd，别引那句注释）。
+    /// 之所以不把 641 抄成我们的默认值：这两个阈值是<b>响应式断点</b>，会随模板与版本调整，
+    /// 抄进来就是把一个可能过期的数字当成契约。<c>NaN</c> 的粘性同
+    /// <see cref="OpenPaneLength"/>。
     /// </remarks>
-    public double? CompactModeThresholdWidth { get; init; }
+    public double CompactModeThresholdWidth { get; init; } = double.NaN;
 
     /// <summary>
     /// 窗口宽于这个宽度就切到展开（图标 + 文字并排）形态（官方
-    /// <c>ExpandedModeThresholdWidth</c>）。null 的含义同
-    /// <see cref="CompactModeThresholdWidth"/>。
+    /// <c>ExpandedModeThresholdWidth</c>，控件默认现读 <c>1008.0</c>）。
+    /// <c>NaN</c> 的含义与粘性同 <see cref="CompactModeThresholdWidth"/>。
     /// </summary>
-    public double? ExpandedModeThresholdWidth { get; init; }
+    public double ExpandedModeThresholdWidth { get; init; } = double.NaN;
 
     /// <summary>
-    /// 挂在导航条上的搜索框（对应 XAML 的
-    /// <c>&lt;NavigationView.AutoSuggestBox&gt;&lt;AutoSuggestBox/&gt;&lt;/NavigationView.AutoSuggestBox&gt;</c>）。
+    /// 挂在面板顶上的搜索框（官方 <c>AutoSuggestBoxElement? AutoSuggestBox</c>）。
     /// </summary>
     /// <remarks>
     /// <b>它是官方那个槽位，不是自己拼的一个 header。</b>WinUI 的 <c>NavigationView</c>
     /// 对这个属性有专门处理：把它塞进 <c>NavigationViewPaneSteam</c> 顶端那个专属容器，
     /// 并且<b>在 pane 折叠成图标条时自动隐藏</b>——这两件事写在 XAML 里由官方管，
-    /// 想用"把 AutoSuggestBox 当 <see cref="Header"/> 元素塞进来"自己复刻，
+    /// 想用"把搜索框当 <see cref="Header"/> 元素塞进来"自己复刻，
     /// 就得自己盯着 <c>DisplayMode</c> 变化去显隐，且位置/易碎性和官方的不一样。
     /// <para>
-    /// 因此这里只做了最小一件事：把元素构建出的控件交给这个属性。元素不是
-    /// <c>AutoSuggestBox</c>（比如塞了别的控件）时官方属性无从接收，退化为忽略并留痕，
-    /// 不抛异常——搜索框不是关键路径。
+    /// <b>属性名从前叫 <c>SearchBox</c>、类型是 <c>Element</c>，两条都不是官方的。</c></b>
+    /// 控件那个 DP 在 winmd 里签的是 <c>public extern AutoSuggestBox AutoSuggestBox</c>
+    /// ——只收 AutoSuggestBox，所以官方把它做成 <c>AutoSuggestBoxElement?</c> 是对的，
+    /// 我们跟着改成同名同类型；"塞别的元素进去"这一档因此从"运行时忽略并留痕"
+    /// 提前成了编译期拒绝（留痕那一段仍然留着，因为元素到控件之间还要经过 Build）。
     /// </para>
     /// </remarks>
-    public Element? SearchBox { get; init; }
+    public AutoSuggestBoxElement? AutoSuggestBox { get; init; }
+
+    /// <summary>
+    /// 面板顶部、菜单项之上（在标题与搜索框之后）的元素（官方 <c>PaneHeader</c>，控件类型 <c>UIElement</c>）。
+    /// </summary>
+    /// <remarks>内容槽：能就地 patch 就 patch，理由同 <see cref="AutoSuggestBox"/>。</remarks>
+    public Element? PaneHeader { get; init; }
+
+    /// <summary>面板底部、所有菜单项之下的元素（官方 <c>PaneFooter</c>，控件类型 <c>UIElement</c>）。内容槽。</summary>
+    public Element? PaneFooter { get; init; }
+
+    /// <summary>
+    /// 夹在搜索框与菜单项之间的自定义元素（官方 <c>PaneCustomContent</c>，控件类型 <c>UIElement</c>）。内容槽。
+    /// </summary>
+    /// <remarks>
+    /// 与 <see cref="PaneHeader"/> 的差别只有"插在哪一格"：官方 idl 那条注释
+    /// 就是 "rendered between the AutoSuggestBox and the menu items"。
+    /// 两者都写就是两个槽各有东西，不是"后写的盖掉先写的"。
+    /// </remarks>
+    public Element? PaneCustomContent { get; init; }
+
+    /// <summary>
+    /// 叠在 <see cref="Content"/> 之上的元素（官方 <c>ContentOverlay</c>，例如常驻播放器、状态条）。
+    /// </summary>
+    /// <remarks>
+    /// <b>它盖在内容区上面，不接管内容区</b>：与 <see cref="Content"/> 各占一层，
+    /// 所以放一个全屏不透明的元素进去，就是把作者的内容整个盖住——控件不会替你觉得不对。
+    /// 内容槽，规矩同 <see cref="PaneHeader"/>。
+    /// </remarks>
+    public Element? ContentOverlay { get; init; }
 }

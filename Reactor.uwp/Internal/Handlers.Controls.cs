@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Microsoft.UI.Reactor;
+using Microsoft.UI.Reactor.Navigation;
 using Microsoft.UI.Reactor.Core;
 using Windows.UI.Core;
 using Windows.UI.Xaml;
@@ -9,6 +10,7 @@ using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Media;
 using Windows.UI.Xaml.Media.Imaging;
 using MuxControls = Microsoft.UI.Xaml.Controls;
+using MuxAnim = Windows.UI.Xaml.Media.Animation;
 using Reactor.Uwp.Hosting;
 
 namespace Reactor.Uwp.Internal;
@@ -573,6 +575,11 @@ internal sealed class ComboBoxHandler : ElementHandler<ComboBoxElement, ComboBox
                 }
             }
 
+            ReactorLog.Gate("mutated");
+
+            // 判成"该吞"就必须在这里退出——与 RadioButtonsHandler.Dispatch 同一形状。
+            // 少了这一句，下面那段"走到这里的是一次真实选中"会照样跑：
+            // 先把刚排下的受控纠正 Cancel 掉，再把被吞的那个值原样发给用户回调。
             return;
         }
 
@@ -1945,14 +1952,94 @@ internal sealed class NavigationViewHandler : ElementHandler<NavigationViewEleme
     /// 按用户输入处理" → 同一次写入回调出去半套、吞掉半套。所以判定必须在
     /// trampoline 里做一次，做完把三个出口一起放行。
     /// 原先那个 <c>Guard(control, callback)</c> 因此被拆掉了——它包不动三个出口。
+    /// <para>
+    /// 后六个是<b>不参与选中回声</b>的那一族（点击 / 返回键 / 面板开合 / 形态 /
+    /// 展开收起），它们的存在就是为了把这一族的字段摊平：<c>Rebind</c> 从前收五个
+    /// 位置参数，接上官方那几条以后要收十个，参数列表一长就会有人把顺序记错。
+    /// </para>
     /// </remarks>
-    private static readonly WeakTable<
-        MuxControls.NavigationView,
-        (Action<int>? Selection,
-         Action<string?>? SelectionTag,
-         Action? Settings,
-         Action<int>? Invoked,
-         Action? Back)> Callbacks = new();
+    private sealed class NavHooks
+    {
+        public Action<int>? Selection;
+        public Action<string?>? SelectionTag;
+
+        /// <summary>官方那条 internal 通道（作者没给公开那条时才用）。</summary>
+        public Action<string?, NavigationTransition?>? SelectionTagWithTransition;
+
+        public Action? Settings;
+
+        /// <summary>同上，设置项那一支。</summary>
+        public Action<NavigationTransition?>? SettingsWithTransition;
+
+        public Action<string?>? Invoked;
+        public Action<int>? InvokedIndex;
+        public Action? Back;
+        public Action<bool>? PaneOpen;
+        public Action<MuxControls.NavigationViewDisplayMode>? DisplayMode;
+        public Action<string?>? Expanding;
+        public Action<string?>? Collapsed;
+    }
+
+    private static readonly WeakTable<MuxControls.NavigationView, NavHooks> Callbacks = new();
+
+    /// <summary>
+    /// 六个内容槽的"控件里现在装的是哪个元素"配对（页头 / 搜索框 / 面板头 / 面板脚 /
+    /// 自定义内容 / 内容覆盖）。
+    /// </summary>
+    /// <remarks>
+    /// <b>这张表被 <see cref="ExtraSlotsOf"/> 读，所以 <c>Unmount</c> 里不许摘</b>——
+    /// 现读的顺序是 <c>UnmountNode</c> 在 <c>Reconciler.cs:1135</c> 调 <c>handler.Unmount</c>，
+    /// 而 <c>ExtraSlotsOf</c> 是同一个 <c>UnmountTree</c> 的<b>下一步</b>（<c>:1081</c>）：
+    /// 在 Unmount 里抹掉配对，紧接着那一次只能报空，六棵子树因此不回收。
+    /// 同一条规矩在本库的另外两处见 <c>Handlers.TitleBar.cs:203-213</c> 与
+    /// <c>Handlers.Shell.cs:108</c>，判据在 <c>EchoContractTests</c> 的第六道。
+    /// 键是控件自己、表是弱键的，所以不摘也不泄漏。
+    /// </remarks>
+    private sealed class NavSlots
+    {
+        /// <summary>
+        /// 槽位 → <c>(原生控件, 元素)</c> 配对。
+        /// </summary>
+        /// <remarks>
+        /// <b>为什么是字典而不是六个具名字段：</b>六个字段的写法要把同一件事写三遍
+        /// （取、存、<see cref="ExtraSlotsOf"/> 报出），第七个槽位进来时漏改任何一遍
+        /// 的现象都是"那一格没人回收"——这一族以前正是这么漏掉搜索框的（它单独占了
+        /// 一张 <c>SearchBoxes</c> 表，所以从来没进回收路径）。收成一份按 <see cref="SlotKind"/>
+        /// 索引的表，三处读的都是同一格，加槽只改枚举与 <see cref="Assign"/>。
+        /// </remarks>
+        public readonly Dictionary<SlotKind, (UIElement? Native, Element? Element)> Pairs = new();
+    }
+
+    private static readonly WeakTable<MuxControls.NavigationView, NavSlots> Slots = new();
+
+    /// <summary>内容槽的身份，只用来在同一份代码里区分"写控件的哪一个属性"。</summary>
+    private enum SlotKind
+    {
+        Header,
+        SearchBox,
+        PaneHeader,
+        PaneFooter,
+        CustomContent,
+        Overlay,
+    }
+
+    /// <summary>
+    /// 报槽位时的固定顺序（与 <see cref="SlotKind"/> 的声明序一致）。
+    /// </summary>
+    /// <remarks>
+    /// 写死而不 <c>Enum.GetValues</c>：卸载递归只看这一份清单，顺序变了不会出错，
+    /// 但枚举里加一格时这份清单必须跟着加——漏加是"那一格不进回收路径"的<b>显式</b>
+    /// 现场（编译期少一句、审查时看得见），比依赖反射式的隐式全量更合这一族的规矩。
+    /// </remarks>
+    private static readonly SlotKind[] SlotOrder =
+    {
+        SlotKind.Header,
+        SlotKind.SearchBox,
+        SlotKind.PaneHeader,
+        SlotKind.PaneFooter,
+        SlotKind.CustomContent,
+        SlotKind.Overlay,
+    };
 
     /// <summary>SelectedItem 受控：写回会触发 SelectionChanged，需要回声抑制。</summary>
     private static readonly EchoGuard SelectionEcho = new();
@@ -1977,15 +2064,41 @@ internal sealed class NavigationViewHandler : ElementHandler<NavigationViewEleme
     /// </remarks>
     private static readonly WeakTable<MuxControls.NavigationView, bool> Rebuilding = new();
 
-    /// <summary>每个导航条上当前挂着的搜索框（内容槽，见 <see cref="ApplySearchBox"/>）。</summary>
-    private static readonly WeakTable<MuxControls.NavigationView, UIElement> SearchBoxes = new();
-
-    /// <summary>挂上去的三个委托（SelectionChanged / ItemInvoked / BackRequested），Unmount 要拿它们解绑。语义与 <c>RadioButtonsHandler.Handlers</c> 一致，详见那边的注释。</summary>
+    /// <summary>
+    /// 挂上去的六个委托，Unmount 要拿它们真的 <c>-=</c>（否则重新挂载会挂第二遍）。
+    /// </summary>
+    /// <remarks>
+    /// 语义与 <c>RadioButtonsHandler.Handlers</c> 一致，详见那边的注释。
+    /// 从三条涨到六条是因为这一族补齐了官方那几条回执（点击两出口 + 返回 + 形态 +
+    /// 层级项展开/收起）。<b>面板开合不在这里</b>：它不是事件订阅，而是
+    /// <see cref="PaneWatch"/> 那条依赖属性监视——与官方同一条机制，理由见那边。
+    /// </remarks>
     private static readonly WeakTable<
         MuxControls.NavigationView,
         (Windows.Foundation.TypedEventHandler<MuxControls.NavigationView, MuxControls.NavigationViewSelectionChangedEventArgs>? Selection,
          Windows.Foundation.TypedEventHandler<MuxControls.NavigationView, MuxControls.NavigationViewItemInvokedEventArgs>? Invoked,
-         Windows.Foundation.TypedEventHandler<MuxControls.NavigationView, MuxControls.NavigationViewBackRequestedEventArgs>? Back)> Handlers = new();
+         Windows.Foundation.TypedEventHandler<MuxControls.NavigationView, MuxControls.NavigationViewBackRequestedEventArgs>? Back,
+         Windows.Foundation.TypedEventHandler<MuxControls.NavigationView, MuxControls.NavigationViewDisplayModeChangedEventArgs>? DisplayMode,
+         Windows.Foundation.TypedEventHandler<MuxControls.NavigationView, MuxControls.NavigationViewItemExpandingEventArgs>? Expanding,
+         Windows.Foundation.TypedEventHandler<MuxControls.NavigationView, MuxControls.NavigationViewItemCollapsedEventArgs>? Collapsed)> Handlers = new();
+
+    /// <summary>
+    /// <c>IsPaneOpen</c> 依赖属性监视的 <b>token</b>（Unmount 要拿它反注册）。
+    /// </summary>
+    /// <remarks>
+    /// <b>为什么监属性而不是订阅 <c>PaneOpened</c> / <c>PaneClosed</c>——这一段是照官方
+    /// 抄的机制选择</b>（<c>Element.NavigationView.cs:39-50</c>，issue #916 那段原文）：
+    /// <list type="bullet">
+    /// <item><description>DP 正是协调器 diff 的那个量，报出去的 bool 不可能与控件不一致。
+    /// 被取消的那次 <c>PaneClosing</c> 之后 DP 仍停在请求值，走事件就会把 app 一个
+    /// "下一轮 diff 视为空写"的值递回去。</description></item>
+    /// <item><description><c>PaneOpened</c> / <c>PaneClosed</c> 要等面板动画走完才到，
+    /// DP 监视在有效值落定那一刻就到。</description></item>
+    /// </list>
+    /// 语义与 <c>ExpanderHandler.WatchTokens</c> 一致：<b>它同时是"订阅过没有"的守卫</b>，
+    /// 生命周期与订阅同起同落，重新挂载不会叠第二份。
+    /// </remarks>
+    private static readonly WeakTable<MuxControls.NavigationView, long> PaneWatch = new();
 
     protected override MuxControls.NavigationView Mount(
         Reconciler reconciler,
@@ -1993,14 +2106,18 @@ internal sealed class NavigationViewHandler : ElementHandler<NavigationViewEleme
     {
         var nav = new MuxControls.NavigationView
         {
-            Header = element.Header,
             IsPaneOpen = element.IsPaneOpen,
             IsSettingsVisible = element.IsSettingsVisible,
-            IsBackButtonVisible = ToBackButtonVisible(element.IsBackButtonVisible),
+            IsBackButtonVisible = element.IsBackButtonVisible,
             IsBackEnabled = element.IsBackEnabled,
             AlwaysShowHeader = element.AlwaysShowHeader,
             IsPaneToggleButtonVisible = element.IsPaneToggleButtonVisible,
-            PaneDisplayMode = ToPaneMode(element.PaneDisplayMode),
+            PaneDisplayMode = element.PaneDisplayMode,
+            IsPaneVisible = element.IsPaneVisible,
+            IsTitleBarAutoPaddingEnabled = element.IsTitleBarAutoPaddingEnabled,
+            SelectionFollowsFocus = element.SelectionFollowsFocus,
+            OverflowLabelMode = element.OverflowLabelMode,
+            ShoulderNavigationEnabled = element.ShoulderNavigationEnabled,
         };
 
         if (element.PaneTitle is { } paneTitle)
@@ -2008,29 +2125,30 @@ internal sealed class NavigationViewHandler : ElementHandler<NavigationViewEleme
             nav.PaneTitle = paneTitle;
         }
 
-        if (element.CompactModeThresholdWidth is { } compact)
-        {
-            nav.CompactModeThresholdWidth = compact;
-        }
-
-        if (element.ExpandedModeThresholdWidth is { } expanded)
-        {
-            nav.ExpandedModeThresholdWidth = expanded;
-        }
+        // 四条"NaN = 不写"的宽度：写进去就是把控件自己那份默认（现读 2.8.7 winmd：
+        // 320 / 48 / 641 / 1008）顶掉，所以只在作者显式给值时下发。官方同一条，
+        // 而且官方那句"改回 NaN 也不会恢复默认"的粘性在这里是<b>有意的</b>——
+        // 我们没有"控件默认值"这一份可还原的真相，硬还原成抄来的数字更糟。
+        ApplyLength(element.OpenPaneLength, v => nav.OpenPaneLength = v);
+        ApplyLength(element.CompactPaneLength, v => nav.CompactPaneLength = v);
+        ApplyLength(element.CompactModeThresholdWidth, v => nav.CompactModeThresholdWidth = v);
+        ApplyLength(element.ExpandedModeThresholdWidth, v => nav.ExpandedModeThresholdWidth = v);
 
         FillMenuGroup(nav.MenuItems, element.MenuItems);
         FillMenuGroup(nav.FooterMenuItems, element.FooterMenuItems);
-        ApplySearchBox(reconciler, nav, null, element.SearchBox);
+
+        var slots = new NavSlots();
+        Slots[nav] = slots;
+        ApplySlot(reconciler, nav, slots, SlotKind.Header, null, element.Header);
+        ApplySlot(reconciler, nav, slots, SlotKind.SearchBox, null, element.AutoSuggestBox);
+        ApplySlot(reconciler, nav, slots, SlotKind.PaneHeader, null, element.PaneHeader);
+        ApplySlot(reconciler, nav, slots, SlotKind.PaneFooter, null, element.PaneFooter);
+        ApplySlot(reconciler, nav, slots, SlotKind.CustomContent, null, element.PaneCustomContent);
+        ApplySlot(reconciler, nav, slots, SlotKind.Overlay, null, element.ContentOverlay);
 
         // 顺序不能反：先把带闸的事件处理器挂上，再写受控值——
         // 与 ItemsViewHandler.Initialize 那条同一个道理。
-        Rebind(
-            nav,
-            element.OnSelectedIndexChanged,
-            element.OnSelectedTagChanged,
-            element.OnSettingsSelected,
-            element.OnItemInvoked,
-            element.OnBackRequested);
+        Rebind(nav, element);
         ApplySelection(nav, element.SelectedTag, element.SelectedIndex);
 
         nav.Content = element.Content is null ? null : reconciler.Build(element.Content);
@@ -2048,6 +2166,23 @@ internal sealed class NavigationViewHandler : ElementHandler<NavigationViewEleme
         return nav;
     }
 
+    /// <summary>
+    /// "作者给的值是 <c>NaN</c> 就不下发"这一条判据的唯一落点。
+    /// </summary>
+    /// <remarks>
+    /// 单拎出来是因为 Mount 与 Update 两边各要用它四次，判据写八遍就会有人只改一半。
+    /// 官方那侧的语义同一条（<c>Element.cs</c> 那四句 "NaN means Reactor never writes
+    /// this property"），而且"改回 <c>NaN</c> 也不会恢复默认"的粘性在这里是<b>有意的</b>——
+    /// 我们手里没有"控件默认值"这份可还原的真相，硬还原成抄来的数字更糟。
+    /// </remarks>
+    private static void ApplyLength(double next, Action<double> write)
+    {
+        if (!double.IsNaN(next))
+        {
+            write(next);
+        }
+    }
+
     protected override void Update(
         Reconciler reconciler,
         NavigationViewElement oldElement,
@@ -2056,11 +2191,13 @@ internal sealed class NavigationViewHandler : ElementHandler<NavigationViewEleme
     {
         // 只写真正变化的属性：NavigationView 会按用户操作自己开合 pane，
         // 每帧无条件写回 IsPaneOpen 会把用户的开合状态强行拽回来 → 导航条反复开合闪烁。
-        if (!Equals(oldElement.Header, newElement.Header))
-        {
-            control.Header = newElement.Header;
-        }
-
+        //
+        // 这一发写下去<b>当场就会</b>走到 PaneWatch 那个监视里，而此刻 <see cref="Callbacks"/>
+        // 还是<b>上一轮渲染</b>那份——<c>Rebind</c> 在函数的最后（:2374）。官方也是这个次序，
+        // 并且把这件事写成了契约（<c>Element.NavigationView.cs:48-50</c>：一次 Update 里的
+        // 写入，回声走的是上一轮那个回调）。它不坏，因为这一族要求的是"把值喂回同一个
+        // state"，而 state 与回调换不换份无关；知道这件事是为了以后有人把 Rebind 提到前面时
+        // 明白自己改的是语义，不是整理代码。
         if (oldElement.IsPaneOpen != newElement.IsPaneOpen)
         {
             control.IsPaneOpen = newElement.IsPaneOpen;
@@ -2073,7 +2210,7 @@ internal sealed class NavigationViewHandler : ElementHandler<NavigationViewEleme
 
         if (oldElement.IsBackButtonVisible != newElement.IsBackButtonVisible)
         {
-            control.IsBackButtonVisible = ToBackButtonVisible(newElement.IsBackButtonVisible);
+            control.IsBackButtonVisible = newElement.IsBackButtonVisible;
         }
 
         if (oldElement.IsBackEnabled != newElement.IsBackEnabled)
@@ -2091,21 +2228,60 @@ internal sealed class NavigationViewHandler : ElementHandler<NavigationViewEleme
             control.IsPaneToggleButtonVisible = newElement.IsPaneToggleButtonVisible;
         }
 
+        if (oldElement.IsPaneVisible != newElement.IsPaneVisible)
+        {
+            control.IsPaneVisible = newElement.IsPaneVisible;
+        }
+
+        if (oldElement.IsTitleBarAutoPaddingEnabled != newElement.IsTitleBarAutoPaddingEnabled)
+        {
+            control.IsTitleBarAutoPaddingEnabled = newElement.IsTitleBarAutoPaddingEnabled;
+        }
+
+        if (oldElement.SelectionFollowsFocus != newElement.SelectionFollowsFocus)
+        {
+            control.SelectionFollowsFocus = newElement.SelectionFollowsFocus;
+        }
+
+        if (oldElement.OverflowLabelMode != newElement.OverflowLabelMode)
+        {
+            control.OverflowLabelMode = newElement.OverflowLabelMode;
+        }
+
+        if (oldElement.ShoulderNavigationEnabled != newElement.ShoulderNavigationEnabled)
+        {
+            control.ShoulderNavigationEnabled = newElement.ShoulderNavigationEnabled;
+        }
+
         if (!Equals(oldElement.PaneTitle, newElement.PaneTitle))
         {
             control.PaneTitle = newElement.PaneTitle ?? string.Empty;
         }
 
-        if (oldElement.CompactModeThresholdWidth != newElement.CompactModeThresholdWidth)
+        // 四条"NaN = 不写"的：值没变就什么都不做；变成 NaN 也<b>不</b>去还原默认
+        // （粘性的理由见 <see cref="ApplyLength"/>）。所以这里判的是"给了值且与上帧不同"。
+        if (!Equals(oldElement.OpenPaneLength, newElement.OpenPaneLength))
         {
-            control.CompactModeThresholdWidth =
-                newElement.CompactModeThresholdWidth ?? control.CompactModeThresholdWidth;
+            ApplyLength(newElement.OpenPaneLength, v => control.OpenPaneLength = v);
         }
 
-        if (oldElement.ExpandedModeThresholdWidth != newElement.ExpandedModeThresholdWidth)
+        if (!Equals(oldElement.CompactPaneLength, newElement.CompactPaneLength))
         {
-            control.ExpandedModeThresholdWidth =
-                newElement.ExpandedModeThresholdWidth ?? control.ExpandedModeThresholdWidth;
+            ApplyLength(newElement.CompactPaneLength, v => control.CompactPaneLength = v);
+        }
+
+        if (!Equals(oldElement.CompactModeThresholdWidth, newElement.CompactModeThresholdWidth))
+        {
+            ApplyLength(
+                newElement.CompactModeThresholdWidth,
+                v => control.CompactModeThresholdWidth = v);
+        }
+
+        if (!Equals(oldElement.ExpandedModeThresholdWidth, newElement.ExpandedModeThresholdWidth))
+        {
+            ApplyLength(
+                newElement.ExpandedModeThresholdWidth,
+                v => control.ExpandedModeThresholdWidth = v);
         }
 
         // 下面这两处改动的作者都是我们，引发的选中重算却由 repeater 承载，
@@ -2129,7 +2305,7 @@ internal sealed class NavigationViewHandler : ElementHandler<NavigationViewEleme
                 // 与 MenuItems 同一族：UpdateRepeaterItemsSource 在 Top / Left 之间切换时
                 // 会把另一侧的 repeater 源置空、这一侧重建（源码同一个函数），
                 // 选中项同样可能跟着塌一次。
-                control.PaneDisplayMode = ToPaneMode(newElement.PaneDisplayMode);
+                control.PaneDisplayMode = newElement.PaneDisplayMode;
             }
 
             // MenuItems 是 Clear() 之后重新 Add 的。清空把选中容器一起带走了：
@@ -2166,62 +2342,209 @@ internal sealed class NavigationViewHandler : ElementHandler<NavigationViewEleme
         }
 
         reconciler.PatchSingleChild(control, oldElement.Content, newElement.Content);
-        ApplySearchBox(reconciler, control, oldElement.SearchBox, newElement.SearchBox);
-        Rebind(
+
+        // 六个内容槽：这一族的规矩是"能就地 patch 就 patch"，每轮换一个新实例会把
+        // 用户正在输入/正在点的那点状态整个带走（搜索框那件事最早就是这么发现的）。
+        var slots = Slots.TryGetValue(control, out var known) ? known : NewSlots(control);
+        ApplySlot(reconciler, control, slots, SlotKind.Header, oldElement.Header, newElement.Header);
+        ApplySlot(
+            reconciler,
             control,
-            newElement.OnSelectedIndexChanged,
-            newElement.OnSelectedTagChanged,
-            newElement.OnSettingsSelected,
-            newElement.OnItemInvoked,
-            newElement.OnBackRequested);
+            slots,
+            SlotKind.SearchBox,
+            oldElement.AutoSuggestBox,
+            newElement.AutoSuggestBox);
+        ApplySlot(
+            reconciler,
+            control,
+            slots,
+            SlotKind.PaneHeader,
+            oldElement.PaneHeader,
+            newElement.PaneHeader);
+        ApplySlot(
+            reconciler,
+            control,
+            slots,
+            SlotKind.PaneFooter,
+            oldElement.PaneFooter,
+            newElement.PaneFooter);
+        ApplySlot(
+            reconciler,
+            control,
+            slots,
+            SlotKind.CustomContent,
+            oldElement.PaneCustomContent,
+            newElement.PaneCustomContent);
+        ApplySlot(
+            reconciler,
+            control,
+            slots,
+            SlotKind.Overlay,
+            oldElement.ContentOverlay,
+            newElement.ContentOverlay);
+
+        Rebind(control, newElement);
+    }
+
+    /// <summary>补一份槽位配对（正常路径轮不到它：Mount 就建好了；这里是给"控件不是我们建的"那种兜底留的）。</summary>
+    private static NavSlots NewSlots(MuxControls.NavigationView control)
+    {
+        var slots = new NavSlots();
+        Slots[control] = slots;
+        return slots;
     }
 
     /// <summary>
-    /// 搜索框槽位（对应 XAML 的 <c>NavigationView.AutoSuggestBox</c>）。
+    /// 六个内容槽（页头 / 搜索框 / 面板头 / 面板脚 / 自定义内容 / 内容覆盖）的共用落点。
     /// </summary>
     /// <remarks>
-    /// <b>它是内容槽，不是值。</b>与 <c>SettingsCardHandlerBase</c> 的图标同一条规矩：
-    /// 每轮渲染都换一个新实例，用户正在输入的那点东西（框里的文本、候选列表的展开状态、
-    /// 键盘焦点）会被整套带走，现象是"打一个字搜索框就抖一下"。所以这里能就地 patch
-    /// 就 patch，只在元素类型换了才重建。
+    /// <b>它们是内容槽，不是值。</b>与 <c>SettingsCardHandlerBase</c> 的图标、
+    /// <c>TitleBarHandler</c> 的中间/右端同一条规矩：每轮渲染都换一个新实例，用户正在
+    /// 输入的那点东西（搜索框里的文本、候选列表的展开状态、键盘焦点）会被整套带走，
+    /// 现象是"打一个字搜索框就抖一下"。所以这里能就地 patch 就 patch，
+    /// 只在元素形状换了才重建。
+    /// <para>
+    /// 六条共用一个函数、槽位用 <see cref="SlotKind"/> 区分，是因为配对必须存在
+    /// <b>同一张表</b>里：<see cref="ExtraSlotsOf"/> 一次报六条，卸载递归只看那一份
+    /// 真相；分成六个各写一遍的函数，就会有人只改其中三个（这一族以前正是这样，
+    /// 搜索框单独占了一张 <c>SearchBoxes</c> 表，所以它从来没被报进回收路径）。
+    /// </para>
     /// </remarks>
-    private static void ApplySearchBox(
+    private static void ApplySlot(
         Reconciler reconciler,
         MuxControls.NavigationView control,
-        Element? oldBox,
-        Element? newBox)
+        NavSlots slots,
+        SlotKind kind,
+        Element? oldElement,
+        Element? newElement)
     {
-        if (newBox is null)
+        var (current, previous) = PairOf(slots, kind);
+
+        if (newElement is null)
         {
-            if (control.AutoSuggestBox is not null)
+            if (current is not null)
             {
-                control.AutoSuggestBox = null;
-                SearchBoxes.Remove(control);
+                Assign(control, kind, null);
+                slots.Pairs[kind] = (null, null);
+                reconciler.UnmountNative(current, previous ?? EmptyElement.Instance);
             }
 
             return;
         }
 
-        var mounted = SearchBoxes.TryGetValue(control, out var current);
-        if (mounted && current is not null && oldBox is not null &&
-            Reconciler.CanPatch(oldBox, newBox))
+        if (current is null)
         {
-            reconciler.Patch(current, oldBox, newBox);
+            var native = reconciler.Build(newElement);
+            if (!SlotAccepts(kind, native))
+            {
+                return;
+            }
+
+            Assign(control, kind, native);
+            slots.Pairs[kind] = (native, newElement);
             return;
         }
 
-        // 官方这个属性只收 AutoSuggestBox（winmd 里就是这么签的）。给别的元素时忽略并
-        // 留痕，不抛——搜索框从来不是关键路径，为一个可选装饰框把整棵界面树带崩不值得。
-        if (reconciler.Build(newBox) is not AutoSuggestBox native)
+        if (previous is not null && Reconciler.CanPatch(previous, newElement))
+        {
+            reconciler.Patch(current, previous, newElement);
+            slots.Pairs[kind] = (current, newElement);
+            return;
+        }
+
+        if (previous is not null)
+        {
+            reconciler.UnmountNative(current, previous);
+        }
+
+        var rebuilt = reconciler.Build(newElement);
+        if (!SlotAccepts(kind, rebuilt))
+        {
+            // 换不上新的也不能把旧的那棵留在控件里：它已经不配对，
+            // 留着就是一个再没人回收、也再没人更新的孤儿。
+            Assign(control, kind, null);
+            slots.Pairs[kind] = (null, null);
+            return;
+        }
+
+        Assign(control, kind, rebuilt);
+        slots.Pairs[kind] = (rebuilt, newElement);
+    }
+
+    /// <summary>
+    /// 控件这一侧收不收这个元素。
+    /// </summary>
+    /// <remarks>
+    /// 只有搜索框那一格有得挑：winmd 里签的是
+    /// <c>public extern AutoSuggestBox AutoSuggestBox</c>，别的控件类型递交不进去。
+    /// 元素侧现在已经是 <c>AutoSuggestBoxElement?</c>（编译期就挡了一道），
+    /// 这一问留的是"元素是它、Build 出来的却不是 AutoSuggestBox"那种实现跑偏的情形——
+    /// 忽略并留痕，不抛：搜索框从来不是关键路径，为一个可选装饰框把整棵界面树带崩不值得。
+    /// </remarks>
+    private static bool SlotAccepts(SlotKind kind, UIElement native)
+    {
+        if (kind == SlotKind.SearchBox && native is not AutoSuggestBox)
         {
             ReactorApplication.Trace(
                 "[reactor] NavigationView.AutoSuggestBox 只收 AutoSuggestBox，" +
-                $"收到 {newBox.GetType().Name}，忽略");
-            return;
+                $"收到 {native.GetType().Name}，忽略");
+            return false;
         }
 
-        control.AutoSuggestBox = native;
-        SearchBoxes[control] = native;
+        return true;
+    }
+
+    /// <summary>取这一格现有的配对；没挂过就是 <c>(null, null)</c>。</summary>
+    private static (UIElement? Native, Element? Element) PairOf(NavSlots slots, SlotKind kind) =>
+        slots.Pairs.TryGetValue(kind, out var pair) ? pair : default;
+
+    /// <summary>把元素构建出来的控件交到官方那六个属性之一上。<c>null</c> 就是清空这一格。</summary>
+    private static void Assign(MuxControls.NavigationView control, SlotKind kind, UIElement? native)
+    {
+        switch (kind)
+        {
+            case SlotKind.Header: control.Header = native; break;
+            case SlotKind.SearchBox: control.AutoSuggestBox = (AutoSuggestBox?)native; break;
+            case SlotKind.PaneHeader: control.PaneHeader = native; break;
+            case SlotKind.PaneFooter: control.PaneFooter = native; break;
+            case SlotKind.CustomContent: control.PaneCustomContent = native; break;
+            default: control.ContentOverlay = native; break;
+        }
+    }
+
+    /// <summary>
+    /// 卸载递归用的槽位配对：六个内容槽都在控件的属性上，但不是 <c>Content</c>
+    /// 那一条通用路径认得出的形状，所以必须由这里报。
+    /// </summary>
+    /// <remarks>
+    /// <b>读的是 <see cref="Slots"/>，而那张表在 <c>Unmount</c> 里不许摘</b>，
+    /// 理由见 <see cref="Slots"/> 的注释（顺序：<c>Unmount</c> 先跑、这里后跑）。
+    /// <para>
+    /// 报的是 <see cref="SlotOrder"/> 里每一格的配对，不是"六个具名字段各写一遍"——
+    /// 一份清单只可能整个漏掉一格，六行手抄则可能漏掉其中三行，而后者正是这一族
+    /// 从前漏掉搜索框的那次事故形状。
+    /// </para>
+    /// </remarks>
+    protected override IReadOnlyList<(UIElement Native, Element? Element)> ExtraSlotsOf(
+        MuxControls.NavigationView control)
+    {
+        if (!Slots.TryGetValue(control, out var slots))
+        {
+            return Array.Empty<(UIElement, Element?)>();
+        }
+
+        var into = new List<(UIElement, Element?)>(SlotOrder.Length);
+
+        foreach (var kind in SlotOrder)
+        {
+            var (native, element) = PairOf(slots, kind);
+            if (native is not null)
+            {
+                into.Add((native, element));
+            }
+        }
+
+        return into;
     }
 
     protected override Element? SingleChildOf(NavigationViewElement element) => element.Content;
@@ -2393,6 +2716,15 @@ internal sealed class NavigationViewHandler : ElementHandler<NavigationViewEleme
         ReadyGate.Disarm(control);
         SelectionEcho.Forget(control);
 
+        // 先反注册再摘键：顺序反了就是"键没了、监视还在"，重新挂载会再叠一份。
+        // 与 ExpanderHandler.Unmount 同一条（Handlers.Template.cs:720-725）。
+        if (PaneWatch.TryGetValue(control, out var paneToken))
+        {
+            control.UnregisterPropertyChangedCallback(
+                MuxControls.NavigationView.IsPaneOpenProperty, paneToken);
+            PaneWatch.Remove(control);
+        }
+
         if (Handlers.TryGetValue(control, out var attached))
         {
             if (attached.Selection is { } selection)
@@ -2410,13 +2742,34 @@ internal sealed class NavigationViewHandler : ElementHandler<NavigationViewEleme
                 control.BackRequested -= back;
             }
 
+            if (attached.DisplayMode is { } displayMode)
+            {
+                control.DisplayModeChanged -= displayMode;
+            }
+
+            if (attached.Expanding is { } expanding)
+            {
+                control.Expanding -= expanding;
+            }
+
+            if (attached.Collapsed is { } collapsed)
+            {
+                control.Collapsed -= collapsed;
+            }
+
             Handlers.Remove(control);
         }
 
         Callbacks.Remove(control);
         Targets.Remove(control);
         Rebuilding.Remove(control);
-        SearchBoxes.Remove(control);
+
+        // 这里**不能** Slots.Remove(control)：这张表就是 ExtraSlotsOf 的数据源，
+        // 而 Unmount 跑在它之前（顺序见 <see cref="Slots"/> 的注释与 Reconciler.cs
+        // :1135 / :1081）。摘了它，紧接着那一次报空，六个内容槽的子树因此不回收——
+        // 那正是本仓 SplitView / TwoPaneView 两处真漏的形状（判据在 EchoContractTests
+        // 第六道，注释在 Handlers.TitleBar.cs:203-213）。
+        // 不摘也不泄漏内存：键是控件自己，表是弱键的（见 WeakTable 的类注释）。
     }
 
     /// <summary>
@@ -2557,43 +2910,67 @@ internal sealed class NavigationViewHandler : ElementHandler<NavigationViewEleme
         return SameMenuItems(a.Children, b.Children);
     }
 
-    private static MuxControls.NavigationViewPaneDisplayMode ToPaneMode(NavPaneDisplayMode mode) =>
-        mode switch
+    /// <summary>
+    /// 把控件推荐的 <c>NavigationTransitionInfo</c> 折成
+    /// <see cref="NavigationTransition"/>（官方
+    /// <c>Core/Element.NavigationView.cs:237-250</c> 那张表的逐字搬运）。
+    /// </summary>
+    /// <remarks>
+    /// <b>认不出来的一档报 <c>null</c>，不报 <c>Default</c></b>——这条不是省事的缺省，
+    /// 是官方注释里写明的判据（<c>:253-260</c>）：调用方把非 <c>null</c> 的返回值包成一次
+    /// <c>NavigateOptions.Transition</c> 显式覆盖，而<b>逐次导航的覆盖排在宿主自己的
+    /// <c>Transition</c> 之前</b>（官方 <c>NavigationHostLifecycle</c> 的
+    /// <c>transitionOverride ?? node.HostTransition</c>）。所以拿"框架默认值"回答
+    /// "我没有推荐"，等于悄悄顶掉了一个明确要求过 DrillIn 的宿主。
+    /// <para>
+    /// 这一族在 UWP 是<b>整表能搬的</b>：现读 2.8.7 winmd 确认
+    /// <c>NavigationViewSelectionChangedEventArgs</c> 上有
+    /// <c>RecommendedNavigationTransitionInfo</c>，四个 <c>*NavigationTransitionInfo</c>
+    /// 与 <c>SlideNavigationTransitionEffect</c> 也都是 UWP 自己的类型
+    /// （本库 <c>Handlers.Template.cs:1575-1581</c> 就在写 <c>Effect</c>，编译面自证）。
+    /// </para>
+    /// </remarks>
+    private static NavigationTransition? RecommendedTransition(
+        MuxAnim.NavigationTransitionInfo? transitionInfo) =>
+        transitionInfo switch
         {
-            NavPaneDisplayMode.Left => MuxControls.NavigationViewPaneDisplayMode.Left,
-            NavPaneDisplayMode.LeftMinimal => MuxControls.NavigationViewPaneDisplayMode.LeftMinimal,
-            NavPaneDisplayMode.Top => MuxControls.NavigationViewPaneDisplayMode.Top,
-            NavPaneDisplayMode.Auto => MuxControls.NavigationViewPaneDisplayMode.Auto,
-            _ => MuxControls.NavigationViewPaneDisplayMode.LeftCompact,
+            MuxAnim.SlideNavigationTransitionInfo slide => RecommendedSlideTransition(slide.Effect),
+            MuxAnim.EntranceNavigationTransitionInfo => NavigationTransition.Entrance(),
+            MuxAnim.DrillInNavigationTransitionInfo => NavigationTransition.DrillIn(),
+            MuxAnim.SuppressNavigationTransitionInfo => NavigationTransition.None,
+            _ => null,
         };
 
     /// <summary>
-    /// 返回按钮可见性：三值全量映射（<c>Auto</c> 不能再被压成二值）。
+    /// 滑动方向那一档单独拆出来（官方 <c>:261-266</c> 同形）：
+    /// <b><c>FromLeft</c> / <c>FromRight</c> 之外的效果一律折成从下往上</b>，
+    /// 因为 <c>Effect</c> 还有第三种值 <c>FromBottom</c>，那就是它的落点，
+    /// 不是"未知值兜底"。
     /// </summary>
-    /// <remarks>
-    /// <c>Auto</c> 的语义由控件自己决定（<c>NavigationView.cpp</c> 的
-    /// <c>ShouldShowBackOrCloseButton</c>：<c>Visible || (Auto &amp;&amp; !IsOnXbox())</c>），
-    /// 所以只要原样传下去就行——丢掉这一档，就等于在 Xbox 上多出一个本不该出现的返回按钮。
-    /// </remarks>
-    private static MuxControls.NavigationViewBackButtonVisible ToBackButtonVisible(NavBackButtonVisible mode) =>
-        mode switch
+    private static NavigationTransition RecommendedSlideTransition(
+        MuxAnim.SlideNavigationTransitionEffect effect) =>
+        effect switch
         {
-            NavBackButtonVisible.Collapsed => MuxControls.NavigationViewBackButtonVisible.Collapsed,
-            NavBackButtonVisible.Visible => MuxControls.NavigationViewBackButtonVisible.Visible,
-            _ => MuxControls.NavigationViewBackButtonVisible.Auto,
+            MuxAnim.SlideNavigationTransitionEffect.FromLeft =>
+                NavigationTransition.Slide(SlideDirection.FromLeft),
+            MuxAnim.SlideNavigationTransitionEffect.FromRight =>
+                NavigationTransition.Slide(SlideDirection.FromRight),
+            _ => NavigationTransition.Slide(SlideDirection.FromBottom),
         };
 
-    private static void Rebind(
-        MuxControls.NavigationView control,
-        Action<int>? selection,
-        Action<string?>? selectionTag,
-        Action? settings,
-        Action<int>? invoked,
-        Action? back)
+    /// <summary>
+    /// 登记回调并按需补挂事件（一个控件只挂一次，靠 <see cref="Handlers"/> 有没有键判断）。
+    /// </summary>
+    /// <remarks>
+    /// 参数从前是五个位置参数，现在收整个元素：<b>这一族的回调涨到十条</b>
+    /// （选中三出口 + 点击两出口 + 返回 + 面板开合 + 形态 + 展开/收起），
+    /// 位置参数列表长到那个地步，"调用点顺序写反"就从假设风险变成必然事故。
+    /// </remarks>
+    private static void Rebind(MuxControls.NavigationView control, NavigationViewElement element)
     {
         if (!Handlers.ContainsKey(control))
         {
-            Callbacks[control] = (null, null, null, null, null);
+            Callbacks[control] = new NavHooks();
 
             // 三个委托都留一份：Unmount 要拿它们真的 -=（否则重新挂载会挂第二遍）。
             var selectionHandler =
@@ -2649,6 +3026,10 @@ internal sealed class NavigationViewHandler : ElementHandler<NavigationViewEleme
                     ? -1
                     : OrdinalOf(control, item);
 
+                // 控件推荐的转场，跟身份/下标一起报出去（官方 DispatchSelectionChanged
+                // 的第 4 个参数，Element.NavigationView.cs:216-233）。
+                var transition = RecommendedTransition(args.RecommendedNavigationTransitionInfo);
+
                 if (isSettings)
                 {
                     // 不消费回声：登记值恒 >= 0（ShouldExpectEcho 要求下标 >= 0），
@@ -2657,8 +3038,20 @@ internal sealed class NavigationViewHandler : ElementHandler<NavigationViewEleme
                     // 报出去等于让既有 app 收到一个它区分不了的新值——
                     // "选中设置项"与"什么都没选"分不开，正是官方开 OnSettingsSelected
                     // 的理由，我们照官方分两条通道，而不是把 -1 一值两用。
+                    //
+                    // 公开那条报的是 null，不是 SettingsTag——官方注释原话
+                    // "OnSelectedTagChanged has always reported null for settings.
+                    // Preserve that contract"（:220-222）；NavIdentity.ReportKey 就是
+                    // 兑现这一句的地方。
                     current.SelectionTag?.Invoke(key);
-                    current.Settings?.Invoke();
+                    if (current.Settings is { } settingsSelected)
+                    {
+                        settingsSelected();
+                    }
+                    else
+                    {
+                        current.SettingsWithTransition?.Invoke(transition);
+                    }
                     return;
                 }
 
@@ -2671,7 +3064,21 @@ internal sealed class NavigationViewHandler : ElementHandler<NavigationViewEleme
                 }
 
                 current.Selection?.Invoke(index);
-                current.SelectionTag?.Invoke(key);
+
+                // 身份的两条通道<b>二选一</b>，公开那条优先（官方 :230-232）。
+                // 这不是风格问题，是 WithNavigation 的工作方式：那条 fluent 把自己的
+                // internal 通道接上、同时把公开的 OnSelectedTagChanged <b>显式写成 null</b>
+                // （官方 ElementExtensions.cs:2060-2071 明写这一手），于是作者事后自己
+                // 补一条公开回调就会盖掉自动导航——"观察选中"与"接管导航"打得起架时，
+                // 赢的必须是作者。若这里改成两条都调，作者一观察就把自动导航弄丢了。
+                if (current.SelectionTag is { } selectedTagChanged)
+                {
+                    selectedTagChanged(key);
+                }
+                else
+                {
+                    current.SelectionTagWithTransition?.Invoke(key, transition);
+                }
             });
 
             // ItemInvoked 与 SelectionChanged 的区别：点已选中项也会触发，
@@ -2709,11 +3116,16 @@ internal sealed class NavigationViewHandler : ElementHandler<NavigationViewEleme
                 // 下标由容器反查——控件 Tag 里装的是身份（data.Tag ?? data.Content），
                 // 不再是下标。反查不到就是 -1：设置项，以及任何不是我们造的那条项，
                 // 都落到这一档，与旧行为同值。
-                var index = args.IsSettingsInvoked || item is null
-                    ? -1
-                    : OrdinalOf(control, item);
+                var isSettings = args.IsSettingsInvoked;
+                var identity = (args.InvokedItem as MuxControls.NavigationViewItem)?.Tag as string
+                    ?? item?.Tag as string;
 
-                current.Invoked?.Invoke(index);
+                // 身份通道报的是<b>身份</b>，而设置项报的是 <see cref="NavigationViewElement.SettingsTag"/>
+                // 本身（官方 <c>Action&lt;string?&gt;? OnItemInvoked</c> 的契约原话：
+                // "Carries the item's tag, or SettingsTag for the settings item"）。
+                // 这一点与选中通道<b>恰好相反</b>——那条对设置项报 null，是它一直如此的契约。
+                current.Invoked?.Invoke(isSettings ? NavigationViewElement.SettingsTag : identity);
+                current.InvokedIndex?.Invoke(isSettings || item is null ? -1 : OrdinalOf(control, item));
             });
 
             var backHandler =
@@ -2727,12 +3139,117 @@ internal sealed class NavigationViewHandler : ElementHandler<NavigationViewEleme
                 }
             });
 
+            // 面板开合：监 IsPaneOpen 这条依赖属性，不订阅 PaneOpened / PaneClosed。
+            // 机制选择的理由在 <see cref="PaneWatch"/> 的注释里（照官方
+            // Element.NavigationView.cs:39-50 抄的），这里只记两条本族的：
+            // **不做回声抑制**——官方要的就是这一发回声原样回到 state（它的属性注释原话
+            // "Feed the value back into the state that drives IsPaneOpen"），吞掉回声才真坏：
+            // state 停在旧值，下一轮 diff 写的是控件已经持有的值，现象就是"点了没反应"
+            //（issue #916）。框架自己那次写入也照发（官方同样不抑制），落点见
+            // <see cref="NavigationViewElement.OnPaneOpenChanged"/> 的备注。
+            // 报的是 control.IsPaneOpen 这个<b>有效值</b>，不是"开/关"两个布尔常量——
+            // 监的正是这个 DP，值与控件不可能不一致。
+            // 生命周期由外层那条 <c>!Handlers.ContainsKey</c> 守卫管（与本族六个事件同起同落）；
+            // 内层这一问是第二道门，与 ExpanderHandler.WatchTokens 同形——重新挂载时
+            // 只要有一张表没摘干净，这里就不会叠第二份监视。
+            if (!PaneWatch.ContainsKey(control))
+            {
+                PaneWatch[control] = control.RegisterPropertyChangedCallback(
+                    MuxControls.NavigationView.IsPaneOpenProperty,
+                    (_, _) =>
+                    {
+                        if (Callbacks.TryGetValue(control, out var current))
+                        {
+                            current.PaneOpen?.Invoke(control.IsPaneOpen);
+                        }
+                    });
+            }
+
+            // 报的是 args 里那个<b>新形态</b>，不回头读 control.DisplayMode：
+            // 事件抛出时属性已经落定，但读 args 与官方同一条，且少一次"读到一个更新的
+            // 中间值"的可能（这条是事件参数驱动的，见 winmd：
+            // NavigationViewDisplayModeChangedEventArgs.DisplayMode）。
+            var displayModeHandler =
+                new Windows.Foundation.TypedEventHandler<
+                    MuxControls.NavigationView,
+                    MuxControls.NavigationViewDisplayModeChangedEventArgs>((_, args) =>
+            {
+                if (Callbacks.TryGetValue(control, out var current))
+                {
+                    current.DisplayMode?.Invoke(args.DisplayMode);
+                }
+            });
+
+            // 层级项展开/收起：报身份。容器与数据项都试一遍，因为 WinUI 2 这两条
+            // 参数各有一份（winmd：ExpandingItem / ExpandingItemContainer，
+            // CollapsedItem / CollapsedItemContainer），而我们的项是直接 Add 进去的
+            // 控件对象，两个名字指的是同一个东西。
+            var expandingHandler =
+                new Windows.Foundation.TypedEventHandler<
+                    MuxControls.NavigationView,
+                    MuxControls.NavigationViewItemExpandingEventArgs>((_, args) =>
+            {
+                if (Callbacks.TryGetValue(control, out var current))
+                {
+                    current.Expanding?.Invoke(ItemIdentity(args.ExpandingItem, args.ExpandingItemContainer));
+                }
+            });
+
+            var collapsedHandler =
+                new Windows.Foundation.TypedEventHandler<
+                    MuxControls.NavigationView,
+                    MuxControls.NavigationViewItemCollapsedEventArgs>((_, args) =>
+            {
+                if (Callbacks.TryGetValue(control, out var current))
+                {
+                    current.Collapsed?.Invoke(ItemIdentity(args.CollapsedItem, args.CollapsedItemContainer));
+                }
+            });
+
             control.SelectionChanged += selectionHandler;
             control.ItemInvoked += invokedHandler;
             control.BackRequested += backHandler;
-            Handlers.Set(control, (selectionHandler, invokedHandler, backHandler));
+            control.DisplayModeChanged += displayModeHandler;
+            control.Expanding += expandingHandler;
+            control.Collapsed += collapsedHandler;
+            Handlers.Set(
+                control,
+                (selectionHandler,
+                 invokedHandler,
+                 backHandler,
+                 displayModeHandler,
+                 expandingHandler,
+                 collapsedHandler));
         }
 
-        Callbacks[control] = (selection, selectionTag, settings, invoked, back);
+        Callbacks[control] = new NavHooks
+        {
+            Selection = element.OnSelectedIndexChanged,
+            SelectionTag = element.OnSelectedTagChanged,
+            SelectionTagWithTransition = element.OnSelectedTagChangedWithTransition,
+            Settings = element.OnSettingsSelected,
+            SettingsWithTransition = element.OnSettingsSelectedWithTransition,
+            Invoked = element.OnItemInvoked,
+            InvokedIndex = element.OnItemInvokedIndex,
+            Back = element.OnBackRequested,
+            PaneOpen = element.OnPaneOpenChanged,
+            DisplayMode = element.OnDisplayModeChanged,
+            Expanding = element.OnItemExpanding,
+            Collapsed = element.OnItemCollapsed,
+        };
+    }
+
+    /// <summary>
+    /// 从一条层级项的事件参数里取<b>身份</b>（<c>data.Tag ?? data.Content</c> 那一条）。
+    /// </summary>
+    /// <remarks>
+    /// 取不到就是 <c>null</c>：分区标题（<c>NavigationViewItemHeader</c>）压根没有
+    /// <c>Tag</c>，野项（不是我们造的那条）也一样。这一族没有"设置项"那一档——
+    /// 设置项不是层级项，展不开。
+    /// </remarks>
+    private static string? ItemIdentity(object? item, MuxControls.NavigationViewItemBase? container)
+    {
+        var tag = (item as MuxControls.NavigationViewItem)?.Tag as string;
+        return tag ?? (container as MuxControls.NavigationViewItem)?.Tag as string;
     }
 }

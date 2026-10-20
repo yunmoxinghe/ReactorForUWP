@@ -8,6 +8,7 @@ using Windows.System;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using static Microsoft.UI.Reactor.Factories;
+using MuxControls = Microsoft.UI.Xaml.Controls;
 
 namespace Reactor.Gallery;
 
@@ -172,7 +173,7 @@ public sealed class SampleShell : Component
                     nav,
                     r => ContentOf(r, OpenBrowse, OpenCategory, OpenItem, Back)),
                 menuItems: MenuItems,
-                paneDisplayMode: NavPaneDisplayMode.Left,
+                paneDisplayMode: MuxControls.NavigationViewPaneDisplayMode.Left,
                 selectedIndex: SelectedIndexOf(route),
                 onSelectedIndexChanged: index =>
                 {
@@ -191,7 +192,7 @@ public sealed class SampleShell : Component
                     }
                 },
                 onBackRequested: Back,
-                isBackButtonVisible: NavBackButtonVisible.Auto,
+                isBackButtonVisible: MuxControls.NavigationViewBackButtonVisible.Auto,
                 isBackEnabled: nav.CanGoBack,
                 header: "Reactor.Uwp 示例画廊",
                 // 对齐官方 TitleBar 里那个搜索框：QueryIcon="Find"、MaxWidth=580、

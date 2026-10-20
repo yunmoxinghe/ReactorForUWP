@@ -18,6 +18,20 @@ public static partial class Factories
 {
     public static TextBlockElement TextBlock(string content) => new(content);
 
+    /// <summary>
+    /// 模板向工厂的 <c>header:</c> 参数落进记录时用的包装：<b>字符串 → 一个文本元素</b>。
+    /// </summary>
+    /// <remarks>
+    /// 存在的唯一理由是这两处默认值不是同一件事：官方记录上的
+    /// <c>NavigationViewElement.Header</c> 是 <c>Element?</c>，而本仓的模板向工厂
+    /// <c>NavigationView(..., header: "…")</c> 收的是 <c>string</c>（历史调用点全在这一族上，
+    /// 见 <c>docs/parity/api-gap.md</c>）。直接在工厂里写 <c>Header = header</c>
+    /// 就成了 <c>CS0029</c>，所以在这里过一次<b>唯一的</b>转换点——
+    /// 记录本身不给 <c>string</c> 重载，免得"两种类型都能写"变成第二条真相。
+    /// </remarks>
+    internal static Element? HeaderText(string? header) =>
+        header is null ? null : new TextBlockElement(header);
+
     // 文本斜坡工厂：官方分两条路做，这里也照两条路做（不是"先给裸 TextBlock"）。
     //
     // ① 字面量那条路——官方 src/Reactor/Elements/Dsl.cs:79-120：
@@ -203,11 +217,14 @@ public static partial class Factories
     // ── 窗口标题栏工厂（官方 reactor.api.txt:197）───────────────
 
     /// <summary>
-    /// 窗口标题栏。返回 TitleBarElement 数据记录。
+    /// 窗口顶栏工厂（官方 <c>Dsl.cs:844-847</c>，形状逐字一致：<c>new(title)</c>，
+    /// 其余成员一律留给 fluent / <c>with</c>）。
     /// </summary>
     /// <remarks>
-    /// UWP 侧没有 WinUI 3 的 AppWindow.TitleBar API，补声明让调用点能编过。
-    /// 行为层偏离：运行时无法真正接管系统标题栏，只能当普通内容容器用。
+    /// UWP 没有 WinUI 3 那只 <c>TitleBar</c> 控件，这一行是<b>我们按官方模板自己搭的</b>
+    /// （<c>Internal/Handlers.TitleBar.cs</c>）；接不到的部分（系统 caption 高度、
+    /// 窗口图标继承、<c>AutoRefreshDragRegions</c>）逐项记在
+    /// <see cref="TitleBarElement"/> 的注释里，不在这句"能编过"里糊过去。
     /// </remarks>
     public static TitleBarElement TitleBar(string title) =>
         new(title);

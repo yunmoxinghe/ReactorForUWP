@@ -696,46 +696,69 @@ public sealed class DiagFixturePage : Component
 /// 不需要动手——<c>ApplicationView.TryResizeView</c> 能在应用内部把窗口尺寸改掉，
 /// 走的是和真人拖边框<b>同一个</b> <c>Window.SizeChanged</c> 事件。
 /// 所以这一页带两个文件开关（都在 <c>LocalState</c>，由 <c>diag-env-hooks.ps1</c> 写）：
-/// ① <c>env-hooks.ndjson</c>——每次渲染落一行，把十条读数原样存档，脚本读得到就等于人眼看得见；
+/// ① <c>env-hooks.ndjson</c>——每次渲染落一行，把十条读数加一行窗口宿主层读数原样存档，
+///    脚本读得到就等于人眼看得见；
 /// ② <c>env-hooks-autopilot.txt</c>——存在就自动走一遍 <see cref="AutopilotSteps"/>
-/// （缩到 700×600、试全屏、放回窗口、放大回 950×550、再试 1000×700），
+/// （缩到 700×600、试全屏、放回窗口、放大回 950×550、再试 1000×700，
+///  最后两步走我们自己的 <c>ReactorWindow.SetSize</c> 与 <c>Update</c>），
 /// 其中两档把 <c>UseBreakpoint(900)</c> 这条阈值一上一下各跨一次，
 /// 于是"订阅接上了、状态更新了、组件重渲染了"三件事在文件里各留一条可比对的证据。
 /// 实测读数、两条 False 的成因、还欠的那一臂，都记在 <see cref="AutopilotSteps"/> 上。
 /// </para>
 /// <para>
+/// ⑥ 那一行是 W2.1 窗口宿主层的运行期取证面：<c>UseWindow()</c> 拿到的对象、它的
+/// <c>Id/Dpi/DipScale/IsActive/IsVisible/Spec.Title</c>，以及 <see cref="ReactorWindow"/> 自己四条
+/// 事件的计数。<b>它证的不是钩子</b>——④ 由 <c>UseWindowSize()</c> 报，⑥ 由窗口对象报，
+/// 两条共用同一个平台事件而各自计数，才能看出"只接上了其中一条"这种情况。
+/// </para>
+/// <para>
 /// 自动驾驶故意<b>不占 hook 槽位</b>（用 static + <c>DispatcherTimer</c>，不用 <c>UseEffect</c>）：
 /// 这一页要和官方组件比 hook 顺序，任何多出来的槽位都会把那条纪律带进测试壳里。
+/// ⑥ 的窗口事件订阅同规。
 /// </para>
 /// </remarks>
 public sealed class EnvHooksLabPage : Component
 {
     /// <summary>
-    /// 自动驾驶要走的五步，逐条记平台返回值。
+    /// 自动驾驶要走的那七步，逐条记平台返回值。
     /// </summary>
     /// <remarks>
-    /// 2026-10-20 在这台 1920×1080 / 150% 的机器上实测（有效工作区 1280×672）：
-    /// <c>resize:700x600=True</c> → 尺寸进来了、<c>≥900</c> 翻成 false、渲染 +1；
-    /// <c>fullscreen=False</c>；<c>exit_fullscreen</c> 只是调用，不报错；
-    /// <c>resize:950x550=True</c> → <b>宽从 700 涨到 950</b>，<c>≥900</c> 翻回 true、渲染再 +1；
-    /// <c>resize:1000x700=False</c>。
+    /// 前五步是 W1.6 为<b>钩子</b>那一族写的（走平台 API，量具）；后两步是 W2.1 补的，
+    /// 走的是<b>我们自己的</b> <c>ReactorWindow.SetSize</c> / <c>Update</c>——
+    /// 前面几步转绿证明不了那两个成员本身跑得通，只有这两步能。
     /// <para>
-    /// 两条 False 的成因不一样，别记成"应用内只能缩不能放"：
-    /// 950×550 与 1000×700 的宽度都没超工作区，被拒的那一步是<b>高度 700 超出了 672 的工作区</b>——
-    /// 四轮数据（600 高通过、550 高通过、700 高两次被拒）一致指向"请求尺寸必须落得下工作区"这条判据，
-    /// 但这是从返回值反推的，平台没写原因；<c>TryEnterFullScreenMode</c> 返回 False 是另一条平台答复。
-    /// 于是<b>缩小与放大两个方向都验到了</b> <c>SizeChanged → 状态更新 → 重渲染 → 断点翻转</c>。
-    /// 还欠着的只剩 <c>UseBreakpoint(1400)</c> 的 true 那一臂：本机工作区宽只有 1280，
-    /// 在这个数上物理到不了 1400，要换更大的屏（或降缩放）才能验——仍然挂真人。
+    /// 本机 1920×1080 / 150% 上共跑了三轮（2026-10-20，完整读数与结论在 <c>api-gap.md</c> §23）：
+    /// <c>resize:700x600=True</c>（第三轮里窗口本来就是这个尺寸，于是 True 但<b>没有事件</b>——
+    /// 事件跟着真变化走，不跟着请求走）；<c>fullscreen</c> 两轮 <c>True</c>、一轮 <c>False</c>
+    /// <b>同一份代码答案不一致</b>，所以这条不能当平台常量用；<c>resize:950x550=True</c>（放大方向）；
+    /// <c>resize:1000x700=False</c>（高度 700 落不进 672 的工作区，四轮一致指向这条判据，平台没写原因，属推断）；
+    /// <c>win_set_size:800x600</c> 之后 11 毫秒收到 <c>win_size_changed size=800.0x599.3</c>、下一帧就是 800×599.3；
+    /// <c>win_update_title</c> 三个数同值（asked / <c>Spec.Title</c> / 平台 <c>ApplicationView.Title</c>）。
+    /// </para>
+    /// <para>
+    /// <c>UseBreakpoint(1400)</c> 的 true 那一臂本机物理到不了（工作区宽只有 1280），
+    /// 要换更大的屏或降缩放——仍挂真人。
     /// </para>
     /// </remarks>
     private static readonly string[] AutopilotSteps =
     {
         "resize:700x600", "fullscreen", "exit_fullscreen", "resize:950x550", "resize:1000x700",
+        "win_set_size:800x600", "win_update_title:W2.1 运行期实测",
     };
 
     private static int _autopilotStage;             // 0 = 未启动；1..N = 进行到第几步
     private static Windows.UI.Xaml.DispatcherTimer? _autopilotTimer;
+
+    // 窗口宿主层（W2.1）的计数：订的是 ReactorWindow 自己的事件，不是 UseWindowSize 那条钩子。
+    // 两条路共用同一个平台事件（Window.SizeChanged），所以"钩子重渲染了"与"窗口对象也收到了"
+    // 必须各自计数才能分开证——只有一条在动就说明另一条没接上。
+    // 刻意不占 hook 槽位（与自动驾驶同一条纪律），订阅靠 static 布尔挡重复。
+    // static 也意味着计数跨页面进出累加：主窗口与应用同生命周期，这里要的就是"一共报了几次"。
+    private static bool _windowEventsWired;
+    private static int _windowSizeEvents;
+    private static int _windowDpiEvents;
+    private static int _windowActivateEvents;
+    private static int _windowDeactivateEvents;
 
     /// <summary>取证文件：<c>LocalState\env-hooks.ndjson</c>，每次渲染一行。</summary>
     private static string EvidencePath => System.IO.Path.Combine(
@@ -760,22 +783,30 @@ public sealed class EnvHooksLabPage : Component
         var ultrawide = UseBreakpoint(1400);
         var dpi = UseDpi();
 
+        // ⑥ 窗口宿主层（W2.1）。UseWindow() 是纯读数，官方同形：不占 hook 槽位。
+        // 这里把它拿到的<b>那一个对象</b>的事件单独计数，再和④的钩子读数并排落盘——
+        // 于是"钩子那条路在动"与"窗口宿主这条也在动"是两条独立证据，不是一处推两处。
+        var win = UseWindow();
+        WireWindowEventsOnce(win);
+        var windowText = WindowDiagnostics(win);
+
         // 落盘放在取值之后、返回元素之前：读到什么就记什么，中间不掺任何加工。
         // 多带一组平台原生读数（rawY / scalePercent / dpiByScale）：这是<b>对照量具</b>，
         // 不是我们钩子的输出。跑第一轮就是为了验 <c>UseDpi()</c> 的语义——
         // 如果 rawY 与 96×缩放 不是同一个数，那"读 RawDpiY"这个平台落点就是错的。
         var extra = RawDiagnostics();
         Record(renders.Current, scheme, isDark, highContrast, hcScheme,
-               reducedMotion, width, height, wide, ultrawide, dpi, extra);
+               reducedMotion, width, height, wide, ultrawide, dpi, extra, windowText);
         StartAutopilotIfArmed();
 
         return VStack(
-            TextBlock("环境钩子实验室（W1.6）——下面每一条都是现读的，不是缓存的快照"),
+            TextBlock("环境钩子实验室（W1.6）＋窗口宿主层取证（W2.1）——下面每一条都是现读的，不是缓存的快照"),
             TextBlock($"① 色彩方案：{scheme}　　是否深色：{isDark}"),
             TextBlock($"② 高对比度：{highContrast}　　方案名：{hcScheme ?? "(不是高对比度)"}"),
             TextBlock($"③ 减少动效：{reducedMotion}"),
             TextBlock($"④ 窗口尺寸：{width:F0} × {height:F0}　　≥900：{wide}　　≥1400：{ultrawide}"),
             TextBlock($"⑤ DPI（缩放档，与官方 GetDpiForWindow 同号）：{dpi}　　对照量具：{extra}"),
+            TextBlock($"⑥ 窗口宿主层（W2.1）：{windowText}"),
             TextBlock($"—— 本组件已渲染 {renders.Current} 次（环境变了这个数字要动）"),
             TextBlock("怎么验：切系统主题 / 开高对比度主题 / 拖窗口边角缩放 / 换到另一块屏 / "
                       + "在设置里关\"动画效果\"。每一样都应该让上面某一行和渲染次数一起变。"),
@@ -789,7 +820,7 @@ public sealed class EnvHooksLabPage : Component
     }
 
     /// <summary>
-    /// 把这一帧读到的十条值写进 <c>env-hooks.ndjson</c>。
+    /// 把这一帧读到的十条钩子读数，外加窗口宿主层那一组，写进 <c>env-hooks.ndjson</c>。
     /// </summary>
     /// <remarks>
     /// 直接同步写、不 catch 之外不做任何修饰：这一页只在实验室菜单里挂得上，
@@ -799,7 +830,7 @@ public sealed class EnvHooksLabPage : Component
     private static void Record(
         int renderIndex, ColorScheme scheme, bool isDark, bool highContrast, string? hcScheme,
         bool reducedMotion, double width, double height, bool wide, bool ultrawide, uint dpi,
-        string extra)
+        string extra, string window)
     {
         try
         {
@@ -816,6 +847,7 @@ public sealed class EnvHooksLabPage : Component
                        + ",\"ultrawide1400\":" + Low(ultrawide)
                        + ",\"dpi\":" + dpi
                        + ",\"raw\":\"" + extra.Replace("\"", "'") + "\""
+                       + ",\"window\":\"" + window.Replace("\"", "'") + "\""
                        + "}";
             System.IO.File.AppendAllText(EvidencePath, line + Environment.NewLine);
         }
@@ -842,6 +874,100 @@ public sealed class EnvHooksLabPage : Component
     }
 
     private static string Low(bool value) => value ? "true" : "false";
+
+    /// <summary>
+    /// 把 <see cref="ReactorWindow"/> 自己的四条事件各计一次，每收到一条顺手落一行证据。
+    /// </summary>
+    /// <remarks>
+    /// 订的是<b>窗口对象</b>的事件，不是 <c>UseWindowSize()</c> 那条钩子：两条路都挂在同一个
+    /// <c>Window.SizeChanged</c> 上，分开计数才能各自证——④ 在动而这里的 <c>size=</c> 不动，
+    /// 说明钩子那条接上了、宿主层那半条没接上（反过来同理）。
+    /// <para>
+    /// 只订一次：<c>_windowEventsWired</c> 是 static 布尔，页面反复进出也不会叠第二份订阅，
+    /// 所以计数读的是"这个进程里一共报了几次"。主窗口与应用同生命周期（<c>Window.Closed</c>
+    /// 才 <c>Dispose</c>），这份订阅到进程结束都是有效的，不需要退订。
+    /// </para>
+    /// <para>
+    /// 不占 hook 槽位：这里只用 static + 普通事件订阅，跟自动驾驶守的是同一条纪律——
+    /// 这一页要和官方组件比 hook 顺序。
+    /// </para>
+    /// </remarks>
+    private static void WireWindowEventsOnce(ReactorWindow? win)
+    {
+        if (_windowEventsWired || win is null)
+        {
+            return;
+        }
+
+        _windowEventsWired = true;
+
+        win.SizeChanged += (_, e) =>
+        {
+            _windowSizeEvents++;
+            RecordEvent("win_size_changed",
+                "size=" + e.Size.Width.ToString("F1", System.Globalization.CultureInfo.InvariantCulture)
+                + "x" + e.Size.Height.ToString("F1", System.Globalization.CultureInfo.InvariantCulture)
+                + " seq=" + _windowSizeEvents);
+        };
+        win.DpiChanged += (_, newDpi) =>
+        {
+            _windowDpiEvents++;
+            RecordEvent("win_dpi_changed", "dpi=" + newDpi + " seq=" + _windowDpiEvents);
+        };
+        win.Activated += (_, _) =>
+        {
+            _windowActivateEvents++;
+            RecordEvent("win_activated", "seq=" + _windowActivateEvents);
+        };
+        win.Deactivated += (_, _) =>
+        {
+            _windowDeactivateEvents++;
+            RecordEvent("win_deactivated", "seq=" + _windowDeactivateEvents);
+        };
+    }
+
+    /// <summary>
+    /// ⑥ 那一行的内容：窗口对象的读数 + 四条事件的计数。
+    /// </summary>
+    /// <remarks>
+    /// 全 ASCII 分隔符（<c>=</c> 与空格），因为这串要原样进 ndjson 的字符串字段。
+    /// 拿不到窗口就照实写拿不到——这一行是"官方 <c>UseWindow()</c> 在我们这儿返回什么"的取证面，
+    /// 空着或假装成一个总好过说实话的那种写法在这里不许出现。
+    /// </remarks>
+    private static string WindowDiagnostics(ReactorWindow? win)
+    {
+        if (win is null)
+        {
+            return "UseWindow()=null（ReactorApp.PrimaryWindow 未挂上）";
+        }
+
+        try
+        {
+            // platformVisible 是**对照量具**，不走我们的窗口对象：UWP 现读的 Window.Visible。
+            // 加它的理由来自第二轮实测——进全屏那一下收到 VisibilityChanged(false)，
+            // 退出全屏之后再没有第二条 VisibilityChanged 进来，我们的 IsVisible 就停在 false
+            // 而窗口明明在屏幕上。到底是"平台自己就是 stale 的"还是"少收了一个事件"，
+            // 只有把现读值并排放进来才分得清（与 ⑤ 那组 rawY/logicalDpi 同一个办法）。
+            var platformVisible = PlatformVisibleSafe();
+            return $"id={win.Id} dpi={win.Dpi} dipScale={win.DipScale:F2} "
+                   + $"isActive={Low(win.IsActive)} isVisible={Low(win.IsVisible)} "
+                   + $"platformVisible={Low(platformVisible)} "
+                   + $"title={win.Spec.Title} "
+                   + $"events size={_windowSizeEvents} dpi={_windowDpiEvents} "
+                   + $"act={_windowActivateEvents} deact={_windowDeactivateEvents}";
+        }
+        catch (Exception ex)
+        {
+            return "窗口读数读不到：" + ex.GetType().Name;
+        }
+    }
+
+    /// <summary>现读平台的 <c>Window.Visible</c>；读不到（非 UI 线程 / 无窗口）回 <c>false</c>。</summary>
+    private static bool PlatformVisibleSafe()
+    {
+        try { return global::Windows.UI.Xaml.Window.Current?.Visible ?? false; }
+        catch (Exception) { return false; }
+    }
 
     /// <summary>
     /// 直接问平台三个数：<c>RawDpiY</c>、<c>LogicalDpi</c>、<c>ResolutionScale</c>。
@@ -923,14 +1049,21 @@ public sealed class EnvHooksLabPage : Component
             {
                 result = AutopilotSteps[step] switch
                 {
-                    // TryResizeView 传的是视图尺寸（有效像素）。第一轮实测：这台机器上
-                    // 缩小返回 True、放大一律返回 False，所以放大方向改走全屏那条路。
+                    // TryResizeView 传的是视图尺寸（有效像素）。两轮实测：700×600（缩）与
+                    // 950×550（放）都返回 True，被拒的是 1000×700（高度落不进工作区）。
+                    // TryEnterFullScreenMode 两轮答案不一致（False / True，见 AutopilotSteps 的 remarks），
+                    // 所以"放大方向"的证据由 resize:950x550 与 win_set_size 承担，不靠全屏那条。
                     var s when s.StartsWith("resize:", StringComparison.Ordinal)
                         => $"try_resize[{step}]:{s[7..]}={view.TryResizeView(ParseSize(s[7..]))}",
                     var s when s == "fullscreen"
                         => $"try_fullscreen[{step}]={view.TryEnterFullScreenMode()}",
                     var s when s == "exit_fullscreen"
                         => RunVoid(step, "exit_fullscreen", view.ExitFullScreenMode),
+                    // 最后两步走的是**我们自己的窗口对象**（上面五步走的是平台 API，那是量具）。
+                    var s when s.StartsWith("win_set_size:", StringComparison.Ordinal)
+                        => WinSetSize(step, s[13..]),
+                    var s when s.StartsWith("win_update_title:", StringComparison.Ordinal)
+                        => WinUpdateTitle(step, s[17..], view),
                     var s => $"unknown[{step}]:{s}",
                 };
             }
@@ -959,6 +1092,56 @@ public sealed class EnvHooksLabPage : Component
         }
 
         return new Windows.Foundation.Size(0, 0);
+    }
+
+    /// <summary>
+    /// 走<b>我们自己的</b> <c>ReactorWindow.SetSize</c>（前面那几步走的是平台的
+    /// <c>TryResizeView</c>，那是量具；这一条证的才是本库那个成员）。
+    /// </summary>
+    /// <remarks>
+    /// <c>SetSize</c> 被系统拒绝时<b>不抛、不改状态</b>（只记诊断），所以这里的答案不能由它自己给——
+    /// 三个数一起摆出来：请求值、平台当场读回的尺寸、以及紧随其后那条 <c>win_size_changed</c> 事件
+    /// 里窗口对象自己报的尺寸。写进去了没有，一目了然。
+    /// </remarks>
+    private static string WinSetSize(int step, string sizeText)
+    {
+        var win = Microsoft.UI.Reactor.ReactorApp.PrimaryWindow;
+        if (win is null)
+        {
+            return $"win_set_size[{step}]=PrimaryWindow 是 null";
+        }
+
+        var asked = ParseSize(sizeText);
+        win.SetSize(asked.Width, asked.Height);
+
+        // 平台现读的是 Window.Bounds——**不是** ApplicationView.Bounds，那个属性在 UWP 上
+        // 不存在（§22.3 的取证结论，本文件里再撞一次编译器）。两端都是有效像素（=DIP）。
+        var b = global::Windows.UI.Xaml.Window.Current?.Bounds ?? default;
+        return $"win_set_size[{step}]:asked={sizeText} platform={b.Width:0.#}x{b.Height:0.#} "
+               + $"sizeEvents={_windowSizeEvents}";
+    }
+
+    /// <summary>
+    /// 走<b>我们自己的</b> <c>ReactorWindow.Update</c>：换一份只改了 <c>Title</c> 的规格，
+    /// 看这条差分路径（<c>!Equals(prev, next)</c> → <c>ApplyChrome</c>）在真机上落不落得下去。
+    /// </summary>
+    /// <remarks>
+    /// 三个数各管一段：<c>asked</c> 是要的标题、<c>spec</c> 证明 <c>_spec</c> 换掉了、
+    /// <c>platform</c> 证明 <c>ApplicationView.Title</c> 真被写过。少一个就是一个环节没通。
+    /// <c>with</c> 表达式顺带把 <c>WindowSpec</c> 的记录相等判定跑了遍真的：
+    /// 要是那份规格和当前完全相等，<c>Update</c> 会直接返回，平台标题就不该变。
+    /// </remarks>
+    private static string WinUpdateTitle(
+        int step, string title, Windows.UI.ViewManagement.ApplicationView view)
+    {
+        var win = Microsoft.UI.Reactor.ReactorApp.PrimaryWindow;
+        if (win is null)
+        {
+            return $"win_update_title[{step}]=PrimaryWindow 是 null";
+        }
+
+        win.Update(win.Spec with { Title = title });
+        return $"win_update_title[{step}]:asked={title} spec={win.Spec.Title} platform={view.Title}";
     }
 
     /// <summary>没有返回值的窗口动作（<c>ExitFullScreenMode</c> 这一族）：调用即算做完。</summary>

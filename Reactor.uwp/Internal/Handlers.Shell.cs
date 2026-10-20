@@ -104,16 +104,30 @@ internal sealed class SplitViewHandler : ElementHandler<SplitViewElement, WuCont
         Slots.Set(control, (newElement.Pane, newElement.Content));
     }
 
-    protected override void Unmount(Reconciler reconciler, WuControls.SplitView control) =>
-        // Content 槽由 UnmountTree 的通用路径递归，Pane 槽由下面的 ExtraSlotsOf 报出
-        // ——这里不再手写任何一次递归。以前是手写的，因为当时公共路径的卸载侧
-        // 认不出这个类（见 SingleChildAccessor 的类注释），现在那个洞已经收了。
-        Slots.Remove(control);
-
     /// <summary>
     /// <c>Pane</c> 是主槽之外的第二个槽：<c>UnmountTree</c> 遍历到这里才能连同
     /// 里面的组件一起回收。
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Content 槽由 UnmountTree 的通用路径递归，Pane 槽由这里报出——handler 这边不手写
+    /// 任何一次递归。以前是手写的，因为当时公共路径的卸载侧认不出这个类
+    /// （见 SingleChildAccessor 的类注释），现在那个洞已经收了。
+    /// </para>
+    /// <para>
+    /// 【本轮改掉的一处真漏】这个类原先还写着一个 <c>Unmount</c>，内容只有
+    /// <c>Slots.Remove(control)</c>。现读的卸载顺序是
+    /// <c>UnmountTree(Reconciler.cs:1045)</c> → <c>UnmountNode</c> →
+    /// <c>handler.Unmount(:1135)</c> → 然后才轮到同一个 UnmountTree 里的
+    /// <c>ExtraSlotsOf(:1081)</c>，也就是 Remove 跑在这次问答<b>之前</b>：
+    /// 于是下面那句 <c>Slots.TryGetValue</c> 必然落空、Pane 里的子树从不递归回收，
+    /// 里面的组件节点与事件绑定一直留在协调器表里。那条 Unmount 因此整个删掉
+    /// ——基类的默认实现就是什么都不做，而这里除了"别把配对抹掉"之外无事可做。
+    /// 不 Remove 也不泄漏内存：<c>Slots</c> 是 <c>WeakTable</c>，键就是这只控件本身
+    /// （见 WeakTable 的类注释）。反向判据见 <c>EchoContractTests</c>
+    /// （"被 ExtraSlotsOf 读的表不许在 Unmount 里摘"）。
+    /// </para>
+    /// </remarks>
     protected override IReadOnlyList<(UIElement Native, Element? Element)> ExtraSlotsOf(
         WuControls.SplitView control)
     {

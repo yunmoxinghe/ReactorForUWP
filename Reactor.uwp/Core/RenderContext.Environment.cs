@@ -8,8 +8,9 @@
 //
 // 这一族**不是**"官方有名字、我们补个空壳"——每条都读真值、订阅真事件、
 // 状态变了真的请求重渲染。探针（tools/migration/run_probe.sh）报的六个钩子缺口里，
-// UseColorScheme / UseIsDarkTheme / UseReducedMotion / UseWindowSize 四条在这一批关掉；
-// UseWindow 与 UseWindowPosition 两条**故意不做**，理由记在文件末的"没做的两条"里。
+// UseColorScheme / UseIsDarkTheme / UseReducedMotion / UseWindowSize 四条在这一批关掉，
+// UseWindow 于 2026-10-20 随窗口宿主层落地（成员面只是官方的一小截，见文件末①）；
+// 只剩 UseWindowPosition 一条**故意不做**，理由记在文件末的②里。
 // ============================================================
 
 using System;
@@ -401,6 +402,35 @@ public sealed partial class RenderContext
         return dpi == 0 ? CurrentDpiSafe() : dpi;
     }
 
+    /// <summary>
+    /// 返回承载当前组件的窗口；还没挂上窗口时返回 <c>null</c>（无头环境、
+    /// 或在宿主 <c>OnLaunched</c> 之前渲染）。
+    /// </summary>
+    /// <remarks>
+    /// 官方 <c>RenderContext.cs:1928-1929</c> 的整个方法体是
+    /// <c>ReactorApp.ActiveHostInternal?.OwningWindow</c>——一次纯读，
+    /// <b>不订阅、不占 hook 槽位</b>（§22.5 那条纪律，本条同判）。
+    /// <para>
+    /// 【平台落点 5】官方要走"当前宿主 → 它的窗口"这层间接，因为它一个进程里可以有
+    /// N 个窗口，必须区分是哪一个在渲染；UWP 的结构是一个应用、一个视图、一个窗口
+    /// （第二窗口要靠 <c>CoreWindow.CreateCurrentView()</c>，而它已从本 SDK 投影里删除，
+    /// 见 §23），所以这里直接取 <c>ReactorApp.PrimaryWindow</c>，语义等价于
+    /// "当前宿主的窗口"——并且它和 <c>Host.OwningWindow</c> 是同一个对象，
+    /// 不是第二条来源。
+    /// </para>
+    /// <para>
+    /// 拿到的是本库的 <see cref="ReactorWindow"/>：它的成员面只有官方那一个的
+    /// 一小截（<c>Dpi</c>/<c>DipScale</c>/<c>IsVisible</c>/<c>IsActive</c>/<c>Spec</c>/
+    /// <c>SizeChanged</c>/<c>DpiChanged</c>/<c>Activated</c>/<c>Deactivated</c>/<c>Closed</c>/
+    /// <c>Activate</c>/<c>Close</c>/<c>SetSize</c>/<c>Update</c>）。
+    /// <b>官方还有 <c>Position</c>/<c>State</c>/<c>TaskbarItem</c>/<c>SetOpacity</c> 那一整层，
+    /// 本库不声明</b>，所以引用它们的代码照样编译不过——这是"做不到就明说没修"，
+    /// 不是这一族齐了。
+    /// </para>
+    /// </remarks>
+    public ReactorWindow? UseWindow()
+        => Microsoft.UI.Reactor.ReactorApp.PrimaryWindow;
+
     // ── 这一族用到的两个小工具 ────────────────────────────────────
 
     /// <summary>当前 UWP 窗口；取不到（非 UI 线程等）返回 null，不抛。</summary>
@@ -433,23 +463,22 @@ public sealed partial class RenderContext
     private static uint SystemDpiSafe() => 96;
 
     // ════════════════════════════════════════════════════════════════
-    //  没做的两条（故意留白，别以为这一族齐了）
+    //  窗口钩子这一族的进度与仍然亮着的红灯（2026-10-20 更新）
     // ════════════════════════════════════════════════════════════════
     //
-    //  ① UseWindow() → ReactorWindow?：官方返回的是它自己的窗口包装类型，那上面挂着
-    //     Spec / Update / TaskbarItem / BeginDragMove / SetOpacity / CenterOnScreen /
-    //     Dpi / State / PositionChanged / ZOrderChanged。UWP 没有这层面：
-    //     任务栏缩略图描述、层级、透明度、拖拽、任意改窗口位置都是 Win32/AppWindow 的事，
-    //     UWP 面上一个都没有（现读 SDK：ApplicationView 只有 Title / VisibleBounds /
-    //     VisibleBoundsChanged / Consolidated / TryEnterFullScreenMode / TryResizeView /
-    //     SetPreferredMinSize 这一族，没有 Position，也没有 ViewModeChanged）。
-    //     在这里开一个 ReactorWindow 然后把那些成员写成空转，就是本仓库判据里的"假旋钮"，
-    //     所以这两条留给带 WindowSpec 的主机型批次一起做（探针那边 WindowSpec 自己也是卡点）。
+    //  ① UseWindow() → ReactorWindow?：**已落**（本文件上面那条），返回的是
+    //     Reactor.Uwp/Hosting/ReactorWindow.cs 那个真包 Window.Current 的类型。
+    //     但它只兑现官方成员面的一小截：官方那 3,704 行里 74 处 hwnd、22 个
+    //     user32 P/Invoke 撑起来的 Spec 之外的层（Position / State / TaskbarItem /
+    //     SetOpacity / CenterOnScreen / BeginDragMove / Closing 可取消 …）
+    //     在本库**一个都没声明**——不是漏搬，是 UWP 面上没有句柄可拿
+    //     （NativeWindowHandle 在 winmd 与 SDK.NET 投影里均 0 命中，§23 取证）。
+    //     当初"造一个空壳 ReactorWindow 把成员写成装饰"那条路仍然禁止。
     //
-    //  ② UseWindowPosition() → (double X, double Y)：官方的值来自 win.Position +
-    //     PositionChanged。UWP 的 Window/ApplicationView 面上没有可读的窗口位置，
-    //     也没有位置变化事件——VisibleBoundsChanged 报的是"可视区变了"，不是"窗口被挪了"，
-    //     拿它冒充位置会产生错值。所以不做。
+    //  ② UseWindowPosition() → (double X, double Y)：**仍然不做**。官方的值来自
+    //     win.Position + PositionChanged。UWP 的 Window/ApplicationView 面上没有可读的
+    //     窗口位置，也没有位置变化事件——VisibleBoundsChanged 报的是"可视区变了"，
+    //     不是"窗口被挪了"，拿它冒充位置会产生错值。所以不做，本类型也不声明 Position。
     //
     //  另外这一族里官方还有 UseWindowState / UseIsCovered / UseIsActive / UseDisplays /
     //  UseClosingGuard / UseOpenWindow / UseTrayIcon / UseWindowDragMove /

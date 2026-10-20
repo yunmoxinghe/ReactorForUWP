@@ -64,7 +64,9 @@ UWP + WinUI 2 的声明式 UI 框架：用 C# 描述界面，不写 XAML。
 
 <!-- CONTROLLED-SITES: 29 -->
 （上面这个数是"写了受控属性、且有回执通道"的类；涉及的属性 12 个，
-另有 `IsPaneOpen` 等属性被显式登记为非受控 —— 元素上没有对应回调，拿不到回执。
+`IsPaneOpen` 现在也在其中（`NavigationView`：`OnPaneOpenChanged` + 监听
+`IsPaneOpen` 依赖属性），`SplitView` 的那个 `IsPaneOpen` 仍是显式非受控——
+元素上没有对应回调，拿不到回执。
 `RichEditBox` 的文本连"受控"都没装：官方把文本放在 `Document` 里、没有 `Text`
 属性，写进去 `abc` 读出来 `abc\r`，两份值对不上，没有可判定的落点。）
 

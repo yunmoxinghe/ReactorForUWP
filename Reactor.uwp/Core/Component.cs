@@ -227,6 +227,15 @@ public abstract class Component
     protected uint UseDpi()
         => Context.UseDpi();
 
+    /// <summary>
+    /// 承载本组件的窗口（对齐官方 <c>Component.cs:147</c> 的同名转发）；
+    /// 还没挂上窗口时返回 <c>null</c>。<b>不占 hook 槽位</b>。
+    /// 成员面只是官方 <c>ReactorWindow</c> 的一小截，原因见
+    /// <c>RenderContext.Environment.cs</c> 里 <c>UseWindow()</c> 的备注。
+    /// </summary>
+    protected ReactorWindow? UseWindow()
+        => Context.UseWindow();
+
     /// <summary>渲染前由宿主调用：重置 hook 读取游标，并绑定当前 Context 作用域。</summary>
     internal void BeginRender(ContextScope? contextScope = null) => Context.BeginRender(contextScope);
 

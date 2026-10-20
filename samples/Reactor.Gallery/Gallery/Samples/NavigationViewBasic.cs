@@ -2,6 +2,7 @@ using System.Linq;
 using Microsoft.UI.Reactor;
 using Microsoft.UI.Reactor.Core;
 using static Microsoft.UI.Reactor.Factories;
+using MuxControls = Microsoft.UI.Xaml.Controls;
 
 namespace Reactor.Gallery.Samples;
 
@@ -16,9 +17,14 @@ namespace Reactor.Gallery.Samples;
 /// </para>
 /// <para>
 /// <b>选中是受控的</b>：<c>selectedIndex</c> 给值 + 给回调，写回去那一趟由框架
-/// 认成回声。菜单的<b>开合</b>（<c>IsPaneOpen</c>）则刻意<b>非受控</b>——
-/// 官方没有给我们一个能对齐两份状态的回执通道，不装成受控是为了不让
-/// "点了汉堡键没反应"变成谜题。
+/// 认成回声。菜单的<b>开合</b>这一族也有回执通道了（<c>OnPaneOpenChanged</c>，
+/// 落点是监听 <c>IsPaneOpen</c> 这条依赖属性而不是订阅 <c>PaneOpened</c> /
+/// <c>PaneClosed</c>，理由照官方 issue #916 那段），要受控就用
+/// <c>.IsPaneOpen(open, setOpen)</c> 那一条 fluent——它把回调做成必需参数，
+/// 就是因为只写 <c>IsPaneOpen</c> 不接回执会让 state 停在旧值、
+/// 下一趟写的是控件已经持有的值，现象正是"点了汉堡键没反应"。
+/// 本页刻意<b>不管</b>面板开合：它没有要程序化开合面板的需求，
+/// 让控件自己按宽度与轻扫处理就够了。
 /// </para>
 /// </remarks>
 public sealed class NavigationViewBasic : Component
@@ -27,12 +33,12 @@ public sealed class NavigationViewBasic : Component
 
     private static readonly string[] Glyphs = { "\uE80F", "\uE8FD", "\uE946" };
 
-    private static readonly NavPaneDisplayMode[] Modes =
+    private static readonly MuxControls.NavigationViewPaneDisplayMode[] Modes =
     {
-        NavPaneDisplayMode.Left,
-        NavPaneDisplayMode.Top,
-        NavPaneDisplayMode.LeftCompact,
-        NavPaneDisplayMode.Auto,
+        MuxControls.NavigationViewPaneDisplayMode.Left,
+        MuxControls.NavigationViewPaneDisplayMode.Top,
+        MuxControls.NavigationViewPaneDisplayMode.LeftCompact,
+        MuxControls.NavigationViewPaneDisplayMode.Auto,
     };
 
     public override Element Render()
