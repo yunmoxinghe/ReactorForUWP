@@ -842,12 +842,26 @@ UnreportedUserActions > 0 || State == ControlIndex
 把 `UncontrolledByDesign` 整份拿掉，`IsPaneOpen` 必须立刻变成"没人认领"——
 **证明那份登记是承重的，不是写上去好看的**。
 
+> **进度指针（2026-10，W3.2）**：后半句那种"整份拿掉看一个名字"的自查已经换掉了，
+> 现在是**逐条**判据：`EchoProne` 里每一条通道登记都要在"拿掉它之后四种判据至少一种跟着变"
+> 上过关（`EchoContractTests` 的 `EchoProneEntryChangesAnything`）。同一时间
+> `UncontrolledByDesign` 里已经没有承重条目（只剩一条说明性的 `RouteChanged`），
+> 这件事本身也写进了那份登记的 `<remarks>`，不留"表里有东西=有牙"的错觉。
+
 清点结果（不限接收者名地扫了 `Reactor.uwp/Internal/*.cs`）：
 用户可改、且真的被 handler 写入的属性共 **9** 个 ——
 `SelectedIndex` / `SelectedItem` / `IsChecked` / `IsOn` / `Text` / `Password` / `Value` /
 `IsExpanded` / `IsPaneOpen`。其中前 8 个在 `EchoProne` 内；`IsExpanded` **同时**
 也在非受控登记里（它在 `EchoProne` 里是为了"哪天接上了就自动生效"，
 非受控登记记的是为什么现在接不上），`IsPaneOpen` 只在非受控登记里。
+
+> **进度指针（2026-10，W3.2）**：上面那句只对上 SplitView。`NavigationViewElement`
+> 加了 `OnPaneOpenChanged`，handler 用 `RegisterPropertyChangedCallback` 盯
+> `NavigationView.IsPaneOpenProperty`（**不是**订阅 `PaneOpened` / `PaneClosed`，
+> 机制出处是官方 `Core/Element.NavigationView.cs:39-50`，issue #916 那段），
+> `IsPaneOpen` 于是搬进 `EchoProne`、从非受控登记里删掉。`IsExpanded` 后来也变成真受控。
+> 这一族的落点见 `docs/parity/api-gap.md` §24.1，成员面名单的现读订正见 §24.2；
+> 受控站点数由 `EchoContractTests` 现扫（`Reactor.uwp/README.md` 的 CONTROLLED-SITES 现值 29）。
 
 另外三个命中不是受控属性，别被它们带偏：
 `Index`（`Handlers.Virtual` 里 `Slot` / `Mounted` 的内部簿记字段，不是控件属性）、

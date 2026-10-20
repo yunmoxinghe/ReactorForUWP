@@ -1627,6 +1627,21 @@ UWP 侧连"窗口位置"都取不到（§22.3 的取证结论）。
 （`(class|record)\s+ReactorWindow` 在 `Core/` `Hooks/` 里必须零命中）。
 这两条的点与 `WindowSpec`（2 点）是同一批的活：窗口宿主层立起来的时候一起做，
 单做钩子只会得到假壳。
+**（进度：2026-10-20 W2.1 落地，`UseWindow` 与 `WindowSpec` 一起做完了——
+`Hosting/{ReactorWindow,WindowSpec,WindowEvents}.cs` 只声明 UWP 真做得到的那 17 名 / 8 字段 / 1 载荷类，
+其余 26 名 / 29 字段 / 3 载荷类一条不声明，`UseWindowPosition` 仍亮红灯。见 §23。
+本节有三处要按现读重账：① 上面那句"官方 `ReactorWindow` 上挂着 `IsCovered`、`Displays`、`ClosingGuard`"
+把三个**不是 public 成员**的名字当成了成员面——现读官方 `ReactorWindow.cs`：
+`IsCovered` 是 `WindowZOrderChangedEventArgs` 上的属性（452 行那条注释指的就是它）、
+`ClosingGuard` 是 `private sealed class`（2428 行），`Displays` 全文 0 命中；
+官方窗口对象真挂着的是 `Position` / `State` / `TaskbarItem` / `Overlay` / `Progress` 那一层。
+哨兵另把 `AddClosingGuard` / `CloseIfUnlock` / `Displays` 三个名字反向钉成"不许当官方成员引用"
+（§23.1 第三条判据）——名单只抄注释就会把不存在的缺口钉成已知分歧；
+② 那条"`(class|record)\s+ReactorWindow` 在 `Core/` `Hooks/` 里必须零命中"的哨兵已改写为
+"窗口宿主层三个文件在位 + `UseWindow()` 的方法体必须是 `ReactorApp.PrimaryWindow` 那次纯读、
+不许 `new ReactorWindow`、不许占 hook 槽位"（空壳的形状从"类型不许开"变成"成员面逐条钉"，
+账在 `WindowHostTests`）；③ "UWP 侧连窗口位置都取不到"这条取证结论**没变**，
+所以 `UseWindowPosition` 是本批唯一没跟着落地的那条钩子。本节保持落地当时的记录。）**
 
 ### 22.7 队列现在长什么样
 
@@ -1721,6 +1736,8 @@ UWP 侧连"窗口位置"都取不到（§22.3 的取证结论）。
 `TryResizeView` 的两次 False 都不是"应用内不能放大"——950×550 就放大了；
 被拒的 1000×700 是**高度 700 落不进 672 的工作区**（四轮数据一致指向这条判据，平台没写原因，属推断）。
 `TryEnterFullScreenMode()` 在这台桌面机上返回 **False**。
+**（进度：这条只测了一轮就写成了平台答复，是 n=1 当规律。同日 W2.1 那轮（07:23）它返回 **True**
+——同一台机器、同一个包、同一个入口。现行记录与措辞见 §23.6，本节保持落地当时的读数不回改。）**
 `UseBreakpoint(1400)` 的 **true 那一臂本机物理到不了**（工作区宽只有 1280），要换更大的屏或降缩放。
 
 **还欠的账（明说，别把"跑过一轮"读成"验完了"）**：
@@ -1730,3 +1747,618 @@ UWP 侧连"窗口位置"都取不到（§22.3 的取证结论）。
 ③ **卸载时的退订**没验——需要来回切页，脚本做不到（`-=` 的配对由第十二条契约的窗口判据兜着）；
 ④ `≥1400` 的 true 臂（上一条已说）；
 ⑤ 跨屏 DPI 的语义差（§22.4 第 4 条）本机只有一块屏，仍然是纸面推演。
+
+
+## 23. 窗口宿主层（W2.1）：接上的那一半在平台上真的动了，没接的那一半一条都没声明；外加尺子自己的第二条假转绿（2026-10-20）
+
+§22.6 说那两条钩子和 `WindowSpec` 是**同一批**的活，本批就是那一批。口径是用户 2026-10-20 定的那句：
+**「能接 CoreWindow 的接，不能接的就原地保错」**——所以这一批的边界不是"能做多少"，
+而是"平台真给了多少"：UWP 面有句柄吗？没有。能改窗口位置吗？不能。能开第二个窗口吗？
+`CoreWindow.CreateCurrentView()` 已从本 SDK 投影里删除（现读，本节末列）。
+于是官方那 43 个窗口成员里我们只声明 17 个、那 37 个 spec 字段里只留 8 个、
+那 4 个事件载荷类里只留 1 个，**其余的一条不声明**——官方调用点照常报错，
+而不是编过了却在界面上什么都不动。`UseWindow()` 随之落地，`UseWindowPosition()` 仍然不落，
+但这次的理由换了：上一批是"前提没立"，这一批是"落点不存在"（§23.7）。
+
+### 23.1 落了什么——四个新文件 + 五处既有文件，成员面按现读点名，不自造一条
+
+| 文件 | 内容 | 与官方的形状差（现读官方同一处） |
+|---|---|---|
+| `Hosting/ReactorWindow.cs`（新） | public 面 **17 条**：`Id` `Host` `Spec` `Dpi` `DipScale` `IsVisible` `IsActive` + 五事件 + `Activate` `Close` `SetSize` `Update` `Dispose` | 官方 `ReactorWindow` 是 **43 名 / 44 条声明行**（`Mount` 两个重载占两行）。缺的 26 名里 25 条要么靠句柄与 `AppWindow`，要么靠 UWP 根本没有的窗口入口（`Hide` / `Show` / 可取消的 `Closing`）；`Mount` 是另一回事——我们的挂载在 `ReactorHost` 里（`Root` 交给 `Window.Current.Content`），不需要窗口对象再包一层 |
+| `Hosting/WindowSpec.cs`（新） | **8 个字段** + 只与这 8 条有关的四条不变式（含拒非有限值） | 官方 37 个字段。默认值三条与官方**同值**（`Title="Reactor App"` / `Presenter=Overlapped` / `ActivateOnOpen=true`），这条单独判——默认值漂了，官方组件"不写字段"的写法就变味 |
+| `Hosting/WindowEvents.cs`（新） | **1 个载荷类** `WindowDipSizeChangedEventArgs`，`Raw` 指向 `Windows.UI.Core.WindowSizeChangedEventArgs` | 官方 4 个载荷类。`Position` / `ZOrder` / `Closing` 那三个没有承载者，不声明 |
+| `Hosting/ReactorApp.cs` | `PrimaryWindow`（公开读、无公开写）+ `AttachPrimaryWindow`（`??=`，一进程只可能一个）+ `Run<TRoot>(WindowSpec)` + `ApplyWindowSpec` | 官方 `ReactorApp.Run(WindowSpec, Func<Component>)` 的根是委托；UWP 要实体 `Application` 类型才能被激活，所以留泛型参数 |
+| `Hosting/ReactorApplication.cs` | `OnLaunched` 的**顺序**（§23.4）、chrome 延伸、`ActivateOnOpen=false` 那臂如实 `Trace` | 官方由 `ReactorApp` 自己造窗口；我们接的是框架已经建好的那一个 |
+| `Hosting/ReactorHost.cs` | `OwningWindow`（public get / internal set 的后指针）+ `Mount()` 与 `eagerFirstRender` | 官方那个后指针是"多窗口 ↔ 当前宿主"的桥；我们恒等 `PrimaryWindow`，**但仍然要真写**：挂上之前组件读到的是 `null`，不是一个假对象 |
+| `Core/RenderContext.Environment.cs` + `Core/Component.cs` | `UseWindow()`：一次纯读，**不占 hook 槽位** | 官方 `RenderContext.cs:1928-1929` 的整个体是 `ReactorApp.ActiveHostInternal?.OwningWindow`，同一条纪律（§22.5） |
+| `Core/WindowEnums.cs` | 只把"这两个类型仍然缺席"那段说明改成"值语义已对齐、窗口侧尚无消费方" | 十个枚举早就搬齐。**声明枚举 ≠ 声明字段**：官方语料写 `Level = WindowLevel.Floating`，卡的仍是 `Level` 那条 CS0117 |
+
+三条判据口径钉在哨兵里：**我们的每一条都在官方名单里**（17 ⊂ 43、8 ⊂ 37、1 ⊂ 4，自造即红）、
+**官方有而我们没声明的正好是钉住的那 26 条**（差集双向比，多一条少一条都红）、
+**上一批注释里编出来的三个"官方成员"确实不是官方成员**（`AddClosingGuard` / `CloseIfUnlock` / `Displays` 在官方源码 0 命中）。
+
+### 23.2 三把尺子的读数——这次探针报的是**涨**，等式要一条条列出来
+
+基线 = HEAD（`54e9f1b`，§22.9 落地之后那份签进的报告），本批 = 工作树，同一脚本同一口径各跑一遍。
+
+| 尺子 | 基线 | 本批 | 差 |
+|---|---|---|---|
+| api_gap 钩子面 | 54 / 26 / 21 / 缺 **33** | 54 / 27 / 22 / 缺 **32** | 名字 **−1**（只有 `UseWindow`） |
+| api_gap 其余四面 | 工厂 31 / 修饰符 266 / 元素 26 / 主题 0 | **一字未动** | 0 |
+| api_gap 五面名义缺口合计 | 356 | **355** | −1 |
+| 探针 real | **21 点 / 16 名** | **34 点 / 29 名** | **+13 / +13（显形，不是回归）** |
+| 探针 去重错误 / 独立卡点 | 478 / 449 | **491 / 462** | +13 / +13 |
+| 探针 分桶覆盖「名字 × 位置」 | 400 | **413** | +13 |
+| 探针 吞报（声明级 / body 级） | 418 / 49 | **416 / 64** | −2 / **+15** |
+| 探针 自身带声明级错、body 读不到的文件 | 131 | **130** | −1 |
+| 探针 错误码 CS0246 / CS0103 / CS1061 / CS0117 | 144 / 11 / 2 / 0 | **142 / 10 / 7 / 11** | −2 / −1 / +5 / **+11（码型首次出声）** |
+| 探针 **编译零错误的文件** | 214 | **214** | **0** |
+| 探针「补一个名字就整文件转绿」的真缺口独占文件 | 7 | **7** | **0**（这一格本批被尺子错过一次，见 §23.3） |
+| 无头套件 | 2139 全绿 | **2325 全绿 / 0 失败** | **+186** = `WindowHostTests` 一族（含 9 处逐处变异自证） |
+| `port_diff.sh` | 55 / 41 / 14 / 0 | **55 / 41 / 14 / 0**、退出码 0 | **0 —— 本批没有一条零改动搬运**，全是换落点的改写 |
+
+**real 为什么涨了 13 条。** 等式两侧都对齐到名字：
+
+```
+点：21 −1(UseWindow) −2(WindowSpec 裸名) +11(WindowSpec.*) +5(ReactorWindow.*) = 34
+名：16 −1            −1                +10               +5                 = 29
+```
+
+这不是缺口变大，是**分辨率变了**（§21.2 那条规律的第三次实例）。`WindowSpec` / `ReactorWindow`
+这两个类型整段不存在时，语料响的是 CS0246（"类型都没有"），一条 CS0246 会把同一处**所有成员级缺口吞掉**；
+类型补上之后，同一批没做的成员改由 CS0117 / CS1061 逐条出声。码型那一栏是同一件事的另一种写法：
+CS0246 −2、CS0103 −1 换成了 CS0117 +11、CS1061 +5，净 +13，与去重错误 / 独立卡点 / 分桶覆盖三个 +13 同号。
+⇒ 读"缺口变大"之前先问：**是新的坏消息，还是旧消息终于能被一条条点名了。**
+
+**补了一整层，能整文件搬过来的还是 0 个。** `apps/window-styles/Program.cs` 用了这套面的写法最多，
+它现在还卡着 **16 个成员级名字**（§23.3）。零错误文件 214 一格没动，与 §21.7、§22.1 那两次同形：
+名义面降 1 条、真搬动的文件 0 个。
+
+### 23.3 本批最该留的一条：**"补一个名字就整文件转绿"那张表系统性看不见成员级诊断**
+
+`--full` 第一次跑出来，真缺口独占文件从 7 变成 8，新晋靶子是 `UseWindowPosition`
+（§22.7 那张四靶子表因此要加第五个）。**这条是尺子造的假进度**，取证只两条命令：
+`err.txt` 里 `apps/window-styles/Program.cs` 有 **19** 条错，`posname.txt` 里这个文件只有 **1** 行。
+
+根因在名字抽取那一步的分工：CS0246 / CS0103 / CS0234 **带位置**抽（进 `posname.txt`，
+按文件聚合吃这份），而 CS0117 / CS1061 / CS1501 / CS7036 只抽**名字**（进 `names_other.txt`，
+位置当场丢了）。所以"类型存在、成员缺失"这一族卡点在**文件维度**上是隐形的——
+本轮这一族报出来的正是 CS0117 那 **11** 条与 CS1061 那 **5** 条（§23.2 码型那两行），
+它们全都在名字计数里、全都不在位置数据里。
+为什么偏偏这一批现形：**类型缺失时它们报 CS0246（带位置），类型补上后同一批缺口换成不带位置的码型**
+⇒ 补得越多，那张表越假。这与 §22.2 同族但更隐蔽：那次是把"明说没做"读成"做了"，
+这次是把"还差 16 条"读成"只差 1 条"——**方向正好相反，危害更大**，因为它直接生产排期靶子。
+
+修法只补"位置"这一维：新增 `posname.member.txt`（四条 sed，每条都留 `文件(行,列)`），
+**只喂按文件聚合那一步**，绝不并进 `posname.txt`——并进去会让同一条缺口在 `names_raw.txt`
+里出现两遍（posname 一遍、names_other 一遍），分桶那列"调用点数"直接翻倍，新旧读数不可比
+（脚本头注坑 8 那句"换判据要把等式列出来核对"就是为这种时刻写的）。
+另加一条自证：成员级每一条都必须落到某个文件的卡点里，对不上**致命退出**——
+这个失败模式是静默的，文件数照旧、表照旧出声，只是靶子列得越来越假。
+
+修后读数：`apps/window-styles/Program.cs` 从 1 个卡点变 **16 个**，真缺口独占**回到 7**，
+`UseWindowPosition` 从靶子表里消失；同时**一个原本根本不在表上的文件显形**——
+`NavigationDemo/App.cs`（3 条：`BorderThickness (重载)` + `NavigationViewElement.WithNavigation` +
+`TitleBarElement.WithNavigation`，全族都是以前看不见的那一类）。
+所有 headline 一格没变（real 34/29、覆盖 413、去重 491、零错误 214）——语义修复不动名字面，本该如此。
+⇒ **队列没有新增靶子**：§22.7 那四个（`Reconciler` / `Diagnostics` / `MenuFlyoutItemBase` / `Animations`）照旧。
+
+同批还撞了一条操作坑，写进脚本头注（坑 11）：
+`run_probe.sh apps/window-styles` 这种**定点跑会同时覆写** `probe.manifest.txt` 和
+`migration-blockers.md`——两个都是进 git 的脚本产物，实测清单从 354 行变成 1 行，
+靠 `git checkout --` 才复原。定点查一条语料前先备份，查完必须 `--full` 重跑再交。
+
+### 23.4 运行期抓到的一条**时机**错：第 1 帧的 `UseWindow()` 是 null
+
+静态面全绿、库 0 警告 0 错误、探针照常出声，而修前那轮 `diag-env-hooks.ps1` 的第 1 帧读数是
+`UseWindow()=null（ReactorApp.PrimaryWindow 未挂上）`（那一轮的现场文件已被后续运行覆盖，
+本轮——07:23——的第 1 帧已经是 `id=win-1`，两条都在 `LocalState\env-hooks.ndjson` 的同一个字段上）。
+官方那一帧拿到的**不是** null——现读 `ReactorApp.OpenWindowCore` 的形状是：
+
+```
+new ReactorWindow(spec)   ← 构造函数里建宿主、写 _host.OwningWindow = this、
+                            快照 DPI、ApplyChrome、订阅事件
+→ RegisterWindow → MountAndActivate → _host.Mount(root) → _window.Activate()
+```
+
+即"窗口对象先于首帧"。我们这边 `ReactorHost(Component)` 在**构造里**就 `Rerender()`，
+于是首帧早于 `AttachPrimaryWindow`。改法两处：宿主加 `internal ReactorHost(Component, bool eagerFirstRender)`
++ `internal void Mount()`（`_mounted` 幂等），`OnLaunched` 走推后那条；
+**公开构造仍然构造即渲染**——README 与测试壳那句 `new ReactorHost(root)` 不能变白屏。
+
+**这条为什么被自己的哨兵放过**（值得单列）：改之前那条顺序判据是有的，但它只比
+"四个相对事件"的先后，压根没提首帧——所以**形状判对了、方法体判对了，时机仍然能错**。
+现在钉成六步 `SequenceOk`（`ApplyWindowSpec` → 建宿主（推后首帧）→ 挂 `Content` → 挂窗口 →
+`host.Mount()` → `Activate()`），外加 `Mount` 幂等体与"公开构造仍即时渲染"那两条。
+判据失败信息里写清了为什么这个顺序不能换：初始尺寸必须在 `Activate` 之前设，
+窗口对象必须在 `host.Root` 挂上之后才包（chrome 要写根 `Frame` 的内边距），
+而**首帧必须晚于挂窗口**。
+
+### 23.5 运行期证据：这一批"接上"的判定标准是平台真的动了
+
+`diag-env-hooks.ps1`（测试壳第 23 页 `EnvHooksLabPage`，`LocalState` 两个开关，7 步自动驾驶，
+不占 hook 槽位）2026-10-20 07:23 那一轮，本机 1920×1080 / 150%，有效工作区 1280×672。
+
+| 时刻 | 步 | 读数 |
+|---|---|---|
+| 40.440 | 第 1 帧 | `id=win-1 dpi=144 dipScale=1.50 isActive=false isVisible=false platformVisible=false events size=0 dpi=0 act=0 deact=0` |
+| 40.963 | — | `evt=win_activated seq=1`（`Activate()` 之后才有） |
+| 42.349 → 43.991 | resize 700×600 | 请求 `try_resize[0]=True`；事件**晚 1.6 秒**才到：`win_size_changed size=700.0x599.3 seq=1` |
+| 43.977 | 进全屏 | `try_fullscreen[1]=**True**`；事件 seq 2~4（714.7×606.7 → 1280×720，第 2 帧 44.119 已是全屏值） |
+| 45.530 | 退出全屏 | `exit_fullscreen[2]=called`；事件 seq 5~8（1280×720 → 1265.3×712.7 → 回到 700.0×599.3） |
+| 47.071 | resize 950×550 | `try_resize[3]=True`，`size=950.0x549.3 seq=9` |
+| 48.619 | resize 1000×700 | `try_resize[4]=False` |
+| 50.100 | **我们的 `SetSize(800,600)`** | `win_set_size[5]:asked=800x600 platform=950x549.3 sizeEvents=9` |
+| 50.111 | — | `win_size_changed size=800.0x599.3 seq=10` |
+| 51.717 | **我们的 `Update(spec with {Title})`** | `win_update_title[6]:asked=W2.1 运行期实测 spec=W2.1 运行期实测 platform=W2.1 运行期实测` |
+| 53.278 | 收尾 | `autopilot_done steps=7`；共 6 帧、10 次 `SizeChanged`；静置 8 秒新增行数 0 |
+
+（`时刻` 那一列一律取**被记录的那一侧**：请求行给请求时刻，事件行给事件时刻，中间用 `→` 把两条配起来。
+第一条 resize 的事件比请求晚 1.6 秒——**本轮只记到"晚"这件事**，为什么晚判不了
+（平台把生效推后、还是取证行的时间戳取在处理时刻，两种都能造出这个读数）。它与下面第 3 条同一条纪律：
+任何"调用即等于生效"的判据都不能用。）
+
+由此升级成**运行期证据**的七条：
+
+1. 第 1 帧 `UseWindow()` 非 null（§23.4 那条时机错的复测），且 `IsActive` 第 1 帧为 `false`、
+    最后一帧为 `true` —— **与官方同形**（官方也是先挂载后 `Activate`），别把这条读成缺陷。
+2. `ReactorWindow.SizeChanged` 的订阅真的接上了：10 次推进覆盖平台两次 resize、进出全屏、`SetSize`。
+3. **`SetSize` 驱动的是平台**：请求 800×600，事件里回来的正是 `800.0×599.3`。
+    同一次调用内读 `Window.Bounds` 却还是上一帧的 `950×549.3` ⇒ **`TryResizeView` 异步生效**，
+    任何"调用即等于生效"的判据都是错的。那 0.7 个 DIP 是取整，不是缩放系数——
+    150% 的机器如果 `Bounds` 是物理像素，800 会报成 1200。这条把 §22.9 之前只在纸上的
+    "`Bounds` 是有效像素（DIP）"变成了实测。
+4. **`Update` 驱动的是平台**：`spec.Title` 与 `ApplicationView.Title` 同时变成请求的那串字，
+    且**不产生新一帧**（渲染计数没动）。这条也是现读对照过的：官方
+    `ReactorWindow.cs:2803-2853` 的 `Update` 只做 `ValidateThrowing` → 相等判定 →
+    `ApplyChrome` → backdrop 默认重置 → 必要时对齐宽高比，**不请求重渲染**。我们同形。
+5. `Activated` 事件真触发（seq=1），`IsActive` 跟着翻。
+6. 窗口面的 `Dpi` 读数 **144** = `DisplayInformation.LogicalDpi`，与 §22.9 那条纠错同号；
+    `DipScale=1.50`。哨兵里 `RawDpiY` 是 `NotInBody` 反向判据，窗口这条与钩子那条共用一把尺子。
+7. 自动驾驶跑完静置 8 秒**零新增行**——没有"窗口事件 → 重渲染 → 又改窗口"的自激环。
+
+一条**读数可用性**的坦白，外加本节自己写错又被现读纠正的那一条：`IsVisible` 六帧全是 `false`，
+而同帧的**控制读数**——直接读平台 `Window.Current.Visible`——也是 `false`，窗口明明在屏上。
+所以这不是漏订阅（漏订阅的话两条会不一致），是 UWP 这个信号在本机桌面宿主上本身不还原可见性；
+换成每次现读也一样给 false。**别把这条当"窗口在不在屏幕上"的判据用**，已写进
+`ReactorWindow.IsVisible` 的 remarks（连同"标志为什么翻回 false 只能由写入者集合推出"这条推断的边界：
+可见性事件没有单独记行，`events` 只计 size/dpi/act/deact）。这是"做不到就明说"的另一面——
+一条编得过、但值不可信的读数，比缺口更需要标注。
+
+**本节第一版把官方那一侧写错了**，值得单列：它写的是"官方读 `IsWindowVisible(hwnd)`，
+一个随问随答的现读，与我们的事件驱动语义不同"。现读官方 `ReactorWindow.cs` 的结论正相反——
+`IsVisible`（`:400-403`）也是 `Volatile.Read(ref _isVisibleFlag)`，写它的五处是 `WM_SHOWWINDOW`
+（`:1454/1457`）、激活回调无条件置 true（`:1773`）、`Activate`（`:2713`）、`Hide`（`:2727`）、
+`Show`（`:2741`）；`IsWindowVisible` 在官方整个 src 里 **0 命中**（全库 grep，现读）。
+也就是说**形状我们和官方一致**（同一个自记标志，只是少 `Show`/`Hide` 两个没有落点的写入者），
+真正的差异在**信号源**：Win32 的 `WM_SHOWWINDOW` 在显示时会再来一条、激活路径还会无条件把标志拉回 true，
+而 UWP 这条在退出全屏之后再没给回 true（标志一直停在 false；事件没记行，这条只能由写入者集合反推）。
+这条错的成因与本节 §23.6 那条 n=1 当规律、§23.3 那条尺子假转绿同族：**"官方怎么做"没现读就写进了文档**。
+判据仍然成立（哨兵钉的是标志读写形状，`WindowHostTests` 那条 `IsVisible` 判据与这段无关，未受影响），
+但记录里凡是"官方是 X"的句子，这一批之后一律要求给出文件行号。
+
+### 23.6 平台答复（都是现读，其中一条推翻了上一节的记录）
+
+- **`TryEnterFullScreenMode()` 不是"这台桌面机上恒 False"**：§22.9 记的那轮（03:38）返回 False，
+  本节这轮（07:23）返回 **True**（`evt=try_fullscreen[1]=True`，且进全屏推了 seq 2~4、退出推了 seq 5~8）。
+  同一台机器、同一个包、同一个入口。当时把它写成平台答复，是**样本 n=1 写成了规律**。
+  同日中间还有一轮也给过 True，但那轮的现场产物已被后续运行覆盖，这里不把它算进证据。
+- `TryResizeView(1000×700)` 两轮都 False：不是"应用内不能放大"（950×550 放大了），
+  被拒的那次**高度 700 超了 672 的工作区**。平台不给原因，仍属推断。
+- `ApplicationView` **没有 `Bounds`**（本轮自己撞过一次 CS1061，§22.3 早就记过）——
+  窗口尺寸只能读 `Window.Current.Bounds`，两处别混。
+- `CoreWindow.CreateCurrentView()` 在本 SDK 投影里**已删除** ⇒ "一应用一窗口"不是我们的偷懒，
+  是平台结构；`AttachPrimaryWindow` 用 `??=`、`PrimaryWindow` 不开公开写口，都是这条的下游。
+
+### 23.7 原地保错的那一半：26 名 / 29 字段 / 3 载荷类，一条都没声明
+
+不声明的理由就是本节开头那句口径，具体后果写明白：这一族里 `Position`、`State`、`TaskbarItem`、
+`Progress`、`Overlay`、`SetOpacity`、`BeginDragMove`、`CenterOnScreen`、`SetNoActivate`、
+`SetIgnorePointerInput`、`SavePlacement`、`Hide`/`Show`、`Closing`、`StateChanged`、`PositionChanged`、
+`ZOrderChanged`、`SetPosition`、`SetAspectRatio`、`SetThumbnailToolbar`/`ClearThumbnailToolbar`、`Mount`、
+`Key`/`NativeWindow`/`AppWindow`/`PersistedScope`
+这 26 条一旦在本库声明成空转属性，官方调用点立刻从 CS0117/CS1061 变成"编得过、界面上什么都不动"，
+而探针还会因此**少报 15 条**——那是 §21.3 那条假旋钮的原样重演。
+字段那一侧同构：`Style` `CornerStyle` `Level` `SizeToContent` `ResizeMode` `AspectRatio` `AspectRatioBasis`
+`IsMovableByBackground` `IsMinimizable` `IsMaximizable` `ShowInTaskbar` `ShowInSwitcher` `MaxWidth` `MaxHeight`
+`StartPosition` `ManualPosition` `TitleBarHeight` `TitleBarTheme` `Backdrop` `Icon` `PersistenceId`
+`PersistPlacement` `PersistenceFallback` `Key` `Owner` `Embed` `Opacity` `NoActivate` `IgnorePointerInput`
+（37 − 8 = 29）。载荷类少三个（`WindowDipPositionChangedEventArgs` / `WindowZOrderChangedEventArgs` /
+`WindowClosingEventArgs`），因为**没有事件源**——UWP 面上没有窗口位置、没有 Z 序、没有可取消的关闭前回调。
+
+**语料里现在看得见的只有 15 条**（`WindowSpec.*` 10 名 / 11 点 + `ReactorWindow.*` 5 名 / 5 点），
+另外 43 条（26 + 29 + 3 = 58 条不声明项里没被示例写到的）官方示例没调用过，探针不报。
+**不许因此当成做完了**——
+"探针不报"与"平台做不到"是两回事，这里的分账靠哨兵那份名单，不靠读数。
+
+哨兵怎么钉"不声明"：`UndeclaredMembersStayAbsent` 扫五个声明处文件里的**声明形状**
+（不是文本出现——注释里提这些名字是允许的，§22.2 那条口径同源），
+配合 §23.1 那三条双向判据。变异自证 9 处逐处跑：把任一未声明成员写进去、
+或把差集改一个名字，都要转红。
+
+### 23.8 本批的验证边界与欠账
+
+静态面：库 Debug 与 Release 各 **0 警告 0 错误**；`UwpApp` x64 **0/0**；无头套件 **2325 项全绿 / 0 失败**；
+`port_diff.sh` 退出码 0（55/41/14/0）；`api_gap.sh` 三条自证全过；`run_probe.sh --full` 退出码 0，
+新的成员级并入自证 19/19 对上。三条尺子都是当场重跑的，没有互借读数。
+
+运行期：§23.5 那七条是本仓第一批**窗口层**的实测证据（此前所有窗口的账都是纸面）。
+
+没验的，逐条点名——别把"跑过一轮"读成"验完了"：
+① `DpiChanged` 的**触发**（本机单屏、不动缩放无从触发，`dpi=0` 就是这个意思）；
+② `Deactivated`（脚本没切前台，`deact=0`）；
+③ **`Closed` + `Dispose` 的退订**：要关窗或来回切页，脚本做不到（`-=` 配对由第十二条契约的窗口判据兜着，
+    那是静态的）；
+④ `ExtendsContentIntoTitleBar=false` 那一臂、`ActivateOnOpen=false` 那一臂（后者只验到 `Trace` 写在源码里）；
+⑤ `Presenter=CompactOverlay` 那一臂（`IsViewModeSupported` + `TryEnterViewModeAsync` 的真返回值没在运行期读过）；
+⑥ 启动期 `PreferredLaunchViewSize` 那条**两轴都给**的臂——测试壳走
+    `App : ReactorApplication<TestShellApp>`，spec 保持默认，`Run<TRoot>(WindowSpec)` 这个入口本身**一次都没跑过**；
+⑦ `MinWidth` / `MinHeight` 的逐轴差异（只有一轴给值时平台怎么处理，没读）；
+⑧ 跨屏 DPI 的语义差（§22.4 第 4 条）：本机一块屏，仍是纸面推演；
+⑨ 主题 / 高对比度 / 减少动效三种**翻转**：要改系统设置，那是本机的可用性，脚本不碰，挂真人（§22.9 同账）。
+
+⇒ 窗口宿主层这一批到此为止：**接上的判定标准是平台真的动了**，不是名字对上了；
+没接的那一半以"官方代码在这里照常报错"的形式亮着，而不是以文档里的免责声明存在。
+
+---
+
+## 24. 导航栏 / 顶栏 / Frame 与页面三族（W3）：名义 −32 只换探针 −2 点，外加尺子自己的第三条与第四条盲（2026-10-21）
+
+口径还是用户 2026-10-20 那句「能接 CoreWindow 的接，不能接的就原地保错」，加一句本批新立的：
+**官方没有的类型（`Microsoft.UI.Xaml.Controls.TitleBar`）不等于官方没有的行为**——顶栏那一族
+UWP 上没有承载者，但列序、尺寸、显隐规则在 WinUI 2 自己的 `TitleBar.cpp` 与 themeresources 里
+写得清清楚楚，所以这一族按"自建 Grid 复刻官方控件行为"处置，而不是按"平台做不到"原地保错。
+
+这一批三族一起做完，`docs/official-parity.md` 里 W3.2 那两条进度指针承诺的"逐条落点、
+哪几档本机验不了、打包示例的代价"全在这一节兑现。
+
+### 24.1 落了什么——新增 11 个库内文件 / 4 个哨兵 / 2 个真机量具
+
+| 文件 | 内容 | 与官方的形状差（现读官方同一处） |
+| --- | --- | --- |
+| `Elements/ElementExtensions.NavigationView.cs`（新） | 22 条 fluent + `WithNavigation<TRoute>`（`:230`，多行声明） | 官方那 22 条在反射 dump（`reactor.api.txt`）里就是同名扩展方法；`WithNavigation` 官方是 `NavigationViewElement` 与 `TitleBarElement` 各一条重载 |
+| `Elements/ElementExtensions.TitleBar.cs`（新） | 10 条 fluent | 同上，名字逐条对过 |
+| `Elements/ElementExtensions.Frame.cs`（新） | 3 条：`Navigated`（`:37`）/ `Navigating`（`:45`）/ `NavigationFailed`（`:55`） | 官方 `Element.cs:7575-7593` 订的三个回调；官方语料里 `.Navigating/.Navigated/.NavigationFailed` 各 3/3/4 处 |
+| `Hosting/FrameNavigation.cs` + `Hosting/FrameNavigationHost.cs`（新，同一个 `internal static partial class`） | 决策缝（`CanResolvePageType` / `BuildUnresolvableMessage`）与宿主半（`CurrentApplicationResolver` / `TryNavigate`）分两文件 | 官方一份 `Hosting/FrameNavigation.cs` 全 153 行放一起。**切分是为了让决策缝能被无头工程 Link 进来真跑**——我们的裸 `net10.0-windows` 测试工程连 XAML 投影都没有（CS0234 实测），行为面零偏离 |
+| `Hosting/XamlInterop.cs`（新） | `XamlPageElement(Type, object?)` / `XamlHostElement` 两个记录 | 官方 `Hosting/XamlInterop.cs` 全 164 行里的那两个记录（`:26-63` / `:65-98`）+ 两个生成器特性（`:24-25` / `:71-72`）；**`Register(reconciler)`（`:110-163`）刻意不出**，理由见 §24.8 |
+| `Internal/Handlers.XamlInterop.cs`（新） | 两条互操作 handler（页面导航 + 反向嵌入） | 官方走生成器产出的描述符；我们手写，落点判据（`Mount` 抛 vs `Update` 抛走哪条降级路径）在 remarks 里逐条记真机读数 |
+| `Internal/Handlers.TitleBar.cs`（新） | 自建 `Grid` 复刻官方 `TitleBar` 控件 | 官方是 `Microsoft.UI.Xaml.Controls.TitleBar`（MUX 3.x 类型，**UWP 面上不存在**）。列序出处 `TitleBar.xaml`，尺寸出处 `TitleBar_themeresources.xaml:77-99`，显隐规则出处 `TitleBar.cpp` 的 `UpdateBackButton:389` / `UpdatePaneToggleButton:411` / `UpdateHeight:437` / `UpdateTitle:483` / `UpdateSubtitle:542` |
+| `Elements/Elements.New.cs` / `Elements.cs` / `Elements.Template.cs` / `Factories*.cs` / `ElementSetExtensions.cs`（改） | 两个记录翻正 + `Frame(Type?, object?)` 重载 + `Set(Action<Grid>)`（`:348`） | 见 §24.2、§24.3 |
+| `Internal/NavIdentity.cs` / `Internal/Reconciler.cs`（改） | 身份换算与"占位块不许再走 setter"（`Reconciler.cs:161`） | 后者是真机抓出来的库级 bug，见 §24.10 |
+| `UwpApp/FrameNavProbePage.cs` / `FrameInteropLabPage.cs` + `diag-frame-nav.ps1` / `diag-frame-interop.ps1`（新） | 两族真机量具 | 见 §24.10 |
+| `tests/Reactor.Core.Tests/{TitleBarFamilyTests,FrameNavigationGuardTests,FrameWiringContractTests,XamlInteropContractTests}.cs`（新，注册在 `Program.cs:87/91/95/98`） | 四族哨兵 | 无头 2325 → **2457**（+132） |
+
+### 24.2 成员面现读订正——官方那两个记录体到底有多少个名字
+
+这一小节的每个数都是本轮用带边界的 extractor 现读的（记录声明行 → 首个顶格 `}`），
+不是沿用 `official-parity` 里的旧账。
+
+| 记录 | 官方 | 我们（本批之后） | 差 |
+| --- | --- | --- | --- |
+| `NavigationViewElement` | `Element.cs:4966-5106`：形参 2（`NavigationViewItemData[] MenuItems`、`Element? Content = null`）+ 属性 **33** | `Elements.New.cs:263-665`：形参 2 + 属性 **36** | **缺 0**；我们多 3 条：`OnItemInvokedIndex`、`SelectedIndex`、`OnSelectedIndexChanged` |
+| `TitleBarElement` | `:5117` 起：形参 1（`string Title`）+ 属性 **13** = 14 名 | `Elements.cs:343-367`：12 名**全在形参表里**（属性 0） | 少 2：`AutoRefreshDragRegions`、`SuppressIcon`(+`.NoIcon()`)，两条都是**刻意不声明**，由 `TitleBarFamilyTests` 钉住 |
+
+三条必须一起读的订正：
+
+1. **`official-parity` 那条"官方 34 个成员 / 我们同名 18"的总数不复现**。本轮重跑 extractor
+   发现旧那版按固定行尾切的窗口会漏掉数组型成员（`{ get; init; } = []` 那一类），总数虚高；
+   但**"缺 16 → 缺 0"这个结论复现**，所以那条欠账是真清掉的，不是账算错了显得清掉。
+2. **我们多的那 3 条不是"对齐"**。官方同名的 `SelectedIndex` / `OnSelectedIndexChanged`
+   属于 `TabViewElement`（`:5362-5363`），不在导航栏这段记录里；`OnItemInvokedIndex` 是我们
+   为了不让"按下标"这条老通道变成破坏性改动而另开的一条。名字比官方多是**超集**，
+   不能报成"这一族已 1:1"。
+3. **四条破坏性签名全部翻正**：`OnItemInvoked` = `Action<string?>`（报身份，设置项报
+   `SettingsTag`）；`PaneDisplayMode` / `IsBackButtonVisible` 等四个枚举**删掉自建镜像、
+   改用平台类型**（官方属性类型就是同名平台枚举，镜像枚举数值再一致也换不来"编得过"）；
+   `Header` = `Element?`（字符串只在工厂 `Factories.HeaderText` 这一处转换）；记录形参顺序
+   改成 `(MenuItems, Content)`。默认值全部现读
+   `~/.nuget/packages/microsoft.ui.xaml/2.8.7/lib/uap10.0/Microsoft.UI.Xaml.winmd`
+   的 `[MUXPropertyDefaultValue]`：`PaneDisplayMode=Auto`、`IsBackButtonVisible=Auto`、
+   `IsPaneOpen=true`、`OpenPaneLength=320.0`、`CompactPaneLength=48.0`、
+   `CompactModeThresholdWidth=641.0`、`ExpandedModeThresholdWidth=1008.0`
+   ——之前这里默认 `Left`，等于把"设置类 App 的标准形态"当成控件的默认形态。
+
+### 24.3 三把尺子 + 无头套件的读数（**本表是重跑，不是沿用**）
+
+§23 之后源码又动过 9 个文件（`Elements.Template.cs` 04:30、`Factories.Template.cs` 04:34、
+`ElementExtensions.Frame.cs` 04:35、`XamlInterop.cs` 05:17、`Handlers.XamlInterop.cs` 05:44 等），
+所以三把尺子全部在 06:31–06:41 重跑一遍。重跑结果与 03:52 那次一字不差，这条本身也是证据：
+那 9 处改动没有一条动到公开面。
+
+| 尺子 | §23 基线 | 本批（现读） | 差 |
+| --- | --- | --- | --- |
+| api_gap 工厂面 官方独有 | 31 | **31** | 0 |
+| api_gap 修饰符面 官方独有 | 266 | **234** | **−32** |
+| api_gap 钩子面 官方独有 | 32（我们 27） | **32**（我们 27） | 0 |
+| api_gap 元素面 / 主题面 | 26 / 0 | **26 / 0** | 0（这一格是假的，见 §24.5） |
+| api_gap 五面名义缺口合计 | 355 | **323** | **−32** |
+| 修饰符缺口三档 | 未单独签到文档 | 只缺 fluent（已有同名成员）**50** / 已有 `onX` 工厂回调 **22** / 真缺 **163** | 只给现值 |
+| 探针 real 桶 | 34 点 / 29 名 | **32 点 / 27 名** | **−2 / −2** |
+| 探针 去重错误 / 独立卡点 | 491 / 462 | **489 / 460** | −2 / −2 |
+| 探针 分桶覆盖「名字 × 位置」 | 413（四桶调用点相加；名字数 §23 未签，本轮按 129 相加） | **411**（名字 **127**） | −2 |
+| 探针 吞报（声明级 / body 级） | 416 / 64 | **416 / 62** | 0 / **−2** |
+| 探针 CS1061 / CS0117 / CS0246 / CS0234 | 7 / 11 / 142 / 271 | **5 / 11 / 142 / 271** | **−2** / 0 / 0 / 0 |
+| 探针 编译零错误的文件 / 真缺口独占文件 | 214 / 7 | **214 / 7** | 0 / 0 |
+| 无头套件 | 2325 | **2457 通过 / 0 失败** | +132 |
+| `port_diff.sh` | 55 / 41 / 14 / 0 | **55 / 41 / 14 / 0** | 0（新那 11 个文件是**语义搬运**，不是逐行搬运，配对表里 `Hosting/` 一条都没有） |
+| 真机 `diag-frame-nav.ps1` | 无（本批新量具） | **11 条红线全 PASS，退出码 0** | — |
+| 真机 `diag-frame-interop.ps1` | 无（本批新量具） | **12 条红线全 PASS，退出码 0**（58 行证据 / 6 阶段） | — |
+
+**那 −2 的等式只有一条来源，而且对得上名字。** 基线 7 条 CS1061 的组成是现读的
+（`/tmp/probe-full4/err.txt`）：5 条 `ReactorWindow`（`BeginDragMove` / `CenterOnScreen` /
+`SetOpacity` / `State` / `TaskbarItem`，W2.1 那一族原地保错，本批一条没动）
++ `NavigationViewElement.WithNavigation` + `TitleBarElement.WithNavigation`。
+本批后 5 条一字未动、那 2 条消失（`/tmp/probe_w3final/err.txt` 里已经
+没有 `FrameElement` / `NavigationViewElement` / `TitleBarElement` 的任何成员级报错）。
+⇒ 去重 −2、卡点 −2、分桶 −2、body 级吞报 −2 **全是同两条诊断**，不是四个独立事件。
+
+**清单过期这一条又被破了一次（坑 9 第二副面孔）。** HEAD 签进的 `docs/parity/gap/our_hook.txt`
+是 26 行、缺 `UseWindow`，而 §23 打印的读数是"我们 27 / 缺 32"——说明 W2.1 那批改了源码
+没把 `--lists` 的输出同批提交。所以本轮按"HEAD 清单"比出来的五面缺口是 356（不是 §23 的 355），
+差的那 1 就是这条过期账。本批已经把清单与源码同批重跑，两边现在一致（323）。
+
+### 24.4 名义 −32 只换探针 −2：32 个名字逐条点名 + 语料命中率
+
+清掉的 32 个名字全部在修饰符面（`comm` HEAD 清单与工作树清单，新增 0 条，自造 0 条）：
+
+```
+AlwaysShowHeader AutoSuggestBox BackButtonEnabled BackButtonVisible CompactModeThresholdWidth
+CompactPaneLength Content ContentOverlay ExpandedModeThresholdWidth FooterMenuItems HeightOption
+Icon IsPaneOpen Navigated Navigating NavigationFailed OpenPaneLength OverflowLabelMode
+PaneCustomContent PaneDisplayMode PaneFooter PaneHeader PaneTitle PaneToggleButtonVisible
+PaneVisible PreferredTheme RightHeader SelectionFollowsFocus ShoulderNavigation Tall
+TitleBarAutoPadding WithNavigation
+```
+
+归属：导航族 22 条、顶栏族 10 条、Frame 族 3 条，三条跨族同名（`Content` / `Icon` / `WithNavigation`）
+⇒ 唯一名字 32 个。
+
+**为什么探针只动 2 点。** 探针数的是"官方语料的某个调用点编不编得过"，而语料用不用
+fluent 形态是另一回事。现读官方 `samples/`（354 个 `.cs`）里 `\.名字\(` 的出现次数：
+
+| 形态 | 名字与次数 |
+| --- | --- |
+| 以 fluent 被调用（`X(`） | `WithNavigation` **3**、`Navigated` 3、`Navigating` 3、`NavigationFailed` 4 |
+| fluent **0 次**，只以属性初始化器 `X =` 出现 | `Content`（字面 87 / 初始化器 21）、`Icon`（62 / 12）、`PaneDisplayMode`（5 / 5）、`PaneTitle`（3 / 3）、`IsPaneOpen`（4 / 2）、`PreferredTheme`（1 / 1）、`AutoSuggestBox`（16 / 0）、`RightHeader`（7 / 0） |
+| 两个形态都 0 次 | 其余 20 个名字（`OverflowLabelMode` / `ShoulderNavigation` / `ContentOverlay` / `SelectionFollowsFocus` / `CompactPaneLength` / `OpenPaneLength` / `HeightOption` / `Tall` / `FooterMenuItems` / `PaneHeader` / `PaneFooter` / `PaneCustomContent` / `PaneVisible` / `PaneToggleButtonVisible` / `BackButtonEnabled` / `BackButtonVisible` / `AlwaysShowHeader` / `TitleBarAutoPadding` / `CompactModeThresholdWidth` / `ExpandedModeThresholdWidth`） |
+
+⇒ **只有 `WithNavigation` 那 2 点在探针的分辨率里**（其余 30 条语料根本不那么写）。
+属性初始化器那一族卡的码本来也不是 CS1061，而是 CS0117/CS1503——本批 CS0117 一条没动，
+因为那 8 个名字里没有一个的初始化器位置落在"补了它就从报错变不报错"的文件上。
+两把尺子量的仍是两件事（§21 那条老结论的第三次复现），差别是这次差值大到值得单独记账。
+
+反向嵌入一族另有一条：**`XamlPageElement` 在语料里字面出现 0 次，`XamlHostElement` 出现 1 次且是注释**
+⇒ W3.3 这一整族对探针的贡献结构上是 0，无论做多少。这类"官方还没用到"的族只能由哨兵 + 真机量具验收，
+以后读到"探针没动"别把它读成回归。
+
+### 24.5 尺子的第三条盲：元素面对 `Hosting/` 两个方向都看不见
+
+本批新增了 `XamlPageElement` / `XamlHostElement` 两个**元素类型**，元素面读数 26 → 26 一字未动。
+原因不是清单过期：`api_gap.sh` 的元素面只扫 `Elements/*.cs` 与 `Core/*.cs`，官方侧同样只扫它自己的
+`Element.cs` 那一族，**两侧的 `Hosting/` 都不在 glob 里**。这是"边界 4（每一面都写死从哪个目录抽）"
+的第二例——第一批踩的是 `Hooks/` 目录（补了钩子、名义缺口纹丝不动），这次是 `Hosting/`，
+而且比那次更糟：**两侧对称失明**，所以连"官方独有"这个数都不会变，看着像"这一族官方也没有"。
+本批的选择是不改尺子（改一侧就得不改另一侧，否则缺口会假降），把这一族**明确排除在名义尺子之外**，
+验收只认 §24.6 的三臂对照与 §24.10 的真机红线。
+
+### 24.6 尺子的第四条盲：链式调用上游一崩，整条链的成员缺口集体隐身
+
+这一条是本轮为"Frame 的 3 条 fluent 补了、探针一个点没动"找到的机理，**结论比原来那条
+"吞报"更硬**：不是那一组文件被别的声明级错吞了才算瞎，即便把语料缩到只剩两个文件、
+方法体全绑定了，链式调用的上游一崩，下游三条成员缺口仍然一条不报。
+
+三臂对照（同一份探针工程，只换 `ProjectReference`；库副本 `git archive HEAD` 建 HEAD 那份，
+"工作树−fluent"那份是工作树整份拷贝后删掉 `ElementExtensions.Frame.cs`）：
+
+| 臂 | 库 | 语料清单 | 错误数 | 与 Frame 族有关的那几条 |
+| --- | --- | --- | --- | --- |
+| A | HEAD（= §22.9 那次提交，早于 W2.1 与 W3） | `FrameNavigationPage.cs` + `FrameSamplePages.cs` | 2 | 一条 body 级都没有 |
+| A′ | HEAD | 上面 + `SamplePageHost.cs` | 1 | 一条 body 级都没有 |
+| A″ | HEAD | `FrameNavigationPage.cs` + `SamplePageHost.cs`（**去掉带 CS0246 的那个文件**） | **11** | `Frame(target)` 的 **CS1503**@64，`.Navigating/.Navigated/.NavigationFailed` **一条不报** |
+| C | 工作树 − `ElementExtensions.Frame.cs` | 同 A″ | 11 | CS1503 没了（`Frame(Type?, object?))` 已补）；**`FrameElement.Navigating` CS1061@65 冒出来一条**，`.Navigated` / `.NavigationFailed` 仍不报 |
+| B | 工作树（本批） | 同 A″ | **10** | 两条都没了 |
+
+四条结论，按可信度排：
+
+1. **声明级吞报的正反对照拿到了**（A/A′ vs A″）：同一组语料，只把带 CS0246
+   （`class FrameSampleCodeOnlyPage : Page`，基类列表上的未解析名）那一个文件撤掉，
+   body 层错误从 **0 条变 9 条**。§23.2 那个"吞报审计"从此有了对照样本，不再只是单侧计数。
+2. **链式调用的级联抑制是新的、独立的第二条盲**（A″ vs C）：A″ 里 `Frame(target)` 实参绑不上
+   ⇒ 接收者类型是错误类型 ⇒ 挂在它后面的三个扩展方法**一条都不检查**。所以"HEAD 那臂 11 条错里
+   0 条与 Frame 有关"**不能读成"Frame 族不缺"**，只能读成"探针在这一族上结构性失明"。
+3. **一条链上三个缺口只算 1 点**（C 臂）：三个 fluent 全缺，也只报 `.Navigating` 一条，
+   `.Navigated` / `.NavigationFailed` 被同一个机制吞掉。⇒ "一个名字对应一个调用点"这条换算
+   在 fluent 链上**天然不成立**。以后按探针点数估 fluent 一族的工作量会系统性低估。
+4. **本批这 4 个名字（1 条工厂重载 + 3 条 fluent）在这个臂上确实值 1 点**（11 → 10），
+   而全量语料上它是 **0 点**——因为 `ReactorGallery` 那一组里 `FrameSamplePages.cs` 的 CS0246
+   始终在（那条要等官方那个纯代码 `Page` 子类可解析才消，而"让纯代码页可解析"我们和官方
+   都**决定不做**，见 §24.7）。两条读数不矛盾，是两个粒度。
+
+复现配方（`%TEMP%\framecheck`，三条坑都是本轮现踩的）：
+
+```bash
+git archive HEAD Reactor.uwp | tar -x -C /tmp/headlib        # HEAD 库
+tar -cf - -C "$ROOT" --exclude=bin --exclude=obj Reactor.uwp | tar -x -C /tmp/nofluent
+rm /tmp/nofluent/Reactor.uwp/Elements/ElementExtensions.Frame.cs
+# 探针工程复刻一份，ProjectReference 与 MigrationBridge/Usings.cs 两处一起指过去
+# 探针工程复刻一份（Probe.csproj 拷到 %TEMP%\framecheck），把 ProjectReference 与
+# MigrationBridge/Usings.cs 那**两行整行**换成目标库副本的路径（正斜杠；别用带反斜杠的
+# awk/sed 正则，会报 \R 转义警告并把路径改坏）
+rm -rf obj bin && dotnet restore --source /c/Users/gold/.nuget/packages   # 换引用**必须**重跑
+dotnet build -c Release --no-restore -t:Rebuild -v:m \
+  -p:OfficialRoot="D:/fluentapps/repos/test/microsoft-ui-reactor/samples" \
+  -p:ProbeManifest="<清单的 Windows 绝对路径>"
+```
+
+- 换引用后 `dotnet restore` 会说"所有项目均是最新的"而**没重算 assets**——必须 `rm -rf obj bin`
+  再 restore，否则绑的还是旧包，报错形状与真失败一模一样（§24.11 那条 Template 的 CS1503 同源）。
+- 只改 `-p:ProbeManifest` 不触发重编，必须 `-t:Rebuild`，否则给出"0 错误"的假绿灯。
+- 清单里写的文件不存在时探针工程会直接 `Error`，这条是好的（"没编"与"全绿"同形那坑的兜底）。
+- MSBuild 会把每条诊断打两遍，按 `uniq -c` 读数时记得除二。
+- 中间产物：`/tmp/framecheck/arms/{headlib,nofluent,working}.decisive`、
+  `/tmp/framecheck/arms/headlib.{one,two,three}`；本轮全部落盘（第 16 条坑"变异不落盘"）。
+
+### 24.7 Frame / 页面族的平台事实（F1–F9）
+
+编号与 `Hosting/FrameNavigation.cs` 的类注释一致，每条都能指到一次现读：
+
+| 编号 | 事实 | 证据 |
+| --- | --- | --- |
+| F1 | `Frame.Navigate(纯代码 Page)` **进程终结在 0xc0000005**：托管异常抓不到、`NavigationFailed` 不响、崩在 `Navigating` 已响之后 | `frame-nav-probe.ndjson`，故障模块 `coreclr.dll`、偏移两次一致（0x3596cf） |
+| F2 | 投影类型自带 `WinRT.WindowsRuntimeTypeAttribute`，应用里声明的 `Page` 子类不带；**但 `IsDefined(…, inherit: true)` 在纯代码子类上照样是 false**（特性自己声明了 `Inherited = false`，ilspycmd 现读 `WinRT.Runtime.dll` 10.0.26100.57） | 无头哨兵 `FrameNavigationGuardTests` + 真机 R3/R4 两列 |
+| F3 | 我们的 `UwpApp.App` 实现了 `IXamlMetadataProvider`，而 `GetXamlType(typeof(Page))` 返回 **null**，`GetXamlType(MUX NavigationView)` 返回非 null | 真机 R1c；所以判据①必须排在判据②前面 |
+| F4 | `Frame.Navigate` 有 `(Type)` / `(Type, Object)` / `(Type, Object, NavigationTransitionInfo)` **三个**重载 | 真机 `api_shape` 行 |
+| F5 | `Navigating` 的 `Cancel` 可写（`NavigatingCancelEventArgs = Cancel/w, …`） | 同上 |
+| F6 | 能解析但不是 `Page`（`Border`）：`Navigating` 先响，随后一发 `NullReferenceException 0x80004003` **直接从 `Navigate` 里抛出**，`NavigationFailed` 不响 | 真机；⇒ 那条宽捕获在 UWP 不是"合理"，是唯一能把失败变成可诊断信息的路 |
+| F7 | `Navigate(typeof(Page), null)` 之后从 `Navigated` 读到的 `Parameter` 仍是 `null` | 真机 `evt` 行 |
+| **F8** | UWP 的 `Frame` **没有 `NavigationStarting` 事件**：真机读到的事件名单是 `Navigated, Navigating, NavigationFailed, NavigationStopped, …`，编译期那条 CS1061 是同一件事的第二份证据。官方订的三条正好全在，所以这一族能同形 | `frame-nav-probe.ndjson` 的 `api_shape` 行 + `UwpApp/FrameNavProbePage.cs:217` |
+| **F9** | **只写 `Frame.SourcePageType` 依赖属性不产生导航**：写之前 `backStack=2 canGoBack=true`，赋值返回正常，写之后仍 `backStack=2`，**事件一行都没多**（seq 28 → 30 → 31） | `frame-nav-probe.ndjson`；红线 R7 |
+
+F9 直接决定形状：官方把 `SourcePageType` 做成 **mount-only**（`Element.cs:7487-7493`，
+导航写在 `AfterChildrenMount` 里，因为属性赋值发生在事件订阅之前），我们照搬；
+官方画廊重新导航靠 `.WithKey($"frame-{navTick}")` 换键重挂（`FrameNavigationPage.cs:61-68`），
+不是靠再写一次 DP。
+
+### 24.8 `XamlInterop.Register` 为什么不出——两层理由，都是现读的
+
+官方那份 `Hosting/XamlInterop.cs` 里除了两个记录，还有 `XamlInterop.Register(reconciler)`
+（`:110-163`，把反向嵌入的工厂注册进协调器）。我们没有声明它，原因不是"没排上"：
+
+1. **形参类型接不上**。官方形参是 public 的 `Reactor`；我们那侧是
+   `internal sealed class Reconciler`（`Internal/Reconciler.cs:29`），
+   于是一个 public 静态方法的公开签名里出现 internal 类型 = **CS0059**，编译期就拒绝。
+2. **调用点那侧也没有口子**。官方三处调用点写成
+   `configure: host => XamlInterop.Register(host.Reactor)`
+   （`ReactorGallery/Program.cs:25`、`ReactorCharting.Gallery/Program.cs:19`、
+   `GallerySelfTestRunner.cs:40`，另 `monaco-editor/App.cs:41` 注释里也这么用），
+   而我们的 `ReactorApp.Run<TRoot>` **没有 `configure:` 形参**
+   （`Hosting/ReactorApp.cs:56-59`、`:76-77`）。要接就得先加这个入口——**记进 §24.11 的没修清单**。
+
+替代方案是存在的（handler 里认得这两个记录类型即可分发），本批就是这么做的，
+所以 `XamlHostElement` 的反向嵌入在真机上是**跑通的**（§24.10 R8/R10/R12），
+只是走的路不是官方那条扩展点。这条差异要在别人想"照官方代码接 Register"之前说清，
+否则他会先撞 CS0059。
+
+### 24.9 顶栏族：UWP 没有承载者，所以尺寸与显隐规则逐条抄官方控件
+
+`Microsoft.UI.Xaml.Controls.TitleBar` 是 MUX 3.x 的类型，UWP 面（含 2.8.7）没有它。
+这一族按"复刻行为"处置，每一处常数都有出处：
+
+- 列序：官方 `TitleBar.xaml`；
+- 尺寸：`TitleBar_themeresources.xaml:77-99` —— 紧凑高 **32**、展开高 **48**、
+  最小拖拽区宽 **48**，按钮宽 40 + `Margin 2` + `FontSize 16`，图标 16×16 + `Margin 0,0,16,0`，
+  标题 `Margin 0,0,8,0` 用 `CaptionTextBlockStyle`，副标题 `Margin 0,0,16,0`；
+- 字形：返回 `\uE72B`、汉堡 `\uE700`；
+- 显隐规则：`TitleBar.cpp` 的 `UpdateTitle:483` / `UpdateSubtitle:542` /
+  `UpdateBackButton:389` / `UpdatePaneToggleButton:411` / `UpdateHeight:437`
+  —— **三个内容槽全空 = 32，任一有内容 = 48**；
+- 拖拽区做成 `Canvas.SetZIndex(strip, -1)` 的最底层兄弟 `Border`，而不是叠在内容上，
+  否则会把标题整块吃掉。
+
+接不上的一部分：`HeightOption` 只接一半——`CoreApplicationViewTitleBar.Height` 是只读，
+写它 CS0200（实测），所以 `Tall` 那档只能表达成"我们自己那 48/32 的选择"，改不动系统的标题栏高度。
+`PreferredTheme` 的落点是近似的：走 `ReactorApplication.ApplyCaptionColors(bool dark)`
+（`:394`）+ `CaptionIsDark`，多顶栏共存时"最后声明者赢、它走了下一个接手"这套簿记照
+官方 `ReactorWindow.cs:2030-2062` 搬。`Set(...)` 的形参类型跟着换成 `Action<Grid>`
+（`Elements/ElementSetExtensions.cs:348`），因为承载者就不是同一个类型。
+
+**这一族的运行期账没平**：拖拽区能不能拖、返回/汉堡按钮点击的"手感"与命中区，要真人用手验，
+脚本读不到（§24.12）。静态面与挂载面是绿的，运行期只验到"挂得对、宽度按规则换了"。
+
+### 24.10 两族真机取证
+
+`diag-frame-nav.ps1`（闸门 + F1–F9，11 条红线，本轮重跑，日志 `%TEMP%\diag-nav-final.txt`）：
+
+```
+闸门本体在真机可问 / R1a 投影基类 Page 放行 / R1b 纯代码子类拒绝 / R1c 解析器那臂是活代码
+R2 无回调那发按预期致命（F1）  R3 inherit:true 同样查不到  R4 手动扫链与 IsDefined 两列不同值
+R5 每次导航到同一 Page 都响一次  R6 死的那一发是 NoParameterlessCtorPage
+R7 赋 SourcePageType 不产生导航（F9）  R8 全程 NavigationFailed 一行没有
+```
+
+`diag-frame-interop.ps1`（三条路 + 四臂拒绝，12 条红线，本轮重跑，日志 `%TEMP%\diag-interop-final.txt`；
+`frame-interop.ndjson` 58 行 / 6 阶段）：
+
+| 红线 | 判据 | 现读 |
+| --- | --- | --- |
+| R1 | 跑完整轮且进程活着（三发"解析不了"全拦在 `Navigate` 之前） | PASS |
+| R2 | `Frame(纯代码页)` + 给了回调 → 拒绝进回调 | `refused.callback=1` |
+| R3 | 没给回调那发降级成**可见占位块** | 末帧 `placeholders=2` |
+| R4 | Frame 名单：命名三只 + 宿主根一只 + 未命名恰好一只 | 判据从"数总数"改过来的（宿主根 = `ReactorHost.Root`，`Window.Current.Content`） |
+| R5 | 内容那条路导航成功且有事件 | `content.navigated=3 content.navigating=3` |
+| R6 | `SourcePageType` 那条路把页挂上 | `pagetype.navigated=1` |
+| R7 | 换 `TypeKey` 触发重建 | `Factory=host-slider:2` |
+| R8 | 每轮都跑 Updater | `Updater=host-slider:6` |
+| R9 | 换内容文案**不换控件实例** | `frame-content:同实例x6` |
+| R10 | 换 `Parameter` 触发**再导航** | 未命名那只 `back` 走到 1（读数分布 `back=0`×27 / `1`×2 / `2`×1 / `3`×1） |
+| R11 | `probe_done` 汇总里 `frame-content` 记同实例 | PASS |
+| R12 | 重导航后页面实例**真的**换了，且没被托管壳回收骗出来 | `sameRef=True`×23 / `False`×7，未命名那只读到 False |
+
+三条"量具自己歪过"的账，都改在量具上、不改在结论上：
+
+1. **R10 头一版是空转**：`pageParameter` 在页面上算出来了却没交进 `XamlPageElement`，
+   于是"库没重导航"这个结论根本无从谈起。参数交进去之后这一族才第一次被真跑过。
+2. **树里是 5 只 Frame 不是 4 只**：`ReactorHost.Root` 本身就是 `public Frame`，
+   任何扫树都会多一只。判据因此从"数总数"改成"按名单数"。
+3. **`Frame.Content` 的实例号会骗人**：阶段 3 里 ①②⑤ 三只的 Page 实例号一起变了，
+   而库的 trace 那一刻一次导航都没调。根因是 CsWinRT 投影壳——`Content` 声明是 `object`，
+   没人强引用就可能被回收，再取就是另一个壳、另一个号。所以现在把读到的内容强引用存住，
+   并加 `sameRef` / `equals` 两列，两个都 false 才算真换了页（R12 就是钉这一列的）。
+   **"控件复用还是重建"这一族要证的正是实例，拿一个可回收的号当身份，判据就是假的。**
+
+顺带一条库级 bug，是这一族真机跑出来的：占位块（构建失败降级的 `Border`）也会被走 setter，
+于是对着一只 `Border` cast `Frame` 直接炸。修在 `Internal/Reconciler.cs:161`
+（`if (!IsBuildFailure(native))`，判定函数在 `:995`），R3 那条红线就是它现在的凭证——
+④ 那发拒绝的 `.Set` 在身份表里一次都没出现，说明修复生效。
+
+### 24.11 明说没修 / 做不到
+
+- **`ErrorBoundaryElement` 没有**（官方 `Element.cs:1553`，实现在
+  `Reconciler.Mount.cs:796-820` 的 `_errorBoundaryNodes` 那一套）。**代价是实打实的**：
+  我们的 `Build` 宽捕获比官方宽——**任何**构建异常都降级成占位块，而官方只在有边界的地方兜住。
+  官方语料里 `ErrorBoundary` 出现 0 次，所以这条不显形，但行为差是真的。
+- **`XamlInterop.Register` 不声明**，因而官方那三处 `configure:` 调用点搬过来编不过
+  （两层理由见 §24.8）。要接先给 `ReactorApp.Run<TRoot>` 加 `configure:` 入口。
+- **回退栈会随 `Parameter` 变化增长，且没有清栈口子**（阶段 4 起一路 0→1→2→3）。
+  官方同样没有 `ClearBackStack` 那一档，所以这条算**同源限制**不算欠账，但别把它读成"我们独有"。
+- **顶栏那一族的运行期手感未验**：拖拽区、返回键、汉堡键的点击与命中区要真人（§24.12）。
+- **菜单族仍是整表重建**，没有官方 `ReconcileMenuItems` 那套"先比结构、再按 tag 复用容器"
+  （官方 `:312-355`）；可见后果是展开状态与动画归零，`official-parity` 第 1 条欠账原样留着。
+- **CS1501 / CS0308 各 1 条未动**（本轮前后都是 1）。
+- **W2.1 那 5 条 `ReactorWindow` 的 CS1061 与 `WindowSpec` 那 26 名一条没动**，
+  窗口面仍是"能接 CoreWindow 的接，不能接的原地保错"。
+- **打包示例的代价要说透**：本批跟着 retyped **四个**示例文件，全部是"删掉自建枚举镜像"逼出来的
+  （`NavPaneDisplayMode` / `NavBackButtonVisible` → 平台枚举）：
+  `samples/Reactor.Gallery/Gallery/Samples/NavigationViewBasic.cs`、`Pages/ListsPage.cs`、
+  `SampleShell.cs`、`samples/Reactor.Template/MainPage.cs`；另加 `NavigationViewBasic.cs`
+  里那段"面板开合刻意非受控"的说明改写成"有回执通道了、本页仍刻意不管"。
+  **形参顺序那条翻转对仓库内一个调用点都没影响**，这一点是现读的：全仓 6 处 `NavigationView(`
+  里，`TestShell.cs:117`、`SampleShell.cs:171`、`MainPage.cs:253`、`ListsPage.cs:105`、
+  `NavigationViewBasic.cs:55`、`BlankTemplateApp.cs:260` 全走具名实参，
+  `ElementGallery.cs:317` 走的是 `(Element? content, params NavigationViewItemData[])`
+  那一头（`Factories.New.cs:210`），位置参数根本没被用到——所以破坏性只对外面的消费方生效。
+  `Template/MainPage.cs` 按**已发布的 alpha.11** 编译时必报 2 条 `CS1503`
+  （`:260` 参数 3、`:266` 参数 7）——包里还是镜像枚举，示例已经换成平台枚举，
+  所以**这一族的调用点 retyped 与下一个包发布是耦合的**。引本工程库（工作树）编译
+  则 **0 警告 0 错误**，Gallery 同样 0W/0E。这不是没验，是这条改动本身把"示例"与"发包"耦合起来了。
+
+隔离编译配方本轮补的三条（`docs/official-parity.md:1007` 那句得跟着改）：
+
+1. **必须 `-p:Platform=x64`**，否则 `error MSB3779：Microsoft.VCLibs, Version=14.0 不支持 Any CPU`；
+2. **换 `ProjectReference` 之后必须 `rm -rf obj bin` 再离线 `dotnet restore --source /c/Users/gold/.nuget/packages`**，
+   否则旧包还在绑，报错形状与真失败一模一样；
+3. 整行替换路径，别用带反斜杠的 `awk`/`sed` 正则（`\R` 转义会把路径改坏）。
+   两条红线照旧：`-p:AppxPackageSigningEnabled=False -p:GenerateTemporaryStoreCertificate=False -p:AppxBundle=Never`，
+   全程 `--no-restore`，**不原地构建 `samples/`**。
+
+### 24.12 验证边界——哪些只能真人做
+
+① 顶栏拖拽区与两个按钮的手感（要真的拖、真的点）；② 主题 / 高对比度 / 减少动效三种翻转
+（要改系统设置，那是本机的可用性，脚本不碰，§22.9 同账）；③ 多屏与逐轴 DPI（本机一块屏）；
+④ `NavigationView` 面板的轻扫关闭与宽度自适应换形态（要拖窗口边界，脚本能改尺寸但读不到动画观感）；
+⑤ 打包示例的真机运行——本批只做到隔离编译 0W/0E，没在设备上跑过 Gallery/Template。
+
+⇒ 这一批的判据链是：**名字对上（api_gap）→ 调用点编得过（探针）→ 形状与顺序钉住（无头哨兵 2457）
+→ 平台真的动了（两台真机量具 11 + 12 条红线）**。四档里缺任何一档都不许说"对齐了"；
+本批这四档齐的那几族是导航族、Frame/页面族，顶栏族缺第四档的手感那一半，
+反向嵌入族则名义尺子根本看不见（§24.5），它的凭证只有真机那三条红线。

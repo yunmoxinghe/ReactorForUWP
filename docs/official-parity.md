@@ -230,6 +230,13 @@ callback(control.Prop);
    按固定行尾切，越过了记录的收尾 `}` 伸进下一个记录。已按边界重跑订正。）。
    其中 `OnItemExpanding` / `OnItemCollapsed` 是子项那层的回调，
    与本轮的 `Children` 直接相关，排在下一批。
+
+   > **进度指针（2026-10，W3.2）：这一条已经清账。** 16 个名字全在元素面上了，
+   > 另加官方那两条 internal 的带转场通道（`OnSelectedTagChangedWithTransition` /
+   > `OnSettingsSelectedWithTransition`）与 22 条 fluent + `WithNavigation`。
+   > 逐条落点见 `docs/parity/api-gap.md` §24.1，成员面名单（官方 33 属性 + 我们 36、
+   > 多的那 3 条不算对齐）见 §24.2；本机验不了的那几档见 §24.12。
+
 3. **四个类型/签名不一致**，每一条都是破坏性改动，还没动：`OnItemInvoked`
    我们是 `Action<int>?`（官方 `Action<string?>`）、`PaneDisplayMode` 我们用自建
    `NavPaneDisplayMode` 且默认 `Left`（官方用平台枚举且默认 `Auto`）、`Header`
@@ -238,11 +245,30 @@ callback(control.Prop);
    （`Factories.New.cs` 的 `NavigationView(NavigationViewItemData[], Element?)`），
    位置参数那一条顶不住，只能翻形参顺序。
 
+   > **进度指针（2026-10，W3.2）：四条全翻正了。** `OnItemInvoked` 是
+   > `Action<string?>`（身份，设置项报 `SettingsTag`），下标那档另开一条
+   > `OnItemInvokedIndex`；`PaneDisplayMode` / `IsBackButtonVisible` 等四个枚举
+   > **删掉自建镜像、改用平台类型**，默认值现读 2.8.7 winmd 的
+   > `[MUXPropertyDefaultValue]` 订成 `Auto`；`Header` 是 `Element?`，字符串只在
+   > 工厂里经 `Factories.HeaderText` 这一处转换；构造子形参顺序改成
+   > `(MenuItems, Content)`，测试壳与两个打包示例的调用点跟着 retyped。
+   > 代价在 `docs/parity/api-gap.md` §24.11：四个示例文件被跟着 retyped，**全部是"删掉自建枚举
+   > 镜像"逼出来的**（`NavPaneDisplayMode` / `NavBackButtonVisible` 换成平台枚举，
+   > Gallery 的 `NavigationViewBasic.cs` / `ListsPage.cs` / `SampleShell.cs` 加 `Template/MainPage.cs`），
+   > 加上 `NavigationViewBasic.cs` 里那段"面板开合刻意非受控"的说明改写成"有回执通道了、
+   > 本页仍刻意不管"。而 `Template/MainPage.cs` 按**已发布的 alpha.11** 编译必报 2 条 `CS1503`
+   > （`:260` 参数 3、`:266` 参数 7）——包里还是镜像枚举，示例已经换成平台枚举，
+   > 所以**这一族的调用点 retyped 与下一个包发布是耦合的**；引工作树库编译则 0 警告 0 错误。
+   > 隔离编译配方本轮补的三条（`-p:Platform=x64`、换引用必须 `rm -rf obj bin` 再离线 restore、
+   > 整行替换路径）也在 §24.11。
+
 > 这一族的形状判据钉在**第二十六道**（`tests/Reactor.Core.Tests/EchoContractTests.cs`）：
 > 控件 `Tag` 只许写 `NavIdentity.Key(`、落点只有一处 `NavIdentity.Resolve(`、
-> 回声判定只有一处 `SelectionEcho.Consume(`（放行之后三个出口共用同一次判定）、
-> 三个出口一处不许少、序号不许取自顶层 `MenuItems`（`MenuItems.IndexOf` / `MenuItems[` 一律报警，
-> 反查恒为 -1 的那种失真就是这么漏掉的）；六种坏法各有合成样本自证它不聋，
+> 回声判定只有一处 `SelectionEcho.Consume(`（放行之后各条出口共用同一次判定）、
+> 出口记号一个不许少——W3.2 之后是**六个**：下标通道、设置项那一发的 `null` 上报、
+> 身份的两条通道（公开那条用 `is { }` 记号把优先序也钉住）、设置项的两条通道，
+> 序号不许取自顶层 `MenuItems`（`MenuItems.IndexOf` / `MenuItems[` 一律报警，
+> 反查恒为 -1 的那种失真就是这么漏掉的）；八种坏法各有合成样本自证它不聋，
 > 每条坏法只许响一次。
 > 身份换算本身另有 `NavIdentityTests`（纯函数，能穷举，不需要 UWP 运行时）——
 > 跨族顺序、子项紧随父项、标题不进序列这三条都在那里钉死。
@@ -990,8 +1016,13 @@ AppTest 验的，那五条预言名（`Accessibility_DescribedBy_List_CommitOrde
 打包示例走**隔离编译**（复制到 `%TEMP%\reactor-parity-build`、`ProjectReference` 换成框架工程绝对路径、
 清掉 `bin`/`obj` 重编）**0 警告 0 错误**——这一步是手工 bash 做的（本机没有真 Python，
 `tools/parity/build_probe.py` 跑不了），且**没有原地构建过 `samples/Reactor.Gallery`**
-（那会毁掉 VS 的 MSIX 布局）；探针 `--full` 现行读数 **real 42 点 / 29 名**
+（那会毁掉 VS 的 MSIX 布局）。**这条配方在 W3 那批补了两条硬约束**（`-p:Platform=x64` 必须给，
+否则 `MSB3779：Microsoft.VCLibs 14.0 不支持 Any CPU`；换过 `ProjectReference` 之后必须
+`rm -rf obj bin` 再离线 `dotnet restore`，否则旧包还在绑、报错形状与真失败一模一样），
+见 `docs/parity/api-gap.md` §24.11；探针 `--full` **那一批的读数**是 real 42 点 / 29 名
 （本族关掉 `RichTextParagraph` 那 2 点），口径与作废账写在 `docs/parity/api-gap.md` §18。
+**这两个数已经不是现行值**——现行读数以 `docs/parity/compatibility-roadmap.md` §0 为准
+（W3 之后 real 32 点 / 27 名，重跑表在 §24.3），本节只留作历史批次存档。
 
 **做不到、明说（这一族的四条残差，全部登记进 §C5）**：① `Reconciler.RichTextScrollAnchor.cs`
 整份 557 行没搬（#487 缓解 + #717 的 `MinHeight` 钉住）——**这是本族最大的行为差**，

@@ -17,11 +17,11 @@
 - 编译零错误的文件：**214** 个（其余 140 个至少有一处搬不过来）
 - 只卡**形状码**的文件：**5** 个（错误全是 CS8802/CS8805/CS0227/CS0260 —— 探针工程
   是 Library、没开 unsafe，不是我们缺 API）。**搬得动 + 零错误 = 219 个**（口径见边界 7）
-- 去重后的错误：**478** 条，落在 **449** 个独立卡点上
-- 吞报审计：声明级错误 **418** 条 ｜ body 级错误 **49** 条 ｜ 
-  自身带声明级错误、因此**自己的方法体读不到**的文件 **131** 个（这 131 个文件的 body 层缺口是下界，
+- 去重后的错误：**489** 条，落在 **460** 个独立卡点上
+- 吞报审计：声明级错误 **416** 条 ｜ body 级错误 **62** 条 ｜ 
+  自身带声明级错误、因此**自己的方法体读不到**的文件 **130** 个（这 130 个文件的 body 层缺口是下界，
   要等它们缺的类型补上以后下一轮才读得出）
-- 分桶覆盖 **400** 个「名字 × 位置」对（与 449 不相等是预期的：一个卡点可以缺两个名字，
+- 分桶覆盖 **411** 个「名字 × 位置」对（与 460 不相等是预期的：一个卡点可以缺两个名字，
   而没有名字可抽的诊断（CS0227 / CS0538 / CS8802 那一族）不进桶）
 - 判据可用性：UWP 元数据面 已加载（写法层判得动）
 
@@ -30,13 +30,14 @@
 | 错误码 | 条数 | 这一档是什么 |
 |---|---|---|
 | CS0234 | 271 | 命名空间下没有该子命名空间（**公开面的分法不同**：官方把类型分到 .Hooks/.Data/.Layout/.Controls，我们集中在 .Core） |
-| CS0246 | 144 | 类型或命名空间整段没有（缺元素类型 / 缺值类型 / 缺包装） |
+| CS0246 | 142 | 类型或命名空间整段没有（缺元素类型 / 缺值类型 / 缺包装） |
 | CS1503 | 32 | 参数类型对不上（就是那几处破坏性签名差的真身） |
-| CS0103 | 11 | 这个名字在当前上下文不存在（缺工厂 / 缺静态成员） |
+| CS0117 | 11 | 静态类型上没有该成员 |
 | CS8805 | 10 | 顶层语句要求工程是可执行程序（探针刻意是 Library：不打包不运行。**不是缺口**） |
+| CS0103 | 10 | 这个名字在当前上下文不存在（缺工厂 / 缺静态成员） |
+| CS1061 | 5 | 类型有、成员没有（缺属性或缺 fluent 修饰符） |
 | CS0411 | 3 | 泛型类型参数推不出来（官方那处靠重载/隐式类型把 T 推出来，我们形状不同形） |
 | CS0227 | 3 | 样本文本里有指针语法，需要 unsafe（编译选项问题，**不是缺口**） |
-| CS1061 | 2 | 类型有、成员没有（缺属性或缺 fluent 修饰符） |
 | CS1501 | 1 | 重载个数/形状对不上 |
 | CS0308 | 1 | （未归类，看原始 build 日志） |
 
@@ -53,7 +54,7 @@ WinUI 2 winmd）里有这个字符串没有**。三问依次判，判到就停�
 | otherpkg | 219 | 19 | **范围决定**：官方把它放在核心包之外的项目里（`Reactor.Advanced` 的 Charting/Docking、`Reactor.Wrappers.Abstractions` 的源码生成特性…），那一包我们没搬 |
 | writestyle | 92 | 34 | **改引用**：UWP 面上有这个类型，只是官方从 WinUI 3 合并后的 `Microsoft.UI.Xaml.*` 引用它（写法层，与补 API 分账） |
 | external | 68 | 47 | **不是缺口**：官方 src 与 samples 都没有、UWP 面上也没有 —— 示例引的第三方包（`Microsoft.Data.Sqlite`、Copilot SDK 那一族） |
-| real | 21 | 16 | **补 API**：官方核心包 `src/Reactor` 里有、我们编不出来。这就是队列 |
+| real | 32 | 27 | **补 API**：官方核心包 `src/Reactor` 里有、我们编不出来。这就是队列 |
 
 ### 真缺口（real）——排期就按这张表（按卡住的调用点数降序，全列）
 
@@ -62,7 +63,7 @@ WinUI 2 winmd）里有这个字符串没有**。三问依次判，判到就停�
 | 3 | `Page` | Reactor |  |
 | 2 | `AccessibilityScanner` | Reactor |  |
 | 2 | `Reconciler` | Reactor |  |
-| 2 | `WindowSpec` | Reactor |  |
+| 2 | `WindowSpec.AspectRatio` | Reactor |  |
 | 1 | `Animations` | Reactor |  |
 | 1 | `CommandHost` | Reactor | 命令族 |
 | 1 | `MenuFlyoutItemBase` | Reactor |  |
@@ -70,11 +71,22 @@ WinUI 2 winmd）里有这个字符串没有**。三问依次判，判到就停�
 | 1 | `Microsoft.UI.Reactor.Controls.Validation.ValidationRuleDsl` | Reactor | 控件分节 |
 | 1 | `Microsoft.UI.Reactor.Controls.Validation.ValidationVisualizerDsl` | Reactor | 控件分节 |
 | 1 | `Microsoft.UI.Reactor.Diagnostics` | Reactor |  |
-| 1 | `NavigationViewElement.WithNavigation` | Reactor |  |
+| 1 | `ReactorWindow.BeginDragMove` | Reactor |  |
+| 1 | `ReactorWindow.CenterOnScreen` | Reactor |  |
+| 1 | `ReactorWindow.SetOpacity` | Reactor |  |
+| 1 | `ReactorWindow.State` | Reactor |  |
+| 1 | `ReactorWindow.TaskbarItem` | Reactor |  |
 | 1 | `RenderEachTime` | Reactor |  |
-| 1 | `TitleBarElement.WithNavigation` | Reactor |  |
-| 1 | `UseWindow` | Reactor | 缺的钩子 |
 | 1 | `UseWindowPosition` | Reactor | 缺的钩子 |
+| 1 | `WindowSpec.AspectRatioBasis` | Reactor |  |
+| 1 | `WindowSpec.CornerStyle` | Reactor |  |
+| 1 | `WindowSpec.IsMovableByBackground` | Reactor |  |
+| 1 | `WindowSpec.Level` | Reactor |  |
+| 1 | `WindowSpec.ResizeMode` | Reactor |  |
+| 1 | `WindowSpec.ShowInSwitcher` | Reactor |  |
+| 1 | `WindowSpec.ShowInTaskbar` | Reactor |  |
+| 1 | `WindowSpec.SizeToContent` | Reactor |  |
+| 1 | `WindowSpec.Style` | Reactor |  |
 
 ### 审计：real 里与 UWP 面**同名**的名字（可能是平台类型，不是我们的缺口）
 
@@ -115,17 +127,25 @@ WinUI 2 winmd）里有这个字符串没有**。三问依次判，判到就停�
 且这个名字在 real 桶」的文件，才是补一个 API 就整文件搬过来的文件——
 其余文件要么缺多个名字，要么同时还卡在写法层/第三方，补 API 也转不了绿。
 
+> **这张表吃两侧的位置数据**：类型级（CS0246 / CS0103 / CS0234）走 `posname.txt`，
+> 成员级（CS0117 / CS1061 / CS1501 / CS7036）走 `posname.member.txt`。后者以前只有
+> 名字没有位置，于是"类型补上之后成员还缺"那一族文件会集体假装只剩一个卡点
+> （坑 10，实测 `apps/window-styles/Program.cs`：19 条错误里 16 条是成员级
+> （11 CS0117 + 5 CS1061），在旧表上全部隐身，那张表只给它留了 1 个卡点）。
+> 名字计数与分桶**不含**这份位置数据——并进去会让同一条缺口计两遍。
+
 | 一个文件被几个名字卡住 | 文件数 |
 |---|---|
-| 1 | 98 |
+| 1 | 99 |
 | 2 | 14 |
-| 3 | 11 |
+| 3 | 10 |
 | 4 | 3 |
 | 5 | 3 |
 | 7 | 2 |
+| 16 | 1 |
 | 29 | 1 |
 
-只有 1 个卡点的文件按桶分：external 1 real 7 otherpkg 58 writestyle 32 。其中**真缺口独占**的有 **7** 个文件，按名字分组：
+只有 1 个卡点的文件按桶分：external 1 real 7 otherpkg 58 writestyle 33 。其中**真缺口独占**的有 **7** 个文件，按名字分组：
 
 | 补这个名字能整文件转绿 | 文件 |
 |---|---|
