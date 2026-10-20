@@ -19,7 +19,7 @@
 #   tests/Reactor.Migration/probe.manifest.txt   语料清单（进 git，可 diff）
 #   docs/parity/migration-blockers.md            读数（进 git，脚本产物，别手改）
 #
-# 八条踩过的坑（都写在处理逻辑里，改脚本前先读）：
+# 十一条踩过的坑（都写在处理逻辑里，改脚本前先读）：
 #   1. 诊断语言：SDK 本机是中文的，错误文案一变，按英文名抽符号的 sed 全瞎。
 #      所以 DOTNET_CLI_UI_LANGUAGE=en 强制英文（实测：不设这一步，"缺的名字"整列为空）。
 #   2. 路径分隔符：dotnet 吐的是 Windows 反斜杠绝对路径，清单里是 posix 相对路径，
@@ -66,6 +66,15 @@
 #      并且同一批名字在两次运行里从 writestyle 错落到 external/real，分桶本身不可复现。
 #      修法两头：`Reactor.uwp.csproj` 加 `<Compile Remove>`（桥接是给消费方的，本库不引）+
 #      下面预编那一步加致命闸门。**读数若与上一次只在小数位不同，先怀疑闸门有没有跳过。**
+#   10. **按文件聚合吃的是「名字 × 位置」，而成员级诊断以前没有位置** ⇒ 那张"补一个名字就
+#      整文件转绿"的表看不见 CS0117 / CS1061 / CS1501 / CS7036。实测：`WindowSpec` 补上类型后，
+#      `apps/window-styles/Program.cs` 的 19 条错里 16 条是成员级，修表前它只报 1 个卡点、
+#      被列进"补一个名字就整文件转绿"，修表后是 16 个。详见处理逻辑里那段（为什么不并进
+#      posname.txt：同一条缺口会在 names_raw 里出现两遍，分桶"调用点数"直接翻倍）。
+#   11. **带路径参数跑一次，`probe.manifest.txt` 和 `migration-blockers.md` 双双被覆写**
+#      （两个都是脚本产物、都进 git）。实测本轮为了查坑 10 跑了一次
+#      `run_probe.sh apps/window-styles`，清单从 354 行变 1 行——靠 `git checkout --` 才救回来。
+#      定点查一条语料前先备份，查完必须 `--full` 重跑一遍再交。
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -320,6 +329,27 @@ grep -E 'error (CS1061|CS0117)' "$W/err.txt" | grep -oP "'\K[^']+' does not cont
 grep 'error CS1501' "$W/err.txt" | grep -oP "No overload for method '\K[^']+" | sed 's/$/ (重载)/' >> "$W/names_other.txt" || true
 grep 'error CS7036' "$W/err.txt" | grep -oP "No argument is given for the required parameter '\K[^']+" | sed 's/$/ (缺参)/' >> "$W/names_other.txt" || true
 
+# 【坑 10，2026-10-20 实测】上面那三条成员级诊断（CS1061 / CS0117 / CS1501 / CS7036）
+# 以前**只抽名字、不带位置**，于是"按文件反推"那张表（它吃的是 posname.txt）
+# 系统性看不见这一族卡点。本批 `ReactorWindow` / `WindowSpec` 立起来之后当场现形：
+# `apps/window-styles/Program.cs` 一轮编出 19 条错，18 条是 CS0117/CS1061，
+# 表上却只剩 1 个卡点 `UseWindowPosition` ⇒ 被判成"补一个名字就整文件转绿"的靶子。
+# 类型缺失时它们报 CS0246（带位置）、看着是多卡点文件；类型补上后同一批缺口换成
+# 不带位置的码型 ⇒ **补得越多，靶子越假**。
+# 修法只补"位置"这一维，且**单独一个文件**：名字计数仍走 names_other → names_sorted，
+# 把它并进 posname.txt 会让同一条缺口在 names_raw 里出现两遍（posname + names_other），
+# 分桶那张表的"调用点数"直接翻倍——那是新旧读数不可比，比假靶子更坏。
+{ grep -E 'error (CS1061|CS0117)' "$W/err.txt" \
+    | sed -E "s|^(.*): error CS[0-9]+: '([^']+)' does not contain a definition for '([^']+)'.*|\2.\3\t\1|"
+  grep 'error CS1501' "$W/err.txt" \
+    | sed -E "s|^(.*): error CS1501: No overload for method '([^']+)'.*|\2 (重载)\t\1|"
+  grep 'error CS7036' "$W/err.txt" \
+    | sed -E "s|^(.*): error CS7036: No argument is given for the required parameter '([^']+)'.*|\2 (缺参)\t\1|"
+} 2>/dev/null | sort -u > "$W/posname.member.txt"
+# 自证：这一族的每一条都必须落到 perfile.txt 的那个文件上（下面聚合完再核对一次）。
+NMPOS=$(wc -l < "$W/posname.member.txt")
+tick "成员级「名字 × 位置」$NMPOS 条（只喂按文件聚合，不进名字计数）"
+
 # 泛型在诊断里写成 `IDataSource<>` / `Page<,>`，声明处却没有元数；计数前就剥掉，
 # 免得同一条缺口裂成两行（一行查到归属、一行查不到，桶就自相矛盾）。
 cut -f1 "$W/posname.txt" | sed -E 's/<[^>]*>$//' | sort | uniq -c | sort -rn > "$W/names_raw.txt"
@@ -488,7 +518,22 @@ awk -F'\t' '
     cnt[f]++; nm[f] = nm[f] "\001" n; bu[f] = bu[f] "\001" (bk[n] == "" ? "?" : bk[n]);
   }
   END { for (f in cnt) print cnt[f] "\t" f "\t" substr(nm[f], 2) "\t" substr(bu[f], 2) }
-' "$W/bucketed.txt" "$W/posname.txt" | sort -n > "$W/perfile.txt"
+' "$W/bucketed.txt" "$W/posname.txt" "$W/posname.member.txt" | sort -n > "$W/perfile.txt"
+
+# 自证（坑 10 的那条断言）：成员级「名字 × 位置」每一条都得出现在某个文件的卡点里。
+# 对不上就是聚合那一步又只吃 posname.txt 了——这个失败模式是**静默**的：
+# 文件数照旧、真缺口独占那张表照旧出声，只是靶子列得越来越假。
+awk -F'\t' '
+  NR==FNR { for (i = 1; i <= split($3, a, "\001"); i++) per[$2 "\001" a[i]] = 1; next }
+  { n = $1; sub(/ \(.*$/, "", n); f = $2; sub(/\([0-9]+,[0-9]+\)$/, "", f);
+    if (!((f "\001" n) in per)) miss++ }
+  END { printf "%d\n", miss + 0 }
+' "$W/perfile.txt" "$W/posname.member.txt" > "$W/member_join.txt"
+if [[ "$(cat "$W/member_join.txt")" != "0" ]]; then
+  echo "致命：$(cat "$W/member_join.txt") 条成员级卡点没并进按文件聚合（坑 10 复发，那张表不可信）" >&2
+  exit 1
+fi
+[[ $NMPOS -gt 0 ]] || tick "注意：本轮没有任何成员级卡点（CS1061/CS0117/CS1501/CS7036 全零），自证空跑"
 
 cat > "$REPORT" <<'MD'
 # 迁移探针：官方示例原样搬到我们库上的真实卡点
@@ -648,6 +693,13 @@ MD
   echo '（同一个名字在一个文件里出现多次只算一次）。只有「这个文件的全部卡点就一个名字，'
   echo '且这个名字在 real 桶」的文件，才是补一个 API 就整文件搬过来的文件——'
   echo '其余文件要么缺多个名字，要么同时还卡在写法层/第三方，补 API 也转不了绿。'
+  echo
+  echo '> **这张表吃两侧的位置数据**：类型级（CS0246 / CS0103 / CS0234）走 `posname.txt`，'
+  echo '> 成员级（CS0117 / CS1061 / CS1501 / CS7036）走 `posname.member.txt`。后者以前只有'
+  echo '> 名字没有位置，于是"类型补上之后成员还缺"那一族文件会集体假装只剩一个卡点'
+  echo '> （坑 10，实测 `apps/window-styles/Program.cs`：19 条错误里 16 条是成员级'
+  echo '> （11 CS0117 + 5 CS1061），在旧表上全部隐身，那张表只给它留了 1 个卡点）。'
+  echo "> 名字计数与分桶**不含**这份位置数据——并进去会让同一条缺口计两遍。"
   echo
   nf1=$(awk -F'\t' '$1==1 && $4=="real"' "$W/perfile.txt" | wc -l)
   nf1any=$(awk -F'\t' '$1==1 {c[$4]++} END{for(k in c) printf "%s %s ", k, c[k]}' "$W/perfile.txt")
