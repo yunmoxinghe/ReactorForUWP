@@ -186,6 +186,11 @@
          与 FrameWiringContractTests 同做法：只当文本读，不 Link；
          运行期那一档（焦点在里面才触发）在真机面，见 docs/parity/api-gap.md 本批那一节。 -->
     <Compile Include="CommandHostContractTests.cs" />
+    <!-- 内联函数组件一族 W4.1：A 面是**真跑**（链进的是库那一份 InlineComponentPolicy，
+         不是仿真），B 面把注释里引的官方原话逐条现读回来，C 面把接线钉在大括号配平切出的
+         方法体上并判两处次序，D 面拿五个"形状还在、语义没了"的合成变体证明判据有电。
+         运行期那一档（真重渲染次数、hook 槽位跨轮稳定、卸载跑 cleanup）在真机面，这里不冒充。 -->
+    <Compile Include="InlineComponentTests.cs" />
   </ItemGroup>
 
   <ItemGroup>
@@ -287,6 +292,11 @@
          官方把四个成员放在一个文件里，因为它自己的测试工程引得到 Microsoft.UI.Xaml；
          这是本族唯一一处结构偏离，语义与成员名单都没动。 -->
     <Compile Include="..\..\Reactor.uwp\Hosting\FrameNavigation.cs" Link="Reactor\FrameNavigation.cs" />
+    <!-- 内联函数组件的 memo 闸门（W4.1）：链的是**判据本体**，与 FrameNavigation 同一做法。
+         这个文件只用 System + System.Collections.Generic（DepsEqual 里的 Equals），
+         一行 XAML 类型都不碰，所以真值表能喂进运行期那一份实现——
+         Reconciler 里那三条闸门需要 Border，链不进来，由 C 面的方法体文本钉 + 真机面出证据。 -->
+    <Compile Include="..\..\Reactor.uwp\Internal\InlineComponentPolicy.cs" Link="Reactor\InlineComponentPolicy.cs" />
   </ItemGroup>
 
   <!-- 自包含导航族（官方源码移植）。分两层：

@@ -101,6 +101,12 @@ internal static class Program
         // 差别是这三条判据先在官方原文上量一遍再量我们——判据在官方上不成立就等于它没在量官方。
         // "平台真的动了"那一档（焦点在里面触发、在外面不触发）只有真机面出证据。
         CommandHostContractTests.Run();
+        // 内联函数组件一族（W4.1）：A 面把库那份 memo 闸门真跑一遍真值表（两侧 null / 一侧 null /
+        // 长度不等 / 逐项相等 / 委托与嵌套数组），B 面现读官方把注释里引的原话逐条收回来，
+        // C 面把三条闸门钉在大括号配平切出的方法体上并判「先刷 SourceElement、后写依赖基线」这两处次序，
+        // D 面拿五个形状还在、语义没了的合成变体自证判据有电。
+        // 运行期那一档（真重渲染次数 / hook 槽位跨轮稳定 / 卸载跑 cleanup）在真机面，这里不冒充。
+        InlineComponentTests.Run();
         GalleryIndexTests.Run();
 
         Console.WriteLine();
