@@ -241,7 +241,7 @@
   菜单族仍整表重建（`ReconcileMenuItems` 那套原地更新没做）；`HeightOption=Tall` 那档改不动系统标题栏高度；
   顶栏拖拽与两个按钮的**手感**、主题/高对比度/减少动效翻转、多屏 DPI、面板轻扫关闭 —— 全挂真人
 
-### W3.4（命令宿主一族 `CommandHost`）✅ 代码与三档已完成（2026-10-21）——**第四档未做**
+### W3.4（命令宿主一族 `CommandHost`）✅ 四档齐（2026-10-21 代码与三档 / 2026-10-22 第四档）
 - 判定：**这一族全程能接**（`KeyboardAccelerators` / `Invoked` / `FocusManager` 两条读数 /
   `KeyboardAcceleratorPlacementMode`(17134) / `VisualTreeHelper` 全在 UWP 面上，投影现读）
   ⇒ 按逐条对齐官方行为做，没有一条原地保错
@@ -261,10 +261,28 @@
   这一步当场逼出"官方的 `if` 没有花括号"这个形状差，判据改成两支都认才两侧同时成立（§25.3）
 - 读数：api_gap 五面 323 → **321**、探针 real 32/27 → **31/26**（去重 488 / 卡点 459，各 −1）、
   无头 2457 → **2496**、`port_diff` 55/41/14/0 一字未动、库 Debug/Release 各 0W/0E
-- **没做**：第四档（真机运行期证据）一条都没有。只能真机答的三问：焦点在里面是否真触发并咽掉、
-  焦点在外面是否放行下游、`IsEnabled=false` 那一发是"咽掉不执行"还是"抛给下游"。
-  补法是 `UwpApp/CommandHostProbePage` + `tools/uia` 投键读计数 + `diag-*` 补一段，
-  **测试壳本仓库能自建自跑，不需要用户动手**（§25.6）。这一族落地前不许写成"行为已验"
+- **第四档已完成**（2026-10-22，`UwpApp/CommandHostProbePage.cs` + `diag-command-host.ps1`，
+  TestShell 下标 26）：七步、**19 条红线全绿、退出码 0**。那一版写的"三问"三问都有答案——
+  焦点在里面真触发并咽掉（步 1/5/6）、焦点在外面放行链上下一位（步 3/7，控制组步 4 证明键真进来了）、
+  `IsEnabled=false` 那一发是"咽掉不执行"（步 2 的 delta 空且根上兜底全程不涨）。
+  前提①（快捷键挂在裸 `Grid` 上、焦点在子树里，UWP 会把 `Invoked` 交回来）**成立**
+  ⇒ handler 不是死代码，不必改投 `ScopeOwner`
+- **量具当场抓出一条库缺陷（不在这一族里）**：通用 fluent 路径 `InputApplier.Rebind` 的委托
+  从不置 `e.Handled`，而 UWP 在没人置时把同一条组合键往**同一只**原生
+  `KeyboardAccelerator` **派发两遍** ⇒ 一发 Ctrl+S 让回调跑两遍（步 4 实测 `canary+2`，
+  原生对象上直挂的探针也响两回、两回 `handled=False` ⇒ 排除"库内重复订阅"）。
+  官方两处同形都先置 `Handled` 再调回调（`CompositeLifecycle.cs:983`、
+  `DockingNativeInterop.cs:206-218`），已照官方补上；钉它的是无头**第廿七道**
+  `AcceleratorHandlerSwallowsTheChord` + 运行期红线 R18（修后：`canary+1`、探针响 1 回、`handled=True`）。
+  详见 §25.6
+- 第四档这批的读数：api_gap **321**、探针 real **31 点 / 26 名**、`port_diff` **55/41/14/0** 一格没动
+  （改的是运行期行为，不加公开名），无头 2496 → **2499**
+- **这一批第一次需要用户的手**：别的程序（本机 `ClashUWP`）占着前台时，
+  `SetForegroundWindow` / `AttachThreadInput` / `SwitchToThisWindow` 三道连试 4 秒都不成，
+  第四道（把自己那扇框架窗口最小化再恢复）成了；四道都不成时只剩"人工点一下 UwpApp 的窗口"
+  （`-ForegroundWaitSec` 调大等人点）。§25.6 上一版那句"不需要用户动手"只对了一半。
+  另外那两轮"七发全没投、所有 delta 全空"里 R16/R17 双双读成绿 ⇒ 空转与成功同形，
+  所以 R18 判"正好响 1 回"，总闸门是 R0 + R1
 
 ### W3（中活 B + 缓冲）
 - 菜单数据族（`MenuFlyoutItemBase` + `MenuItems`）—— **`CommandHost` 已在 W3.4 关闭**（−1 点 / −1 名）；
@@ -326,7 +344,8 @@
 | **（P1 已完成，2026-10-19）** | `Header` 六条 fluent 重载 + `Core.IconElement` 与 `Icon` 三条工厂（含 resolver / handler / `CanReuse` 钩子）+ `.AccessibilityHidden()` 简写 + 四组哨兵 | real 42→**38** 点、29→**26** 名（比承诺多收一名，见 W1）；顺带把"限定名反查"这条尺子盲区补上 |
 | **（P1.5 已完成，2026-10-19，`2aafb8c`）** | 名字层三条别名 `RequestedTheme` / `LiveRegion` / `WithContextFlyout`（三条都是转发到既有实现）+ `FluentAliasTests` 28 项 | real 38→**33** 点、26→**22** 名；api_gap 名义缺口 414→**411**；顺带记下 CS0119 那条坑与 `ContextMenu` 槽名分歧 |
 | **（G 已完成，见 W2/§21）** | `Resources` 一族：`ResourceBuilder`（88 行，五条 `Set`）+ 记录级 `ResourceOverrides` + `ApplyResourceOverrides` 注入 `fe.Resources[key]` + `ResourceOverridesEqual` + 两处"带 `ThemeRefs` 不许走快路径" | 队列里曾最大的一块：8 点 / 2 名（`ButtonElement.Resources`(7) + `StackElement.Resources`(1)）**已出列**——现行 real 桶（31 点 / 26 名）里两个 `*.Resources` 一条不剩。**只补 fluent 名字不做注入 = 假旋钮**（`api-gap.md` §20.5） |
-| **H（下一批，不需拍板）** | `CommandHost` 的**第四档**：`UwpApp/CommandHostProbePage` + `tools/uia` 投键读计数 + `diag-*` 补一段 | 这一族现在只有三档（名字 / 编得过 / 形状），第四档一条证据都没有。要答的三问见 §25.6，测试壳**本仓库能自建自跑**，不占用户的手 |
+| **H（已完成，2026-10-22）** | `CommandHost` 的**第四档**：`UwpApp/CommandHostProbePage` + 新脚本 `diag-command-host.ps1`（这套量具里唯一一条从外面投键的） | 四档齐：19 条红线全绿（退出码 0），那一版"三问"三问都有答案；顺带量出一条库缺陷——通用 fluent 快捷键路径不置 `e.Handled`，UWP 于是把同一条组合键**派发两遍**（一发 Ctrl+S 跑两遍回调），已按官方两处同形补上并配第廿七道哨兵（§25.6）。**一处确实占了用户的手**：别的程序占着前台且四道招数都不成时，得人工点一下 UwpApp 那扇窗口 |
+| **H′（下一批，不需拍板）** | 把红线 R18 那套投键量具接到 `MenuItems` / `MenuFlyout` 那一族上：先按选项 I 定形状，再取第四档 | real 桶里 `MenuFlyoutItemBase`(1) + `MenuItems`(1) 现在是"名字与调用点都还没有"的状态，形状一旦定下来就得同批补真机凭证，不能只靠无头哨兵收尾 |
 | **I（要你拍板）** | 菜单数据族形状：adopt 官方 `MenuFlyoutItemBase` + 五个 `…Data`（≈65 行调用点要动），还是保留我们的元素记录、只补 `MenuFlyoutContentElement` + `MenuItems` 两个名字做兼容层 | 决定 real 桶里 `MenuFlyoutItemBase`(1) + `MenuItems`(1) 怎么关，也决定 `regedit` 那个 app 能不能搬。**这是 API 决策不是补漏**，两侧现读落差已列在 W3 第一条 |
 | **D（推荐，成本最低）** | P4：别名表补 `Window`/`Application`/`LaunchActivatedEventArgs` | writestyle 92 点里的 13 点，不动库 API；与 P1 之后任何一族都不冲突 |
 | C（要你拍板） | P2-a：要不要按官方形状放开公共扩展面（`public Reconciler` + `RegisterType<TElement,TControl>(mount,update,unmount)`） | 决定 `monaco-editor`/`regedit` 两个 app 能不能搬，也决定"第三方控件接入"这堵墙拆不拆；**这是 API 决策不是补漏** |

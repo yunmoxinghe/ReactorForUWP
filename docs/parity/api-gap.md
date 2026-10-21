@@ -2365,7 +2365,7 @@ R7 赋 SourcePageType 不产生导航（F9）  R8 全程 NavigationFailed 一行
 
 ---
 
-## 25. 命令宿主一族（`CommandHost`）：三档齐全、**第四档本轮没做**，外加两条库级契约当场把新代码拦下（2026-10-21）
+## 25. 命令宿主一族（`CommandHost`）：四档齐全（2026-10-21 三档 / 2026-10-22 第四档），外加两条库级契约当场把新代码拦下
 
 口径还是那句「能接 CoreWindow 的接，不能接的就原地保错」。这一族判下来**全程能接**：
 UWP 面上 `UIElement.KeyboardAccelerators`、`KeyboardAccelerator.Invoked`、
@@ -2407,7 +2407,8 @@ UWP 面上 `UIElement.KeyboardAccelerators`、`KeyboardAccelerator.Invoked`、
    "修成和官方逐字一样"。**这条偏离守的是本库现读出来的平台事实，不是偏好。**
 2. **不用平台的 `KeyboardAccelerator.ScopeOwner`**（投影里无版本门槛、基线就有）。它能让框架
    自己判作用域，但那条路上不会有人置 `Handled = false`，官方用注释专门写下来的
-   "越界时让链上别处继续处理"这半截语义就没了。两平台行为差异只能真机量（见 §25.5）。
+   "越界时让链上别处继续处理"这半截语义就没了。两平台行为差异只能真机量（见 §25.6.1 步 3/7：
+   实测"不咽"在 UWP 上确实放行给链上下一位，所以这一条偏离是有据的，不是猜的）。
 3. 记录 `sealed`（官方不是）。
 
 ### 25.3 哨兵这次多了一层"判据先在官方文本上跑一遍"
@@ -2435,7 +2436,7 @@ UWP 面上 `UIElement.KeyboardAccelerators`、`KeyboardAccelerator.Invoked`、
 | 探针 real 桶 | 32 点 / 27 名 | **31 点 / 26 名** | **−1 / −1**（`CommandHost` 出列） |
 | 探针：零错误文件 / 可搬动 / 脏文件 | 214 / 219 / 140 | **214 / 219 / 140** | 0（`CommandingDemo/App.cs` 还压着 `MenuItems`） |
 | 探针：去重错误 / 独立卡点 | 489 / 460 | **488 / 459** | −1 / −1，与 real 桶同一笔 |
-| 无头套件 | 2457 | **2496** | +39（一族新哨兵） |
+| 无头套件 | 2457 | **2499** | +42（一族新哨兵 39 + 第四档逼出来的第廿七道 3，见 §25.6） |
 | `port_diff` | 55 / 41 / 14 / 0 | **55 / 41 / 14 / 0** | 0（`Handlers.Commanding.cs` 是语义搬运，配对表里没有它） |
 
 等式两边各 −1 且**互不借账**：api_gap 那 −2 是两个**名字**进了我们的声明清单，
@@ -2466,23 +2467,106 @@ UWP 面上 `UIElement.KeyboardAccelerators`、`KeyboardAccelerator.Invoked`、
 > 就被纳入视野。如果只跑库编译与探针，这两处会一路带到真机才露出来（前者表现为
 > "同一条快捷键按一次执行两遍"，后者表现为凭空多一条官方没有的公开重载）。
 
-### 25.6 第四档**本轮没做**——运行期证据缺口，明说
+### 25.6 第四档已补齐：`CommandHostProbePage` + `diag-command-host.ps1`（2026-10-22）——它当场抓出库里一个真缺陷
 
-这一族现在的判据链只有**三档**：名字对上（api_gap −2）→ 调用点编得过（探针 −1）→
-形状与次序钉住（无头 39 项）。**第四档"平台真的动了"一条证据都没有**。
+**结论先说**：两条只能真机答的前提**都成立**，七步跑完 **19 条红线全绿（退出码 0）**；
+量具顺手量出一条静态面永远读不出来的库缺陷——`KeyboardAccelerator(...)` 那条**通用 fluent
+路径从不置 `e.Handled`**，而 UWP 在没人置的时候会把同一条组合键往**同一只**原生
+`KeyboardAccelerator` **派发两遍**：按一次 Ctrl+S，回调跑两遍。这一条与 CommandHost 无关
+（四只宿主全程各只 +1），它红的是本库相对官方**少了**官方那半句。
 
-只能真机答的三个问题：
+落地的东西：`UwpApp/CommandHostProbePage.cs`（TestShell 下标 26，七步绑死脚本顺序）+
+`diag-command-host.ps1`（四条 diag 脚本里**唯一一条要从外面投键**的：前台化那只框架窗口 +
+SendInput，页面写 `ch-request.json`、脚本回 `ch-reply.json`，用握手不用固定 sleep）。
 
-1. 焦点在宿主子树里按那一条组合键，命令到底执行没有、`Handled` 到底有没有咽掉下游；
-2. 焦点在子树外面按同一个键，链上别处（另一个宿主、或控件自己的默认行为）能不能收到；
-3. 命令 `IsEnabled=false` 时，那一发到底是"咽掉但不执行"（官方语义）还是"照样抛给下游"。
-   这一条最关键：我们照抄的是官方的**次序**，而 UWP 的 `KeyboardAccelerator` 派发链与
-   WinUI 3 不是同一套（加上 §25.2 偏离 1 里那条"根从哪儿读"的差别），
-   静态比对给不出答案。
+#### 25.6.1 七步读数（`command-host.ndjson`，seq 12/17/23/30/36/42/48）
 
-补它需要：`UwpApp` 里加一页 `CommandHostProbePage`（两个宿主 + 各自的命令 + 一块
-无焦点区域），用 `tools/uia` 那台量具把焦点放到里/外分别投键并读计数；`diag-*.ps1`
-脚本补一段窗口宿主层之外的命令行。测试壳本仓库已能自行原地构建 + 起包跑
-（`diag-env-hooks.ps1` 那条路），**不需要用户动手**。本轮没做的唯一原因是批次节奏
-（用户在「分批提交，能不能快点」里要的是把一族做完做绿），不是"只能用户做"。
-⇒ 下一件事就是它；在它落地前，这一族在任何文档里都不许被写成"行为已验"。
+| 步 | 焦点落在 | 投的键 | 实测增量 | 这一步证的事 | 红线 |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `a_box`（内层 A，命令启用） | Ctrl+S | `innerA_v1+1` | **前提①成立**：快捷键挂在一裸 `Grid` 上、焦点在它的子树里，UWP 真把 `Invoked` 交回来 ⇒ handler 不是死代码，不必改投 `ScopeOwner` | R2 |
+| 2 | `b_box`（内层 B，`CanExecute=false`） | Ctrl+S | `-`（谁都不执行），且 `canary` 全程不涨 | **禁用仍咽掉这一弦**（官方 `:983` 置 `Handled` → `:984` 才看 `IsEnabled` 那道次序在 UWP 上照样成立） | R3 R9 |
+| 3 | `outer_box`（只在外层子树里） | Ctrl+S | `outer+1`，内层 0 | 内层判据不成立且**不咽**：链上一位拿到 | R4 |
+| 4 | `outside_button`（四只宿主之外） | Ctrl+S | `canary+1`（**修之前这里是 `canary+2`**） | 控制组：键真投进来了、路由到根也没人截 ⇒ 步 1-3 里"兜底没响"才能读成"被咽掉" | R5 R16 |
+| 5 | `a_box`（命令换新闭包、定义不变） | Ctrl+S | `innerA_v2+1`，宿主 A 原生对象号 `0x03C353C8` 与步 1 **相同** | **我们那条偏离落地**：定义相同就复用、只换槽（官方每轮 clear+re-add） | R6 R12 R13 |
+| 6 | `a_box`（换定义 Ctrl+S→Ctrl+T） | Ctrl+T | `innerA_v3+1`，号换成 `0x02488D05` | 换定义 ⇒ 走拆了重建那一支 | R7 |
+| 7 | `a_box`（A 已不声明 Ctrl+S） | Ctrl+S | `outer+1`（`outer` 总 2） | 内层不声明 ⇒ 链按**声明**走，不是按焦点独占 | R8 |
+
+四条量具自检：R0 七发全 `sendInput=4/4`、`cbSize=40`、`lastError=0`、投之前 `foreground=true`；
+R1 七步都接到回执 + 进程存活；R11 七步焦点全部落到请求的那个候选（焦点没落位则上面所有结论作废）；
+R14 双臂焦点读数全程 `same=True`（库里"根为空退到窗口级"那一支没有分叉）；
+R15 四只宿主 `KeyboardAcceleratorPlacementMode` 都读成 `Hidden`（官方 `:959-960` 那句条件写在
+UWP 对象上的落点）；R10/R17 兄弟宿主与 `canaryT` 全程 0 次。
+
+#### 25.6.2 那个"响两遍"是怎么定案的：往原生对象上直接挂一条探针回调
+
+候选有两种，而既有读数**分不开**它们（`rootAcc` 现读 `n=2` 只说明根上 Ctrl+S 与 Ctrl+T 各一份，
+既不证明重复添加、也不证明重复订阅）：① 库里托管订阅挂重了；② 平台把同一条组合键派发两遍。
+分法：绕开本库，由探针页**直接**在 `RootPanel.KeyboardAccelerators` 里那只
+`Key=S / Modifiers=Control` 的原生对象上，只加**一条**自己写的回调（`accel_probe`，整轮只挂一次）。
+它响几回就是平台真的派发几回——库里的回调响两回可以说"我挂重了"，探针响两回只能解释成派发两回：
+
+| 时刻 | `canary` | `accel_probe` | `handled` | 判读 |
+| --- | --- | --- | --- | --- |
+| 修之前（步 4 一发 Ctrl+S） | +2（相隔 6ms） | **响 2 回** | 两回都是 `False` | ① 被否：探针只挂了一次却响两回 ⇒ **② 平台双派发** |
+| 修之后（同一位置、同一发） | +1 | **响 1 回** | `True` | 库那条订阅在先、它置的 `Handled` 探针读得到，第二遍派发没了 |
+
+同一轮里四只 CommandHost 各自置 `Handled`、每发只 +1，是这一判读的反向对照。
+
+#### 25.6.3 修的是哪里，官方口径是什么
+
+`Reactor.uwp/Internal/InputApplier.cs` 的 `Rebind` 里那个委托，原先是
+`handler = (_, _) => invoke();`——从不碰 `e.Handled`。现在与官方同形：先置 `Handled`、后调回调
+（顺序照官方：回调自己抛的时候这一弦已经咽下，不再漏给链上别处，与本库
+`Handlers.Template.cs:1503`、`ElementExtensions.Frame.cs:51` 那两处同一口径）。
+
+官方**两处**都这么写，现读到行号：`Core/V1Protocol/CompositeLifecycle.cs:983`（CommandHost：
+`:983` 置 `Handled` → `:984` 看 `IsEnabled` → `:985` 执行），以及
+`Reactor.Advanced/Docking/Native/DockingNativeInterop.cs:206-218`——后者正是"裸挂在一只 `Border`
+上的 `KeyboardAccelerator` + 订阅 `Invoked`"，与本库这条路形状最接近；它 `:214` 那句 `return` 在前，
+即**没有回调可执行就不算咽下这一弦**。
+（注意这一条**不能按符号名对齐**：官方没有元素级通用 `KeyboardAccelerator` fluent 修饰符，
+`skills/reactor.api.txt` 与全库检索都是零，本库 `Elements/ElementExtensions.Input.cs` 的
+`KeyboardAccelerator<T>` / `KeyboardAccelerators<T>` / `CtrlShortcut<T>` 三条是超集面。
+所以照的是"官方遇到同一件事怎么处理"，不是名字。）
+
+钉它的是两层：无头**第廿七道** `EchoContractTests.AcceleratorHandlerSwallowsTheChord`
+（合成反例 + 真源码，判 `e.Handled = true` 排在 `invoke()` 之前），运行期是红线 **R18**。
+
+第廿七道落地时自己踩了一次坑：判据的窗口写成"方法声明之后 40 行"，而我给那段代码补的解释注释
+有 13 行，于是 `invoke()` 被切在窗外、真源码读成"没置 Handled"（合成反例那两条照旧绿，只有真源码红——
+**判据切歪与判据根本没生效同形**，是坑清单第 11 条那一族的又一形状）。改成"窗口开到下一个方法声明
+为止"才与注释长度解耦。
+
+#### 25.6.4 量具这一侧记下的三件事
+
+1. **前台锁**：外部抢前台会被系统挡回去。本机另一只 UWP（`ClashUWP`）占着前台时，
+   `SetForegroundWindow` + `AttachThreadInput` + `SwitchToThisWindow` 连试 4 秒**三道全不成**，
+   第四道——把**自己**那扇 `ApplicationFrameWindow` 最小化再恢复——才拿到前台
+   （回执读数 `lever=Minimize+Restore`），此后每一步第一道就够（`lever=SetForegroundWindow`）。
+   应用内 `CoreWindow.Activate()` 也试过：不抛（页面记 `自激活=true`）但**没把窗口抬起来**，
+   所以它只能当第二道、不能当判据。`ForceForeground` 现在把起作用的招数记进 `lastLever` 一列，
+   下一轮不必靠猜。
+2. **"没投进键"与"投了但没人执行"同形**，而且本轮真撞上了：连着两轮七发 `sendInput=0/4`、
+   所有 delta 全空，而 R16、R17 因为"没有任何重复 / 没有 canaryT"双双读成**绿**。
+   所以 R18 写成"探针正好响 1 回"而不是"≤1 回"——**空转必须判红**；总闸门是 R0（投键那两列）
+   与 R1（每步都接到回执）。安全口径不变：前台判据不是本应用就一条键都不投，宁可这一步空投。
+3. **这一批第一次需要用户的手**：四道都抢不动时只剩"人工点一下 UwpApp 那扇窗口"，
+   配 `-ForegroundWaitSec 60~120` 等人点。§25.6 上一版写着"不需要用户动手"，那句只对了一半——
+   建壳、起包、读证据都不需要，**抢前台在别的程序不放手时需要**。
+
+#### 25.6.5 第四档之后：读数与还欠的账
+
+| 尺子 | §25.4（三档那批） | 第四档这批（全部现跑重读） | 差 |
+| --- | --- | --- | --- |
+| api_gap 五面名义缺口 | 321 | **321**（工厂 30 / 修饰符 234 / 钩子 32 / 主题 0 / 元素 25） | 0 |
+| 探针 real 桶 | 31 点 / 26 名 | **31 点 / 26 名** | 0 |
+| 无头套件 | 2496 | **2499** | +3（第廿七道：合成 2 + 真源码 1） |
+| `port_diff` | 55 / 41 / 14 / 0 | **55 / 41 / 14 / 0** | 0 |
+| 真机 | 无 | **19 条红线全绿，退出码 0** | 第四档从"一条证据都没有"到齐 |
+
+名义面一格没动是对的：这一批改的是**运行期行为**与量具，没加任何公开名——两本账互不借账。
+
+这一族的判据链现在四档齐。**仍然没验的只剩一条，且它不属于 CommandHost**：`MenuItems`
+（`MenuFlyout` 那一族）还压在探针的 real 桶里（`samples/CommandingDemo/App.cs` 就是那 140 个
+脏文件之一），那是 #2（P1-b：`Reconciler` / `Diagnostics` / `MenuFlyoutItemBase` / `Animations`）
+那一批的账。
