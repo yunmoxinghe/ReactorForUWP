@@ -120,9 +120,9 @@ internal sealed class Reconciler
         Hosting.ReactorApplication.Trace($"[reactor] build {element.GetType().Name}");
 
         UIElement native;
-        if (element is ComponentElement comp)
+        if (element is ComponentElement or FuncElement or MemoElement)
         {
-            native = BuildComponent(comp);
+            native = BuildComponent(element);
         }
         else if (ElementHandlerRegistry.TryGet(element.GetType(), out var handler))
         {
@@ -244,7 +244,7 @@ internal sealed class Reconciler
             return;
         }
 
-        if (next is ComponentElement nextComp)
+        if (next is ComponentElement or FuncElement or MemoElement)
         {
             if (native is not Border wrapper)
             {
@@ -252,7 +252,7 @@ internal sealed class Reconciler
                     $"组件元素必须挂在 Border 上，实际是 {native.GetType().FullName}");
             }
 
-            PatchComponent(wrapper, nextComp);
+            PatchComponent(wrapper, next);
         }
         else if (ElementHandlerRegistry.TryGet(next.GetType(), out var handler) &&
                  handler.TryUpdate(this, old, next, native, NoopRerender))
@@ -505,22 +505,56 @@ internal sealed class Reconciler
 
     // ── 组件 ────────────────────────────────────────────────────
 
-    /// <summary>挂载一个子组件：创建 Border 锚点、ComponentNode，并独立渲染子树。</summary>
-    private Border BuildComponent(ComponentElement compElement)
+    /// <summary>
+    /// 挂载一个子组件：创建 Border 锚点、ComponentNode，并独立渲染子树。
+    /// 类组件（<see cref="ComponentElement"/>）与内联函数组件
+    /// （<see cref="FuncElement"/> / <see cref="MemoElement"/>）共用这一条路径。
+    /// </summary>
+    /// <remarks>
+    /// 对齐官方 <c>Reconciler.Mount.cs:106</c>（分发）、<c>:884 MountFuncComponent</c> 与
+    /// <c>:923 MountMemoComponent</c>：官方那三个方法除了"渲染依据从哪来"之外一字不差，
+    /// 都是"新建 <c>RenderContext</c> + Border 锚点 + 把节点登记进 <c>_componentNodes</c> +
+    /// 注入重渲染入口 + 固化 Context 作用域 + 渲染"。我们因此<b>不另开一套表</b>：
+    /// 卸载递归（<c>UnmountTree</c> 按 Border 查 <c>_componentNodes</c>）、
+    /// 重渲染排队（<c>RenderBatcher</c>）、NavigationHost 找宿主组件这几条
+    /// 全部自动覆盖到内联组件上——少写一套表就是少一套"卸载时忘了摘"的机会。
+    /// </remarks>
+    private Border BuildComponent(Element element)
     {
-        var component = (Component)Activator.CreateInstance(compElement.ComponentType)!;
+        Component? component = null;
+        Type? componentType = null;
+        object? props = null;
+        RenderContext context;
 
-        if (compElement.Props is not null && component is IPropsReceiver receiver)
+        if (element is ComponentElement compElement)
         {
-            receiver.SetProps(compElement.Props);
+            componentType = compElement.ComponentType;
+            props = compElement.Props;
+            component = (Component)Activator.CreateInstance(compElement.ComponentType)!;
+
+            if (compElement.Props is not null && component is IPropsReceiver receiver)
+            {
+                receiver.SetProps(compElement.Props);
+            }
+
+            context = component.Context;
+        }
+        else
+        {
+            // 内联组件没有实例可挂 hook，上下文由节点持有（官方同形：
+            // MountFuncComponent 第一行就是 var ctx = new RenderContext()）。
+            context = new RenderContext();
         }
 
         var wrapper = new Border();
         var node = new ComponentNode
         {
-            ComponentType = compElement.ComponentType,
-            Props = compElement.Props,
+            ComponentType = componentType,
+            Props = props,
             Instance = component,
+            Context = context,
+            SourceElement = element,
+            MemoDependencies = (element as MemoElement)?.Dependencies,
             NativeRoot = wrapper,
         };
 
@@ -583,8 +617,8 @@ internal sealed class Reconciler
             }
         }
 
-        component.Context.RequestRerender = RequestComponentRerender;
-        component.Context.IsMountedCheck = () => node.IsMounted;
+        context.RequestRerender = RequestComponentRerender;
+        context.IsMountedCheck = () => node.IsMounted;
 
         // NavigationHost 捕获用：让挂在子树里的导航宿主能戳本组件重渲染
         // （对齐官方 nav host 自订阅 RouteChanged 的语义，见 NavigationHostLifecycle 适配说明）。
@@ -617,9 +651,33 @@ internal sealed class Reconciler
 
     private void RenderComponentTreeCore(ComponentNode node, Border wrapper)
     {
-        node.Instance.BeginRender(node.ContextScope);
-        var nextElement = node.Instance.Render();
-        node.Instance.EndRender();
+        Element nextElement;
+
+        if (node.Instance is { } instance)
+        {
+            instance.BeginRender(node.ContextScope);
+            nextElement = instance.Render();
+            instance.EndRender();
+        }
+        else
+        {
+            // 内联函数组件：渲染依据是节点上那份元素携带的委托
+            // （官方 Reconciler.cs:2107-2124 的三条分支——类组件走 Instance.Render()，
+            //  FuncElement 走 func.RenderFunc(node.Context)，MemoElement 走 memo.RenderFunc(node.Context)。
+            // 三者用的是同一个 node.Context，hook 槽位因此跨渲染稳定。）
+            var render = node.SourceElement switch
+            {
+                FuncElement func => func.RenderFunc,
+                MemoElement memo => memo.RenderFunc,
+                null => throw new NotSupportedException("组件节点没有声明元素，无法渲染"),
+                var other => throw new NotSupportedException(
+                    $"内联组件节点上挂的是 {other.GetType().Name}，没有对应的渲染入口"),
+            };
+
+            node.Context.BeginRender(node.ContextScope);
+            nextElement = render(node.Context);
+            node.Context.EndRender();
+        }
 
         if (node.CurrentElement is null ||
             wrapper.Child is not UIElement childNative ||
@@ -642,27 +700,49 @@ internal sealed class Reconciler
     }
 
     /// <summary>
-    /// 就地更新子组件：同类型则更新 props（按 ShouldUpdate 决定是否重渲染），
-    /// 不同类型则整子树卸载重挂。父组件重渲染时调用。
+    /// 就地更新子组件：类组件按 props / <c>ShouldUpdate</c> 决定是否重渲染，
+    /// <see cref="FuncElement"/> <b>每轮都重渲染</b>，<see cref="MemoElement"/> 按依赖决定是否重渲染；
+    /// 声明种类变化则整子树卸载重挂。父组件重渲染时调用。
     /// </summary>
-    private void PatchComponent(Border wrapper, ComponentElement nextComp)
+    /// <remarks>
+    /// 三条闸门对齐官方 <c>Reconciler.cs:1989-2058</c>（<c>ReconcileComponent</c> 的
+    /// <c>skipRender</c> 判定）与 <c>Reconciler.Update.cs:220-225</c>（三类组件都路由到
+    /// <c>UpdateComponent</c>）：<br/>
+    /// ① <b>FuncElement 没有闸门</b>——官方那条注释写得很直白："re-renders on every parent
+    /// render (no memoization)"（<c>Elements/Dsl.cs:1229-1240</c>）。它存在的意义就是
+    /// "我要每轮都重算，但我不想像类组件那样声明 props"。<br/>
+    /// ② <b>MemoElement 只看依赖</b>：两侧都为 null = 永不随父重渲染；一侧为 null 或长度不等
+    /// 或逐项 <c>Equals</c> 不等 = 变了（官方 <c>Reconciler.cs:2029-2031</c> +
+    /// <c>:3097-3105 DepsEqual</c>，逐字照搬）。<br/>
+    /// ③ <b>跳过重渲染那一轮仍然要换掉 <c>SourceElement</c></b>：官方在 skip 分支里做同件事
+    /// （<c>:2039</c> 写 <c>node.Element = newEl</c>，<c>:2051-2055</c> 那条
+    /// "stale-delegate guard"）。不做这件事的后果是"这一轮没重渲染"变成
+    /// "下一次自触发渲染拿旧委托渲染"——内容会退回上一版的闭包，比不渲染更难查。
+    /// <para>
+    /// <b>官方第四条我们没有：消费过的 Context 变了要强制重渲染</b>
+    /// （<c>:2021</c> 与 <c>:2032</c> 的 <c>HasConsumedContextChanged(node)</c>）。
+    /// 本仓组件层没有 context 版本追踪，类组件同账——见 <see cref="MemoElement"/> 的偏离说明。
+    /// </para>
+    /// </remarks>
+    private void PatchComponent(Border wrapper, Element next)
     {
         if (!_componentNodes.TryGetValue(wrapper, out var node))
         {
             // 防御：组件节点丢失（不应发生），重建
-            var newWrapper = BuildComponent(nextComp);
+            var newWrapper = BuildComponent(next);
             TransferNode(newWrapper, wrapper);
             return;
         }
 
-        if (node.ComponentType != nextComp.ComponentType)
+        if (node.SourceElement?.GetType() != next.GetType()
+            || (next is ComponentElement nextClass && node.ComponentType != nextClass.ComponentType))
         {
             // 组件类型变化：整子树卸载重挂
             node.IsMounted = false;
             node.Context.RunCleanups();
             _componentNodes.Remove(wrapper);
 
-            var newWrapper = BuildComponent(nextComp);
+            var newWrapper = BuildComponent(next);
             TransferNode(newWrapper, wrapper);
             return;
         }
@@ -670,24 +750,52 @@ internal sealed class Reconciler
         // 父树可能新增/修改了 Provide，先把最新的 Context 固化下来
         node.ContextScope.ReplaceWith(_contextScope);
 
-        // 同类型：更新 props，按 ShouldUpdate 决定是否重渲染子树
-        var oldProps = node.Props;
-        node.Props = nextComp.Props;
-
-        if (node.Instance is IPropsReceiver receiver)
+        if (next is ComponentElement nextComp)
         {
-            // Component<TProps>：UpdateProps 内部更新 Props 并调 ShouldUpdate
-            if (receiver.UpdateProps(nextComp.Props))
+            // 同类型：更新 props，按 ShouldUpdate 决定是否重渲染子树
+            var oldProps = node.Props;
+            node.Props = nextComp.Props;
+
+            if (node.Instance is IPropsReceiver receiver)
             {
+                // Component<TProps>：UpdateProps 内部更新 Props 并调 ShouldUpdate
+                if (receiver.UpdateProps(nextComp.Props))
+                {
+                    RerenderComponent(node, wrapper);
+                }
+            }
+            else if (!Equals(oldProps, nextComp.Props))
+            {
+                // 无 props 组件：props 变化即重渲染（简化策略）
+                RerenderComponent(node, wrapper);
+            }
+            // props 相等：跳过重渲染（子组件只响应自己的 state）
+            return;
+        }
+
+        if (next is FuncElement)
+        {
+            node.SourceElement = next;
+            RerenderComponent(node, wrapper);
+            return;
+        }
+
+        if (next is MemoElement memo)
+        {
+            // 判据本体在 InlineComponentPolicy（无头面能真跑那一族真值表；
+            // 语义逐分支来自官方 Reconciler.cs:2029-2031 与 :3097-3105）。
+            var depsChanged = InlineComponentPolicy.MemoShouldRerender(
+                node.MemoDependencies, memo.Dependencies);
+
+            // 无论渲不渲染，声明元素都要换成这一轮那一份（理由见方法注释 ③）。
+            node.SourceElement = next;
+
+            if (depsChanged)
+            {
+                node.MemoDependencies = memo.Dependencies;
                 RerenderComponent(node, wrapper);
             }
         }
-        else if (!Equals(oldProps, nextComp.Props))
-        {
-            // 无 props 组件：props 变化即重渲染（简化策略）
-            RerenderComponent(node, wrapper);
-        }
-        // props 相等：跳过重渲染（子组件只响应自己的 state）
     }
 
     /// <summary>把重建出来的组件节点挂回原 wrapper（保持视觉树位置不变）。</summary>
@@ -1453,7 +1561,10 @@ internal sealed class Reconciler
         // 组件节点只挂在 Border 锚点上（见 BuildComponent），所以先认 Border 再查表。
         if (control is Border wrapper && _componentNodes.TryGetValue(wrapper, out var node))
         {
-            var hook = node.Instance.Context.GetNavigationLifecycleHook();
+            // 读 node.Context 而不是 node.Instance.Context：类组件那两者是同一个对象
+            // （BuildComponent 把 component.Context 存进节点），但内联函数组件没有实例——
+            // 用 Instance 会在 RenderEachTime / Memo 这类节点上 NullReferenceException。
+            var hook = node.Context.GetNavigationLifecycleHook();
             if (hook is not null)
             {
                 hooks.Add(hook);
@@ -1526,7 +1637,7 @@ internal sealed class Reconciler
 
         if (root is Border wrapper && _componentNodes.TryGetValue(wrapper, out var node))
         {
-            var hook = node.Instance.Context.GetNavigationLifecycleHook();
+            var hook = node.Context.GetNavigationLifecycleHook();
             hook?.OnNavigatingFrom?.Invoke(ctx);
             if (ctx.IsCancelled)
             {

@@ -144,6 +144,39 @@ public static partial class Factories
         where T : Component<TProps>, new() =>
         new(typeof(T), props);
 
+    /// <summary>
+    /// 内联函数组件，<b>父级每渲染一轮就重渲染一轮</b>（不做记忆化），但保留自己的 hook 作用域。
+    /// 对齐官方 <c>Elements/Dsl.cs:1240</c>（<c>RenderEachTime(ctx =&gt; …)</c>，spec 033 §4）。
+    /// </summary>
+    /// <remarks>
+    /// 官方这个名字是<b>刻意改的</b>：它原先叫 <c>Func(…)</c>，官方
+    /// <c>samples/CommandingDemo/App.cs:143-147</c> 的注释写着"migrated from
+    /// <c>Func(...)</c> to <c>RenderEachTime(...)</c>"，理由是"让读者一眼看出这是
+    /// 主动选择每轮重算，而不是漏写了依赖数组的 memo"（官方 <c>Dsl.cs:1229-1239</c> 的
+    /// remarks 同句）。所以本仓只提供 <c>RenderEachTime</c>，<b>不提供 <c>Func</c> 别名</b>——
+    /// 加了等于把官方刚淘汰的那个歧义写法又请回来。
+    /// </remarks>
+    public static FuncElement RenderEachTime(Func<Core.RenderContext, Element> render) => new(render);
+
+    /// <summary>
+    /// 记忆化的内联函数组件：依赖不变则跳过重渲染。
+    /// 对齐官方 <c>Elements/Dsl.cs:1177</c>（<c>Memo(ctx =&gt; …, dep1, dep2)</c>）。
+    /// </summary>
+    /// <remarks>
+    /// 空数组归一成 <b>null</b> 是官方工厂那行的语义（<c>dependencies.Length == 0 ? null : dependencies</c>），
+    /// 不是随手写的：<c>Memo(f)</c> 与 <c>Memo(f, [])</c> 因此同义，都是"只渲染一次 +
+    /// 之后只响应自己的状态"；判定侧见 <c>Reconciler.PatchComponent</c> 的 memo 闸门。
+    /// <para>
+    /// 官方还有一个 <c>Memo(key, () =&gt; …)</c> 重载（产出 <c>KeyedMemoElement</c>，issue #327），
+    /// <b>本批没有</b>：它依赖虚拟化容器里那份按 key 的 LRU，UWP 侧那条路要先在
+    /// <c>Internal/NativeElementFactory.cs</c> 那层立起来。理由记在 <c>Core/MemoElement</c> 的 remarks。
+    /// </para>
+    /// </remarks>
+    public static MemoElement Memo(
+        Func<Core.RenderContext, Element> render,
+        params object?[] dependencies) =>
+        new(render, global::Reactor.Uwp.Internal.InlineComponentPolicy.NormalizeDependencies(dependencies));
+
     public static TextBoxElement TextBox(
         Optional<string> value = default,
         Action<string>? onChanged = null,

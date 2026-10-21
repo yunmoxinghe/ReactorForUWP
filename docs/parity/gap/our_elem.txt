@@ -28,6 +28,7 @@ FlyoutElement
 FontIconElement
 FormFieldElement
 FrameElement
+FuncElement
 GridElement
 GridViewElement
 GroupElement
@@ -40,6 +41,7 @@ InfoBarElement
 LineElement
 ListBoxElement
 ListViewElement
+MemoElement
 MenuBarElement
 MenuFlyoutElement
 MenuFlyoutItemElement

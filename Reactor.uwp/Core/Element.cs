@@ -781,3 +781,53 @@ public sealed record ComponentElement<TProps> : ComponentElement
     {
     }
 }
+
+/// <summary>
+/// 内联函数组件：像 React 的函数组件那样，把渲染逻辑写成委托而不是一个类。
+/// 对齐官方 <c>Core/Element.cs:1616</c>；工厂是 <c>RenderEachTime(ctx =&gt; …)</c>
+/// （官方 <c>Elements/Dsl.cs:1240</c>），语义为<b>父级每渲染一次就重渲染一次、不做记忆化</b>，
+/// 但保留自己的 hook 作用域。
+/// </summary>
+/// <remarks>
+/// <b>照官方留成可继承（不写 <c>sealed</c>）</b>：本仓多数元素记录是 sealed 的，
+/// 这两条不是——官方那两条也不是（<c>public record FuncElement</c> /
+/// <c>public record MemoElement</c>）。消费方可以 <c>with</c> 出派生形状，
+/// 一旦我们 sealed 掉，同一份官方代码在我们这儿就编不过，那是 API 层面的偏离，
+/// 不是实现细节。
+/// <para>
+/// <b>委托身份不参与"要不要重渲染"的判定</b>。父级每轮渲染都会新造一个记录实例，
+/// 所以按引用比永远是"变了"，按委托身份比又毫无意义（闭包每次都是新的）。
+/// 判定只看元素种类与 <see cref="MemoElement.Dependencies"/>
+/// （官方 <c>Reconciler.cs:2024-2034</c> 同判据，落点在本仓是
+/// <c>Reconciler.PatchComponent</c> 的 memo 闸门）。
+/// </para>
+/// </remarks>
+public record FuncElement(Func<RenderContext, Element> RenderFunc) : Element;
+
+/// <summary>
+/// 记忆化的内联函数组件：依赖不变则跳过重渲染。对齐官方 <c>Core/Element.cs:1622</c>；
+/// 工厂 <c>Memo(ctx =&gt; …, dep1, dep2)</c>（官方 <c>Elements/Dsl.cs:1177</c>）。
+/// </summary>
+/// <remarks>
+/// <c>Dependencies</c> 为 <b>null</b>（工厂侧等价于"传空数组"）时，语义是
+/// "只在挂载时渲染一次 + 之后只响应自己的状态变化"——这条来自官方
+/// <c>Reconciler.cs:2029-2031</c> 的注释原文 <i>"both null = render once, never re-render from parent"</i>。
+/// <para>
+/// <b>本仓的偏离，明说：官方在依赖之外还看"本节点消费过的 Context 是否变了"</b>
+/// （<c>Reconciler.cs:2024-2033</c> 的 <c>HasConsumedContextChanged(node)</c>），
+/// 也就是祖先 <c>Provide</c> 的值变了会让 memo 重渲染。我们没有那条机制——
+/// 整个组件层都没有 context 版本追踪（<c>ComponentElement</c> 那条路也一样只看 props），
+/// 所以 <c>node.ContextScope</c> 只在父级渲染时刷新快照，<b>不会</b>因为
+/// Provide 值变化而单独戳一轮 memo 渲染。这条与 <c>§22.4</c> 的跨屏 DPI 同账：
+/// 记在偏离清单里，不是"对齐了"。
+/// </para>
+/// <para>
+/// 官方另一条 <c>KeyedMemoElement</c>（<c>Memo(key, () =&gt; …)</c>，issue #327）
+/// <b>不在本批</b>：它的价值全在虚拟化容器里那份按 key 的 LRU
+/// （<c>Core/ElementFactory&lt;T&gt;</c>），UWP 侧的虚拟化走的是
+/// <c>Internal/NativeElementFactory.cs</c> 那条原生投影，key 缓存得先在那一层立起来。
+/// </para>
+/// </remarks>
+public record MemoElement(
+    Func<RenderContext, Element> RenderFunc,
+    object?[]? Dependencies = null) : Element;

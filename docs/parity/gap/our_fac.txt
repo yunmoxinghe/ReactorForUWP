@@ -55,6 +55,7 @@ Line
 LineBreak
 ListBox
 ListView
+Memo
 Menu
 MenuBar
 MenuFlyout
@@ -83,6 +84,7 @@ Rating
 Rectangle
 RefreshContainer
 RelativePanel
+RenderEachTime
 RepeatButton
 RichEditBox
 RichTextBlock
