@@ -134,6 +134,7 @@ internal static class EchoContractTests
         GateJudgedFromOneSource();
         NavIdentityIsTheOnlyTag();
         CallbackRebindComparesBeforeAssign();
+        AcceleratorHandlerSwallowsTheChord();
     }
 
     /// <summary>
@@ -257,6 +258,136 @@ internal static class EchoContractTests
         }
 
         return compare >= 0 && assign >= 0 && compare < assign;
+    }
+
+    /// <summary>
+    /// 第二十七道：元素级快捷键（<c>KeyboardAccelerator(...)</c> 那条 fluent）的回调
+    /// 必须<b>先把这一弦咽下、再执行</b>——<c>e.Handled = true</c> 要排在 <c>invoke()</c> 之前。
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>这一条不是风格问题，是真机量出来的。</b> UWP 在没人置 <c>Handled</c> 的时候，
+    /// 会把同一条组合键往<b>同一只</b>原生 <c>KeyboardAccelerator</c> 上派发<b>两遍</b>：
+    /// <c>diag-command-host.ps1</c> 那台量具里的 <c>accel_probe</c> 就是为分开两种解释而加的——
+    /// 绕开本库、由探针页直接挂在那只对象上的第二条回调，一发按键响了<b>两回</b>，
+    /// 两行读数都是 <c>handled=False</c>。若是本库重复订阅，探针只会响一回。
+    /// 同一轮里四只 CommandHost 各自置了 <c>Handled</c>、全程每发只响一次，是反向对照。
+    /// </para>
+    /// <para>
+    /// 症状：库外面用 <c>.KeyboardAccelerator(VirtualKey.S, Control, () =&gt; 保存())</c>，
+    /// 按一次 Ctrl+S 跑<b>两遍</b>——第一次把文档存了，第二次又存一遍。
+    /// 静态面全绿、无头哨兵全绿，只有真机能读出来（第四档，<c>docs/parity/api-gap.md</c> §25.6）。
+    /// </para>
+    /// <para>
+    /// 官方两处同形，都先置再调：<c>CompositeLifecycle.cs:971-986</c>（CommandHost：
+    /// :983 置 <c>Handled</c> → :984 看 <c>IsEnabled</c> → :985 执行）与
+    /// <c>DockingNativeInterop.cs:206-218</c>（裸挂在 Border 上的快捷键，形状最接近这一条路径；
+    /// 它 <c>:214</c> 那句 <c>return</c> 在前——没执行回调就不算咽下这一弦）。
+    /// </para>
+    /// </remarks>
+    private static void AcceleratorHandlerSwallowsTheChord()
+    {
+        // 反例：只调回调、不咽这一弦（修复前就是这一行）。
+        string[] bad =
+        {
+            "    private static void Rebind(AccelEntry entry, KeyboardAcceleratorSpec spec)",
+            "    {",
+            "        TypedEventHandler<KeyboardAccelerator, KeyboardAcceleratorInvokedEventArgs> handler = (_, _) => invoke();",
+            "        entry.Native.Invoked += handler;",
+            "    }",
+        };
+
+        // 正例：先咽、后调。
+        string[] good =
+        {
+            "    private static void Rebind(AccelEntry entry, KeyboardAcceleratorSpec spec)",
+            "    {",
+            "        TypedEventHandler<KeyboardAccelerator, KeyboardAcceleratorInvokedEventArgs> handler = (_, e) =>",
+            "        {",
+            "            e.Handled = true;",
+            "            invoke();",
+            "        };",
+            "        entry.Native.Invoked += handler;",
+            "    }",
+        };
+
+        Program.Check("合成样本：不置 Handled → 必须报警", !HandlerSwallowsBeforeInvoking(bad));
+        Program.Check("合成样本：先置 Handled 再调回调 → 不报警", HandlerSwallowsBeforeInvoking(good));
+
+        var root = RepoRoot();
+        if (root is null)
+        {
+            Program.Check("找不到仓库根", false);
+            return;
+        }
+
+        var path = Path.Combine(root, "Reactor.uwp", "Internal", "InputApplier.cs");
+        if (!File.Exists(path))
+        {
+            Program.Check($"找不到 {Relative(path)}", false);
+            return;
+        }
+
+        Program.Check(
+            "真源码：元素级快捷键的回调先咽下这一弦、再执行（否则一发按键响两遍）",
+            HandlerSwallowsBeforeInvoking(StripComments(File.ReadAllLines(path)).ToArray()),
+            "UWP 实测：没人置 Handled 时同一只原生对象的 Invoked 会被派发两遍（accel_probe 响两回）");
+    }
+
+    /// <summary>
+    /// <c>Rebind</c> 挂的那个委托里，「置 <c>e.Handled</c>」是否排在「调回调」之前。
+    /// </summary>
+    /// <remarks>
+    /// 窗口<b>开到下一个方法声明为止</b>，而不是写死行数——这一条刚犯过一次：
+    /// 判据挂在注释变长的位置，窗口把 <c>invoke()</c> 切在窗外，于是读成"没有先置 Handled"。
+    /// 那种切歪的窗口与"判据根本没生效"同形（都是永远红或永远绿），所以这里按声明边界收。
+    /// 也不能开到全文件：<c>CommandHost</c> 那一族在别的文件里置 Handled
+    /// （<c>Handlers.Commanding.cs:258</c>），别处的合规不该替这里作证。
+    /// </remarks>
+    private static bool HandlerSwallowsBeforeInvoking(IReadOnlyList<string> lines)
+    {
+        var start = -1;
+        for (var i = 0; i < lines.Count; i++)
+        {
+            if (lines[i].Contains("private static void Rebind(AccelEntry entry"))
+            {
+                start = i;
+                break;
+            }
+        }
+
+        if (start < 0)
+        {
+            return false;
+        }
+
+        var end = lines.Count;
+        for (var i = start + 1; i < lines.Count; i++)
+        {
+            if (lines[i].TrimStart().StartsWith("private static", StringComparison.Ordinal))
+            {
+                end = i;
+                break;
+            }
+        }
+
+        var swallow = -1;
+        var invoke = -1;
+
+        for (var i = start; i < end; i++)
+        {
+            if (swallow < 0 && lines[i].Contains("e.Handled = true"))
+            {
+                swallow = i;
+            }
+
+            if (invoke < 0 && lines[i].Contains("invoke()"))
+            {
+                invoke = i;
+            }
+        }
+
+        return swallow >= 0 && invoke >= 0 && swallow < invoke;
     }
 
     /// <summary>

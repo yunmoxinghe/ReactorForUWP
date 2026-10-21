@@ -328,9 +328,24 @@ internal static class InputApplier
 
         if (spec.OnInvoked is { } invoke)
         {
+            // 【置 Handled 不是可选项，是 UWP 这条路径的接线要求】
+            // 实测（diag-command-host.ps1 第五轮 + accel_probe 那一发）：同一只原生
+            // <c>KeyboardAccelerator</c> 在<b>没人置</b> <c>e.Handled</c> 时，一次按键会把
+            // <c>Invoked</c> 派发<b>两遍</b>——探针直接挂在那只对象上的回调也响了两回，
+            // 于是"响两回"归平台双派发，不归本文件重复订阅（重复订阅的话探针只会响一回）。
+            // 症状就是 <c>KeyboardAccelerator(...)</c> 那条 fluent 的回调每次按键跑两次。
+            // 官方两处同形：<c>CompositeLifecycle.cs:983</c>（CommandHost）与
+            // <c>DockingNativeInterop.cs:210-215</c>（裸挂在 Border 上的快捷键，最接近这里），
+            // 后者还先 <c>return</c> 再置——只有真的执行了回调才算咽下这一弦。
+            // 顺序也照官方：先置 Handled、后调回调，回调自己抛的时候这一弦已经咽下，
+            // 不会再漏给链上别处（同 <c>Handlers.Template.cs:1503</c> 那条口径）。
             TypedEventHandler<
                 Windows.UI.Xaml.Input.KeyboardAccelerator,
-                KeyboardAcceleratorInvokedEventArgs> handler = (_, _) => invoke();
+                KeyboardAcceleratorInvokedEventArgs> handler = (_, e) =>
+            {
+                e.Handled = true;
+                invoke();
+            };
             entry.Native.Invoked += handler;
             entry.Handler = handler;
         }
