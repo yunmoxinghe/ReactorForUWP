@@ -87,6 +87,13 @@ public sealed class TestShellApp : Component
         // 这一项量的是<b>我们接好之后的那条路</b>（闸门拦下了没有、事件回来了没有、
         // 复用还是重建）。同样是<b>加在数组末尾</b>：0..24 的下标已经有脚本在用。
         new TestCase("Frame 反向嵌入实验室", () => Component<FrameInteropLabPage>()),
+
+        // 命令宿主探针（W3.4 的<b>第四档</b>）：三层嵌套 CommandHost + 一条根上的兜底快捷键，
+        // 焦点在内层里 / 外层里 / 所有宿主外三档来回切，快捷键定义与命令闭包各换一次，
+        // 按键由 diag-command-host.ps1 从外面 SendInput 投进来（页面与脚本用 ch-request/reply
+        // 两个 json 握手）。证据落 LocalState\command-host.ndjson。
+        // 同样<b>加在数组末尾</b>：0..25 的下标已经有脚本在用。
+        new TestCase("命令宿主探针", () => Component<CommandHostProbePage>()),
     };
 
     /// <summary>默认落在 M1（原生桥池化 + 折叠）：这是要长期守住的那一档。</summary>
