@@ -94,6 +94,13 @@ public sealed class TestShellApp : Component
         // 两个 json 握手）。证据落 LocalState\command-host.ndjson。
         // 同样<b>加在数组末尾</b>：0..25 的下标已经有脚本在用。
         new TestCase("命令宿主探针", () => Component<CommandHostProbePage>()),
+
+        // 内联函数组件探针（W4.1 的<b>第四档</b>）：RenderEachTime 一只 + Memo(null 依赖) 一只 +
+        // Memo(可变依赖) 一只，外加一只类组件作对照。九步自己走完（不需要外部投键），
+        // 量的是"每轮都渲染 / 依赖没变就不渲染 / 只响应自己的状态 / 跳过那一轮换了哪份闭包 /
+        // 卸载真跑 cleanup"，证据落 LocalState\inline-component.ndjson。
+        // 同样<b>加在数组末尾</b>：0..26 的下标已经有脚本在用。
+        new TestCase("内联组件探针", () => Component<InlineComponentProbePage>()),
     };
 
     /// <summary>默认落在 M1（原生桥池化 + 折叠）：这是要长期守住的那一档。</summary>
