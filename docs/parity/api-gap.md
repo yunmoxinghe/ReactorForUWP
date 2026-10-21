@@ -2570,3 +2570,131 @@ UWP 对象上的落点）；R10/R17 兄弟宿主与 `canaryT` 全程 0 次。
 （`MenuFlyout` 那一族）还压在探针的 real 桶里（`samples/CommandingDemo/App.cs` 就是那 140 个
 脏文件之一），那是 #2（P1-b：`Reconciler` / `Diagnostics` / `MenuFlyoutItemBase` / `Animations`）
 那一批的账。
+
+---
+
+## 26. W4.1 零散六名：一名接上（内联函数组件一族，四档齐），五名带着官方行号排队
+
+靶子是探针 real 桶里点数 ≤2 的六个零散名——`AccessibilityScanner`、`RenderEachTime`、
+`ValidationRuleDsl`、`ValidationVisualizerDsl`、`Animations`、`Microsoft.UI.Reactor.Diagnostics`
+（全列见 `migration-blockers.md` 那张"真缺口"表）。口径还是那句**能接的接，接不到的原地保错**，
+这一批判下来是另一句话：**一名全程能接，其余五名不是"接不到"，是各自一整族的立项**——
+它们与本批不同车的原因全部是规模，不是平台缺口，§26.6 逐条给了官方行号与现读行数。
+
+### 26.1 落了什么（六支文件，每一处都给了两侧行号）
+
+| 我们的落点 | 内容 | 官方同一处（本轮逐条现读） |
+| --- | --- | --- |
+| `Core/Element.cs:805` `:831` | `FuncElement` / `MemoElement` 两条记录，**照官方留成可继承**（不写 `sealed`） | `Core/Element.cs:1616` / `:1622`，含 `object?[]? Dependencies = null` 那个缺省值 |
+| `Core/ComponentNode.cs:26` `:45` `:52` `:59` `:67` | `ComponentType`→`Type?`、`Instance`→`Component?`、`Context` 改成节点自带且 `required`、新增 `SourceElement` 与 `MemoDependencies` | 官方 `ComponentNode` 那两条都可空（`Core/Reconciler.cs:5890-5908`），`MemoDependencies` 同名字段 |
+| `Internal/InlineComponentPolicy.cs`（新） | `NormalizeDependencies` + `MemoShouldRerender` + `DepsEqual` 三件，纯 BCL、可被无头工程直接 Link | `Elements/Dsl.cs:1177-1178` 的归一、`Core/Reconciler.cs:2027-2033` 的闸门、`:3097-3105` 的 `DepsEqual` |
+| `Internal/Reconciler.cs:123` `:247` `:557` `:670-671` `:776` `:783` | 三类同一处分发；挂载时 `new RenderContext()`；`node.SourceElement switch` 取委托；FuncElement 支**没有闸门**；MemoElement 支按依赖，且 skip 那一轮仍换 `SourceElement` | `Reconciler.Update.cs:220-225`（`ComponentElement`/`FuncElement`/`MemoElement` 三条 arm 全走 `UpdateComponent`）、`Reconciler.Mount.cs:884`/`:923`（两处的第一行都是 `var ctx = new RenderContext();`）、`Reconciler.cs:2036-2042`（skip 仍 `node.Element = newEl`，issue #151 的 stale-delegate guard）、`:2188-2189`（依赖基线只在真渲染之后写） |
+| `Elements/Factories.cs:159` `:175` | `RenderEachTime`、`Memo(render, params object?[] dependencies)`；**不提供 `Func` 别名** | `Dsl.cs:1240`、`Dsl.cs:1177`；不改名的理由在官方自己的注释里（`samples/CommandingDemo/App.cs:143-146`："migrated from `Func(...)` to `RenderEachTime(...)` to make the always-re-render intent explicit"，spec 033 §4） |
+
+### 26.2 四条口径，逐条读到的原文
+
+这四条是这一族的全部语义，一条都不许凭记忆写：
+
+1. **空数组归一成 `null`**：`=> new(render, dependencies.Length == 0 ? null : dependencies)`
+   （`Dsl.cs:1178`）。归一是**承重的**——判据里"两侧都 null = 永不随父重渲染"这一支，
+   没有归一就走不到（哨兵 A 面把这条钉成了变异可识破）。
+2. **两侧都 `null` 时不重渲染**：官方注释原文 `// both null = render once, never re-render from parent`
+   （`Reconciler.cs:2030`），落在三元表达式的第一支。
+3. **`DepsEqual` 只有长度 + 逐项 `Equals`**（`:3097-3105`）：**没有结构深比较、没有委托特判**。
+   所以两个"内容相同但各新造"的闭包永远算不等——这不是漏，是官方语义；照抄。
+4. **跳过重渲染那一轮仍要换掉声明元素**（`:2039`，issue #151）：不刷这一步，节点上挂的还是
+   挂载那一份委托，之后由它自己状态触发的渲染会用**旧闭包**跑出旧内容。这一条是唯一
+   只能由第四档读出真值的（见 §26.5 的 R7）。
+
+### 26.3 两处偏离，写在声明上而不是藏在实现里
+
+- **没有 `HasConsumedContextChanged`**：官方 memo 闸门除了依赖还看"本节点消费过的 Context 变没变"
+  （`Reconciler.cs:2025` 与 `:2033` 两处调用）。我们整个组件层没有 context 版本追踪，
+  类组件同账——`Provide` 值变了不会单独戳一轮 memo 渲染。记在 `MemoElement` 的 remarks，
+  与 §22.4 的跨屏 DPI 同一本账。
+- **`KeyedMemoElement` 不在本批**：官方 `Element.cs:1658` + `Dsl.cs:1180` 起的 `Memo(key, () => …)`
+  （issue #327）。它的价值全在虚拟化容器那份按 key 的 LRU（`ElementFactory<T>`），
+  UWP 侧虚拟化走 `Internal/NativeElementFactory.cs` 那条原生投影，key 缓存得先在那层立起来。
+  ⇒ 名义面因此仍挂着这个名字（`docs/parity/gap/off_elem.txt:40`），本批的 −4 里不含它。
+
+### 26.4 无头为什么分成"政策真跑"与"方法体文本"两层
+
+`Reactor.Core.Tests` 是 `EnableDefaultCompileItems=false` 的纯 BCL 工程，只 Link 得动无平台依赖的
+文件；`Reconciler.cs` 整支带 XAML 投影，Link 进来立刻 CS0234。官方自己也是这么切缝的（判据住在
+静态方法里，调用点才在协调器上），所以这一族的哨兵分两层：`InlineComponentPolicy` 那三个方法
+**真跑真值表**，协调器那一半用大括号配平切出五个方法体做**文本判据**。四面形状：
+
+A 面真值表（两侧 null / 一侧 null / 逐项等 / 逐项不等 / 长度不等 / null 值 / `1` vs `1.0` /
+record 按值 / 同一委托 vs 两个闭包 / 嵌套数组）+ `NormalizeDependencies` 三条 + 四个错写法对照
+（丢 both-null 支、丢单侧 null 支、只比长度、改递归 `DeepEquals`）；B 面把 §26.2 那四条与工厂
+逐字对照官方文本，含两条**反向禁令**（不许声明 `Func` 别名、不许声明 `KeyedMemoElement`）；
+C 面钉接线（三类分发、`context = component.Context`、FuncElement 支里不许出现依赖判据、
+memo 支那两处次序、卸载共用同一张 `_componentNodes` 表、全库禁 `node.Instance.Context`、
+导航钩子读 `node.Context` 正好 2 处）；D 面五发变异（丢分发 / 给 func 加闸门 / 不刷 `SourceElement` /
+提前写依赖基线 / 改回 `Instance.Context`），且**判据先在真源码上自校准**再跑变异。
+
+新采到的两个坑（第廿三、廿四道）：
+
+- **注释剥离必须 `TrimStart` 之后再判 `//`**。`Reconciler.cs:1564` 那句解释性注释是缩进的，
+  在只判 `StartsWith("//")` 的剥离器眼里它"不是注释"而存活下来，于是"全库没有 `Instance.Context`"
+  这条反向禁令假红、D 面自校准同时红。红的是尺子。
+- **外层 `SequenceEqual` 不是变异**。官方 `DepsEqual` 是"长度 + 逐项 `Equals`"，而逐项 `Equals`
+  对数组本身就是引用比较——把判据写成"外层再套一层 `SequenceEqual`"与真判据**逐行同结果**，
+  拿它自证等于没自证。现在这条以反向断言钉住：明确断言两者同结果，并另备一版真递归的
+  `DeepEquals`（只在嵌套 `object?[]` 那行才不同）作为可识破的变异。
+
+### 26.5 三把尺子 + 无头 + 真机（本轮全部重跑）
+
+| 尺子 | §25.6.5 基线 | 本批 | 差 |
+| --- | --- | --- | --- |
+| api_gap 工厂面 官方独有 | 30 | **28** | −2（`Memo`、`RenderEachTime`） |
+| api_gap 元素面 官方独有 | 25 | **23** | −2（`FuncElement`、`MemoElement`） |
+| api_gap 修饰符 / 钩子 / 主题 | 234 / 32 / 0 | **234 / 32 / 0** | 0（这一族没有 fluent，也没有钩子） |
+| api_gap 五面名义缺口合计 | 321 | **317** | **−4** |
+| 探针 real 桶 | 31 点 / 26 名 | **30 点 / 25 名** | **−1 / −1**（`RenderEachTime` 出列） |
+| 探针：零错误文件 / 可搬动 / 脏文件 | 214 / 219 / 140 | **214 / 219 / 140** | 0 |
+| 探针：去重错误 / 独立卡点 | 488 / 459 | **487 / 458** | −1 / −1，与 real 桶同一笔 |
+| 无头套件 | 2499 | **2589** | +90（`InlineComponentTests` 四面） |
+| `port_diff` | 55 / 41 / 14 / 0 | **55 / 41 / 14 / 0** | 0（本批是语义搬运，不是逐文件原样搬） |
+| 真机 | CommandHost 19 条红线 | **再加一条量具：15 条红线全绿，退出码 0** | 第五档量具上线 |
+
+两把尺子的差值**本该不对称**，实测就是这个形状：名义面 −4 是"两个工厂名 + 两个记录名"进了我们的
+声明清单；探针 −1 点/−1 名是 `samples/CommandingDemo/App.cs:147` 那**一个调用点**从 CS0103 转成
+编得过。`Memo` 这个名字在探针语料里根本没有调用点，所以它只能出现在名义账上——**两本账不互借**
+（坑 12），任何一侧单独涨都要回头查另一侧。
+
+库 Debug / Release 各 **0 警告 / 0 错误**，`UwpApp` x64 **0 警告 / 0 错误**（本批当场复跑）。
+
+### 26.6 剩下五名：官方行号、现读规模、为什么不同车
+
+| 名字 | 官方声明处 | 现读规模 | 卡住的调用点 | 处置 |
+| --- | --- | --- | --- | --- |
+| `AccessibilityScanner` | `src/Reactor/Core/AccessibilityScanner.cs:112`（`public static partial class`） | **747 行**单文件 | 2 点 | **能接，但是一整批**：平台无关，可整搬；唯一要换的是 `:326` 那段按 child 类型的 switch——我们已经有 `IElementHandler.ChildrenOf`，搬的时候用它替，别把 WinUI3 的类型表抄进来 |
+| `ValidationRuleDsl` | `src/Reactor/Controls/Validation/ValidationRule.cs:27` | 整个 `Validation/` 目录 **3333 行**（11 支文件 + `Validators/` 子目录） | 1 点 | 一族立项：规则、可视化器、reconciler、render scope、四个 extension 一起才有意义 |
+| `ValidationVisualizerDsl` | `src/Reactor/Controls/Validation/ValidationVisualizer.cs:55` | 同上 | 1 点 | 同上，与 `ValidationRuleDsl` 同批才有落点 |
+| `Animations` | `src/Reactor/Core/Animation.cs:60`（`Animate` 在 `:79`，泛型版在 `:91`） | `Animation.cs` **95 行** + `Core/Internal/AmbientAnimation.cs` **101 行** | 1 点（`samples/apps/animated-list-demo/App.cs:74`） | 关键不在行数，在**ambient 事务**：`Animations.Animate` 靠 `using new AnimationAmbient.Scope(...)` 嵌一层，真正的活是渲染栈里那些容器插入/移动/移除去读这个 ambient 值 ⇒ 要与协调器一起做，单独补个类是死代码 |
+| `Microsoft.UI.Reactor.Diagnostics` | `src/Reactor/Core/Diagnostics/`（5 支文件：`ReactorDiagnostics.cs` / `ReactorEventSource.cs` / `DiagnosticLog.cs` / `LogCategory.cs` / `HResults.cs`） | 现读 `wc -l` 合计 **1065 行**（282 + 509 + 165 + 43 + 66） | 1 点 | 别整目录搬：先只补 `source-map-explorer` 真正调用的那几个入口。`ReactorEventSource` 那 509 行是 ETW，UWP 侧能不能落要另查，不许先声明"平台做不到" |
+
+`Reconciler`（2 点）、`MenuFlyoutItemBase` + `MenuItems`（形状要拍板，见 roadmap 选项 I）、
+窗口面那 13 名（§23.7 已按口径原地保错）仍留在 real 桶里，与这五名同账不同批。
+
+### 26.7 第五个真机量具，以及它自己先红的那两条
+
+`UwpApp/InlineComponentProbePage.cs` + `diag-inline-component.ps1`（TestShell 数组末尾，下标 **27**；
+0..26 已有脚本在用，只许追加）。九步固定顺序：挂载 → 父级三轮 → 戳 memo 自己 → 换依赖 + 父级第四轮
+→ 再戳一次 → 卸载 → 重挂。触发源**全在应用内**（父级 setState、内联组件自己的 setState、整块卸载重挂），
+不需要投键、不需要动系统设置——这是它与前四个量具的分工，也是这一族的第四档**能无人值守跑完**的原因。
+
+读数（`LocalState\inline-component.ndjson`，32 行一轮）：`func=6`（挂载 + 父级四轮 + 重挂）、
+`memo_stable=4`（挂载 + 两次自渲染 + 重挂，父级四轮一次没带它）、`memo_var=3`（挂载 + 换依赖那一轮 + 重挂）、
+`class_child=5`（对照组：props 变才渲染）、`cleanup` 1 行、`effect_mount` 2 行、`driver_failed` 0、
+静置 4 秒 `idle_growth=0`（无自激环）。**R7 是本族最硬那条**：父级已渲染到 round=3 时戳 memo 自己，
+那一行读出 `tick=3`，第二次自渲染读出 `tick=4`——若 skip 那一轮没换 `SourceElement`，节点上还是挂载
+那份委托，读出来恒为 `tick=0`，内容退回上一版。R9 重挂后 `ctx` 实例号换新
+（`0x00BEC4D5` → `0x00C9E799`），配 `effect_mount` 正好 2 行 ⇒ 卸载真把节点从表里摘了、重挂新建 `RenderContext`。
+
+首跑有两条红线是**红的，而红的是脚本自己**：R4 / R6b 报错文案是"动的是 memo_stable"——
+读数（`delta=memo_stable+1`）从头到尾正确，PowerShell 把函数返回的**单元素数组摊平成字符串**，
+`$moved[0]` 取到的是首字符 `'m'` 而不是元素，于是"只动了一块"永远判不过。修法是在取值处再包一层
+`@(...)`（已写进脚本注释）。**这条不是平台结论，是量具 bug**——把它写成"平台不配合"就是坑 15
+那一类（"没编"与"全绿"同形）的反面：假红与真红同形。修完重跑到退出码 0 才算这一族收口。

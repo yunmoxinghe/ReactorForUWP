@@ -1,7 +1,7 @@
 # 官方示例集兼容推进计划表
 
 > 基准：探针实测 @ `2aafb8c`（P1 收官之后又落了一批**名字层三条别名**；354 个官方 `.cs` 示例文件），§0 的数已在 **P1.5 复测**后同口径重跑（见 W1.5）
-> **现行读数（W3.4 之后）：探针 real 31 点 / 26 名**；§0 那张表停在 `2aafb8c` 的 33 点 / 22 名，
+> **现行读数（W4.1 之后）：探针 real 30 点 / 25 名**；§0 那张表停在 `2aafb8c` 的 33 点 / 22 名，
 > 中间的差值分五笔：`Resources` 一族 −8 点 / −2 名（→ 25 / 20，见 §20.5→§21.1 的基线）、
 > §21 那批 48 个修饰符名字 **−0**（名义 −46、点数不动）、W1.6 环境钩子 −4 点 / −4 名（→ 21 / 16）、
 > **W2.1 窗口宿主层 +13 点 / +13 名（→ 34 / 29，是分辨率变高不是回归**——类型整段缺失时响 CS0246
@@ -12,6 +12,10 @@
 > **W3.4 命令宿主 −1 点 / −1 名（→ 31 / 26）**：名义面 −2（记录 `CommandHostElement` 与工厂
 > `CommandHost` 各进一名），而这两个名字在语料里只对应**一个**调用点
 > （`CommandingDemo/App.cs:249`），所以 −2 对 −1 是平的，见 §25.4
+>
+> **W4.1 内联函数组件 −1 点 / −1 名（→ 30 / 25）**：名义面 **−4**（工厂 `Memo` + `RenderEachTime`、
+> 记录 `FuncElement` + `MemoElement` 各进一名），而探针语料里只有 `RenderEachTime` 有调用点
+> （`samples/CommandingDemo/App.cs:147`），`Memo` 一个调用点都没有 ⇒ −4 对 −1 是平的，两本账不互借，见 §26.5
 > 口径：官方 samples → 我们库（UWP + WinUI 2 双层）
 > 节奏基准：近 5 天完成约 5–6 个 API 族（`.Set` 三层 76 重载 + Flex 语法 + a11y 全族 + 10 个文本斜坡工厂 + 测试文档 + 富文本一族 + 独立图标一族 + 名字层三条别名）
 
@@ -284,6 +288,40 @@
   另外那两轮"七发全没投、所有 delta 全空"里 R16/R17 双双读成绿 ⇒ 空转与成功同形，
   所以 R18 判"正好响 1 回"，总闸门是 R0 + R1
 
+### W4.1（real 桶零散六名 → 内联函数组件一族）✅ 四档齐（2026-10-22）
+- 前置是"把六个零散名逐个读到官方行号"（`AccessibilityScanner` / `RenderEachTime` /
+  `ValidationRuleDsl` / `ValidationVisualizerDsl` / `Animations` / `Microsoft.UI.Reactor.Diagnostics`），
+  判下来 **一名能接、五名是五桩立项**——五名不同车的原因全是规模与耦合，没有一条是"平台做不到"
+- 接上的那一族按官方逐字同形：`FuncElement`（`Element.cs:1616`）/ `MemoElement`（`:1622`，含
+  `object?[]? Dependencies = null` 那个缺省）/ 工厂 `RenderEachTime`（`Dsl.cs:1240`）与
+  `Memo`（`Dsl.cs:1177-1178` 的"空数组归一成 null"）；协调器三条 arm 全走同一条
+  `UpdateComponent`（`Reconciler.Update.cs:220-225`）、挂载各建新 `RenderContext`
+  （`Reconciler.Mount.cs:884` / `:923`）
+- 四条语义一条不许凭记忆：both-null = 永不随父重渲染（`:2030` 注释原文）、`DepsEqual`
+  **只有长度 + 逐项 `Equals`**（`:3097-3105`，没深比较、没委托特判）、**跳过那一轮仍换
+  `node.Element`**（`:2039`，issue #151 stale-delegate guard）、依赖基线只在真渲染之后写
+  （`:2188-2189`）⇒ 最后两条只能由第四档读出真值
+- 架构改动：`ComponentNode.Instance`/`ComponentType` 改成可空、`Context` 改节点自带且 `required`、
+  新增 `SourceElement` 与 `MemoDependencies`（类组件与内联组件共用同一张 `_componentNodes` 表）。
+  这一步顺手修真 NRE：两处导航钩子原先读 `node.Instance.Context`，在 `RenderEachTime` 节点上必崩
+- 无头 2499 → **2589**（+90，四面）：**判据拆两层**（能 Link 的 `InlineComponentPolicy` 真跑真值表，
+  协调器那一半用大括号配平切方法体做文本判据 + 五发变异），因为测试工程是
+  `EnableDefaultCompileItems=false` 的纯 BCL 工程，XAML 投影 Link 进来就是 CS0234
+- 两处偏离成文（§26.3）：没有 `HasConsumedContextChanged`（`Reconciler.cs:2025`/`:2033`，
+  类组件同账）；`KeyedMemoElement`（`Element.cs:1658` + `Dsl.cs:1180`）推迟——它要
+  `ElementFactory<T>` 的按 key LRU，得先在 `Internal/NativeElementFactory.cs` 立 key 缓存
+- 第五个真机量具：`UwpApp/InlineComponentProbePage.cs` + `diag-inline-component.ps1`
+  （TestShell 下标 **27**，0..26 已有脚本在用），九步、**15 条红线全绿、退出码 0**。
+  触发源全在应用内（父级 setState / 内联自 setState / 卸载重挂），不需要投键也不需要动系统设置
+  ⇒ 这一族的第四档第一次能纯无人值守跑完
+- 读数：api_gap 五面 321 → **317**（工厂 −2、元素 −2，修饰符 / 钩子 / 主题不动）、
+  探针 real 31/26 → **30/25**（`RenderEachTime` 出列；去重错误 488 → **487**、独立卡点 459 → **458**），
+  `port_diff` **55/41/14/0** 一字未动，库 Debug/Release 与 `UwpApp` x64 各 0W/0E。
+  名义 −4 对探针 −1 **本该不对称**（`Memo` 在探针语料里没有调用点），两本账不互借
+- 量具自己先红过两条：R4 / R6b 的失败文案"动的是 memo_stable"证明读数全程正确，
+  根因是 PowerShell 把单元素数组**摊平成字符串**、`[0]` 取到首字符 ⇒ 假红与真红同形，
+  修的是脚本不是结论（§26.7）
+
 ### W3（中活 B + 缓冲）
 - 菜单数据族（`MenuFlyoutItemBase` + `MenuItems`）—— **`CommandHost` 已在 W3.4 关闭**（−1 点 / −1 名）；
   菜单这一族本批没做的原因不是"接不到"，是**形状要先拍板**。两侧现读的落差是这样的：
@@ -312,6 +350,15 @@
 - 周末：**核心示例集（排除 Charting / 外部包 app）编译零错误**
 
 ### W4（收尾 + 行为验收）
+- **W4.1 已关闭**（内联函数组件一族，见上面那节与 §26）；real 桶 **30 点 / 25 名**
+- 下一批按 §26.6 那张表排队，第一名是 **`AccessibilityScanner`**：747 行单文件、平台无关、
+  卡 2 点，唯一要换的官方写法是 `AccessibilityScanner.cs:326` 那段按 child 类型的 switch
+  ——我们已经有 `IElementHandler.ChildrenOf`，搬的时候用它替，别把 WinUI 3 的类型表抄进来
+- 其后：Validation 一族（`ValidationRule.cs:27` + `ValidationVisualizer.cs:55`，整个目录现读
+  **3333 行**）、`Animations`（`Animation.cs:60`，95 + 101 行，但**必须与协调器的 ambient 事务
+  一起做**，单独补类是死代码）、`Microsoft.UI.Reactor.Diagnostics`（`Core/Diagnostics/` 五支文件
+  现读 **1065 行**，先只补 `source-map-explorer` 用到的入口；ETW 那 509 行能不能落 UWP 要现查，
+  不许先声明"平台做不到"）、`KeyedMemoElement`（要先在 `Internal/NativeElementFactory.cs` 立 key LRU）
 - P3 收口：`InfiniteResource`、2 个只编不跑文件、其余逐行相同文件真机验收
 - 产出"行为认账清单"（哪些行为两边天然一致、哪些永久差一层）
 
