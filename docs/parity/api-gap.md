@@ -2362,3 +2362,127 @@ R7 赋 SourcePageType 不产生导航（F9）  R8 全程 NavigationFailed 一行
 → 平台真的动了（两台真机量具 11 + 12 条红线）**。四档里缺任何一档都不许说"对齐了"；
 本批这四档齐的那几族是导航族、Frame/页面族，顶栏族缺第四档的手感那一半，
 反向嵌入族则名义尺子根本看不见（§24.5），它的凭证只有真机那三条红线。
+
+---
+
+## 25. 命令宿主一族（`CommandHost`）：三档齐全、**第四档本轮没做**，外加两条库级契约当场把新代码拦下（2026-10-21）
+
+口径还是那句「能接 CoreWindow 的接，不能接的就原地保错」。这一族判下来**全程能接**：
+UWP 面上 `UIElement.KeyboardAccelerators`、`KeyboardAccelerator.Invoked`、
+`FocusManager.GetFocusedElement()`（无门槛）与 `(XamlRoot)` 重载（`18362`）、
+`UIElement.KeyboardAcceleratorPlacementMode`（`17134`）、`VisualTreeHelper.GetParent`
+一条不缺（全部现读投影 `Microsoft.Windows.UI.Xaml.dll`，SDK ref `10.0.26100.57`）。
+所以按"逐条对齐官方行为"做，没有一条原地保错。
+
+### 25.1 落了什么
+
+| 文件 | 内容 | 与官方的形状差（现读官方同一处） |
+| --- | --- | --- |
+| `Elements/Elements.Menus.cs`（改） | `public sealed record CommandHostElement(Command[] Commands, Element Child) : Element;`（`:281`） | 官方 `Core/Element.cs:2882` 逐字同形，唯一偏离是 **`sealed`**（本库元素记录一律 sealed；只影响"能不能派生"，不影响任何调用点形状） |
+| `Elements/Factories.Menus.cs`（改） | `CommandHost(Command[] commands, Element child)`（`:222`） | 官方 `Elements/Dsl.cs:1248` 同序同名（官方那两条形参写作 `Core.Command[]` / `Core.Element`，哨兵比对时剥前缀）。**不加 `params` 重载**：官方调用点是集合表达式 `CommandHost([save, undo, redo], …)`（`samples/CommandingDemo/App.cs:249`） |
+| `Internal/Handlers.Commanding.cs`（新） | `CommandHostHandler : ElementHandler<CommandHostElement, Grid>`：宿主 `Grid` + 一棵子树 + 把快捷键圈在子树里 | 官方是 `IDecoratorElementHandler`（`Core/V1Protocol/Handlers/CompositeHandlers.cs:22-35`）+ `CompositeLifecycle.cs:13-22`。本框架里"给一棵子树套一层真控件"只有 handler 做得到，落点同形 |
+| `Internal/ElementHandler.cs`（改） | `Register<CommandHostElement, CommandHostHandler>()`（`:365`） | 注册之前 `CommandHost(...)` 是"编得过、一渲染就 `NotSupportedException`"的空壳 |
+| `tests/Reactor.Core.Tests/CommandHostContractTests.cs`（新，注册在 `Program.cs:103`） | 39 项：声明面 4 + **官方侧自校准 5** + 接线面 21 + 变异自证 9 | 无头 2457 → **2496** |
+| `docs/parity/gap/our_elem.txt` / `our_fac.txt`（改） | 各进一个名字（`CommandHostElement` / `CommandHost`） | 与源码同批提交（坑 22：清单没同批 ⇒ `HEAD` 基线是假的） |
+
+### 25.2 接线面对应的九条，逐条有官方行号
+
+| 我们的写法 | 官方出处 | 这条在防什么 |
+| --- | --- | --- |
+| 宿主 `new Grid()`，子树走 `BuildChildren` / `PatchPanelChildren`，并报 `ChildrenOf` + `PanelOf` | `CompositeLifecycle.cs:13-22` | 自己往 `Children` 塞原生控件 = 绕过钩子、事件与递归卸载 |
+| `KeyboardAcceleratorPlacementMode.Hidden` **只在 `wanted.Count > 0` 时写** | `:959-960` | 无条件写 → 命令清空后宿主还压着提示串；完全不写 → 悬停子级任何控件都闪宿主的 `Ctrl+O` |
+| `command.Accelerator is not null` 才进清单 | `:964` 那句 `continue` | 给没快捷键的命令各建一条空 `Key` 的快捷键 |
+| 原生 `KeyboardAccelerator` 只写 `Key` + `Modifiers` | `:966-969` | 写进 `IsEnabled` 就把"禁用时咽掉事件"改成了"禁用时不响应" |
+| 委托里【判作用域 → `e.Handled = true` → 才看 `IsEnabled`】 | `:976-984` | 次序错一头，要么越界咽事件、要么禁用命令不咽 |
+| 焦点取不到 = "不在" | `:977` | 焦点丢失时宿主里每条快捷键都能打 |
+| 沿视觉树上溯，`ReferenceEquals` 先比（宿主自己算在内） | `:991-999` | 漏"焦点就是宿主"那一支会把合法触发判成越界 |
+| `Unmount` 里逐条 `-= 同一份` 委托再摘表 | 官方 clear-and-re-add 的代价由框架自己吃，我们没有那张表 | 不解绑、不摘表 = 旧委托钉在旧快捷键上 |
+| 定义逐条相同 → 复用原生对象、**只换槽里的 `Command`** | 官方无此优化（每轮重建） | 与 `InputApplier` 同一机制；委托读槽不读捕获的局部变量，否则"第一轮有效、之后没反应" |
+
+三条**刻意偏离**，全部写在 `CommandHostElement` 的 remarks 里并由哨兵钉住：
+
+1. **不照抄官方 `:974-975`（拿不到 `XamlRoot` 就 `return`）**。UWP 的根视觉树不保证有
+   `XamlRoot`（那是 `18362` 才有的属性），照抄那一支 = 快捷键在真机上静默全灭。
+   这里改成"有根读根、无根退窗口级读数"，两条读数都在，并有一条变异判据专门防有人
+   "修成和官方逐字一样"。**这条偏离守的是本库现读出来的平台事实，不是偏好。**
+2. **不用平台的 `KeyboardAccelerator.ScopeOwner`**（投影里无版本门槛、基线就有）。它能让框架
+   自己判作用域，但那条路上不会有人置 `Handled = false`，官方用注释专门写下来的
+   "越界时让链上别处继续处理"这半截语义就没了。两平台行为差异只能真机量（见 §25.5）。
+3. 记录 `sealed`（官方不是）。
+
+### 25.3 哨兵这次多了一层"判据先在官方文本上跑一遍"
+
+`CommandHostContractTests` 第二节是**自校准**：次序、条件写 `Hidden`、`continue` 三条判据
+各拿官方原文（`CompositeLifecycle.cs:950-999` 那一段）跑一遍，判据在官方文本上给出
+`true` 才允许拿它来量我们。少这一步，"我们的写法过判据"只证明判据和我的代码互相迁就，
+不证明它量的是官方。
+
+这一步当场就逼出了一个实现细节：官方那句 `if (commands.Length > 0)` 后头**没有花括号**
+（`Hidden` 写在裸单语句 `if` 里），而我们的写在块里。第一版判据按"往前找最近的 `if (`
+且在 40 字符内"实现，在我们的块体上直接读不过（块首 `{` 到赋值那一行已经 51 字符）；
+换成"先找语句起点，起点到这一行之间有 `if (` 就算条件写；否则起点必须是块首，
+再回头看这个块挂在哪个控制语句上"两支都认，才在两侧同时成立。
+**没有官方侧那五步，这条会被我改成"只认我们自己的形状"然后报绿。**
+
+### 25.4 三把尺子 + 无头的读数（全部本轮重跑）
+
+| 尺子 | §24 基线 | 本批 | 差 |
+| --- | --- | --- | --- |
+| api_gap 工厂面 官方独有 | 31 | **30** | −1（`CommandHost`） |
+| api_gap 元素面 官方独有 | 26 | **25** | −1（`CommandHostElement`） |
+| api_gap 修饰符 / 钩子 / 主题 | 234 / 32 / 0 | **234 / 32 / 0** | 0（这一族没有 fluent） |
+| api_gap 五面名义缺口合计 | 323 | **321** | **−2** |
+| 探针 real 桶 | 32 点 / 27 名 | **31 点 / 26 名** | **−1 / −1**（`CommandHost` 出列） |
+| 探针：零错误文件 / 可搬动 / 脏文件 | 214 / 219 / 140 | **214 / 219 / 140** | 0（`CommandingDemo/App.cs` 还压着 `MenuItems`） |
+| 探针：去重错误 / 独立卡点 | 489 / 460 | **488 / 459** | −1 / −1，与 real 桶同一笔 |
+| 无头套件 | 2457 | **2496** | +39（一族新哨兵） |
+| `port_diff` | 55 / 41 / 14 / 0 | **55 / 41 / 14 / 0** | 0（`Handlers.Commanding.cs` 是语义搬运，配对表里没有它） |
+
+等式两边各 −1 且**互不借账**：api_gap 那 −2 是两个**名字**进了我们的声明清单，
+探针那 −1 是 `CommandingDemo/App.cs:249` 那**一个调用点**从 CS0103 转成编得过。
+名义面一次补两个名（记录 + 工厂），调用点只有一个 ⇒ 差值本该是 −2 对 −1，实测就是这个数。
+
+### 25.5 两条库级契约当场把新代码拦下——这是"契约有电"的证据，不是插曲
+
+新写的 handler 一次过库编译（Debug/Release 各 0 警告 0 错误）、过探针，却在无头面被
+两条**早已存在**的契约打回两处。两处都是真漏，都不是判据太严：
+
+1. `EchoContractTests` 第十二道「没有幂等保护的订阅点必须有人认领」报
+   `Internal/Handlers.Commanding.cs` 的 `Invoked` 没人认领。核对之后**代码是对的**
+   （`Invoked +=` 只在 `Attach` 里，而进 `Attach` 之前必先 `ClearAccelerators` → 逐条
+   `DetachEntry` 真解绑，订的是刚 new 出来的那一只；复用分支根本不进 `Attach`），
+   但它跨了方法（`+=` 在 `Attach`、`-=` 在 `DetachEntry`），两种幂等口径都按
+   "同一个方法体内"找配对 ⇒ 必须走登记。登记已写进 `SubscribeOnce`，理由与
+   `Handlers.Text.cs` 的 `ClickSlot` 那笔同形。
+2. `SetContractTests`「每个注册过的元素都有一条 Set」报缺 `CommandHostElement`。
+   现读官方：`ElementExtensions.cs` 里 `CommandHostElement` 出现 **0** 次，官方走的是工厂里
+   手写的 `V1.RegDecorator<…>.Done`（`Dsl.cs:1251`），与 `XamlPageElement` / `XamlHostElement`
+   同一条"不进生成 87 条"的路 ⇒ 归入 `DecoratorSetExempt`，不是补一条 Set。
+   本库还多两条硬理由：那块 `Grid` 的 `Children` 归协调器（`Set` 里塞子级会被下一轮
+   `PatchPanelChildren` 静默摘掉），`KeyboardAccelerators` 归 `Entries` 表
+   （`Set` 里加快捷键会让表与现实脱钩，卸载时没人摘委托）。
+
+> 这两条的存在理由在这一批被实测兑现了：它们扫的是**全树**，所以新文件一进 `Reactor.uwp/`
+> 就被纳入视野。如果只跑库编译与探针，这两处会一路带到真机才露出来（前者表现为
+> "同一条快捷键按一次执行两遍"，后者表现为凭空多一条官方没有的公开重载）。
+
+### 25.6 第四档**本轮没做**——运行期证据缺口，明说
+
+这一族现在的判据链只有**三档**：名字对上（api_gap −2）→ 调用点编得过（探针 −1）→
+形状与次序钉住（无头 39 项）。**第四档"平台真的动了"一条证据都没有**。
+
+只能真机答的三个问题：
+
+1. 焦点在宿主子树里按那一条组合键，命令到底执行没有、`Handled` 到底有没有咽掉下游；
+2. 焦点在子树外面按同一个键，链上别处（另一个宿主、或控件自己的默认行为）能不能收到；
+3. 命令 `IsEnabled=false` 时，那一发到底是"咽掉但不执行"（官方语义）还是"照样抛给下游"。
+   这一条最关键：我们照抄的是官方的**次序**，而 UWP 的 `KeyboardAccelerator` 派发链与
+   WinUI 3 不是同一套（加上 §25.2 偏离 1 里那条"根从哪儿读"的差别），
+   静态比对给不出答案。
+
+补它需要：`UwpApp` 里加一页 `CommandHostProbePage`（两个宿主 + 各自的命令 + 一块
+无焦点区域），用 `tools/uia` 那台量具把焦点放到里/外分别投键并读计数；`diag-*.ps1`
+脚本补一段窗口宿主层之外的命令行。测试壳本仓库已能自行原地构建 + 起包跑
+（`diag-env-hooks.ps1` 那条路），**不需要用户动手**。本轮没做的唯一原因是批次节奏
+（用户在「分批提交，能不能快点」里要的是把一族做完做绿），不是"只能用户做"。
+⇒ 下一件事就是它；在它落地前，这一族在任何文档里都不许被写成"行为已验"。

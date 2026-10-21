@@ -1,13 +1,17 @@
 # 官方示例集兼容推进计划表
 
 > 基准：探针实测 @ `2aafb8c`（P1 收官之后又落了一批**名字层三条别名**；354 个官方 `.cs` 示例文件），§0 的数已在 **P1.5 复测**后同口径重跑（见 W1.5）
-> **现行读数（W3 之后）：探针 real 32 点 / 27 名**；§0 那张表停在 `2aafb8c` 的 33 点 / 22 名，
+> **现行读数（W3.4 之后）：探针 real 31 点 / 26 名**；§0 那张表停在 `2aafb8c` 的 33 点 / 22 名，
 > 中间的差值分五笔：`Resources` 一族 −8 点 / −2 名（→ 25 / 20，见 §20.5→§21.1 的基线）、
 > §21 那批 48 个修饰符名字 **−0**（名义 −46、点数不动）、W1.6 环境钩子 −4 点 / −4 名（→ 21 / 16）、
 > **W2.1 窗口宿主层 +13 点 / +13 名（→ 34 / 29，是分辨率变高不是回归**——类型整段缺失时响 CS0246
 > 把成员级吞掉，类型补上后同一批缺口改由 CS0117 / CS1061 逐条出声，见 §23.2）、
 > **W3 三族 −2 点 / −2 名（→ 32 / 27，名义面降 32 名**：32 个清掉的名字里只有 `WithNavigation`
 > 以 fluent 形态被语料调用，其余 30 条语料不用那个形态，见 §24.4）
+>
+> **W3.4 命令宿主 −1 点 / −1 名（→ 31 / 26）**：名义面 −2（记录 `CommandHostElement` 与工厂
+> `CommandHost` 各进一名），而这两个名字在语料里只对应**一个**调用点
+> （`CommandingDemo/App.cs:249`），所以 −2 对 −1 是平的，见 §25.4
 > 口径：官方 samples → 我们库（UWP + WinUI 2 双层）
 > 节奏基准：近 5 天完成约 5–6 个 API 族（`.Set` 三层 76 重载 + Flex 语法 + a11y 全族 + 10 个文本斜坡工厂 + 测试文档 + 富文本一族 + 独立图标一族 + 名字层三条别名）
 
@@ -237,8 +241,46 @@
   菜单族仍整表重建（`ReconcileMenuItems` 那套原地更新没做）；`HeightOption=Tall` 那档改不动系统标题栏高度；
   顶栏拖拽与两个按钮的**手感**、主题/高对比度/减少动效翻转、多屏 DPI、面板轻扫关闭 —— 全挂真人
 
+### W3.4（命令宿主一族 `CommandHost`）✅ 代码与三档已完成（2026-10-21）——**第四档未做**
+- 判定：**这一族全程能接**（`KeyboardAccelerators` / `Invoked` / `FocusManager` 两条读数 /
+  `KeyboardAcceleratorPlacementMode`(17134) / `VisualTreeHelper` 全在 UWP 面上，投影现读）
+  ⇒ 按逐条对齐官方行为做，没有一条原地保错
+- 记录 + 工厂与官方逐字同形（`Element.cs:2882` / `Dsl.cs:1248`，唯一偏离 `sealed`），
+  宿主走 handler（`Internal/Handlers.Commanding.cs` 新）：`Grid` + 协调器挂子树、
+  条件写 `Hidden`、只有带 `Accelerator` 的命令进清单、委托里
+  【判作用域 → `Handled` → `IsEnabled`】、`Unmount` 逐条真解绑再摘表，
+  外加一条**本库自加的**优化（定义没变就复用原生对象、只换槽，与 `InputApplier` 同机制）
+- 三条偏离全部成文并钉住：不照抄"拿不到 `XamlRoot` 就 return"（UWP 上会静默全灭）、
+  不用平台 `ScopeOwner`（会丢"越界不咽事件"那半截官方语义）、记录 `sealed`
+- **两条库级契约当场把它拦下**（订阅认领 + `Set` 覆盖）：新代码过了库编译与探针，
+  却被 `EchoContractTests` 第十二道与 `SetContractTests` 各报一处 —— 前者补登记（代码本来对的，
+  口径按"同一个方法体内"找配对），后者归入 `DecoratorSetExempt`
+  （现读官方 `ElementExtensions.cs`：`CommandHostElement` 0 次，官方走 `Dsl.cs:1251` 的
+  `RegDecorator`）⇒ 契约有电的实测证据，见 §25.5
+- 哨兵新加一层**判据自校准**：次序 / 条件写 `Hidden` / `continue` 三条先跑官方原文再跑我们；
+  这一步当场逼出"官方的 `if` 没有花括号"这个形状差，判据改成两支都认才两侧同时成立（§25.3）
+- 读数：api_gap 五面 323 → **321**、探针 real 32/27 → **31/26**（去重 488 / 卡点 459，各 −1）、
+  无头 2457 → **2496**、`port_diff` 55/41/14/0 一字未动、库 Debug/Release 各 0W/0E
+- **没做**：第四档（真机运行期证据）一条都没有。只能真机答的三问：焦点在里面是否真触发并咽掉、
+  焦点在外面是否放行下游、`IsEnabled=false` 那一发是"咽掉不执行"还是"抛给下游"。
+  补法是 `UwpApp/CommandHostProbePage` + `tools/uia` 投键读计数 + `diag-*` 补一段，
+  **测试壳本仓库能自建自跑，不需要用户动手**（§25.6）。这一族落地前不许写成"行为已验"
+
 ### W3（中活 B + 缓冲）
-- 菜单数据族（`MenuFlyoutItemBase` + `MenuItems`）+ 命令宿主（`CommandHost`）
+- 菜单数据族（`MenuFlyoutItemBase` + `MenuItems`）—— **`CommandHost` 已在 W3.4 关闭**（−1 点 / −1 名）；
+  菜单这一族本批没做的原因不是"接不到"，是**形状要先拍板**。两侧现读的落差是这样的：
+  官方是**数据记录族**——抽象基类 `abstract record MenuFlyoutItemBase`（`Element.cs:2819`）
+  + 五个 `…Data`（`:2820` `MenuFlyoutItemData` … `:2837` `RadioMenuFlyoutItemData`）
+  + `MenuFlyoutContentElement(MenuFlyoutItemBase[])`，工厂 `MenuItems(params MenuFlyoutItemBase[])`
+  在 `Dsl.cs:1048`，`MenuItem(string text, Action? onClick = null, string? icon = null)` 在 `:1064`；
+  我们已是**元素记录族**（`MenuFlyoutItemElement:34` / `Separator:50` / `SubItem:76` /
+  `Toggle:103` / `Radio:140`，全在 `Elements.Menus.cs`），工厂形参次序与数量都不同
+  （`Factories.Menus.cs:28`：`(text, icon, onClick, acceleratorText, isEnabled)`），
+  连 `MenuBarItemData` 的形参也是 `IReadOnlyList<Element?>` 而不是 `MenuFlyoutItemBase[]`，
+  且 `MenuFlyoutContentElement` 这个名字我们**根本没有**（这就是探针里 `MenuItems` 那一点）。
+  ⇒ 两套并存会造出两份清单；adopt 官方形状要动的仓内调用面，本轮 grep 实测的量级是
+  `MenuItem(` **54 行** + `MenuItems(` **4 行** + 三个 `MenuFlyout*Element` 类型名 **7 行**
+  （均已滤掉声明行与文档注释）。**先量清影响面再动**，与图标模型分歧同一档
 - Validation DSL（2 名）、Diagnostics 命名空间（773 行，看是否值得整目录搬——先只补 `source-map-explorer` 用到的那几个入口）
 - record 属性层 3 名 / 10 点（`ButtonElement.Resources`(7) `StackElement.Resources`(1) `AccessibilityScanner`(2)）——
   `ImageElement.AccessibilityHidden`(2) 已在 P1 关闭，`BorderElement.RequestedTheme`(2)
@@ -283,7 +325,9 @@
 | **（富文本一族已完成）** | 裸记录树 + 八条工厂 + fluent + 真渲染 + `RichTextFamilyTests` 哨兵 | real 桶 `RichTextParagraph`(2) 关闭；§C5 新增三条真机账 |
 | **（P1 已完成，2026-10-19）** | `Header` 六条 fluent 重载 + `Core.IconElement` 与 `Icon` 三条工厂（含 resolver / handler / `CanReuse` 钩子）+ `.AccessibilityHidden()` 简写 + 四组哨兵 | real 42→**38** 点、29→**26** 名（比承诺多收一名，见 W1）；顺带把"限定名反查"这条尺子盲区补上 |
 | **（P1.5 已完成，2026-10-19，`2aafb8c`）** | 名字层三条别名 `RequestedTheme` / `LiveRegion` / `WithContextFlyout`（三条都是转发到既有实现）+ `FluentAliasTests` 28 项 | real 38→**33** 点、26→**22** 名；api_gap 名义缺口 414→**411**；顺带记下 CS0119 那条坑与 `ContextMenu` 槽名分歧 |
-| **G（推荐，下一批）** | `Resources` 一族：`ResourceBuilder`（88 行，五条 `Set`）+ 记录级 `ResourceOverrides` + `ApplyResourceOverrides` 注入 `fe.Resources[key]` + `ResourceOverridesEqual` + 两处"带 `ThemeRefs` 不许走快路径" | 队列里最大的一块：8 点 / 2 名（`ButtonElement.Resources`(7) + `StackElement.Resources`(1)）。**不需要拍板**：`ThemeRef` 本库早就有（`Core/Theme.cs:35`），四条 `Set` 重载都有现成依赖，整套做即可。**只补 fluent 名字不做注入 = 假旋钮**（`api-gap.md` §20.5） |
+| **（G 已完成，见 W2/§21）** | `Resources` 一族：`ResourceBuilder`（88 行，五条 `Set`）+ 记录级 `ResourceOverrides` + `ApplyResourceOverrides` 注入 `fe.Resources[key]` + `ResourceOverridesEqual` + 两处"带 `ThemeRefs` 不许走快路径" | 队列里曾最大的一块：8 点 / 2 名（`ButtonElement.Resources`(7) + `StackElement.Resources`(1)）**已出列**——现行 real 桶（31 点 / 26 名）里两个 `*.Resources` 一条不剩。**只补 fluent 名字不做注入 = 假旋钮**（`api-gap.md` §20.5） |
+| **H（下一批，不需拍板）** | `CommandHost` 的**第四档**：`UwpApp/CommandHostProbePage` + `tools/uia` 投键读计数 + `diag-*` 补一段 | 这一族现在只有三档（名字 / 编得过 / 形状），第四档一条证据都没有。要答的三问见 §25.6，测试壳**本仓库能自建自跑**，不占用户的手 |
+| **I（要你拍板）** | 菜单数据族形状：adopt 官方 `MenuFlyoutItemBase` + 五个 `…Data`（≈65 行调用点要动），还是保留我们的元素记录、只补 `MenuFlyoutContentElement` + `MenuItems` 两个名字做兼容层 | 决定 real 桶里 `MenuFlyoutItemBase`(1) + `MenuItems`(1) 怎么关，也决定 `regedit` 那个 app 能不能搬。**这是 API 决策不是补漏**，两侧现读落差已列在 W3 第一条 |
 | **D（推荐，成本最低）** | P4：别名表补 `Window`/`Application`/`LaunchActivatedEventArgs` | writestyle 92 点里的 13 点，不动库 API；与 P1 之后任何一族都不冲突 |
 | C（要你拍板） | P2-a：要不要按官方形状放开公共扩展面（`public Reconciler` + `RegisterType<TElement,TControl>(mount,update,unmount)`） | 决定 `monaco-editor`/`regedit` 两个 app 能不能搬，也决定"第三方控件接入"这堵墙拆不拆；**这是 API 决策不是补漏** |
 | F（要你拍板） | 图标模型分歧：五个同名工厂（`SymbolIcon`/`FontIcon`/`BitmapIcon`/`PathIcon`/`ImageIcon`）返回元素 vs 官方返回 `IconData`，官方那七处 `IconData? IconElement` 槽我们收 `Element` | 两条路都要打散既有调用点：改工厂返回类型，或给 `IconData`↔元素补显式转换。**不动它，`Icon(FontIcon("…"))` 这类写法在两边永远不同形**（本批 CS1503 30→31 就是它第一次出声） |
