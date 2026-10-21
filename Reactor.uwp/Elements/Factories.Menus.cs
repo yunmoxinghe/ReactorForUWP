@@ -206,4 +206,19 @@ public static partial class Factories
         Action? onClick = null,
         Element? flyout = null) =>
         SplitButton(TextBlock(label), onClick, flyout);
+
+    /// <summary>
+    /// 命令宿主：把这几条命令的<b>键盘快捷键</b>圈在 <paramref name="child"/> 这棵子树里
+    /// （官方 <c>CommandHost(Command[], Element)</c>，<c>Elements/Dsl.cs:1248</c>）。
+    /// </summary>
+    /// <remarks>
+    /// 与官方逐字同形：<b>命令在前、内容在后</b>，两个参数都必填。
+    /// 没有 <c>params</c> 那条省事重载——官方调用点写的是集合表达式
+    /// （<c>CommandHost([save, undo, redo], …)</c>，<c>samples/CommandingDemo/App.cs:249</c>），
+    /// 加一条 <c>params</c> 反而让"两个数组参数"那种误写在重载解析里悄悄成立。
+    /// </remarks>
+    /// <param name="commands">这一族命令；只有带 <c>Accelerator</c> 的那几条会生效。</param>
+    /// <param name="child">被圈住的那棵子树。</param>
+    public static CommandHostElement CommandHost(Command[] commands, Element child) =>
+        new(commands, child);
 }

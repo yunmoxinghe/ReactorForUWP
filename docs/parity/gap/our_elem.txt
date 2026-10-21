@@ -14,6 +14,7 @@ ColorPickerElement
 ComboBoxElement
 CommandBarElement
 CommandBarFlyoutElement
+CommandHostElement
 ComponentElement
 ContentDialogElement
 DatePickerElement

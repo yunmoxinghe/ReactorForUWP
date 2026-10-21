@@ -226,3 +226,56 @@ public sealed record SplitButtonElement(Element? Content = null) : Element
     /// <summary>右半边展开的浮出层，对应官方 <c>Flyout</c>，一般给 <see cref="MenuFlyoutElement"/>。</summary>
     public Element? Flyout { get; init; }
 }
+
+/// <summary>
+/// 命令宿主：把一批命令的<b>键盘快捷键</b>限定在<b>这一棵子树里</b>生效。
+/// 对应官方 <c>CommandHostElement</c>（<c>Core/Element.cs:2882</c>）。
+/// </summary>
+/// <remarks>
+/// <para>
+/// <b>它解决的是"同一个键在不同区域该干不同的事"。</b>快捷键如果挂在窗口上，
+/// 那就是全局的：页面上"红色的那块"和"黄色的那块"里按 <c>Ctrl+S</c> 都会触发。
+/// 官方那份的判据是"<b>焦点在不在宿主子树里</b>"（<c>CompositeLifecycle.cs:971-986</c>）：
+/// 在，才执行并咽掉事件；不在，<b>不置</b> <c>Handled</c>，让链上别人去处理。
+/// 这里逐条照抄这个判据（含"焦点取不到就当不在"那一支）。
+/// </para>
+/// <para>
+/// <b>三条必须一起读的实现取向。</b>① <c>Handled</c> 是在<b>作用域判定之后、
+/// <c>IsEnabled</c> 判定之前</b>置的（官方 <c>:983-984</c> 就是这个次序）——
+/// 于是一条<b>禁用的</b>命令也会把那一发组合键咽掉。这不是漏，是官方语义，
+/// 改动它要先记账。② <c>KeyboardAcceleratorPlacementMode.Hidden</c>
+/// 只在<b>真挂上快捷键时</b>写（官方 <c>:959-960</c>），为的是压掉框架自动生成的
+/// 组合键提示串：宿主常常包着一大块内容，不压的话<b>悬停里面任何一个控件</b>
+/// 都会闪出宿主那一条 <c>Ctrl+O</c> 提示。命令清空之后这一份 <c>Hidden</c>
+/// 留在原地不清：那时集合已经空了，<c>Hidden</c> 没有可藏的东西，是空转。
+/// ③ 没有 <c>Accelerator</c> 的命令原样跳过（官方 <c>:964</c> 那一句
+/// <c>continue</c>）——"命令"与"命令的快捷键"是两件事，宿主圈的是后者。
+/// </para>
+/// <para>
+/// <b>UWP 面上还有第二条路，这里刻意不走。</b>平台的
+/// <c>KeyboardAccelerator.ScopeOwner</c>（现读：投影里这条属性没有版本门槛，基线就有）
+/// 能让框架自己去判作用域，圈在外面的焦点根本不会抛出 <c>Invoked</c>。
+/// 不选它是因为判据换了主人：<c>ScopeOwner</c> 那条路上不会有人去置
+/// <c>Handled = false</c>，"焦点不在时让链上别处继续处理"这半截语义就没了，
+/// 而这半截正是官方用注释专门写下来的那条。
+/// </para>
+/// <para>
+/// <b>官方那两句里只有一句没照抄。</b>官方先取 <c>host.XamlRoot</c>、
+/// 拿到 <c>null</c> 就直接不触发（<c>:974-975</c>）。这一句<b>不能</b>照搬：
+/// UWP 的根视觉树不一定有 <c>XamlRoot</c>（现读投影：<c>UIElement.XamlRoot</c> 属性
+/// 上带的门槛是 <c>Windows10.0.18362.0</c>），照搬的后果是快捷键在真机上静默全灭。
+/// 于是改成"有根读根、没根退到窗口级读数"——平台两条读数都在，
+/// <c>FocusManager.GetFocusedElement()</c> 无参那条没门槛、
+/// <c>(XamlRoot)</c> 那条要 <c>18362</c>。判据本身一字未动。
+/// </para>
+/// <para>
+/// <b>记录本身是 <c>sealed</c>，官方那条不是。</b>本库的元素记录一律 <c>sealed</c>
+/// （继承一个描述记录没有合法用法），这一处偏离只影响"能不能派生"，
+/// 不影响任何调用点形状。
+/// </para>
+/// </remarks>
+/// <param name="Commands">
+/// 这一族命令。只有<b>带 <c>Accelerator</c> 的那几条</b>会变成真快捷键。
+/// </param>
+/// <param name="Child">被圈住的那棵子树。</param>
+public sealed record CommandHostElement(Command[] Commands, Element Child) : Element;

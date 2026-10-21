@@ -359,6 +359,11 @@ internal static class ElementHandlerRegistry
         Register<CommandBarElement, CommandBarHandler>();
         Register<MenuBarElement, MenuBarHandler>();
 
+        // 命令宿主：一块 Grid 把子树圈住，并把命令的快捷键限定在这棵子树里。
+        // 注册之前 CommandHost(...) 是"记录编得过、一渲染就 NotSupportedException"的空壳
+        // （与上面 TitleBarElement 那条是同一个坑的两种形态）。
+        Register<CommandHostElement, CommandHostHandler>();
+
         // 应用顶栏：官方挂在 WinUI 3 的 TitleBar 控件上，那只控件在 UWP 不存在，
         // 所以这里由 handler 自己按官方模板复刻一行（列序、尺寸、显隐与紧凑判据都对着
         // microsoft-ui-xaml/controls/dev/TitleBar/ 抄，见 Handlers.TitleBar.cs 的类注释）。

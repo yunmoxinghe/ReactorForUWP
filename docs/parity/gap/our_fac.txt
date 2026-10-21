@@ -21,6 +21,7 @@ ColorPicker
 ComboBox
 CommandBar
 CommandBarFlyout
+CommandHost
 ContentDialog
 DatePicker
 Display
