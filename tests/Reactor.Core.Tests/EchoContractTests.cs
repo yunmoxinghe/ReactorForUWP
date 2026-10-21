@@ -4274,6 +4274,15 @@ internal static class EchoContractTests
         ("Internal/Handlers.Views.cs", "Invoked",
             "SwipeItem：与命令条 / 菜单同一个形状（见 SwipeControlHandler.ApplyItems 的注释），"
             + "整组重建、`+=` 挂在刚 new 出来的那个实例上，没有 Patch 路径可叠"),
+        ("Internal/Handlers.Commanding.cs", "Invoked",
+            "CommandHost 的快捷键（官方 CompositeLifecycle.cs:971 那一条）：`Invoked +=` 只出现在 "
+            + "Attach 里，而 Attach 的唯一调用点在 ApplyAccelerators 拆旧建新那一段——进 Attach 之前"
+            + "一定先跑过 ClearAccelerators，它对旧表逐条 DetachEntry（`-= 同一份`委托、并把槽清空）。"
+            + "所以每张原生 KeyboardAccelerator 至多订一次：订的是刚 new 出来的那一只，旧的一只在订新"
+            + "的那一轮就已经摘干净并从集合里清掉。定义逐条没变那一支根本不进 Attach，只换槽里的命令。"
+            + "登记而不是算幂等的原因：配对跨了方法（`+=` 在 Attach，`-=` 在 DetachEntry），"
+            + "而两种口径都按\"同一个方法体内\"找——同一条形状在 Handlers.Text.cs 的 ClickSlot 那笔登记里"
+            + "已经写明是有意不并进来的。"),
         ("Internal/Handlers.Text.cs", "Click",
             "富文本行内链接（官方 issue #479 的点击模式）：`+=` 在 SetClickCallback，"
             + "罩在 `if (target.GetValue(ClickSlotProperty) is not ClickSlot)` 之下——"

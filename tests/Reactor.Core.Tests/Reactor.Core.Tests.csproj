@@ -178,6 +178,14 @@
          外加一条反向判据——官方的 XamlInterop.Register(Reconciler) 我们【不许声明】
          （Reconciler 是 internal，收它就是 CS0059；声明个空转入口算假接）。 -->
     <Compile Include="XamlInteropContractTests.cs" />
+    <!-- 命令宿主一族（CommandHost）：作用域判据的【次序】是这族的命门——
+         Handled 写在判据之前会把链上别的宿主那一发也咽掉，写在 IsEnabled 之后
+         又把官方"连禁用的命令也咽掉那一发"改成了"禁用就不响应"。两条都只能在方法体里比。
+         判据先在官方文本上跑一遍（自校准三条件），过了才拿来量我们——
+         否则"我们的写法过判据"只证明判据和我的代码互相迁就。
+         与 FrameWiringContractTests 同做法：只当文本读，不 Link；
+         运行期那一档（焦点在里面才触发）在真机面，见 docs/parity/api-gap.md 本批那一节。 -->
+    <Compile Include="CommandHostContractTests.cs" />
   </ItemGroup>
 
   <ItemGroup>

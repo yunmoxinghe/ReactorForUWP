@@ -133,7 +133,8 @@ internal static class SetContractTests
     };
 
     /// <summary>
-    /// <b>注册了、但按官方口径就不该有 <c>Set</c> 的那两个元素</b>（W3.3 反向嵌入族）。
+    /// <b>注册了、但按官方口径就不该有 <c>Set</c> 的那三个元素</b>
+    /// （W3.3 反向嵌入族两个 + 命令宿主一族一个）。
     /// </summary>
     /// <remarks>
     /// <para>
@@ -152,15 +153,36 @@ internal static class SetContractTests
     /// 钉住了：名字不在 87 里，我们就不能给它配 <c>Set</c>）。
     /// </para>
     /// <para>
+    /// <b>第三个（<c>CommandHostElement</c>）走的是同一条生成路外的口子，只是换个名字。</b>
+    /// 官方那里是工厂里手写的一句 <c>V1.RegDecorator&lt;Core.CommandHostElement,
+    /// V1.Handlers.CommandHostHandler&gt;.Done</c>（现读 <c>src/Reactor/Elements/Dsl.cs:1251</c>），
+    /// 同一个文件里 <c>CommandHostElement</c> 出现 <b>0</b> 次（本轮现读
+    /// <c>src/Reactor/Elements/ElementExtensions.cs</c>）。所以"官方没有它的 Set"
+    /// 与上面那两个是同一件事实，不是我们又找到一条豁免的理由。
+    /// </para>
+    /// <para>
     /// <b>为什么我们也不给。</b><c>Set</c> 是"在链式写法里改这只真实控件"的逃生阀，
     /// 而这两个记录的位置参数<b>就是全部状态</b>：官方要的是"换记录 = 换页 / 换宿主"，
     /// 不是"抱着同一只控件往里塞修饰符"。给它配一条 <c>Set</c> 反而会开出
     /// "绕过 <c>FrameNavigation</c> 闸门直接摸 Frame"这条路。
     /// </para>
+    /// <para>
+    /// <c>CommandHostElement</c> 这里除了"官方没有"还多两条本库才有的硬理由，都是关于
+    /// 那块宿主 <c>Grid</c> 的<b>产权</b>：① 它的 <c>Children</c> 归协调器——
+    /// <c>ChildrenOf</c> / <c>PanelOf</c> 报的是 <c>new[] { element.Child }</c> 那一棵，
+    /// 下一轮 <c>PatchPanelChildren</c> 拿这份差分去改集合，<c>Set</c> 里塞进去的子级会被
+    /// 静默摘掉；② 它的 <c>KeyboardAccelerators</c> 归 <c>CommandHostHandler.Entries</c> 那张表，
+    /// <c>Set</c> 里加一条快捷键，表与现实就脱钩——卸载时没人摘它的委托，
+    /// 复用判定（<c>SameDefinitions</c>）也看不见它。要改背景、尺寸那一类，走常规修饰符就够了：
+    /// 它们落在同一只 <c>Grid</c> 上，且不碰上面这两份产权。
+    /// </para>
     /// </remarks>
     private static readonly string[] DecoratorSetExempt =
     {
         "XamlPageElement", "XamlHostElement",
+
+        // 命令宿主一族：官方那边是工厂手写 RegDecorator，不在这 87 条的生成路里。
+        "CommandHostElement",
     };
 
     public static void Run()
@@ -435,7 +457,8 @@ internal static class SetContractTests
             }
         }
 
-        // 反向嵌入那两个装饰器<b>故意</b>不在 Set 家族里——官方那边同样没有。
+        // 反向嵌入那两个装饰器 + 命令宿主，三个都<b>故意</b>不在 Set 家族里——官方那边同样没有。
+        // 理由与"官方那条注册走哪条路"逐条写在 <see cref="DecoratorSetExempt"/> 上。
         // 官方的 <c>XamlPageElement</c> / <c>XamlHostElement</c> 是 <c>[WrapDecorator]</c>
         // 生成的（<c>src/Reactor/Hosting/XamlInterop.cs:25</c> 起），注册走
         // <c>XamlInterop.Register(Reconciler)</c> 里的 <c>reconciler.RegisterType</c>

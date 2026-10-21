@@ -96,6 +96,11 @@ internal static class Program
         // 反向嵌入族（XamlPageElement / XamlHostElement）：声明面逐字对官方、
         // 页面宿主过闸门、TypeKey 抢在 patch 之前，外加"官方那个 Register 入口不许出现"。
         XamlInteropContractTests.Run();
+        // 命令宿主一族（CommandHost）：判作用域 → 置 Handled → 才看 IsEnabled 这一串次序、
+        // 条件写 Hidden、换槽不重挂、订阅订解同名、卸载摘表。同样只能钉文本（handler 要 XAML 投影），
+        // 差别是这三条判据先在官方原文上量一遍再量我们——判据在官方上不成立就等于它没在量官方。
+        // "平台真的动了"那一档（焦点在里面触发、在外面不触发）只有真机面出证据。
+        CommandHostContractTests.Run();
         GalleryIndexTests.Run();
 
         Console.WriteLine();
