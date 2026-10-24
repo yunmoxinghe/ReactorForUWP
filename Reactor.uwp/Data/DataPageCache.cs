@@ -1,18 +1,3 @@
-// ============================================================
-// 移植自 Microsoft UI Reactor（WinUI 3 版）
-//   仓库：github.com/microsoft/microsoft-ui-reactor
-//   文件：src/Reactor/Data/DataPageCache.cs
-//   许可：MIT — Copyright (c) Microsoft Corporation.
-// 逻辑零改动。这一节只依赖 <see cref="IDataSource{T}"/> 与 BCL，一行 XAML 类型都没碰——
-// 这正是 §11 把 Data 排在第一批的原因。官方那句 "stays on the caller's thread (UI thread)"
-// 靠 <c>await Task.Yield()</c> 实现：UWP 的同步上下文同样是 UI 线程，语义一致，原样保留。
-// ============================================================
-
-using System;
-using System.Collections.Generic;
-using System.Threading;
-using System.Threading.Tasks;
-
 namespace Microsoft.UI.Reactor.Data;
 
 /// <summary>

@@ -1,278 +1,364 @@
-using System;
-using System.Collections.Generic;
-
-using Microsoft.UI.Reactor.Navigation;
+using Microsoft.UI.Reactor.Hooks;
 
 namespace Microsoft.UI.Reactor.Core;
 
 /// <summary>
-/// 组件：状态与渲染逻辑共置。每次状态变化触发一次 Render()，
-/// 返回新的不可变 <see cref="Element"/> 树，由宿主 reconcile 到真实控件。
-/// Hook 必须在每次渲染中以相同顺序调用（与 React hooks 规则一致）。
+/// Base class for stateful components (like React class components, but using hooks).
+/// Components hold a RenderContext that tracks their hook state across re-renders.
 /// </summary>
+// <snippet:render-loop>
 public abstract class Component
 {
-    /// <summary>本组件的 hook 上下文，由宿主在首次渲染前赋值。</summary>
+    // Settable so the reconciler can transfer a live RenderContext (hooks +
+    // cleanups) onto a freshly-constructed instance when a Hot Reload edit
+    // mints a new component Type token (spec 049 §7 subtree migration). Outside
+    // that path the value is the per-instance context created here.
     internal RenderContext Context { get; set; } = new();
 
-    /// <summary>状态变化时的重渲染回调，由 ReactorHost 在首次渲染前赋值。</summary>
-    internal Action? RerenderCallback { get; set; }
-
-    /// <summary>返回本组件的 UI 描述树。</summary>
+    /// <summary>
+    /// Override to describe the UI. Use UseState, UseEffect, etc. from the context.
+    /// Must call hooks in the same order every render.
+    /// </summary>
     public abstract Element Render();
 
     /// <summary>
-    /// 声明一个状态槽。返回当前值与 setter；setter 在值变化时请求重渲染。
-    /// 元组元素名与官方 Reactor 一致（<c>Value</c> / <c>Set</c>）。
+    /// Controls whether this propless component should re-render when its parent re-renders.
+    /// Default: false — propless components only re-render from their own state changes or context changes.
+    /// Override and return true to always re-render when the parent re-renders.
     /// </summary>
-    protected (T Value, Action<T> Set) UseState<T>(T initial = default!, bool threadSafe = false)
-    {
-        return Context.UseState(initial, threadSafe);
-    }
+    protected internal virtual bool ShouldUpdate() => false;
+// </snippet:render-loop>
 
-    /// <summary>缓存一次计算结果，依赖不变则复用上次的值。</summary>
-    protected T UseMemo<T>(Func<T> factory, params object[] dependencies) =>
-        Context.UseMemo(factory, dependencies);
+    // ── Hook convenience methods (delegate to Context) ─────────────
 
-    /// <summary>缓存一个回调委托，依赖不变则引用稳定。</summary>
-    protected Action UseCallback(Action callback, params object[] dependencies) =>
-        Context.UseCallback(callback, dependencies);
+    protected (T Value, Action<T> Set) UseState<T>(T initialValue, bool threadSafe = false)
+        => Context.UseState(initialValue, threadSafe);
 
-    /// <summary>声明一个跨渲染保持的可变引用。</summary>
-    protected Ref<T> UseRef<T>(T initialValue = default!) =>
-        Context.UseRef(initialValue);
-
-    /// <summary>读取祖先元素 Provide 的 Context 值。</summary>
-    protected T UseContext<T>(Context<T> context) =>
-        Context.UseContext(context);
+    protected (T Value, Action<Func<T, T>> Update) UseReducer<T>(T initialValue, bool threadSafe = false)
+        => Context.UseReducer(initialValue, threadSafe);
 
     /// <summary>
-    /// 订阅一个 INotifyPropertyChanged 源（如 <see cref="Observable{T}"/>），
-    /// 属性变化时自动重渲染本组件。返回同一个源对象。
+    /// Redux-style reducer: takes a reducer function (state, action) => newState.
+    /// Returns (currentState, dispatch) where dispatch sends an action through the reducer.
     /// </summary>
-    /// <remarks>
-    /// 对齐官方 <c>Component.UseObservable</c>（github.com/microsoft/microsoft-ui-reactor
-    /// src/Reactor/Core/Component.cs:212）。行为无平台偏离：源对象是纯 BCL 的 INPC。
-    /// </remarks>
-    protected T UseObservable<T>(T source)
-        where T : global::System.ComponentModel.INotifyPropertyChanged
-        => Context.UseObservable(source);
-
-    /// <summary>
-    /// 创建（或首次渲染时初始化）一个导航栈，返回跨渲染稳定的
-    /// <see cref="NavHandle{TRoute}"/>（对齐官方 <c>UseNavigation&lt;TRoute&gt;(initial)</c>）。
-    /// </summary>
-    /// <remarks>
-    /// 栈变更（<c>Navigate</c>/<c>GoBack</c>…）会自动触发本组件重渲染——这是自包含栈
-    /// 能"自动切页"的全部机制：状态变了 → 重渲染 → 协调器重新 diff
-    /// <see cref="NavHostElement"/>，发现路由快照变了就换内容。
-    /// <para>
-    /// 这里用<b>版本号 bump</b> 而不是直接 <c>SetState(handle)</c>：栈变的是 handle
-    /// <i>内部</i>的状态，而 handle 引用没变，写回同一个值会被当成"没变化"而跳过重渲染。
-    /// </para>
-    /// <para>
-    /// 跨组件共享：元素上加 <c>Provide(NavContext&lt;TRoute&gt;.Slot, nav)</c>，
-    /// 后代用<b>无参重载</b>取同一个实例。
-    /// </para>
-    /// </remarks>
-    /// <param name="initial">起始路由。</param>
-    protected NavigationHandle<TRoute> UseNavigation<TRoute>(TRoute initial)
-        where TRoute : notnull
-    {
-        var holder = Context.UseRef<NavigationHandle<TRoute>?>(null);
-
-        // 只用来"戳一下"触发重渲染，不承载业务状态。函数式更新保证每次都是新值，
-        // 所以哪怕上一轮已经通知过，这一轮仍然会真的重渲染。
-        var (_, bump) = Context.UseReducer(0);
-
-        if (holder.Current is null)
-        {
-            var handle = new NavigationHandle<TRoute>(new NavigationStack<TRoute>(initial));
-
-            // RouteChanged 是官方特意留给"框架触发重渲染"的钩子（internal，所以只在程序集内可见）：
-            // 每次成功导航后触发；跨线程调用会自动 marshal 到 UI 线程（对齐 UseState/UseReducer 契约）。
-            handle.RouteChanged += () => bump(version => version + 1);
-
-            holder.Current = handle;
-        }
-
-        return holder.Current;
-    }
-
-    /// <summary>
-    /// 使用命令钩子。返回传入的命令对象，不做额外处理。
-    /// </summary>
-    /// <remarks>
-    /// UWP 侧没有完整的钩子防抖体系（AsyncReentryGuard、DebounceSlot 等），
-    /// 补声明让调用点能编过。行为层偏离：永远不防抖、不跟踪执行状态。
-    /// </remarks>
-    protected Command UseCommand(Command command) => command;
-
-    /// <summary>
-    /// 使用泛型命令钩子。返回传入的命令对象，不做额外处理。
-    /// </summary>
-    protected Command<T> UseCommand<T>(Command<T> command) => command;
-
-    /// <summary>取祖先通过 <c>Provide(NavigationContext&lt;TRoute&gt;.Instance, …)</c> 发布的导航句柄。</summary>
-    /// <remarks>
-    /// 找不到祖先提供的句柄时<b>抛异常</b>（对齐官方 <c>UseNavigation&lt;TRoute&gt;()</c>：
-    /// *"Throws if no ancestor provides one"*）。静默回退到默认值会给出
-    /// 一个"存在但没人管"的栈——它不会报错，只会让导航悄悄失灵，那比抛异常难查得多。
-    /// </remarks>
-    protected NavigationHandle<TRoute> UseNavigation<TRoute>()
-        where TRoute : notnull =>
-        Context.UseContext(NavigationContext<TRoute>.Instance)
-        ?? throw new InvalidOperationException(
-            $"UseNavigation<{typeof(TRoute).Name}>() 找不到祖先提供的导航句柄。" +
-            "请确认：上层有 root 模式的 UseNavigation(initial)，" +
-            $"且子树用 Provide(NavigationContext<{typeof(TRoute).Name}>.Instance, handle) 发布过。");
-
-    /// <summary>
-    /// 注册导航生命周期回调（对齐官方 <c>UseNavigationLifecycle</c>）：
-    /// <c>onNavigatingTo</c>（目的地守卫，可 Cancel）、<c>onNavigatedTo</c>、
-    /// <c>onNavigatingFrom</c>（离开前守卫，可 Cancel）、<c>onNavigatedFrom</c>。
-    /// </summary>
-    /// <remarks>
-    /// 由 <c>NavigationHost</c> 在切页时按官方顺序调用：先旧页 <c>onNavigatingFrom</c>
-    /// （栈变更之前），再新页 <c>onNavigatingTo</c>（挂载之后、切换之前），
-    /// 过渡完成后旧页 <c>onNavigatedFrom</c> + 新页 <c>onNavigatedTo</c>。
-    /// 任何一侧 Cancel 都会中止本次导航并回滚。
-    /// </remarks>
-    protected void UseNavigationLifecycle(
-        Action<NavigatingToContext>? onNavigatingTo = null,
-        Action<NavigatedToContext>? onNavigatedTo = null,
-        Action<NavigatingFromContext>? onNavigatingFrom = null,
-        Action<NavigatedFromContext>? onNavigatedFrom = null) =>
-        Context.UseNavigationLifecycle(onNavigatingTo, onNavigatedTo, onNavigatingFrom, onNavigatedFrom);
-
-    /// <summary>声明一个状态槽，setter 支持函数式更新（接收旧值返回新值）。</summary>
-    protected (T Value, Action<Func<T, T>> Update) UseReducer<T>(
-        T initialValue = default!,
-        bool threadSafe = false)
-    {
-        return Context.UseReducer(initialValue, threadSafe);
-    }
-
-    /// <summary>声明一个 reducer 状态槽（Redux 风格）。</summary>
     protected (TState Value, Action<TAction> Dispatch) UseReducer<TState, TAction>(
-        Func<TState, TAction, TState> reducer,
-        TState initialValue,
-        bool threadSafe = false)
-    {
-        return Context.UseReducer(reducer, initialValue, threadSafe);
-    }
+        Func<TState, TAction, TState> reducer, TState initialValue, bool threadSafe = false)
+        => Context.UseReducer(reducer, initialValue, threadSafe);
 
-    /// <summary>注册一个副作用。</summary>
     protected void UseEffect(Action effect, params object[] dependencies)
-    {
-        Context.UseEffect(effect, dependencies);
-    }
+        => Context.UseEffect(effect, dependencies);
 
-    /// <summary>注册一个带 cleanup 的副作用。</summary>
+    /// <summary>Typed-arity <see cref="UseEffect(Action, object[])"/> — passes one dependency
+    /// positionally, avoiding the <c>params object[]</c> allocation and value-type boxing.</summary>
+    protected void UseEffect<T1>(Action effect, T1 d1)
+        => Context.UseEffect(effect, d1);
+
+    /// <inheritdoc cref="UseEffect{T1}(Action, T1)"/>
+    protected void UseEffect<T1, T2>(Action effect, T1 d1, T2 d2)
+        => Context.UseEffect(effect, d1, d2);
+
+    /// <inheritdoc cref="UseEffect{T1}(Action, T1)"/>
+    protected void UseEffect<T1, T2, T3>(Action effect, T1 d1, T2 d2, T3 d3)
+        => Context.UseEffect(effect, d1, d2, d3);
+
     protected void UseEffect(Func<Action> effectWithCleanup, params object[] dependencies)
-    {
-        Context.UseEffect(effectWithCleanup, dependencies);
-    }
+        => Context.UseEffect(effectWithCleanup, dependencies);
 
-    // ── 环境钩子一族（对齐官方 Component.cs:228-291 与 114-173、2136、2360-2375）─────
-    //
-    // 这一族全部是<b>转发</b>：真值读取、事件订阅、重渲染请求都在
-    // <see cref="RenderContext"/> 的 Environment 分文件里，本处一行都不实现。
-    // 每一条在 UWP 上都有真落点（详见那一段的平台落点注释）；官方那一族里
-    // 依赖逐窗口对象（ReactorWindow）的 UseWindow / UseWindowPosition 等
-    // <b>故意不在这里</b>——UWP 面上没有那一层，写成空转就是假旋钮。
+    /// <inheritdoc cref="UseEffect{T1}(Action, T1)"/>
+    protected void UseEffect<T1>(Func<Action> effectWithCleanup, T1 d1)
+        => Context.UseEffect(effectWithCleanup, d1);
 
-    /// <summary>应用全局色彩方案（Light / Dark）。每次渲染重读，不消耗 hook 槽位。</summary>
-    /// <remarks>不观察元素级 <c>.RequestedTheme(...)</c> 覆盖；强制颜色模式请用 <see cref="UseHighContrast"/>。</remarks>
-    protected ColorScheme UseColorScheme()
-        => Context.UseColorScheme();
+    /// <inheritdoc cref="UseEffect{T1}(Action, T1)"/>
+    protected void UseEffect<T1, T2>(Func<Action> effectWithCleanup, T1 d1, T2 d2)
+        => Context.UseEffect(effectWithCleanup, d1, d2);
 
-    /// <summary>应用全局色彩方案是 Dark 时为 <c>true</c>（就是 <c>UseColorScheme() == ColorScheme.Dark</c>）。</summary>
-    protected bool UseIsDarkTheme()
-        => Context.UseIsDarkTheme();
+    /// <inheritdoc cref="UseEffect{T1}(Action, T1)"/>
+    protected void UseEffect<T1, T2, T3>(Func<Action> effectWithCleanup, T1 d1, T2 d2, T3 d3)
+        => Context.UseEffect(effectWithCleanup, d1, d2, d3);
 
-    /// <summary>系统处于高对比度（强制颜色）时返回 <c>true</c>，切换时自动重渲染。</summary>
-    /// <remarks>与 <see cref="UseHighContrastScheme"/> 消耗同一组 hook 槽位，必须二选一。</remarks>
-    protected bool UseHighContrast()
-        => Context.UseHighContrast();
+    protected T UseMemo<T>(Func<T> factory, params object[] dependencies)
+        => Context.UseMemo(factory, dependencies);
 
-    /// <summary>高对比度方案名；不在高对比度模式时为 <c>null</c>。与 <see cref="UseHighContrast"/> 二选一。</summary>
-    protected string? UseHighContrastScheme()
-        => Context.UseHighContrastScheme();
+    /// <summary>Typed-arity <see cref="UseMemo{T}(Func{T}, object[])"/> — passes one dependency
+    /// positionally, avoiding the <c>params object[]</c> allocation and value-type boxing.</summary>
+    protected T UseMemo<T, T1>(Func<T> factory, T1 d1)
+        => Context.UseMemo(factory, d1);
 
-    /// <summary>
-    /// 用户偏好减少动效时返回 <c>true</c>（读 <c>UISettings.AnimationsEnabled</c> 取反），
-    /// 偏好变化时自动重渲染。用于在结构性过渡上退让（WCAG 2.3.3）。
-    /// </summary>
-    protected bool UseReducedMotion()
-        => Context.UseReducedMotion();
+    /// <inheritdoc cref="UseMemo{T, T1}(Func{T}, T1)"/>
+    protected T UseMemo<T, T1, T2>(Func<T> factory, T1 d1, T2 d2)
+        => Context.UseMemo(factory, d1, d2);
 
-    /// <summary>给定窗口的 (宽, 高)（DIP），窗口改尺寸时重渲染。</summary>
-    protected (double Width, double Height) UseWindowSize(Windows.UI.Xaml.Window window)
+    /// <inheritdoc cref="UseMemo{T, T1}(Func{T}, T1)"/>
+    protected T UseMemo<T, T1, T2, T3>(Func<T> factory, T1 d1, T2 d2, T3 d3)
+        => Context.UseMemo(factory, d1, d2, d3);
+
+    protected Action UseCallback(Action callback, params object[] dependencies)
+        => Context.UseCallback(callback, dependencies);
+
+    /// <summary>Typed-arity <see cref="UseCallback(Action, object[])"/> — passes one dependency
+    /// positionally, avoiding the <c>params object[]</c> allocation and value-type boxing.</summary>
+    protected Action UseCallback<T1>(Action callback, T1 d1)
+        => Context.UseCallback(callback, d1);
+
+    /// <inheritdoc cref="UseCallback{T1}(Action, T1)"/>
+    protected Action UseCallback<T1, T2>(Action callback, T1 d1, T2 d2)
+        => Context.UseCallback(callback, d1, d2);
+
+    /// <inheritdoc cref="UseCallback{T1}(Action, T1)"/>
+    protected Action UseCallback<T1, T2, T3>(Action callback, T1 d1, T2 d2, T3 d3)
+        => Context.UseCallback(callback, d1, d2, d3);
+
+    protected Ref<T> UseRef<T>(T initialValue = default!)
+        => Context.UseRef(initialValue);
+
+    protected (double Width, double Height) UseWindowSize(Microsoft.UI.Xaml.Window window)
         => Context.UseWindowSize(window);
 
-    /// <summary>当前窗口的 (宽, 高)（DIP）；取不到窗口时返回 <c>(0, 0)</c>。</summary>
+    /// <summary>
+    /// Parameterless overload — resolves the host window from the current
+    /// host's owning window. Returns <c>(0, 0)</c> outside a window.
+    /// (spec 036 §5.2)
+    /// </summary>
     protected (double Width, double Height) UseWindowSize()
         => Context.UseWindowSize();
 
-    /// <summary>给定窗口宽度 &gt;= <paramref name="minWidth"/> 时为 <c>true</c>；跨过断点时重渲染。</summary>
-    protected bool UseBreakpoint(Windows.UI.Xaml.Window window, double minWidth)
+    protected bool UseBreakpoint(Microsoft.UI.Xaml.Window window, double minWidth)
         => Context.UseBreakpoint(window, minWidth);
 
-    /// <summary>当前窗口宽度 &gt;= <paramref name="minWidth"/> 时为 <c>true</c>；取不到窗口时返回 <c>false</c>。</summary>
+    /// <summary>
+    /// Window-inferring overload — takes only <paramref name="minWidth"/> and
+    /// resolves the host window from the current host. Returns <c>false</c>
+    /// outside a window. (spec 036 §5.2)
+    /// </summary>
     protected bool UseBreakpoint(double minWidth)
         => Context.UseBreakpoint(minWidth);
 
-    /// <summary>当前 DPI（UWP 下逐窗口与逐显示器是同一件事）；DPI 变化时重渲染。</summary>
+    /// <summary>
+    /// Per-monitor DPI of the host window; re-renders on DPI change. Returns
+    /// the system primary-monitor DPI when called outside a window.
+    /// (spec 036 §5.2)
+    /// </summary>
     protected uint UseDpi()
         => Context.UseDpi();
 
     /// <summary>
-    /// 承载本组件的窗口（对齐官方 <c>Component.cs:147</c> 的同名转发）；
-    /// 还没挂上窗口时返回 <c>null</c>。<b>不占 hook 槽位</b>。
-    /// 成员面只是官方 <c>ReactorWindow</c> 的一小截，原因见
-    /// <c>RenderContext.Environment.cs</c> 里 <c>UseWindow()</c> 的备注。
+    /// Returns the host window or <c>null</c> outside a window. (spec 036 §7)
     /// </summary>
-    protected ReactorWindow? UseWindow()
+    protected Microsoft.UI.Reactor.ReactorWindow? UseWindow()
         => Context.UseWindow();
 
-    /// <summary>渲染前由宿主调用：重置 hook 读取游标，并绑定当前 Context 作用域。</summary>
-    internal void BeginRender(ContextScope? contextScope = null) => Context.BeginRender(contextScope);
+    /// <summary>Re-renders on window state changes. (spec 036 §7)</summary>
+    protected Microsoft.UI.Reactor.WindowState UseWindowState()
+        => Context.UseWindowState();
 
-    /// <summary>渲染后由宿主调用：校验 hook 数量、执行 effect。</summary>
-    internal void EndRender() => Context.EndRender();
-}
+    /// <summary>Re-renders on window activation changes. (spec 036 §7)</summary>
+    protected bool UseIsActive()
+        => Context.UseIsActive();
 
-/// <summary>内部接口：允许 Reconciler 在不反射的情况下设置并校验 props。</summary>
-public interface IPropsReceiver
-{
-    void SetProps(object props);
+    /// <summary>
+    /// Register a synchronous "can the window close right now?" predicate.
+    /// (spec 036 §7 / §13.4)
+    /// </summary>
+    protected void UseClosingGuard(Func<bool> canClose)
+        => Context.UseClosingGuard(canClose);
 
-    /// <summary>更新 props 并返回是否应重渲染（内部调用 ShouldUpdate）。</summary>
-    bool UpdateProps(object? newProps);
+    protected Task<global::Windows.Storage.StorageFile?> UseFilePickerAsync(FilePickerOptions options)
+        => Context.UseFilePickerAsync(options);
+
+    protected Task<global::Windows.Storage.StorageFolder?> UseFolderPickerAsync(FolderPickerOptions options)
+        => Context.UseFolderPickerAsync(options);
+
+    /// <summary>Subscribes to the host window's position-changed event and re-renders on move. (spec 054 §5.5)</summary>
+    protected (double X, double Y) UseWindowPosition()
+        => Context.UseWindowPosition();
+
+    /// <summary>Returns the current display snapshot and re-renders when the display layout changes. (spec 054 §5.6)</summary>
+    protected IReadOnlyList<Microsoft.UI.Reactor.DisplayInfo> UseDisplays()
+        => Context.UseDisplays();
+
+    /// <summary>Returns a covered hint based on the host window's z-order transitions. (spec 054 §5.5)</summary>
+    protected bool UseIsCovered()
+        => Context.UseIsCovered();
+
+    /// <summary>Applies a lifetime-bound width/height aspect lock to the owning window. (spec 054 §5.2)</summary>
+    protected void UseWindowAspectRatio(double? widthOverHeight)
+        => Context.UseWindowAspectRatio(widthOverHeight);
+
+    /// <summary>Returns a stable callback that starts the framework-managed window drag/move loop. (spec 054 §5.3)</summary>
+    protected Action UseWindowDragMove()
+        => Context.UseWindowDragMove();
+
+    /// <summary>
+    /// Open or reuse a secondary window keyed by <paramref name="key"/>. Stable
+    /// identity across re-renders. (spec 036 §4.3)
+    /// </summary>
+    protected Microsoft.UI.Reactor.ReactorWindow? UseOpenWindow(
+        Microsoft.UI.Reactor.WindowKey key,
+        Microsoft.UI.Reactor.WindowSpec spec,
+        Func<Component> factory)
+        => Context.UseOpenWindow(key, spec, factory);
+
+    /// <summary>
+    /// Component mirror of <see cref="RenderContext.UseTrayIcon"/>. Opens
+    /// (or reuses by key) a system-tray icon scoped to this component;
+    /// closes on unmount. (spec 036 §11.4)
+    /// </summary>
+    protected Microsoft.UI.Reactor.ReactorTrayIcon? UseTrayIcon(Microsoft.UI.Reactor.TrayIconSpec spec)
+        => Context.UseTrayIcon(spec);
+
+    protected T UseObservableTree<T>(T source) where T : global::System.ComponentModel.INotifyPropertyChanged
+        => Context.UseObservableTree(source);
+
+    protected T UseObservable<T>(T source) where T : global::System.ComponentModel.INotifyPropertyChanged
+        => Context.UseObservable(source);
+
+    protected TSnapshot UseExternalStore<TSnapshot>(
+        Func<Action, Action> subscribe,
+        Func<TSnapshot> getSnapshot,
+        IEqualityComparer<TSnapshot>? comparer = null)
+        => Context.UseExternalStore(subscribe, getSnapshot, comparer);
+
+    protected TProp UseObservableProperty<T, TProp>(T source, Func<T, TProp> selector, string propertyName)
+        where T : global::System.ComponentModel.INotifyPropertyChanged
+        => Context.UseObservableProperty(source, selector, propertyName);
+
+    protected IReadOnlyList<T> UseCollection<T>(global::System.Collections.ObjectModel.ObservableCollection<T> collection)
+        => Context.UseCollection(collection);
+
+    protected ColorScheme UseColorScheme()
+        => Context.UseColorScheme();
+
+    protected bool UseIsDarkTheme()
+        => Context.UseIsDarkTheme();
+
+    /// <summary>
+    /// Re-renders when the user's OS reduced-motion preference changes; returns
+    /// the current value. Pair with <c>Animations.Animate(...)</c> to opt out
+    /// of structural transitions when accessibility settings request it
+    /// (WCAG 2.3.3 — spec 042 §6).
+    /// </summary>
+    protected bool UseReducedMotion()
+        => Context.UseReducedMotion();
+
+    protected Localization.IntlAccessor UseIntl()
+        => Context.UseIntl();
+
+    protected T UseContext<T>(Context<T> context)
+        => Context.UseContext(context);
+
+    protected Navigation.NavigationHandle<TRoute> UseNavigation<TRoute>(TRoute initial) where TRoute : notnull
+        => Context.UseNavigation(initial);
+
+    protected Navigation.NavigationHandle<TRoute> UseNavigation<TRoute>() where TRoute : notnull
+        => Context.UseNavigation<TRoute>();
+
+    protected void UseNavigationLifecycle(
+        Action<Navigation.NavigatingToContext>? onNavigatingTo = null,
+        Action<Navigation.NavigatedToContext>? onNavigatedTo = null,
+        Action<Navigation.NavigatingFromContext>? onNavigatingFrom = null,
+        Action<Navigation.NavigatedFromContext>? onNavigatedFrom = null)
+        => Context.UseNavigationLifecycle(onNavigatingTo, onNavigatedTo, onNavigatingFrom, onNavigatedFrom);
+
+    protected void UseSystemBackButton<TRoute>(
+        Navigation.NavigationHandle<TRoute> nav,
+        Microsoft.UI.Xaml.Window window) where TRoute : notnull
+        => Context.UseSystemBackButton(nav, window);
+
+    protected (T Value, Action<T> Set) UsePersisted<T>(string key, T initialValue)
+        => Context.UsePersisted(key, initialValue);
+
+    /// <summary>
+    /// Persisted-state hook with explicit scope (spec 033 §2). Prefer this over
+    /// the two-arg overload in new code so the call site documents whether the
+    /// state is per-window or process-wide.
+    /// </summary>
+    protected (T Value, Action<T> Set) UsePersisted<T>(string key, T initialValue, PersistedScope scope)
+        => Context.UsePersisted(key, initialValue, scope);
+
+    protected Command UseCommand(Command command)
+        => Context.UseCommand(command);
+
+    protected Command<T> UseCommand<T>(Command<T> command)
+        => Context.UseCommand(command);
+
+    protected Hooks.AnnounceHandle UseAnnounce()
+        => Context.UseAnnounce();
+
+    protected bool UseHighContrast()
+        => Context.UseHighContrast();
+
+    protected string? UseHighContrastScheme()
+        => Context.UseHighContrastScheme();
+
+    protected AsyncValue<T> UseResource<T>(
+        Func<CancellationToken, Task<T>> fetcher,
+        object[] deps,
+        Hooks.ResourceOptions? options = null)
+        => Context.UseResource(fetcher, deps, options);
+
+    protected AsyncValue<T> UseResource<T>(
+        Func<CancellationToken, Task<T>> fetcher,
+        QueryCache cache,
+        object[] deps,
+        Hooks.ResourceOptions? options = null)
+        => Context.UseResource(fetcher, cache, deps, options);
+
+    protected InfiniteResource<TItem> UseInfiniteResource<TItem, TCursor>(
+        Func<TCursor?, CancellationToken, Task<Page<TItem, TCursor>>> fetchPage,
+        object[] deps,
+        InfiniteResourceOptions? options = null)
+        => Context.UseInfiniteResource(fetchPage, deps, options);
+
+    protected InfiniteResource<TItem> UseDataSource<TItem>(
+        Data.IDataSource<TItem> source,
+        Data.DataRequest request,
+        InfiniteResourceOptions? options = null)
+        => Data.DataSourceResourceExtensions.UseDataSource(Context, source, request, options);
+
+    protected Hooks.Mutation<TInput, TResult> UseMutation<TInput, TResult>(
+        Func<TInput, CancellationToken, Task<TResult>> mutator,
+        Hooks.MutationOptions<TInput, TResult>? options = null)
+        => Context.UseMutation(mutator, options);
 }
 
 /// <summary>
-/// 带类型化 props 的组件基类。Props 由父组件通过 ComponentElement 传入。
+/// Interface for setting props without reflection.
 /// </summary>
-public abstract class Component<TProps> : Component, IPropsReceiver
+internal interface IPropsReceiver
 {
-    /// <summary>父组件传入的 props。</summary>
+    void SetProps(object props);
+}
+
+/// <summary>
+/// Interface for comparing props without reflection (avoids per-reconcile GetMethod/Invoke overhead).
+/// </summary>
+internal interface IPropsComparable
+{
+    bool CompareProps(object? oldProps, object? newProps);
+}
+
+/// <summary>
+/// Base class for components that receive typed props (e.g., navigation parameters).
+/// Props are set by the host before rendering.
+/// </summary>
+public abstract class Component<TProps> : Component, IPropsReceiver, IPropsComparable
+{
+    /// <summary>
+    /// The typed props passed to this component by its parent or host.
+    /// </summary>
     public TProps Props { get; internal set; } = default!;
 
-    /// <summary>判断 props 变化时是否需要重渲染。默认：结构相等比较。</summary>
-    protected internal virtual bool ShouldUpdate(TProps? oldProps, TProps? newProps) =>
-        !Equals(oldProps, newProps);
+    void IPropsReceiver.SetProps(object props) => Props = (TProps)props;
 
-    void IPropsReceiver.SetProps(object props)
-    {
-        Props = (TProps)props;
-    }
+    bool IPropsComparable.CompareProps(object? oldProps, object? newProps)
+        => ShouldUpdate((TProps?)oldProps, (TProps?)newProps);
 
-    bool IPropsReceiver.UpdateProps(object? newProps)
-    {
-        var oldProps = Props;
-        Props = (TProps?)newProps ?? default!;
-        return ShouldUpdate(oldProps, Props);
-    }
+    /// <summary>
+    /// Controls whether this component should re-render when its parent re-renders with new props.
+    /// Default: structural equality via record Equals — record props get auto-comparison for free;
+    /// class props need an Equals override.
+    /// Override for custom comparison logic.
+    /// </summary>
+    protected internal virtual bool ShouldUpdate(TProps? oldProps, TProps? newProps)
+        => !Equals(oldProps, newProps);
 }

@@ -1,30 +1,5 @@
-// ============================================================
-// 移植自 Microsoft UI Reactor（WinUI 3 版）
-//   仓库：github.com/microsoft/microsoft-ui-reactor
-//   文件：src/Reactor/Core/Theme.cs
-//   许可：MIT — Copyright (c) Microsoft Corporation.
-// 本文件以官方源码为基础，仅按 UWP/WinUI 2 平台差异做最小适配：
-//   using Microsoft.UI.Xaml        -> using Windows.UI.Xaml
-//   using Microsoft.UI.Xaml.Media  -> using Windows.UI.Xaml.Media
-//   （UWP 的基础 XAML 类型 Application / FrameworkElement / ElementTheme /
-//     ApplicationTheme / VisualTreeHelper / ResourceDictionary 都在
-//     Windows.UI.Xaml；Brush 在 Windows.UI.Xaml.Media。）
-// 逻辑零改动，含官方 issue #660 的解析缓存。
-// 唯一一处写法差（`port_diff.sh` 会报出来）：官方那行把解析缓存写成
-// `global::System.Collections.Concurrent.ConcurrentDictionary<…>`（它没开这个 using），
-// 我们加了 using 之后用短名，同一个类型、没有行为差。
-//
-// 与本框架既有 ThemeResource 的关系（重要，别重复造轮子）：
-//   本文件提供官方同名的 <see cref="Theme"/> 令牌与 <see cref="ThemeRef"/> 记录，
-//   让官方写法的调用点（`Button("Go").Background(Theme.Accent)`）在本框架直接编译；
-//   实际取画笔走 Elements/ThemeResource.cs 的"活引用"机制（一个 key 一个共享
-//   SolidColorBrush、切主题只改 Color），语义比官方"每次渲染重新解一次"更强：
-//   不依赖重渲染就跟随主题。桥接在 ElementExtensions 的 ThemeRef 重载里，一行。
-// ============================================================
-
-using System.Collections.Concurrent;
-using Windows.UI.Xaml;
-using Windows.UI.Xaml.Media;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Media;
 
 namespace Microsoft.UI.Reactor.Core;
 
@@ -32,6 +7,7 @@ namespace Microsoft.UI.Reactor.Core;
 /// A reference to a WinUI theme resource that resolves at render time.
 /// Use via <see cref="Theme"/> tokens or <see cref="Theme.Ref"/> for custom keys.
 /// </summary>
+// <snippet:theme-ref>
 public readonly record struct ThemeRef(string ResourceKey)
 {
     public override string ToString() => $"ThemeRef({ResourceKey})";
@@ -47,6 +23,7 @@ public readonly record struct ThemeRef(string ResourceKey)
         var themeName = GetEffectiveThemeName(fe);
         return ResolveForTheme(resourceKey, themeName);
     }
+// </snippet:theme-ref>
 
     /// <summary>
     /// Resolves a theme resource using an explicit isDark flag.
@@ -68,7 +45,7 @@ public readonly record struct ThemeRef(string ResourceKey)
     // for an unknown key (so missing keys aren't re-walked). Brushes resolved from a
     // ThemeDictionary are shared instances today, so returning the cached reference
     // is identical to the prior behavior.
-    private static readonly ConcurrentDictionary<(string Key, string Theme), Brush?> s_resolutionCache = new();
+    private static readonly global::System.Collections.Concurrent.ConcurrentDictionary<(string Key, string Theme), Brush?> s_resolutionCache = new();
 
     /// <summary>
     /// Drops every cached <see cref="ResolveForTheme"/> result. Called by the host

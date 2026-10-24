@@ -1,18 +1,8 @@
-// ============================================================
-// 移植自 Microsoft UI Reactor（WinUI 3 版）
-//   仓库：github.com/microsoft/microsoft-ui-reactor
-//   文件：src/Reactor/Yoga/YogaValue.cs
-//   许可：MIT — Copyright (c) Microsoft Corporation.
-// 逻辑零改动；本仓库工程不开 ImplicitUsings，所以只可能补 using。
-// ============================================================
-
 // C# port of Meta's Yoga layout engine value types.
 // Ported from yoga/YGValue.h, yoga/numeric/FloatOptional.h, yoga/numeric/Comparison.h,
 // yoga/style/StyleLength.h, yoga/style/StyleSizeLength.h
 
 using Microsoft.UI.Reactor.Layout;
-using System;
-using System.Collections.Generic;
 
 namespace Microsoft.UI.Reactor.Layout;
 

@@ -5,6 +5,9 @@
          消费方，写 17763 等于宣称支持一个没人验过的下限。 -->
     <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
     <Nullable>enable</Nullable>
+    <!-- 从上游官方源码 resync：上游 csproj 开启 ImplicitUsings，复制来的文件大量省略
+         using System 系列；这里开启以匹配，避免上千条 CS0246/CS0103。 -->
+    <ImplicitUsings>enable</ImplicitUsings>
     <UseUwp>true</UseUwp>
     <DefaultLanguage>zh-CN</DefaultLanguage>
     <IsAotCompatible>true</IsAotCompatible>
@@ -161,6 +164,9 @@
     <!-- 2.8.7+ 才提供 net8.0-windows 投影程序集，可被 UseUwp 的 net10.0-windows TFM 选中；
          2.8.6 仅有 lib/uap10.0 老 winmd，NuGet 不会选为编译引用（CS0234）。 -->
     <PackageReference Include="Microsoft.UI.Xaml" Version="2.8.7" />
+    <!-- 上游官方源码 resync 引入：ILogger 抽象 + 本地化消息格式。Core 复制来的文件用到。 -->
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.12" />
+    <PackageReference Include="MessageFormat" Version="8.0.0" />
     <!-- SettingsCard / SettingsExpander（WinUI 设置页的事实标准容器）。
          该包同时提供 net8/net9-windows10.0.26100 投影，与本项目 TFM 兼容。 -->
     <PackageReference Include="CommunityToolkit.Uwp.Controls.SettingsControls" Version="8.2.251219" />
@@ -173,5 +179,30 @@
   <!-- 摘掉 WebView2 的 WPF 引用见仓库根 Directory.Build.targets：
        框架自身、走 ProjectReference 的 UwpApp、走 NuGet 包的示例，三条路都要干净，
        放一处就够（包消费方那份在 build\Reactor.uwp.targets）。 -->
+
+  <!-- 上游官方源码 resync：WinUI 3 的 UseWinUI 会把 Microsoft.UI.Xaml.* 各命名空间作为
+       全局 using 自动注入；UWP + WinUI 2.8（UseUwp）不会。这里显式补齐，等价于上游的
+       隐式全局 using，避免海量 CS0246。仅列 WinUI 2.8 实际存在的命名空间。 -->
+  <ItemGroup>
+    <Using Include="Microsoft.UI.Xaml" />
+    <Using Include="Microsoft.UI.Xaml.Controls" />
+    <Using Include="Microsoft.UI.Xaml.Controls.Primitives" />
+    <Using Include="Microsoft.UI.Xaml.Documents" />
+    <Using Include="Microsoft.UI.Xaml.Media" />
+    <Using Include="Microsoft.UI.Xaml.Media.Imaging" />
+    <Using Include="Microsoft.UI.Xaml.Media.Animation" />
+    <Using Include="Microsoft.UI.Xaml.Markup" />
+    <Using Include="Microsoft.UI.Xaml.Navigation" />
+    <Using Include="Microsoft.UI.Xaml.Input" />
+    <Using Include="Microsoft.UI.Xaml.Shapes" />
+    <Using Include="Microsoft.UI.Xaml.Hosting" />
+    <Using Include="Microsoft.UI.Xaml.Automation" />
+    <Using Include="Microsoft.UI.Xaml.Automation.Peers" />
+    <Using Include="Microsoft.UI.Xaml.Automation.Provider" />
+    <Using Include="Microsoft.UI.Input" />
+    <Using Include="Windows.Foundation" />
+    <Using Include="Windows.UI.Text" />
+    <Using Include="Windows.UI.WebUI" />
+  </ItemGroup>
 
 </Project>

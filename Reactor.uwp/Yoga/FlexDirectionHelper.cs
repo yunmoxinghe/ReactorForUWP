@@ -1,17 +1,7 @@
-// ============================================================
-// 移植自 Microsoft UI Reactor（WinUI 3 版）
-//   仓库：github.com/microsoft/microsoft-ui-reactor
-//   文件：src/Reactor/Yoga/FlexDirectionHelper.cs
-//   许可：MIT — Copyright (c) Microsoft Corporation.
-// 逻辑零改动；本仓库工程不开 ImplicitUsings，所以只可能补 using。
-// ============================================================
-
 // C# port of Meta's Yoga layout engine FlexDirection utilities.
 // Ported from yoga/algorithm/FlexDirection.h
 
 using Microsoft.UI.Reactor.Layout;
-using System;
-using System.Collections.Generic;
 
 namespace Microsoft.UI.Reactor.Layout;
 

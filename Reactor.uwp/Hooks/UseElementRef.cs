@@ -1,22 +1,7 @@
-// ============================================================
-// 移植自 Microsoft UI Reactor（WinUI 3 版）
-//   仓库：github.com/microsoft/microsoft-ui-reactor
-//   文件：src/Reactor/Hooks/UseElementRef.cs
-//   许可：MIT — Copyright (c) Microsoft Corporation.
-// 逐行照抄。唯一的平台差异是 using 那三行（Microsoft.UI.Xaml → Windows.UI.Xaml，
-// 本项目没开 ImplicitUsings 所以 System 得手写），而 using 不参与 port_diff 的比对。
-//
-// 【这一族的由来】官方把钩子放在 Microsoft.UI.Reactor.Hooks 命名空间，
-// 我们过去把钩子全放在 Microsoft.UI.Reactor.Core。示例语料里 8 个文件写着
-// `using Microsoft.UI.Reactor.Hooks;`，其中 3 个除了这一行没有别的卡点——
-// 也就是说这 3 个文件缺的**不是功能，是命名空间的形状**。这个文件与
-// UseElementFocus.cs 一起把 Microsoft.UI.Reactor.Hooks 这个名字在我们库里立起来。
-// ============================================================
-
 using System;
 using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Reactor.Input;
-using Windows.UI.Xaml;
+using Microsoft.UI.Xaml;
 
 namespace Microsoft.UI.Reactor.Hooks;
 

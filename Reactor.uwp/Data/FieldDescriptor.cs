@@ -1,17 +1,6 @@
-// ============================================================
-// 移植自 Microsoft UI Reactor（WinUI 3 版）
-//   仓库：github.com/microsoft/microsoft-ui-reactor
-//   文件：src/Reactor/Data/FieldDescriptor.cs
-//   许可：MIT — Copyright (c) Microsoft Corporation.
-// 逻辑零改动。这里的 <c>Element</c> 解析到我们的 <see cref="Microsoft.UI.Reactor.Core.Element"/>
-// ——官方同样是 Core 的那个抽象 record，两边同源，所以不改成 Windows.UI.Xaml 那一族。
-// ============================================================
-
-using System;
-using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
-using Microsoft.UI.Reactor.Controls.Validation;
 using Microsoft.UI.Reactor.Core;
+using Microsoft.UI.Reactor.Controls.Validation;
 
 namespace Microsoft.UI.Reactor.Data;
 

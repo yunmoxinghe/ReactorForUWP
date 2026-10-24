@@ -1,17 +1,3 @@
-// ============================================================
-// 移植自 Microsoft UI Reactor（WinUI 3 版）
-//   仓库：github.com/microsoft/microsoft-ui-reactor
-//   许可：MIT — Copyright (c) Microsoft Corporation.
-// 适配记录（仅 2 处）：
-//   1) 补 using System / Collections.Generic / Linq（官方靠 ImplicitUsings，本项目关着）
-//   2) XML 文档 cref 降级为 <c>：官方指向 Core.Diagnostics.ReactorTrace.Subscribe，
-//      而 ReactorTrace 不属于本总线移植的 7 个文件之内，不指向会编译失败
-// 诊断打点保持官方写法（ReactorEventSource.Log.*），未改接。
-// ============================================================
-
-using System;
-using System.Collections.Generic;
-using System.Linq;
 using Microsoft.UI.Reactor.Core.Diagnostics;
 
 namespace Microsoft.UI.Reactor.Navigation;
@@ -24,7 +10,7 @@ namespace Microsoft.UI.Reactor.Navigation;
 /// Each event also emits to the <c>Microsoft-UI-Reactor</c> ETW provider
 /// under the <see cref="ReactorEventSource.Keywords.Navigation"/> keyword
 /// (spec 044 §4.2). Use <c>dotnet-trace</c>/<c>PerfView</c> for capture in
-/// Release; the in-process <c>ReactorTrace.Subscribe</c>
+/// Release; the in-process <see cref="Diagnostics.ReactorTrace.Subscribe"/>
 /// helper exposes the same stream programmatically.
 ///
 /// PII: ETW payloads carry only the destination route's type name (a

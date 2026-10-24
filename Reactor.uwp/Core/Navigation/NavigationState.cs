@@ -1,14 +1,3 @@
-// ============================================================
-// 移植自 Microsoft UI Reactor（WinUI 3 版）
-//   仓库：github.com/microsoft/microsoft-ui-reactor
-//   许可：MIT — Copyright (c) Microsoft Corporation.
-// 本文件以官方源码为基础，仅按 UWP/WinUI 2 平台差异做最小适配，
-// 每处改动都在原地写了注释说明为什么必须改。
-// ============================================================
-
-using System;
-using System.Collections.Generic;
-using System.Linq;
 namespace Microsoft.UI.Reactor.Navigation;
 
 /// <summary>

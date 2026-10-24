@@ -1,35 +1,9 @@
-// ============================================================
-// 移植自 Microsoft UI Reactor（WinUI 3 版）
-//   仓库：github.com/microsoft/microsoft-ui-reactor
-//   文件：src/Reactor/Input/FocusManager.cs
-//   许可：MIT — Copyright (c) Microsoft Corporation.
-// 声明的四个类型：ElementRef / ElementRef<T> / TypedElementRef / FocusManager。
-//
-// 【本文件的适配清单——只有 (1)(2) 是真改动；(3)(4) 是"实测过、确认不用改"的记录】
-//   1. 平台命名空间：Microsoft.UI.Xaml[.Controls][.Input] → Windows.UI.Xaml[…]
-//      （代码与文档 cref 一起换，共 4 处 using + 2 处全限定名 + 1 处 cref）。
-//   2. Focus(FocusState) 的非 Control 路径：见那个方法里的说明。UWP 里只有
-//      Control 能持焦，官方那条 fe.Focus(state) 在 UWP 上没有对应物。
-//   3. FocusAsync 这一条**没有改动**：实测 UWP 的
-//      Windows.UI.Xaml.Input.FocusManager.TryFocusAsync 返回
-//      IAsyncOperation<Windows.UI.Xaml.Input.FocusMovementResult>，
-//      和 WinUI 3 一样带 .Succeeded——官方那两行原样就能编。
-//   4. SetCurrent 里那句 V1Protocol.ReferenceDirtySet.TryEnqueue(this) **原样保留**：
-//      这一节我们从官方 Core/V1Protocol/ReferenceEdge.cs 抄了 ReferenceDirtySet
-//      过来（见 Core/V1Protocol/ReferenceEdge.cs 的头），提交批边界挂在
-//      Internal/Reconciler.cs 的 Build / PatchCore 首尾，所以语义与官方等价。
-//
-// 【与官方的边界】官方 Reconciler 在换绑时会调 AssertTypedRefMatch(newRef, fe)
-// 做 DEBUG 断言（ ElementRef<T> 的 ExpectedType 就是为它准备的）。
-// 我们的接线把这条也照搬了，见 Internal/Reconciler.cs。
-// ============================================================
-
 using System;
 using System.ComponentModel;
 using System.Diagnostics;
 using Microsoft.UI.Reactor.Core;
-using Windows.UI.Xaml;
-using Windows.UI.Xaml.Controls;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor.Input;
 
@@ -277,7 +251,7 @@ public static class TypedElementRef
 /// Imperative focus helpers (spec 027 Tier 5). These operate on <see cref="ElementRef"/>
 /// refs obtained via the <c>UseElementFocus</c> hook or an explicit <c>.Ref(...)</c>
 /// modifier; use them when declarative focus (<c>.Focus(...)</c> form helpers,
-/// <see cref="Windows.UI.Xaml.UIElement.IsTabStop"/>) is not enough.
+/// <see cref="Microsoft.UI.Xaml.UIElement.IsTabStop"/>) is not enough.
 /// </summary>
 public static class FocusManager
 {
@@ -290,12 +264,7 @@ public static class FocusManager
     {
         if (target?._current is not { } fe) return false;
         if (fe is Control ctrl) return ctrl.Focus(state);
-        // 【平台适配 2】官方这里写的是 `return fe.Focus(state);`。那个 Focus(FocusState)
-        // 重载是 WinUI 3 加到 UIElement 上的，UWP 的 FrameworkElement 上没有——
-        // UWP 里持焦的资格只给 Control（UIElement.Focus() 那个无参版本从 10.0 起
-        // 就标了 Obsolete 且不做任何事）。所以 false 就是 UWP 上这条路径的真实结果，
-        // 不是"没实现"：官方的文档注释本来就写了"目标拿不到焦点时返回 false"。
-        return false;
+        return fe.Focus(state);
     }
 
     /// <summary>
@@ -306,7 +275,7 @@ public static class FocusManager
     public static async global::System.Threading.Tasks.Task<bool> FocusAsync(ElementRef target, FocusState state = FocusState.Programmatic)
     {
         if (target?._current is not { } fe) return false;
-        var result = await Windows.UI.Xaml.Input.FocusManager.TryFocusAsync(fe, state);
+        var result = await Microsoft.UI.Xaml.Input.FocusManager.TryFocusAsync(fe, state);
         return result.Succeeded;
     }
 }

@@ -1,13 +1,3 @@
-// ============================================================
-// 移植自 Microsoft UI Reactor（WinUI 3 版）
-//   仓库：github.com/microsoft/microsoft-ui-reactor
-//   文件：src/Reactor/Core/Observable.cs
-//   许可：MIT — Copyright (c) Microsoft Corporation.
-// 逻辑零改动。纯 BCL（只依赖 System.ComponentModel），
-// UWP 侧能原样跑，不需要占位。
-// ============================================================
-
-using System.Collections.Generic;
 using System.ComponentModel;
 
 namespace Microsoft.UI.Reactor.Core;
@@ -20,13 +10,19 @@ namespace Microsoft.UI.Reactor.Core;
 /// an INotifyPropertyChanged class.
 ///
 /// Pairs with <c>RenderContext.UseObservable</c>, which subscribes the
-/// current component and re-renders on change.
+/// current component and re-renders on change:
+/// <code>
+/// public static readonly Observable&lt;bool&gt; DebugUI = new(false);
+/// // ...
+/// var on = ctx.UseObservable(DebugUI).Value;
+/// </code>
 ///
 /// For richer state (multiple related properties, computed properties, XAML
 /// binding interop), authoring a plain INPC class is still the recommended
 /// path — <see cref="Observable{T}"/> is deliberately minimal and is not a
 /// replacement for that.
 /// </summary>
+// <snippet:observable-bridge>
 public sealed class Observable<T> : INotifyPropertyChanged
 {
     private T _value;
@@ -47,6 +43,7 @@ public sealed class Observable<T> : INotifyPropertyChanged
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
+// </snippet:observable-bridge>
 
     public override string ToString() => _value?.ToString() ?? string.Empty;
 

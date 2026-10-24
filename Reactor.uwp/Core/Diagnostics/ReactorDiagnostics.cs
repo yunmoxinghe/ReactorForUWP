@@ -1,20 +1,3 @@
-using System.Threading;
-// ============================================================
-// 移植自 Microsoft UI Reactor（WinUI 3 版）
-//   仓库：github.com/microsoft/microsoft-ui-reactor
-//   许可：MIT — Copyright (c) Microsoft Corporation.
-// 本文件零 XAML / 零框架内部依赖（只用 BCL），UWP 侧无需平台适配。
-// 相对官方的全部改动（`bash tools/migration/port_diff.sh` 会逐行核这几条）：
-//   1) 补 using（官方靠 ImplicitUsings，本项目显式关着）；
-//   2) 类上加了 partial —— 当时打算把一部分诊断拆到隔壁文件，结果没拆，
-//      全仓库现在只有这一个声明。留着不影响行为，但它不是官方的写法；
-//   3) 锁根从官方的 `object _gate` 换成 `System.Threading.Lock`（.NET 9 的专用锁类型，
-//      `lock` 语句用法不变）。这一条是性能取向的偏离，不是平台强制：UWP 侧也能用 object。
-// ============================================================
-
-using System;
-using System.Collections.Generic;
-using System.Linq;
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 
@@ -83,7 +66,7 @@ public sealed record KeyedListDiagnostic(
 /// Reads are lock-free against a snapshot; writes take a short lock.
 /// </para>
 /// </remarks>
-public static partial class ReactorDiagnostics
+public static class ReactorDiagnostics
 {
     /// <summary>Maximum number of distinct (control, kind, sample-set) entries
     /// retained. New entries beyond this drop the oldest.</summary>
@@ -93,7 +76,7 @@ public static partial class ReactorDiagnostics
     /// Larger duplicate sets are truncated and an ellipsis is appended.</summary>
     public const int MaxSampleKeys = 8;
 
-    private static readonly Lock _gate = new();
+    private static readonly object _gate = new();
     private static readonly LinkedList<KeyedListDiagnostic> _recent = new();
 
     // (control instance) → set of (kind | sample-set hash) keys already

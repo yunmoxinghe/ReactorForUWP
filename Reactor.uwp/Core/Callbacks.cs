@@ -1,15 +1,3 @@
-// ============================================================
-// 移植自 Microsoft UI Reactor（WinUI 3 版）
-//   仓库：github.com/microsoft/microsoft-ui-reactor
-//   文件：src/Reactor/Core/Callbacks.cs
-//   许可：MIT — Copyright (c) Microsoft Corporation.
-// 本文件零 XAML / 零框架内部依赖（只用 BCL），UWP 侧无需平台适配；
-// 唯一改动是补 using（官方靠 ImplicitUsings，本项目显式关着）。
-// 文档 cref 指向的 Component{TProps} 与 .Props、ShouldUpdate 在本仓库同名同位
-// （Core/Component.cs:170-177），所以那几句 <see cref> 不用降级成 <c>。
-// ============================================================
-
-using System;
 namespace Microsoft.UI.Reactor.Core;
 
 /// <summary>

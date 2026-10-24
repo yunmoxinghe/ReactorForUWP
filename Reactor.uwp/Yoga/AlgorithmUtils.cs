@@ -1,11 +1,3 @@
-// ============================================================
-// 移植自 Microsoft UI Reactor（WinUI 3 版）
-//   仓库：github.com/microsoft/microsoft-ui-reactor
-//   文件：src/Reactor/Yoga/AlgorithmUtils.cs
-//   许可：MIT — Copyright (c) Microsoft Corporation.
-// 逻辑零改动；本仓库工程不开 ImplicitUsings，所以只可能补 using。
-// ============================================================
-
 // C# port of Meta's Yoga layout engine algorithm utilities.
 // Ported from yoga/algorithm/BoundAxis.h, Align.h, TrailingPosition.h, SizingMode.h,
 // Cache.cpp, Baseline.cpp, FlexLine.h/cpp, PixelGrid.cpp
@@ -21,8 +13,6 @@
 //   FlexLineHelper    — builds FlexLine by accumulating children until wrap threshold
 
 using Microsoft.UI.Reactor.Layout;
-using System;
-using System.Collections.Generic;
 
 namespace Microsoft.UI.Reactor.Layout;
 

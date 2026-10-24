@@ -1,38 +1,95 @@
+using Microsoft.UI.Xaml.Media;
+
 namespace Microsoft.UI.Reactor.Core;
 
 /// <summary>
-/// 声明式选择器，指定 Reactor 宿主窗口要应用的背景材质。
-/// 通过 <see cref="Microsoft.UI.Reactor.BackdropExtensions.Backdrop{T}(T, BackdropKind)"/>
-/// 修饰符设置在根元素上，由宿主在挂载根内容时物化。
+/// Declarative selector for the WinUI <see cref="SystemBackdrop"/> applied to a
+/// Reactor-hosted <see cref="Microsoft.UI.Xaml.Window"/>. Set via the
+/// <see cref="Microsoft.UI.Reactor.BackdropExtensions.Backdrop{T}(T, BackdropKind)"/>
+/// modifier on a Reactor root tree.
 /// </summary>
 /// <remarks>
-/// UWP/WinUI2 与 WinUI3 的背景机制完全不同：
-/// <list type="bullet">
-/// <item>Mica：UWP 用 <c>BackdropMaterial.ApplyToRootOrPageBackground</c> 附加属性，
-/// WinUI3 用 <c>Window.SystemBackdrop = MicaBackdrop()</c>。</item>
-/// <item>桌面亚克力：UWP 用 <c>AcrylicBrush</c>（<c>BackgroundSource=HostBackdrop</c>）透出桌面，
-/// WinUI3 用 <c>DesktopAcrylicBackdrop</c>。</item>
-/// <item>应用内亚克力：两者都用 <c>AcrylicBrush</c>，但 UWP 可调
-/// <c>TintColor</c>/<c>TintOpacity</c>/<c>TintLuminosityOpacity</c>/<c>FallbackColor</c>。</item>
-/// </list>
+/// Spec 033 §6. Mica/Acrylic backdrops are a Windows 11 (build 22000+) feature.
+/// On Windows 10 the WinUI <see cref="Microsoft.UI.Xaml.Window.SystemBackdrop"/>
+/// setter no-ops; we delegate to that behavior rather than reimplementing the
+/// fallback ladder.
 /// </remarks>
 public enum BackdropKind
 {
-    /// <summary>无背景。清除先前设置的背景。</summary>
+    /// <summary>No backdrop. Clears any previously-set backdrop on the host window.</summary>
     None,
 
-    /// <summary>云母（窗口着色材质）。Win11 22000+ 生效，Win10 回退纯色。</summary>
+    /// <summary>Mica (window-tint material). Best for primary application surfaces on Win11.</summary>
     Mica,
 
-    /// <summary>云母（Alt 变体）。UWP 无独立的 Alt 变体，物化时回退到 <see cref="Mica"/>。</summary>
+    /// <summary>Mica (alt). The same material with a slightly different luminance/tint balance.</summary>
     MicaAlt,
 
-    /// <summary>桌面亚克力（窗口级，透出桌面）。UWP 用 <c>AcrylicBrush.BackgroundSource=HostBackdrop</c>。</summary>
+    /// <summary>Desktop Acrylic (translucent blur). Best for transient surfaces — flyouts, dialogs.</summary>
     DesktopAcrylic,
 
-    /// <summary>应用内亚克力（薄变体，仅模糊窗口内的 XAML 内容）。UWP 用 <c>AcrylicBrush</c> 默认 <c>Backdrop</c> 源。</summary>
+    /// <summary>Acrylic (thin variant). Subtler blur than <see cref="DesktopAcrylic"/>.</summary>
     AcrylicThin,
 
-    /// <summary>透明背景。</summary>
+    /// <summary>
+    /// Transparent backdrop. Requires Windows App SDK support; unsupported platforms fall back to no backdrop.
+    /// </summary>
     Transparent,
+}
+
+/// <summary>
+/// Tagged value stored in <see cref="ElementModifiers.Backdrop"/>. Holds either a
+/// <see cref="BackdropKind"/> selector (the common case, materialized by the host
+/// into a built-in WinUI backdrop) or a custom factory delegate (escape hatch for
+/// tinted Mica or third-party <see cref="SystemBackdrop"/> subclasses) — never
+/// both, never neither. The "exactly one set" invariant is enforced by the
+/// private constructor; construct via <see cref="Of(BackdropKind)"/> or
+/// <see cref="Of(global::System.Func{SystemBackdrop})"/>.
+/// </summary>
+/// <remarks>
+/// Equality is value-based on <see cref="Kind"/> and reference-based on
+/// <see cref="Factory"/> — matching the change-detection in
+/// <c>BackdropApplier</c>, which uses <c>ReferenceEquals</c> on the factory.
+/// Two factory choices compare equal only if they hold the same delegate
+/// instance; callers who want stable identity across re-renders should hold
+/// the factory in a captured local or a hook state cell.
+/// </remarks>
+public sealed record BackdropChoice
+{
+    /// <summary>The kind selector, or null when this choice carries a factory.</summary>
+    public BackdropKind? Kind { get; }
+
+    /// <summary>Custom factory; null when this choice carries a kind selector.</summary>
+    public global::System.Func<SystemBackdrop?>? Factory { get; }
+
+    private BackdropChoice(BackdropKind? kind, global::System.Func<SystemBackdrop?>? factory)
+    {
+        Kind = kind;
+        Factory = factory;
+    }
+
+    /// <summary>Construct from a kind selector.</summary>
+    public static BackdropChoice Of(BackdropKind kind) => new(kind, factory: null);
+
+    /// <summary>Construct from a factory delegate.</summary>
+    public static BackdropChoice Of(global::System.Func<SystemBackdrop?> factory) =>
+        new(kind: null, factory ?? throw new global::System.ArgumentNullException(nameof(factory)));
+
+    /// <summary>
+    /// Reference equality on <see cref="Factory"/> (rather than the record-default
+    /// structural delegate equality) so two distinct closures wrapping the same
+    /// method group compare unequal — matches <c>BackdropApplier</c>'s
+    /// <c>ReferenceEquals</c> change-detection.
+    /// </summary>
+    public bool Equals(BackdropChoice? other) =>
+        other is not null
+        && Kind == other.Kind
+        && ReferenceEquals(Factory, other.Factory);
+
+    public override int GetHashCode() =>
+        global::System.HashCode.Combine(
+            Kind,
+            Factory is null
+                ? 0
+                : global::System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(Factory));
 }

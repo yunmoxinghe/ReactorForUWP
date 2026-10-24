@@ -1,24 +1,6 @@
-// ============================================================
-// 移植自 Microsoft UI Reactor（WinUI 3 版）
-//   仓库：github.com/microsoft/microsoft-ui-reactor
-//   文件：src/Reactor/Hooks/UseElementFocus.cs
-//   许可：MIT — Copyright (c) Microsoft Corporation.
-// 逐行照抄。改动只有 using：Microsoft.UI.Xaml → Windows.UI.Xaml，
-// 并补上 Action / Func 所需的 using System（官方工程开着 ImplicitUsings）。
-// Microsoft.UI.Dispatching.DispatcherQueue → Windows.System.DispatcherQueue：
-// 实测我们的可引用面里没有 Microsoft.UI.Dispatching（CS0234），而 UWP 的原生
-// 调度器同名同形（GetForCurrentThread / TryEnqueue 两个成员都对得上），
-// ReactorApp.UIDispatcher 用的就是它。这是本文件唯一的实质改动，2 行。
-//
-// 它依赖的 ElementRef / FocusManager 来自 Input/FocusManager.cs（同批搬运），
-// 而 RequestFocus 真正能把焦点落到控件上，靠的是 Internal/Reconciler.cs 里
-// 新接的那条 .Ref 线（ElementModifiers.Ref → ElementRef.SetCurrent）。
-// ============================================================
-
-using System;
 using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Reactor.Input;
-using Windows.UI.Xaml;
+using Microsoft.UI.Xaml;
 
 namespace Microsoft.UI.Reactor.Hooks;
 
@@ -51,13 +33,8 @@ public static class UseElementFocusExtensions
         // GetForCurrentThread() would return the wrong queue or null.
         // Guard the call itself: in unit-test / headless contexts the WinUI activation
         // factory isn't registered and GetForCurrentThread throws a COMException.
-        // 【平台适配】官方写的是 Microsoft.UI.Dispatching.DispatcherQueue（WinUI 3 自带）。
-        // 我们这个工程的可引用面上没有 Microsoft.UI.Dispatching 这个命名空间
-        // （编译实测：CS0234），UWP 侧同形的调度器是 Windows.System.DispatcherQueue
-        // ——ReactorApp.UIDispatcher 与 ReactorHost 用的就是它，成员一模一样
-        // （GetForCurrentThread / TryEnqueue）。除这两行的类型名外逻辑零改动。
-        Windows.System.DispatcherQueue? uiQueue;
-        try { uiQueue = Windows.System.DispatcherQueue.GetForCurrentThread(); }
+        Microsoft.UI.Dispatching.DispatcherQueue? uiQueue;
+        try { uiQueue = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread(); }
         catch { uiQueue = null; }
         Action requestFocus = () =>
         {

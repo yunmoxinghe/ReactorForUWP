@@ -1,14 +1,3 @@
-// ============================================================
-// 移植自 Microsoft UI Reactor（WinUI 3 版）
-//   仓库：github.com/microsoft/microsoft-ui-reactor
-//   许可：MIT — Copyright (c) Microsoft Corporation.
-// 本文件零 XAML / 零框架内部依赖（只用 BCL），UWP 侧无需平台适配；
-// 唯一改动是补 using（官方靠 ImplicitUsings，本项目显式关着）。
-// ============================================================
-
-using System;
-using System.Collections.Generic;
-using System.Linq;
 namespace Microsoft.UI.Reactor.Core.Diagnostics;
 
 /// <summary>

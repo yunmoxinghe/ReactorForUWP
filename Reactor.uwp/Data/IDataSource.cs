@@ -1,16 +1,3 @@
-// ============================================================
-// 移植自 Microsoft UI Reactor（WinUI 3 版）
-//   仓库：github.com/microsoft/microsoft-ui-reactor
-//   文件：src/Reactor/Data/IDataSource.cs
-//   许可：MIT — Copyright (c) Microsoft Corporation.
-// 逻辑零改动。
-// ============================================================
-
-using System;
-using System.Collections.Generic;
-using System.Threading;
-using System.Threading.Tasks;
-
 namespace Microsoft.UI.Reactor.Data;
 
 /// <summary>

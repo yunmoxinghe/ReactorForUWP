@@ -1,29 +1,4 @@
-// ============================================================
-// 移植自 Microsoft UI Reactor（WinUI 3 版）
-//   仓库：github.com/microsoft/microsoft-ui-reactor
-//   文件：src/Reactor/Core/InfiniteResource.cs
-//   许可：MIT — Copyright (c) Microsoft Corporation.
-// 本文件零 XAML / 零框架内部依赖（只用 BCL），UWP 侧无需平台适配；
-// 唯一改动是补 using（官方靠 ImplicitUsings，本项目显式关着）。
-//
-// 搬之前担心的那处**命名冲突没有发生**，实测记录在这儿：这一族带来泛型的
-// `Page<TItem, TCursor>`，而 Internal/Handlers.Template.cs 里有 5 处裸用的 `Page` 指的是
-// XAML 的 `Windows.UI.Xaml.Controls.Page`，且那个文件同时 using 两个命名空间——看着像要
-// 报 CS0104 歧义。实际不报：**C# 按 arity 分辨同名声明**，不带类型参数的 `Page` 只绑定
-// 0 元的那个（XAML 的），`Page<,>` 只命中这条声明。dotnet build 0 警告 0 错误为证，
-// 所以我们的那 5 处一行没改，官方的码面更没动。
-//
-// 另一半账：`InfiniteResource<TItem>` 的构造与驱动口（BindCallbacks / MarkPageInFlight /
-// ApplyPageResult / GetCursor / ClearAllPages / ClearInflightSlot）全是 internal，
-// 官方由 UseInfiniteResource 这个 hook 调用。hook 还没搬（.Hooks 那一节），所以这一族
-// 现在只对外提供 `Page`、`LoadState`、`InfiniteResourceOptions` 的**编译面**；
-// 类本身要等 hooks 落地才对 app 可用。无头测试能直接驱动 internal（测试工程是把这些
-// 源码 link 进去编的，同一程序集）。
-// ============================================================
-
-using System;
 using System.Diagnostics;
-using System.Collections.Generic;
 
 namespace Microsoft.UI.Reactor.Core;
 

@@ -1,17 +1,6 @@
-// ============================================================
-// 移植自 Microsoft UI Reactor（WinUI 3 版）
-//   仓库：github.com/microsoft/microsoft-ui-reactor
-//   文件：src/Reactor/Yoga/FlexEnums.cs
-//   许可：MIT — Copyright (c) Microsoft Corporation.
-// 逻辑零改动；本仓库工程不开 ImplicitUsings，所以只可能补 using。
-// ============================================================
-
 // Public flex layout enums, originally from Yoga.
 // These are the user-facing enum types for flex layout configuration.
 // AI-HINT: Maps 1:1 to CSS Flexbox enum values. Used by FlexPanel and YogaStyle.
-
-using System;
-using System.Collections.Generic;
 
 namespace Microsoft.UI.Reactor.Layout;
 

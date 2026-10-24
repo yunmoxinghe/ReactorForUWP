@@ -1,17 +1,4 @@
-// ============================================================
-// 移植自 Microsoft UI Reactor（WinUI 3 版）
-//   仓库：github.com/microsoft/microsoft-ui-reactor
-//   文件：src/Reactor/Core/ColorScheme.cs
-//   许可：MIT — Copyright (c) Microsoft Corporation.
-// 本文件与官方**逻辑**逐字节一致，唯一一处平台适配是命名空间：
-//   using Microsoft.UI.Xaml -> using Windows.UI.Xaml
-//   （ElementTheme 在 UWP 就在 Windows.UI.Xaml，同一个三值枚举 Default/Light/Dark。）
-// 平台相关的那一处读法（DetectHighContrast 里的 AccessibilitySettings）本来就是
-// 官方直接写的 <c>global::Windows.UI.ViewManagement.AccessibilitySettings</c>——
-// 那是 WinRT 侧的类型，UWP 与 WinUI 3 同名同形，一个字都不用改。
-// ============================================================
-
-using Windows.UI.Xaml;
+using Microsoft.UI.Xaml;
 
 namespace Microsoft.UI.Reactor.Core;
 

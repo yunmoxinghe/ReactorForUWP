@@ -3,28 +3,17 @@ using Microsoft.UI.Reactor.Core;
 namespace Microsoft.UI.Reactor;
 
 /// <summary>
-/// Grid 附加属性的链式写法（对齐官方 <c>GridExtensions</c>）：
-/// <c>TextBlock("hello").Grid(row: 1, column: 2)</c>。
-/// 只有直接放在 <c>Grid(...)</c> 下的子元素才有意义。
+/// Fluent extension methods for Grid attached properties.
+/// Usage: TextBlock("hello").Grid(row: 1, column: 2)
 /// </summary>
 public static class GridExtensions
 {
-    public static TElement Grid<TElement>(
-        this TElement element,
-        int row = 0,
-        int column = 0,
-        int rowSpan = 1,
-        int columnSpan = 1)
-        where TElement : Element
-    {
-        if (element is null) throw new System.ArgumentNullException(nameof(element));
-
-        return (TElement)(element with
-        {
-            Modifiers = (element.Modifiers ?? new ElementModifiers()) with
-            {
-                Grid = new GridAttached(row, column, rowSpan, columnSpan),
-            },
-        });
-    }
+    // <snippet:grid-modifier>
+    /// <summary>
+    /// Sets Grid attached properties (row, column, spans) on this element.
+    /// Only meaningful when the element is a child of a Grid.
+    /// </summary>
+    public static T Grid<T>(this T el, int row = 0, int column = 0, int rowSpan = 1, int columnSpan = 1) where T : Element =>
+        (T)el.SetAttached(new GridAttached(row, column, rowSpan, columnSpan));
+    // </snippet:grid-modifier>
 }

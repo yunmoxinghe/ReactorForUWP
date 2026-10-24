@@ -1,11 +1,3 @@
-// ============================================================
-// 移植自 Microsoft UI Reactor（WinUI 3 版）
-//   仓库：github.com/microsoft/microsoft-ui-reactor
-//   文件：src/Reactor/Yoga/YogaNode.cs
-//   许可：MIT — Copyright (c) Microsoft Corporation.
-// 逻辑零改动；本仓库工程不开 ImplicitUsings，所以只可能补 using。
-// ============================================================
-
 // C# port of Meta's Yoga layout engine Node.
 // Ported from yoga/node/Node.h, yoga/node/Node.cpp
 //
@@ -18,8 +10,6 @@
 //   - GetLayoutChildren() flattens Display.Contents nodes (like CSS display:contents)
 
 using Microsoft.UI.Reactor.Layout;
-using System;
-using System.Collections.Generic;
 
 namespace Microsoft.UI.Reactor.Layout;
 

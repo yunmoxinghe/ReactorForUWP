@@ -1,23 +1,7 @@
-// ============================================================
-// 移植自 Microsoft UI Reactor（WinUI 3 版）
-//   仓库：github.com/microsoft/microsoft-ui-reactor
-//   许可：MIT — Copyright (c) Microsoft Corporation.
-// 适配记录（仅 2 类）：
-//   1) using 平台命名空间：Microsoft.UI.* -> Windows.UI.*（UWP/WinUI 2 的实际位置）
-//   2) ElementPool.MarkCompositorTainted -> CompositorTaint.Mark（2 处）
-//      —— 官方用它把"碰过 GetElementVisual"的元素排除出元素池；本框架不池化，
-//         故只保留标记本身，见 Core/CompositorTaint.cs
-// 诊断打点保持官方写法（Core.Diagnostics.DiagnosticLog.SwallowedError），未改接。
-// ============================================================
-
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Threading.Tasks;
 using System.Numerics;
-using Windows.UI.Composition;
-using Windows.UI.Xaml;
-using Windows.UI.Xaml.Hosting;
+using Microsoft.UI.Composition;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Hosting;
 
 namespace Microsoft.UI.Reactor.Navigation;
 
@@ -48,8 +32,8 @@ internal static class TransitionEngine
         // has been called on. Record that here as every Reconciler call site does — a navigation
         // page is often a Border or Grid, which are poolable, so without this a page whose
         // visual we animated could be handed to a later renter that needs those APIs.
-        Core.CompositorTaint.Mark(outgoing);
-        Core.CompositorTaint.Mark(incoming);
+        Core.ElementPool.MarkCompositorTainted(outgoing);
+        Core.ElementPool.MarkCompositorTainted(incoming);
 
         var compositor = outVisual.Compositor;
         var usesCenterPointBinding = transition is DrillInTransition;

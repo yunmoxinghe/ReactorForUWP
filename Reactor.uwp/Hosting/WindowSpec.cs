@@ -1,130 +1,366 @@
-// ============================================================
-// WindowSpec 的 UWP 真子集（对标官方 src/Reactor/Hosting/WindowSpec.cs，453 行 37 个字段）。
-//
-// 口径来自用户 2026-10-20 的决定：<b>能接到 CoreWindow/ApplicationView 上的才声明，
-// 接不到的字段一条都不声明</b>——让写它们的调用点在编译期原样报错（CS0117），
-// 而不是声明成空转字段骗过探针。后者就是 §21.3 / §22.6 判过的"假旋钮"。
-//
-// 逐条分档（官方 37 个字段里，这里只留 8 个）：
-//
-//   已声明（UWP 面上真有对应 API，且语义是同一件事）
-//     Title                        → ApplicationView.Title
-//     Width / Height               → 启动期 PreferredLaunchViewSize；运行期 TryResizeView
-//     MinWidth / MinHeight         → ApplicationView.SetPreferredMinSize
-//     Presenter                    → TryEnterFullScreenMode / TryEnterViewModeAsync(CompactOverlay)
-//     ExtendsContentIntoTitleBar   → CoreApplicationView.TitleBar.ExtendViewIntoTitleBar
-//     ActivateOnOpen               → Window.Current.Activate()
-//
-//   未声明·平台没有对应 API（29 条，全部现读 SDK 与官方源码定过性；8 + 29 = 官方那 37 个字段）
-//     MaxWidth / MaxHeight         UWP 只有最小尺寸，没有最大尺寸 API
-//     SizeToContent                内容自适应尺寸要 WM_GETMINMAXINFO 消息泵
-//     StartPosition / ManualPosition / PersistenceFallback
-//                               没有窗口位置：ApplicationView 无 Bounds/Position，
-//                               且 NativeWindowHandle 在本 SDK 投影里 0 命中（§23 取证）
-//     Style / ResizeMode / IsMinimizable / IsMaximizable / ShowInSwitcher / ShowInTaskbar
-//                               系统标题栏与图章由 shell 拥有，改它要 GWL_STYLE
-//     CornerStyle                  DWM 属性，要 DwmSetWindowAttribute(hwnd,...)
-//     Level                        置顶要 SetWindowPos(hwnd, HWND_TOPMOST)
-//     AspectRatio / AspectRatioBasis  交互式缩放锁要 WM_SIZING 消息泵
-//     Icon                         要 WM_SETICON / AppWindow.SetIcon(路径)
-//     Owner / Embed                要 SetOwner(hwnd,hwnd) / 跨进程宿主 PID
-//     Opacity                      要 WS_EX_LAYERED + SetLayeredWindowAttributes
-//     NoActivate / IgnorePointerInput / IsMovableByBackground
-//                               要 WS_EX_NOACTIVATE / WS_EX_TRANSPARENT；
-//                               IsMovableByBackground 只有近似物（SetTitleBar 指元素），
-//                               近似不等于同义，所以也不声明
-//     Backdrop                     官方那条是窗口级系统材质（DWM），UWP 的
-//                               BackdropMaterial 挂在控件上，语义不同（本库另账）
-//     TitleBarHeight               CoreApplicationView.TitleBar.Height 是<b>只读</b>
-//                               （SDK 现读：get-only），系统标题栏高度改不了
-//     TitleBarTheme                没有首选项开关，只能凑一组 ApplicationViewTitleBar 颜色
-//     PersistenceId / PersistPlacement  placement 含位置，位置存不了也恢复不了
-//     Key                          只有单窗口时注册表没有意义（OpenWindow 未实现）
-//
-//   Validate() 的交叉不变式随之只留与已声明字段有关的那三条。
-// ============================================================
-
-using System;
+using Microsoft.UI.Reactor.Core;
 
 namespace Microsoft.UI.Reactor;
 
+public enum WindowEmbedStyle
+{
+    Child,
+    Owner,
+}
+
+public sealed record EmbedRequest(WindowEmbedStyle Style, int HostPid, bool InitialVisibility);
+
 /// <summary>
-/// 顶层窗口的不可变（init-only）声明。<b>这里声明的是官方 <c>WindowSpec</c> 在 UWP 上
-/// 真能兑现的那 8 个字段</b>；官方另有 29 个字段依赖 Win32 句柄与 AppWindow，
-/// 本类型不声明它们（文件头逐条记了原因）。
+/// Caption height for a window whose content extends into the title bar.
+/// Mirrors <c>Microsoft.UI.Windowing.TitleBarHeightOption</c>.
 /// </summary>
 /// <remarks>
-/// <para>与官方同形处：单位一律 DIP（spec 036 §4.1）、<c>null</c> 表示"不设/交给系统"、
-/// 由宿主在挂窗口前调 <see cref="Validate"/>。</para>
-/// <para>与官方不同处：UWP 的窗口是框架在建应用时就创建好的，本类型只能描述
-/// <b>那一个</b>窗口；<c>ReactorApp.OpenWindow</c> 那一族因此同样缺席。</para>
+/// The native option only sizes the <b>system caption</b> (caption buttons, drag
+/// region, insets). The WinUI <c>TitleBar</c> control does not follow it — see
+/// <c>TitleBarElement.HeightOption</c>, which sizes both.
+/// </remarks>
+public enum WindowTitleBarHeight
+{
+    /// <summary>Standard 32 DIP caption.</summary>
+    Standard,
+    /// <summary>Tall 48 DIP caption — the layout used when the title bar hosts navigation chrome.</summary>
+    Tall,
+    /// <summary>No caption area at all.</summary>
+    Collapsed,
+}
+
+/// <summary>
+/// Theme of the window's system caption (the minimize / maximize / close buttons).
+/// Mirrors <c>Microsoft.UI.Windowing.TitleBarTheme</c>. (issue #1297)
+/// </summary>
+/// <remarks>
+/// WinUI does not carry an element's <c>RequestedTheme</c> through to the caption,
+/// so an app that themes its content opposite to the system declares the caption
+/// theme too — see <see cref="WindowSpec.TitleBarTheme"/> and
+/// <c>TitleBarElement.PreferredTheme</c>.
+/// </remarks>
+public enum WindowTitleBarTheme
+{
+    /// <summary>Legacy caption theming.</summary>
+    Legacy,
+    /// <summary>Follows the app's default mode (the system light / dark setting).</summary>
+    UseDefaultAppMode,
+    /// <summary>Light caption buttons.</summary>
+    Light,
+    /// <summary>Dark caption buttons.</summary>
+    Dark,
+}
+
+/// <summary>
+/// Immutable (init-only) declarative description of a top-level Reactor window. Hand to
+/// <see cref="ReactorApp.OpenWindow(WindowSpec, Func{Component}, Action{Microsoft.UI.Reactor.Hosting.ReactorHost})"/>
+/// to open a window; hand to <see cref="ReactorWindow.Update"/> to diff
+/// against the current spec and apply only changed fields.
+/// </summary>
+/// <remarks>
+/// <para>All sizes and positions are <b>DIPs</b> (device-independent pixels) —
+/// no Win32 / no <c>SizeInt32</c> in user code. (spec 036 §4.1)</para>
+/// <para><see cref="Validate"/> enforces the cross-field invariants and is
+/// called by the hosting layer (the <see cref="ReactorWindow"/> constructor and
+/// <see cref="ReactorWindow.Update"/>) before the spec is
+/// used; tests may call it directly. It requires <c>Width</c>/<c>Height</c> to
+/// be positive <i>when set</i> (<c>null</c> defers the initial extent to
+/// the OS), max ≥ min when both are set, and
+/// <see cref="ManualPosition"/> iff
+/// <see cref="StartPosition"/> is <see cref="WindowStartPosition.Manual"/>.</para>
 /// </remarks>
 public sealed record WindowSpec
 {
-    /// <summary>窗口标题。默认 <c>"Reactor App"</c>（与官方同值）。</summary>
+    /// <summary>Window caption text. Defaults to <c>"Reactor App"</c>.</summary>
     public string Title { get; init; } = "Reactor App";
 
     /// <summary>
-    /// 初始宽度（DIP）。设了就必须为正且有限；<c>null</c>（默认）表示不覆盖，
-    /// 由系统决定——此时框架一次 resize 都不发（官方同语义）。
+    /// Initial DIP width. Must be positive when set. <c>null</c> (the default)
+    /// leaves the initial width to the OS — Reactor does not override that
+    /// axis, so the window keeps the width Windows picks for a new top-level
+    /// window (the same behavior a plain XAML <c>Window</c> gets). When both
+    /// axes are <c>null</c> no <c>AppWindow.Resize</c> call is made at all.
     /// </summary>
     public double? Width { get; init; }
 
-    /// <summary>初始高度（DIP）。语义同 <see cref="Width"/>。</summary>
+    /// <summary>
+    /// Initial DIP height. Must be positive when set. <c>null</c> (the default)
+    /// leaves the initial height to the OS. See <see cref="Width"/>.
+    /// </summary>
     public double? Height { get; init; }
 
-    /// <summary>
-    /// 最小宽度（DIP）。<c>null</c> 表示这一轴交回系统默认最小值。
-    /// </summary>
-    /// <remarks>
-    /// 【平台落点】官方逐轴约束（MinWidth 只管宽、不影响高）。UWP 只有
-    /// <c>SetPreferredMinSize(Size)</c> 这一个<b>两轴一起给</b>的入口：
-    /// 所以未声明的那一轴传 <c>0</c>，其平台语义是"回到系统默认最小值"，
-    /// <b>不是</b>"这一轴无约束"。这一条差异是真机可验的，挂在 §23 的账上。
-    /// </remarks>
+    /// <summary>Optional minimum DIP width.</summary>
     public double? MinWidth { get; init; }
 
-    /// <summary>最小高度（DIP）。语义与逐轴差异同 <see cref="MinWidth"/>。</summary>
+    /// <summary>Optional minimum DIP height.</summary>
     public double? MinHeight { get; init; }
 
-    /// <summary>
-    /// 粗粒度呈现方式：普通 / 全屏 / 紧凑悬浮。
-    /// </summary>
-    /// <remarks>
-    /// 【平台落点】官方走 <c>AppWindow.SetPresenter</c>（同步、必成）。UWP 分两个入口：
-    /// 全屏是 <c>TryEnterFullScreenMode()</c> / <c>ExitFullScreenMode()</c>（<b>返回 false 表示被拒</b>），
-    /// 紧凑悬浮是 <c>TryEnterViewModeAsync(CompactOverlay)</c>（<b>异步</b>、要先过
-    /// <c>IsViewModeSupported</c>）。真机实测本机桌面 <c>TryEnterFullScreenMode()</c> 返回
-    /// <c>False</c>（§22.9），所以这里被拒不抛、只记诊断日志——静默假装成功才是假旋钮。
-    /// </remarks>
-    public PresenterKind Presenter { get; init; } = PresenterKind.Overlapped;
+    /// <summary>Optional maximum DIP width.</summary>
+    public double? MaxWidth { get; init; }
+
+    /// <summary>Optional maximum DIP height.</summary>
+    public double? MaxHeight { get; init; }
+
+    /// <summary>Initial placement strategy.</summary>
+    public WindowStartPosition StartPosition { get; init; } = WindowStartPosition.Default;
 
     /// <summary>
-    /// 内容是否延伸进标题栏区域。<c>null</c> 表示沿用宿主默认（本库默认是"延伸"，
-    /// 因为 Mica/亚克力要铺满整窗，见 <c>ReactorApplication.ExtendIntoTitleBar</c>）。
+    /// DIP top-left position. Set together with
+    /// <see cref="WindowStartPosition.Manual"/>; otherwise <c>null</c>.
+    /// </summary>
+    /// <remarks>
+    /// The DIP→physical conversion uses the window's <b>initial</b> DPI (the
+    /// monitor it opens on). Coordinates that target a different monitor on a
+    /// mixed-DPI desktop may land at a slightly different physical position
+    /// because Windows virtual-screen coordinates are physical pixels with no
+    /// global DIP coordinate space. For absolute placement on a specific
+    /// non-primary monitor, prefer <see cref="WindowStartPosition.CenterOnOwner"/>
+    /// (with an owner already on that monitor) or call
+    /// <see cref="ReactorWindow.SetPosition"/> after the window opens.
+    /// </remarks>
+    public (double X, double Y)? ManualPosition { get; init; }
+
+    /// <summary>Coarse presenter selection.</summary>
+    public PresenterKind Presenter { get; init; } = PresenterKind.Overlapped;
+
+    /// <summary>Window chrome style for overlapped windows.</summary>
+    public WindowStyle Style { get; init; } = WindowStyle.Default;
+
+    /// <summary>
+    /// DWM corner preference. On Windows 10 the platform ignores this setting.
+    /// </summary>
+    public WindowCornerStyle CornerStyle { get; init; } = WindowCornerStyle.Default;
+
+    /// <summary>Z-order tier for this window.</summary>
+    public WindowLevel Level { get; init; } = WindowLevel.Normal;
+
+    /// <summary>
+    /// Content-driven sizing mode. Size changes are applied after the first layout pass,
+    /// so apps may see one frame at the initial Width/Height (or the OS-chosen size when
+    /// those are null) before content settles.
+    /// </summary>
+    public WindowSizeToContent SizeToContent { get; init; } = WindowSizeToContent.Manual;
+
+    /// <summary>Resize/chrome policy for overlapped windows.</summary>
+    public WindowResizeMode ResizeMode { get; init; } = WindowResizeMode.CanResize;
+
+    /// <summary>Optional width / height aspect lock applied during interactive resize.</summary>
+    public double? AspectRatio { get; init; }
+
+    /// <summary>
+    /// Whether <see cref="AspectRatio"/> constrains the outer window rect or
+    /// the client (content) area. Default is
+    /// <see cref="AspectRatioBasis.Window"/>; switch to
+    /// <see cref="AspectRatioBasis.Client"/> when the ratio describes the
+    /// content (e.g. 1:1 for a square video, 16:9 for a game viewport) and
+    /// the framework should auto-account for chrome.
+    /// </summary>
+    public AspectRatioBasis AspectRatioBasis { get; init; } = AspectRatioBasis.Window;
+
+    /// <summary>Whether pressing non-interactive background starts an OS window drag.</summary>
+    public bool IsMovableByBackground { get; init; }
+
+    /// <summary>Whether the minimize caption button is enabled (Overlapped only).</summary>
+    public bool IsMinimizable { get; init; } = true;
+
+    /// <summary>Whether the maximize caption button is enabled (Overlapped only).</summary>
+    public bool IsMaximizable { get; init; } = true;
+
+    private readonly bool _showInTaskbar = true;
+    private readonly bool _showInTaskbarExplicit;
+
+    /// <summary>Whether the window appears in the taskbar.</summary>
+    public bool ShowInTaskbar
+    {
+        get => _showInTaskbar;
+        init
+        {
+            _showInTaskbar = value;
+            _showInTaskbarExplicit = true;
+        }
+    }
+
+    internal bool ShowInTaskbarExplicit => _showInTaskbarExplicit;
+
+    /// <summary>Whether the window appears in Alt-Tab / shell switchers.</summary>
+    public bool ShowInSwitcher { get; init; } = true;
+
+    /// <summary>
+    /// Whether app content extends into the title-bar region. When <c>null</c>,
+    /// a mounted <c>TitleBar(...)</c> element infers <c>true</c>; otherwise the
+    /// explicit value wins. Hot reload cannot migrate the previous bool field
+    /// shape across this type change; restart after editing this field during HR.
     /// </summary>
     public bool? ExtendsContentIntoTitleBar { get; init; }
 
-    /// <summary>内容挂上后是否自动激活窗口。默认 <c>true</c>（与官方同值）。</summary>
-    public bool ActivateOnOpen { get; init; } = true;
-
-    /// <summary>构造时的校验入口，由宿主在挂窗口与每次 <c>Update</c> 之前调用。</summary>
-    public void Validate() => ValidateThrowing();
-
     /// <summary>
-    /// 只保留与已声明字段有关的那三条交叉不变式，判据逐字照官方
-    /// <c>WindowSpec.ValidateThrowing()</c>（含它特意写开的 <c>!(x &gt; 0)</c>
-    /// 与非有限值拒绝——<c>+Infinity</c> 投给平台尺寸会落成垃圾整数）。
+    /// System caption height. <c>null</c> (the default) leaves the platform
+    /// default alone; a mounted <c>TitleBar(...)</c> element's
+    /// <c>HeightOption</c> then applies instead, if it declares one.
     /// </summary>
     /// <remarks>
-    /// 官方另有 8 组不变式分别涉及 Max 两轴、ManualPosition/StartPosition、AspectRatio、
-    /// PersistPlacement、Embed、Opacity、IgnorePointerInput；它们管的字段本类型不声明，
-    /// 所以这些不变式也随之缺席（不是漏搬）。官方 <c>Validate()</c> 的第二半
-    /// <c>WarnOnSuspiciousCombinations()</c> 判的是 <c>Style == None</c> 且不可拖拽，
-    /// 两个字段都不在子集里，同样不搬。
+    /// <para>Requires a content-extended window — the native
+    /// <c>AppWindow.TitleBar.PreferredHeightOption</c> setter throws
+    /// <c>ERROR_INVALID_STATE</c> otherwise. Reactor applies the value only once
+    /// the window is content-extended (including the deferred flip a
+    /// <c>TitleBar(...)</c> element performs at mount) and warns instead of
+    /// throwing when the window never extends.</para>
+    /// <para>This sizes the <b>system caption</b> only. A mounted WinUI
+    /// <c>TitleBar</c> control does not follow it, which is why
+    /// <c>TitleBar(...).Tall()</c> — which sizes both — is the preferred spelling
+    /// when the window renders a <c>TitleBar(...)</c> element. (issue #917)</para>
     /// </remarks>
+    public WindowTitleBarHeight? TitleBarHeight { get; init; }
+
+    /// <summary>
+    /// Theme of the system caption buttons (<c>AppWindow.TitleBar.PreferredTheme</c>).
+    /// <c>null</c> (the default) leaves the platform default alone; a mounted
+    /// <c>TitleBar(...)</c> element's <c>PreferredTheme</c> then applies instead,
+    /// if it declares one. (issue #1297)
+    /// </summary>
+    /// <remarks>
+    /// WinUI does not derive the caption theme from the content's
+    /// <c>RequestedTheme</c>; an app that themes its content opposite to the
+    /// system sets this to match. Removing a declaration restores the value the
+    /// caption had before Reactor first applied one; a value set imperatively and
+    /// never declared is left alone.
+    /// </remarks>
+    public WindowTitleBarTheme? TitleBarTheme { get; init; }
+
+    /// <summary>Optional declarative backdrop. Seeds the per-host modifier.</summary>
+    public BackdropChoice? Backdrop { get; init; }
+
+    /// <summary>
+    /// Optional window icon — the Win32 <c>HICON</c> Windows shows in the window's
+    /// caption and the Alt-Tab switcher. Build it with <see cref="WindowIcon.FromPath"/>
+    /// for a file beside the app or <see cref="WindowIcon.FromResource"/> for a packaged
+    /// <c>ms-appx:///</c> asset.
+    /// </summary>
+    /// <remarks>
+    /// <para>Distinct from <c>TitleBar(...).Icon(...)</c>, which draws an app mark inside
+    /// the window's client area. A window may set both, and they may legitimately differ.
+    /// When this is <c>null</c>, Reactor falls back to <c>Assets\AppIcon.ico</c> beside
+    /// the app and then to the executable's embedded icon.</para>
+    /// <para>In an <b>unpackaged</b> app this also drives the taskbar button and Task
+    /// Manager, because there is no package identity to take precedence. In a
+    /// <b>packaged</b> app it does not: the shell resolves those two surfaces through
+    /// package identity and the manifest's <c>Square44x44Logo</c>, never looking at the
+    /// window handle. A packaged app that wants a consistent icon everywhere must ship a
+    /// matching manifest logo in addition to setting this.</para>
+    /// <para>A binary source (<see cref="WindowIcon.FromBytes"/> /
+    /// <see cref="WindowIcon.FromRgba"/>) is <b>not</b> accepted here — this surface needs
+    /// a filesystem path, because that is what <c>AppWindow.SetIcon</c> takes. Declaring
+    /// one falls through to the same convention/PE fallback as declaring no icon at all,
+    /// so the window is never left barer than it would otherwise have been. Binary sources
+    /// are for the tray icon, the taskbar overlay, and thumbnail-toolbar buttons.</para>
+    /// </remarks>
+    public WindowIcon? Icon { get; init; }
+
+    /// <summary>Optional persistence id for placement and future per-window persistence subsystems.</summary>
+    public string? PersistenceId { get; init; }
+
+    /// <summary>
+    /// Restore window placement from the registered store on open and save on close.
+    /// Ignored when <see cref="PersistenceId"/> is null.
+    /// </summary>
+    public bool PersistPlacement { get; init; }
+
+    /// <summary>Initial placement used when persistence is enabled but no placement exists yet.</summary>
+    public WindowStartPosition PersistenceFallback { get; init; } = WindowStartPosition.Default;
+
+    /// <summary>
+    /// Configure placement persistence in one call.
+    /// </summary>
+    public WindowSpec WithPersistence(string id, WindowStartPosition fallback = WindowStartPosition.Default)
+    {
+        if (string.IsNullOrWhiteSpace(id)) throw new ArgumentException("Persistence id must be non-empty.", nameof(id));
+        return this with { PersistenceId = id, PersistPlacement = true, PersistenceFallback = fallback };
+    }
+
+    /// <summary>Optional stable identity for <c>UseOpenWindow</c> reuse and shell lookups.</summary>
+    public WindowKey? Key { get; init; }
+
+    /// <summary>Optional parent window for owned-window semantics.</summary>
+    public ReactorWindow? Owner { get; init; }
+
+    /// <summary>Optional request to embed this window into an external HWND host.</summary>
+    public EmbedRequest? Embed { get; init; }
+
+    /// <summary>Whether the window auto-activates after content mounts. Default: true.</summary>
+    public bool ActivateOnOpen { get; init; } = true;
+
+    /// <summary>
+    /// Window-wide alpha in [0..1]. 1.0 = fully opaque (default, no layering
+    /// overhead). Values below 1.0 are applied via Win32
+    /// <c>SetLayeredWindowAttributes</c> on the underlying HWND. Used by the
+    /// docking subsystem to render an in-flight tear-off floating window at
+    /// reduced opacity (spec 045 §2.6 tear-off follow-up); apps may also set
+    /// it for HUD overlays etc.
+    /// </summary>
+    public double Opacity { get; init; } = 1.0;
+
+    /// <summary>
+    /// Apply the Win32 <c>WS_EX_NOACTIVATE</c> extended style so the window
+    /// appears without stealing foreground activation. Matches VS tool-window
+    /// / drag-preview behavior. Default false. The flag is applied during
+    /// chrome setup (before Activate) so the first show observes it.
+    /// </summary>
+    public bool NoActivate { get; init; }
+
+    /// <summary>
+    /// Apply the Win32 <c>WS_EX_TRANSPARENT</c> extended style so mouse events
+    /// pass THROUGH the window to whatever's underneath. Default false.
+    /// Used by spec 045 §2.6 tear-off so the drag preview doesn't block
+    /// clicks on drop-target overlays below it.
+    /// </summary>
+    /// <remarks>
+    /// <para>Requires <see cref="Opacity"/> &lt; 1.0 — the OS only honors
+    /// <c>WS_EX_TRANSPARENT</c> on layered windows. <see cref="Validate"/>
+    /// throws when this field is true with <c>Opacity == 1.0</c>; the
+    /// runtime mutator <c>ReactorWindow.SetIgnorePointerInput(true)</c>
+    /// also throws if the live window is not layered.</para>
+    /// </remarks>
+    public bool IgnorePointerInput { get; init; }
+
+    /// <summary>
+    /// Construct with explicit field values. Validation runs after the record
+    /// auto-init.
+    /// </summary>
+    public WindowSpec()
+    {
+        // Empty - validation deferred until field setters complete in the
+        // record's init phase. The Validate() method is called explicitly
+        // by the hosting layer (the ReactorWindow constructor and
+        // ReactorWindow.Update) before use.
+    }
+
+    /// <summary>
+    /// Throws <see cref="ArgumentException"/> when any cross-field invariant is
+    /// violated. Called by <see cref="ReactorWindow"/> (constructor and
+    /// <see cref="ReactorWindow.Update"/>) before the spec is
+    /// applied; tests may also call this directly to verify a spec.
+    /// </summary>
+    public void Validate()
+    {
+        ValidateThrowing();
+        WarnOnSuspiciousCombinations();
+    }
+
+    /// <summary>
+    /// The throwing half of <see cref="Validate"/>. <see cref="ReactorWindow.Update"/>
+    /// calls this on every update — the invariants must hold every time — and drives
+    /// <see cref="WarnOnSuspiciousCombinations"/> on the edge instead, because
+    /// <c>Update</c> runs validation ahead of its own equality check and would
+    /// otherwise emit one warning per update for as long as the condition persists.
+    /// </summary>
     internal void ValidateThrowing()
     {
+        // Every DIP size below reaches DipToPhysicalScalar / DipToPxScalar,
+        // where a non-finite double casts to a garbage int — +Infinity on
+        // MaxWidth, for instance, lands in ptMaxTrackSize as int.MinValue and
+        // makes the window unresizable. `null` is the way to say "unset" /
+        // "unbounded", so non-finite values are rejected on every axis. The
+        // comparison is spelled out rather than written as !(x > 0).
         if (Width is { } w && (w <= 0 || !double.IsFinite(w)))
             throw new ArgumentException("WindowSpec.Width must be positive and finite when set.", nameof(Width));
         if (Height is { } h && (h <= 0 || !double.IsFinite(h)))
@@ -134,5 +370,84 @@ public sealed record WindowSpec
             throw new ArgumentException("WindowSpec.MinWidth must be positive and finite when set.", nameof(MinWidth));
         if (MinHeight is { } minH && (minH <= 0 || !double.IsFinite(minH)))
             throw new ArgumentException("WindowSpec.MinHeight must be positive and finite when set.", nameof(MinHeight));
+        if (MaxWidth is { } maxW && (maxW <= 0 || !double.IsFinite(maxW)))
+            throw new ArgumentException("WindowSpec.MaxWidth must be positive and finite when set (use null for unbounded).", nameof(MaxWidth));
+        if (MaxHeight is { } maxH && (maxH <= 0 || !double.IsFinite(maxH)))
+            throw new ArgumentException("WindowSpec.MaxHeight must be positive and finite when set (use null for unbounded).", nameof(MaxHeight));
+
+        if (MinWidth is { } a && MaxWidth is { } b && a > b)
+            throw new ArgumentException(
+                $"WindowSpec.MaxWidth ({b}) must be >= MinWidth ({a}).", nameof(MaxWidth));
+        if (MinHeight is { } c && MaxHeight is { } d && c > d)
+            throw new ArgumentException(
+                $"WindowSpec.MaxHeight ({d}) must be >= MinHeight ({c}).", nameof(MaxHeight));
+
+        if (StartPosition == WindowStartPosition.Manual && ManualPosition is null)
+            throw new ArgumentException(
+                "WindowSpec.ManualPosition must be set when StartPosition == Manual.", nameof(ManualPosition));
+        if (StartPosition != WindowStartPosition.Manual && ManualPosition is not null)
+            throw new ArgumentException(
+                "WindowSpec.ManualPosition must be null unless StartPosition == Manual.", nameof(ManualPosition));
+
+        if (AspectRatio is { } ratio)
+        {
+            if (!(ratio > 0.0) || !double.IsFinite(ratio))
+                throw new ArgumentException("WindowSpec.AspectRatio must be finite and greater than 0.", nameof(AspectRatio));
+            if (ResizeMode == WindowResizeMode.NoResize)
+                throw new ArgumentException("WindowSpec.AspectRatio cannot be combined with ResizeMode.NoResize.", nameof(AspectRatio));
+            if (SizeToContent != WindowSizeToContent.Manual)
+                throw new ArgumentException("WindowSpec.AspectRatio cannot be combined with SizeToContent.", nameof(SizeToContent));
+        }
+
+        if (PersistPlacement && string.IsNullOrWhiteSpace(PersistenceId))
+            throw new ArgumentException("WindowSpec.PersistenceId must be non-empty (and not whitespace-only) when PersistPlacement is true.", nameof(PersistenceId));
+
+        if (Embed is { } embed)
+        {
+            if (embed.HostPid <= 0)
+                throw new ArgumentException("WindowSpec.Embed.HostPid must be positive.", nameof(Embed));
+            if (embed.Style == WindowEmbedStyle.Child && Owner is not null)
+                throw new ArgumentException("WindowSpec.Owner must be null when Embed.Style is Child.", nameof(Owner));
+            if (PersistPlacement)
+                throw new ArgumentException("WindowSpec.PersistPlacement must be false when Embed is set.", nameof(PersistPlacement));
+        }
+
+        if (!(Opacity >= 0.0 && Opacity <= 1.0) || double.IsNaN(Opacity))
+            throw new ArgumentException(
+                $"WindowSpec.Opacity ({Opacity}) must be in [0, 1].", nameof(Opacity));
+
+        // WS_EX_TRANSPARENT is only honored by the OS when WS_EX_LAYERED is
+        // also set; a non-layered window with the transparent style is a
+        // silent no-op for click-through. Reject up front rather than ship
+        // a misleading contract.
+        if (IgnorePointerInput && Opacity >= 1.0)
+            throw new ArgumentException(
+                "WindowSpec.IgnorePointerInput requires Opacity < 1.0 (click-through is only effective on layered windows).",
+                nameof(IgnorePointerInput));
+    }
+
+    /// <summary>
+    /// True when this spec asks for a chromeless window that also cannot be
+    /// dragged by its background — a combination that leaves the user no way to
+    /// move it. Exposed so the host can edge-trigger the warning below.
+    /// </summary>
+    internal bool HasNoDragAffordance => Style == WindowStyle.None && !IsMovableByBackground;
+
+    internal static int NoDragAffordanceWarningCountForTests;
+
+    /// <summary>
+    /// The warning half of <see cref="Validate"/>. Reports recoverable
+    /// combinations that are legal but probably unintended; never throws.
+    /// </summary>
+    internal void WarnOnSuspiciousCombinations()
+    {
+        if (HasNoDragAffordance)
+        {
+            global::System.Threading.Interlocked.Increment(ref NoDragAffordanceWarningCountForTests);
+            Core.Diagnostics.DiagnosticLog.Warning(
+                Core.Diagnostics.LogCategory.Hosting,
+                "WindowSpec.Validate",
+                "WindowStyle.None without IsMovableByBackground can leave the window without a drag affordance.");
+        }
     }
 }

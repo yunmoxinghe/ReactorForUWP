@@ -1,27 +1,11 @@
-// ============================================================
-// 移植自 Microsoft UI Reactor（WinUI 3 版）
-//   仓库：github.com/microsoft/microsoft-ui-reactor
-//   文件：src/Reactor/Core/ResourceLookup.cs
-//   许可：MIT — Copyright (c) Microsoft Corporation.
-// 本文件以官方源码为基础，仅按 UWP/WinUI 2 平台差异做最小适配：
-//   Microsoft.UI.Xaml.ResourceDictionary -> Windows.UI.Xaml.ResourceDictionary
-//   （UWP 的基础 XAML 类型在 Windows.UI.Xaml，WinUI 2 只有控件在 Microsoft.UI.Xaml）。
-// 逻辑零改动。
-// 另有一处非逻辑差：官方那两段 XML 文档里讲"这个遍历假设靠两个自检 fixture 钉住"
-// （NamedStyle_ResourceLookupHonoursPrecedence / Theme_BrushCacheNullMissNotCached），
-// 本框架没有那两个 fixture，注释改成中文并把"假设不变、UWP 与 WinUI 3 同源"写清楚。
-// 代码一行没动；`bash tools/migration/port_diff.sh` 会把这段注释差报出来。
-// ============================================================
-
 using System.Diagnostics.CodeAnalysis;
-using Windows.UI.Xaml;
+using Microsoft.UI.Xaml;
 
 namespace Microsoft.UI.Reactor.Core;
 
 /// <summary>
 /// Shared typed lookup over a <see cref="ResourceDictionary"/>.
-/// </summary>
-/// <remarks>
+///
 /// <para>
 /// <see cref="ResourceDictionary.TryGetValue"/> performs the XAML resource walk
 /// itself — it traverses <see cref="ResourceDictionary.MergedDictionaries"/>
@@ -31,24 +15,45 @@ namespace Microsoft.UI.Reactor.Core;
 /// theme-brush resolution and named-style resolution need, in one place rather
 /// than re-derived per call site.
 /// </para>
+///
 /// <para>
-/// 官方原文还提到两个自检用例（<c>NamedStyle_ResourceLookupHonoursPrecedence</c> /
-/// <c>Theme_BrushCacheNullMissNotCached</c>）钉住"TryGetValue 会遍历合并字典"这个假设；
-/// 本框架没有这两个 fixture，假设本身不变——UWP 的 <c>ResourceDictionary.TryGetValue</c>
-/// 与 WinUI 3 同源（同一份 XAML 资源系统实现）。
+/// That traversal is an assumption about WinUI rather than something this code
+/// controls, so it is pinned by the <c>NamedStyle_ResourceLookupHonoursPrecedence</c>
+/// selftest (a key reachable only through <c>MergedDictionaries</c>) and, for
+/// the brush path, by <c>Theme_BrushCacheNullMissNotCached</c>. If a future
+/// WinUI stops traversing, those fail and a manual own-entry-first,
+/// reverse-order walk has to come back here.
 /// </para>
-/// </remarks>
+/// </summary>
 internal static class ResourceLookup
 {
     /// <summary>
     /// Resolves <paramref name="key"/> to a <typeparamref name="T"/> in
     /// <paramref name="resources"/>.
-    /// </summary>
-    /// <remarks>
+    ///
+    /// <para>
+    /// <see cref="ResourceDictionary.TryGetValue"/> already performs the full
+    /// XAML resource walk: it traverses <see cref="ResourceDictionary.MergedDictionaries"/>
+    /// and honours their reverse, last-merged-wins precedence, and a dictionary's
+    /// own entries outrank what it merges. So this helper does not re-implement
+    /// that walk — re-implementing it forward would actively *break* precedence,
+    /// and re-implementing it in reverse would be unreachable code. All this adds
+    /// is the typed check.
+    /// </para>
+    ///
+    /// <para>
+    /// That traversal is an assumption, not a guarantee we control, so the
+    /// <c>NamedStyle_ResourceLookupHonoursPrecedence</c> selftest pins it: if a
+    /// future WinUI stops traversing merged dictionaries, that fixture fails and
+    /// tells you to reinstate a manual reverse walk here.
+    /// </para>
+    ///
+    /// <para>
     /// Returning <see langword="false"/> for a key that resolves to the wrong
     /// type (rather than continuing to search) is what lets <c>ApplyStyle</c>
     /// honour its "found but not a Style → warn" contract.
-    /// </remarks>
+    /// </para>
+    /// </summary>
     internal static bool TryFind<T>(ResourceDictionary? resources, string key, [NotNullWhen(true)] out T? value)
         where T : class
     {

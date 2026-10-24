@@ -1,21 +1,6 @@
-// ============================================================
-// 移植自 Microsoft UI Reactor（WinUI 3 版）
-//   仓库：github.com/microsoft/microsoft-ui-reactor
-//   文件：src/Reactor/Data/Providers/ListDataSource.cs
-//   许可：MIT — Copyright (c) Microsoft Corporation.
-// 逻辑零改动。"server-side" 这几位能力标志在内存源里其实就是客户端做的，
-// 官方口径也是这样声明的（Capabilities 里给满 ServerSort/ServerFilter/ServerSearch/ServerCount），
-// 因为消费方问的是"要不要我自己再排一遍"，不是"谁排的"。照搬不改。
-// ============================================================
-
-using System;
 using System.Collections;
-using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
-using System.Linq;
 using System.Reflection;
-using System.Threading;
-using System.Threading.Tasks;
 
 namespace Microsoft.UI.Reactor.Data.Providers;
 

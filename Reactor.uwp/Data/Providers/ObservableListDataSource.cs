@@ -1,18 +1,3 @@
-// ============================================================
-// 移植自 Microsoft UI Reactor（WinUI 3 版）
-//   仓库：github.com/microsoft/microsoft-ui-reactor
-//   文件：src/Reactor/Data/Providers/ObservableListDataSource.cs
-//   许可：MIT — Copyright (c) Microsoft Corporation.
-// 逻辑零改动。UWP 侧 System.Collections.ObjectModel / Specialized / ComponentModel
-// 都在 Windows SDK 的 netstandard 面上，不需要换类型。
-//
-// 订阅与解绑成对（.NET 事件那套"摘订阅才能重挂"的规矩在这儿同样生效）：
-//   CollectionChanged += / Dispose 里 -=，每个 item 的 PropertyChanged 也按
-//   _subscribedItems 记账，移除与 Reset 都走 Unsubscribe。
-// ============================================================
-
-using System;
-using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
