@@ -1,9 +1,9 @@
 using System;
 using System.Linq;
 using Microsoft.UI.Reactor.Controls.Validation;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
-using WinUI = Microsoft.UI.Xaml.Controls;
+using Windows.UI.Xaml;
+using Windows.UI.Xaml.Controls;
+using WinUI = Windows.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor.Core.V1Protocol;
 
@@ -71,7 +71,7 @@ internal static class CompositeLifecycle
         {
             Text = displayLabel,
             FontSize = 13,
-            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            FontWeight = Windows.UI.Text.FontWeights.SemiBold,
             Visibility = displayLabel.Length > 0 ? Visibility.Visible : Visibility.Collapsed,
         };
         panel.Children.Add(labelTb);
@@ -415,7 +415,7 @@ internal static class CompositeLifecycle
                     {
                         Text = vv.Title,
                         FontSize = 13,
-                        FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                        FontWeight = Windows.UI.Text.FontWeights.SemiBold,
                     });
                 }
                 foreach (var msg in caught)
@@ -459,7 +459,7 @@ internal static class CompositeLifecycle
             if (brush is not null)
                 errorTb.Foreground = brush;
             else
-                errorTb.Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(
+                errorTb.Foreground = new Windows.UI.Xaml.Media.SolidColorBrush(
                     Microsoft.UI.Colors.Red);
             panel.Children.Add(errorTb);
         }
@@ -885,7 +885,7 @@ internal static class CompositeLifecycle
     {
         var automationName = FormFieldHelpers.GetAutomationName(label);
         if (automationName is not null && contentControl is FrameworkElement cfe)
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(cfe, automationName);
+            Windows.UI.Xaml.Automation.AutomationProperties.SetName(cfe, automationName);
     }
 
     private static void ApplyFormFieldErrorStyling(
@@ -938,7 +938,7 @@ internal static class CompositeLifecycle
         {
             var errorBrush = ThemeRef.Resolve(ErrorStyling.ErrorBrushKey, descTb);
             descTb.Foreground = errorBrush
-                ?? new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Red);
+                ?? new Windows.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Red);
         }
         else
         {
@@ -957,12 +957,12 @@ internal static class CompositeLifecycle
         // at the source and is invisible to users (the chord is still announced
         // by command-bound buttons that opt back in via their own tooltip).
         if (commands.Length > 0)
-            host.KeyboardAcceleratorPlacementMode = Microsoft.UI.Xaml.Input.KeyboardAcceleratorPlacementMode.Hidden;
+            host.KeyboardAcceleratorPlacementMode = Windows.UI.Xaml.Input.KeyboardAcceleratorPlacementMode.Hidden;
 
         foreach (var cmd in commands)
         {
             if (cmd.Accelerator is null) continue;
-            var ka = new Microsoft.UI.Xaml.Input.KeyboardAccelerator
+            var ka = new Windows.UI.Xaml.Input.KeyboardAccelerator
             {
                 Key = cmd.Accelerator.Key,
                 Modifiers = cmd.Accelerator.Modifiers,
@@ -973,7 +973,7 @@ internal static class CompositeLifecycle
                 // Scope check: only fire if focus is within this CommandHost subtree
                 var xamlRoot = host.XamlRoot;
                 if (xamlRoot is null) return;
-                var focused = Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(xamlRoot) as DependencyObject;
+                var focused = Windows.UI.Xaml.Input.FocusManager.GetFocusedElement(xamlRoot) as DependencyObject;
                 if (focused is null || !IsDescendantOf(focused, host))
                 {
                     // Don't mark handled — let other handlers process it
@@ -994,7 +994,7 @@ internal static class CompositeLifecycle
         while (current is not null)
         {
             if (ReferenceEquals(current, ancestor)) return true;
-            current = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(current);
+            current = Windows.UI.Xaml.Media.VisualTreeHelper.GetParent(current);
         }
         return false;
     }

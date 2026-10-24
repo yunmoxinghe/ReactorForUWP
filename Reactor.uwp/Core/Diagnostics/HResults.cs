@@ -40,7 +40,7 @@ internal static class HResults
 
     /// <summary>
     /// HRESULT_FROM_WIN32(ERROR_INVALID_OPERATION_ID=4317) — "The operation
-    /// identifier is not valid." Thrown by the WinUI <see cref="Microsoft.UI.Xaml.Window"/>
+    /// identifier is not valid." Thrown by the WinUI <see cref="Windows.UI.Xaml.Window"/>
     /// projection when properties are accessed on a Window whose underlying
     /// COM proxy has been disconnected by <c>Close</c> → <c>Dispose</c>.
     /// Distinct from the standard teardown set (RPC_E_DISCONNECTED / E_HANDLE

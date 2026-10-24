@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using Microsoft.UI.Reactor.Core;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Media;
+using Windows.UI.Xaml;
+using Windows.UI.Xaml.Media;
 
 namespace Microsoft.UI.Reactor.Hosting;
 

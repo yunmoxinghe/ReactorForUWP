@@ -1,5 +1,5 @@
 using Microsoft.UI.Reactor.Core;
-using Microsoft.UI.Xaml;
+using Windows.UI.Xaml;
 
 namespace Microsoft.UI.Reactor.Navigation;
 

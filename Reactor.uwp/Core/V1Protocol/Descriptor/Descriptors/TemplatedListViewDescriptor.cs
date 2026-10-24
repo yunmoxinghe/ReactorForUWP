@@ -1,7 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using Microsoft.UI.Reactor.Core.Internal;
-using Microsoft.UI.Xaml.Controls;
-using WinUI = Microsoft.UI.Xaml.Controls;
+using Windows.UI.Xaml.Controls;
+using WinUI = Windows.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.Descriptors;
 
@@ -21,7 +21,7 @@ namespace Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.Descriptors;
 /// <para><b>Event wiring lives inside
 /// <see cref="Reconciler.BindKeyedItemsSource"/></b> (SelectionChanged +
 /// ItemClick subscribed once at Mount with trampolines that re-read the
-/// live element via <see cref="Reconciler.GetElementTag(Microsoft.UI.Xaml.UIElement)"/>) — avoiding a
+/// live element via <see cref="Reconciler.GetElementTag(Windows.UI.Xaml.UIElement)"/>) — avoiding a
 /// new <c>ControlEventState</c> payload box just for this descriptor.
 /// Selection / Click semantics match the legacy
 /// <c>MountTemplatedListView</c> body 1:1, including the

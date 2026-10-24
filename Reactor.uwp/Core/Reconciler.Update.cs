@@ -3,14 +3,14 @@ using Microsoft.UI.Reactor.Controls.Validation;
 using Microsoft.UI.Reactor.Core.Internal;
 using Microsoft.UI.Reactor.Hosting;
 using Microsoft.Extensions.Logging;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Hosting;
-using Microsoft.UI.Xaml.Media.Imaging;
-using WinUI = Microsoft.UI.Xaml.Controls;
-using WinPrim = Microsoft.UI.Xaml.Controls.Primitives;
-using WinShapes = Microsoft.UI.Xaml.Shapes;
-using WinDocs = Microsoft.UI.Xaml.Documents;
+using Windows.UI.Xaml;
+using Windows.UI.Xaml.Controls;
+using Windows.UI.Xaml.Hosting;
+using Windows.UI.Xaml.Media.Imaging;
+using WinUI = Windows.UI.Xaml.Controls;
+using WinPrim = Windows.UI.Xaml.Controls.Primitives;
+using WinShapes = Windows.UI.Xaml.Shapes;
+using WinDocs = Windows.UI.Xaml.Documents;
 using Windows.UI.WebUI;
 
 namespace Microsoft.UI.Reactor.Core;
@@ -360,7 +360,7 @@ public sealed partial class Reconciler
         return result;
     }
 
-    private Microsoft.UI.Xaml.Documents.Inline MountInline(RichTextInline inline, Action requestRerender)
+    private Windows.UI.Xaml.Documents.Inline MountInline(RichTextInline inline, Action requestRerender)
     {
         switch (inline)
         {
@@ -404,7 +404,7 @@ public sealed partial class Reconciler
 
     /// <summary>
     /// Issue #480 — mount a <see cref="RichTextInlineUIContainer"/> as a real
-    /// WinUI <see cref="Microsoft.UI.Xaml.Documents.InlineUIContainer"/>.
+    /// WinUI <see cref="Windows.UI.Xaml.Documents.InlineUIContainer"/>.
     /// Route A: <c>Child</c> is mounted through the reconciler so descendant
     /// hooks (UseState/UseEffect) and event wiring run normally. Route B:
     /// <c>Factory</c> produces a raw native <see cref="FrameworkElement"/>
@@ -461,13 +461,13 @@ public sealed partial class Reconciler
     {
         foreach (var block in rtb.Blocks)
         {
-            if (block is Microsoft.UI.Xaml.Documents.Paragraph para)
+            if (block is Windows.UI.Xaml.Documents.Paragraph para)
                 UnmountInlineUIChildrenInInlines(para.Inlines);
         }
     }
 
     private void UnmountInlineUIChildrenInInlines(
-        Microsoft.UI.Xaml.Documents.InlineCollection inlines)
+        Windows.UI.Xaml.Documents.InlineCollection inlines)
     {
         foreach (var inline in inlines)
         {
@@ -517,8 +517,8 @@ public sealed partial class Reconciler
         }
         else
         {
-            var p = new Microsoft.UI.Xaml.Documents.Paragraph();
-            p.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = n.Text });
+            var p = new Windows.UI.Xaml.Documents.Paragraph();
+            p.Inlines.Add(new Windows.UI.Xaml.Documents.Run { Text = n.Text });
             rtb.Blocks.Add(p);
         }
     }
@@ -800,7 +800,7 @@ public sealed partial class Reconciler
                 wh.Click += OnHyperlinkClick;
                 // Clear any URI from navigate mode so the platform does not
                 // also fire its own navigation on the same click.
-                wh.ClearValue(Microsoft.UI.Xaml.Documents.Hyperlink.NavigateUriProperty);
+                wh.ClearValue(Windows.UI.Xaml.Documents.Hyperlink.NavigateUriProperty);
                 any = true;
             }
         }
@@ -980,7 +980,7 @@ public sealed partial class Reconciler
     }
 
     private static global::Windows.UI.Text.FontWeight? EffectiveFontWeight(RichTextRun run)
-        => run.FontWeight ?? (run.IsBold ? Microsoft.UI.Text.FontWeights.Bold : null);
+        => run.FontWeight ?? (run.IsBold ? Windows.UI.Text.FontWeights.Bold : null);
 
     private static global::Windows.UI.Text.FontStyle? EffectiveFontStyle(RichTextRun run)
         => run.FontStyle ?? (run.IsItalic ? global::Windows.UI.Text.FontStyle.Italic : null);
@@ -1221,7 +1221,7 @@ public sealed partial class Reconciler
             // Cast to SelectorItem so both ListView (ListViewItem) and GridView
             // (GridViewItem) containers are handled — both derive from SelectorItem
             // and share the same ContentTemplateRoot pattern.
-            if (child is not Microsoft.UI.Xaml.Controls.Primitives.SelectorItem container) continue;
+            if (child is not Windows.UI.Xaml.Controls.Primitives.SelectorItem container) continue;
             if (container.ContentTemplateRoot is not ContentControl cc) continue;
 
             var index = listViewBase.IndexFromContainer(container);
@@ -1365,7 +1365,7 @@ public sealed partial class Reconciler
     /// </summary>
     private static void StartMoveOffsetAnimation(UIElement container, Curve curve)
     {
-        var visual = global::Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(container);
+        var visual = global::Windows.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(container);
         var compositor = visual.Compositor;
         var anim = AnimationHelper.CreateVector3ImplicitAnimation(compositor, "Offset", curve);
         // Implicit animations fire automatically when WinUI assigns the

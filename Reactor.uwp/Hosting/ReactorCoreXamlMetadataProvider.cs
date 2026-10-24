@@ -1,7 +1,7 @@
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Markup;
-using Microsoft.UI.Xaml.Media;
+using Windows.UI.Xaml;
+using Windows.UI.Xaml.Controls;
+using Windows.UI.Xaml.Markup;
+using Windows.UI.Xaml.Media;
 
 namespace Microsoft.UI.Reactor.Hosting;
 
@@ -9,9 +9,9 @@ namespace Microsoft.UI.Reactor.Hosting;
 /// Hand-rolled IXamlMetadataProvider that covers system primitives, core Microsoft.UI.Xaml
 /// types, common value structs, and the enums referenced by XamlControlsResources' internal
 /// XAML. Needed under native AOT because the default XamlControlsXamlMetaDataProvider only
-/// covers types in the Microsoft.UI.Xaml.Controls namespace. Under JIT, the XAML parser
+/// covers types in the Windows.UI.Xaml.Controls namespace. Under JIT, the XAML parser
 /// falls back to reflective type resolution for unknown names; under AOT that path throws,
-/// producing a STATUS_APPLICATION_INTERNAL_EXCEPTION crash inside Microsoft.UI.Xaml.dll
+/// producing a STATUS_APPLICATION_INTERNAL_EXCEPTION crash inside Windows.UI.Xaml.dll
 /// during Application bootstrap (when XamlControlsResources loads its theme dictionaries).
 /// </summary>
 internal sealed partial class ReactorCoreXamlMetadataProvider : IXamlMetadataProvider
@@ -35,38 +35,38 @@ internal sealed partial class ReactorCoreXamlMetadataProvider : IXamlMetadataPro
         ("Uri",      typeof(Uri)),
 
         // Core Microsoft.UI.Xaml — not in XamlControlsXamlMetaDataProvider because
-        // that one only covers Microsoft.UI.Xaml.Controls.*
-        ("Microsoft.UI.Xaml.DependencyObject",   typeof(DependencyObject)),
-        ("Microsoft.UI.Xaml.UIElement",          typeof(UIElement)),
-        ("Microsoft.UI.Xaml.FrameworkElement",   typeof(FrameworkElement)),
-        ("Microsoft.UI.Xaml.ResourceDictionary", typeof(ResourceDictionary)),
-        ("Microsoft.UI.Xaml.Style",              typeof(Style)),
-        ("Microsoft.UI.Xaml.Setter",             typeof(Setter)),
-        ("Microsoft.UI.Xaml.SetterBase",         typeof(SetterBase)),
-        ("Microsoft.UI.Xaml.DataTemplate",       typeof(DataTemplate)),
-        ("Microsoft.UI.Xaml.FrameworkTemplate",  typeof(FrameworkTemplate)),
+        // that one only covers Windows.UI.Xaml.Controls.*
+        ("Windows.UI.Xaml.DependencyObject",   typeof(DependencyObject)),
+        ("Windows.UI.Xaml.UIElement",          typeof(UIElement)),
+        ("Windows.UI.Xaml.FrameworkElement",   typeof(FrameworkElement)),
+        ("Windows.UI.Xaml.ResourceDictionary", typeof(ResourceDictionary)),
+        ("Windows.UI.Xaml.Style",              typeof(Style)),
+        ("Windows.UI.Xaml.Setter",             typeof(Setter)),
+        ("Windows.UI.Xaml.SetterBase",         typeof(SetterBase)),
+        ("Windows.UI.Xaml.DataTemplate",       typeof(DataTemplate)),
+        ("Windows.UI.Xaml.FrameworkTemplate",  typeof(FrameworkTemplate)),
 
         // Enums referenced by Setter values in theme dictionaries.
-        ("Microsoft.UI.Xaml.Visibility",          typeof(Visibility)),
-        ("Microsoft.UI.Xaml.HorizontalAlignment", typeof(HorizontalAlignment)),
-        ("Microsoft.UI.Xaml.VerticalAlignment",   typeof(VerticalAlignment)),
-        ("Microsoft.UI.Xaml.TextAlignment",       typeof(TextAlignment)),
-        ("Microsoft.UI.Xaml.TextWrapping",        typeof(TextWrapping)),
-        ("Microsoft.UI.Xaml.TextTrimming",        typeof(TextTrimming)),
-        ("Microsoft.UI.Xaml.FlowDirection",       typeof(FlowDirection)),
-        ("Microsoft.UI.Xaml.GridUnitType",        typeof(GridUnitType)),
-        ("Microsoft.UI.Xaml.Controls.Orientation",typeof(Orientation)),
-        ("Microsoft.UI.Xaml.Controls.ControlTemplate", typeof(ControlTemplate)),
+        ("Windows.UI.Xaml.Visibility",          typeof(Visibility)),
+        ("Windows.UI.Xaml.HorizontalAlignment", typeof(HorizontalAlignment)),
+        ("Windows.UI.Xaml.VerticalAlignment",   typeof(VerticalAlignment)),
+        ("Windows.UI.Xaml.TextAlignment",       typeof(TextAlignment)),
+        ("Windows.UI.Xaml.TextWrapping",        typeof(TextWrapping)),
+        ("Windows.UI.Xaml.TextTrimming",        typeof(TextTrimming)),
+        ("Windows.UI.Xaml.FlowDirection",       typeof(FlowDirection)),
+        ("Windows.UI.Xaml.GridUnitType",        typeof(GridUnitType)),
+        ("Windows.UI.Xaml.Controls.Orientation",typeof(Orientation)),
+        ("Windows.UI.Xaml.Controls.ControlTemplate", typeof(ControlTemplate)),
 
         // Structs serialized in XAML attribute form.
-        ("Microsoft.UI.Xaml.Thickness",    typeof(Thickness)),
-        ("Microsoft.UI.Xaml.CornerRadius", typeof(CornerRadius)),
-        ("Microsoft.UI.Xaml.GridLength",   typeof(GridLength)),
-        ("Microsoft.UI.Xaml.Duration",     typeof(Duration)),
+        ("Windows.UI.Xaml.Thickness",    typeof(Thickness)),
+        ("Windows.UI.Xaml.CornerRadius", typeof(CornerRadius)),
+        ("Windows.UI.Xaml.GridLength",   typeof(GridLength)),
+        ("Windows.UI.Xaml.Duration",     typeof(Duration)),
 
         // Media primitives.
-        ("Microsoft.UI.Xaml.Media.Brush",           typeof(Brush)),
-        ("Microsoft.UI.Xaml.Media.SolidColorBrush", typeof(SolidColorBrush)),
+        ("Windows.UI.Xaml.Media.Brush",           typeof(Brush)),
+        ("Windows.UI.Xaml.Media.SolidColorBrush", typeof(SolidColorBrush)),
 
         // Windows namespace structs used in XAML.
         ("Windows.UI.Color",         typeof(global::Windows.UI.Color)),

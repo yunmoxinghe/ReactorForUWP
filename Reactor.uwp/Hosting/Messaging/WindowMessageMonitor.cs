@@ -6,7 +6,7 @@ namespace Microsoft.UI.Reactor.Hosting.Messaging;
 
 /// <summary>
 /// Spec 036 §5.1 — minimal Win32 message-monitor for the lifted-XAML
-/// <see cref="Microsoft.UI.Xaml.Window"/> HWND. Subclasses the HWND via
+/// <see cref="Windows.UI.Xaml.Window"/> HWND. Subclasses the HWND via
 /// the COMCTL32 <c>SetWindowSubclass</c> API and surfaces the messages
 /// Reactor cares about (DPI changes, min/max constraints, sizing edges,
 /// show/hide).
@@ -80,10 +80,10 @@ internal sealed class WindowMessageMonitor : IDisposable
     }
 
     /// <summary>
-    /// Construct from a WinUI <see cref="Microsoft.UI.Xaml.Window"/> by extracting
+    /// Construct from a WinUI <see cref="Windows.UI.Xaml.Window"/> by extracting
     /// its HWND via <c>WindowNative.GetWindowHandle</c>.
     /// </summary>
-    public static WindowMessageMonitor ForWindow(Microsoft.UI.Xaml.Window window)
+    public static WindowMessageMonitor ForWindow(Windows.UI.Xaml.Window window)
     {
         ArgumentNullException.ThrowIfNull(window);
         var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(window);

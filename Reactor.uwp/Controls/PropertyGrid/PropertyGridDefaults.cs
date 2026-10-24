@@ -1,7 +1,7 @@
 using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Reactor.Data;
 using Microsoft.UI.Reactor.Layout;
-using Microsoft.UI.Xaml;
+using Windows.UI.Xaml;
 using static Microsoft.UI.Reactor.Factories;
 
 namespace Microsoft.UI.Reactor.Controls;

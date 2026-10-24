@@ -1,7 +1,7 @@
 using System;
 using Microsoft.UI.Reactor.Core;
-using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Input;
+using Windows.UI.Xaml.Controls;
+using Windows.UI.Xaml.Input;
 
 namespace Microsoft.UI.Reactor;
 

@@ -238,7 +238,7 @@ public static class Editors
                     if (TryParseHexColor(s, out var parsed))
                         onChange(parsed);
                 }).Width(110)
-            ).VAlign(Microsoft.UI.Xaml.VerticalAlignment.Center);
+            ).VAlign(Windows.UI.Xaml.VerticalAlignment.Center);
         };
 
     public static Func<object, Action<object>, Element> Color()

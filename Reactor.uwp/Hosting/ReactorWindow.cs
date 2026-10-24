@@ -5,11 +5,11 @@ using Microsoft.UI.Reactor.Hosting;
 using Microsoft.UI.Reactor.Hosting.Messaging;
 using Microsoft.UI.Reactor.Hosting.Persistence;
 using Microsoft.UI.Windowing;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Controls.Primitives;
-using Microsoft.UI.Xaml.Input;
-using Microsoft.UI.Xaml.Media;
+using Windows.UI.Xaml;
+using Windows.UI.Xaml.Controls;
+using Windows.UI.Xaml.Controls.Primitives;
+using Windows.UI.Xaml.Input;
+using Windows.UI.Xaml.Media;
 
 namespace Microsoft.UI.Reactor;
 
@@ -166,7 +166,7 @@ public sealed partial class ReactorWindow : IDisposable
     private bool _firstDpiApplied;
     private bool _persistenceRestoreAttempted;
     private WindowCloseReason _closingReason = WindowCloseReason.UserClosed;
-    // Issue #537 — the WinUI Microsoft.UI.Xaml.Controls.TitleBar control corrupts
+    // Issue #537 — the WinUI Windows.UI.Xaml.Controls.TitleBar control corrupts
     // the heap (STATUS_HEAP_CORRUPTION) during its teardown when the window's
     // ExtendsContentIntoTitleBar is false. The control is built for the
     // content-extended (custom title bar) mode and only releases its
@@ -247,7 +247,7 @@ public sealed partial class ReactorWindow : IDisposable
     /// in <see cref="Dispose"/> — the close path does not unmount the root tree, so
     /// without that a retained closed window would keep every wrapper alive.</para>
     /// </remarks>
-    private readonly List<Microsoft.UI.Xaml.Controls.TitleBar> _titleBarIconControls = new();
+    private readonly List<Windows.UI.Xaml.Controls.TitleBar> _titleBarIconControls = new();
 
     /// <summary>Test hook: how many mounted title bars this window is holding.</summary>
     internal int TitleBarIconControlCountForTests => _titleBarIconControls.Count;
@@ -279,7 +279,7 @@ public sealed partial class ReactorWindow : IDisposable
     /// <summary>Optional stable identity (from <see cref="WindowSpec.Key"/>).</summary>
     public WindowKey? Key => Volatile.Read(ref _spec).Key;
 
-    /// <summary>The underlying WinUI <see cref="Microsoft.UI.Xaml.Window"/>.</summary>
+    /// <summary>The underlying WinUI <see cref="Windows.UI.Xaml.Window"/>.</summary>
     public Window NativeWindow => _window;
 
     /// <summary>The WinUI <see cref="AppWindow"/> for this window.</summary>
@@ -1791,7 +1791,7 @@ public sealed partial class ReactorWindow : IDisposable
         }
     }
 
-    private void OnNativeSizeChanged(object sender, Microsoft.UI.Xaml.WindowSizeChangedEventArgs args)
+    private void OnNativeSizeChanged(object sender, Windows.UI.Xaml.WindowSizeChangedEventArgs args)
     {
         // Pure advisory dispatch. A throwing handler propagates to the
         // dispatcher's UnhandledException pipeline — the developer's bug
@@ -1937,7 +1937,7 @@ public sealed partial class ReactorWindow : IDisposable
     /// skipping caption writes it previously performed.</para>
     /// </summary>
     /// <param name="control">The mounted WinUI <c>TitleBar</c> control.</param>
-    internal void MarkTitleBarControlPresent(Microsoft.UI.Xaml.Controls.TitleBar control)
+    internal void MarkTitleBarControlPresent(Windows.UI.Xaml.Controls.TitleBar control)
     {
         _titleBarControlPresent = true;
         _titleBarControlMounted = true;
@@ -1974,7 +1974,7 @@ public sealed partial class ReactorWindow : IDisposable
     /// <c>false</c> and drop the window out of content-extended mode with a title bar
     /// still mounted.</para>
     /// </param>
-    internal void ClearTitleBarControl(Microsoft.UI.Xaml.Controls.TitleBar? unmounting = null)
+    internal void ClearTitleBarControl(Windows.UI.Xaml.Controls.TitleBar? unmounting = null)
     {
         if (unmounting is null)
         {
@@ -2008,7 +2008,7 @@ public sealed partial class ReactorWindow : IDisposable
     /// title bars remain; the most recent remaining declaration, if any, takes over.
     /// (issue #1297)
     /// </summary>
-    private void DropThemeDeclaration(Microsoft.UI.Xaml.Controls.TitleBar? unmounting)
+    private void DropThemeDeclaration(Windows.UI.Xaml.Controls.TitleBar? unmounting)
     {
         if (unmounting is null) return;
         var index = IndexOfThemeDeclaration(unmounting);
@@ -2142,7 +2142,7 @@ public sealed partial class ReactorWindow : IDisposable
     /// the height design (today's answer is "the last one to write"), and inventing an
     /// answer inside an unmount path would settle it by accident.</para>
     /// </remarks>
-    private void DropHeightContributionIfWrittenBy(Microsoft.UI.Xaml.Controls.TitleBar? unmounting)
+    private void DropHeightContributionIfWrittenBy(Windows.UI.Xaml.Controls.TitleBar? unmounting)
     {
         if (unmounting is null || _titleBarControl is null) return;
 
@@ -2341,7 +2341,7 @@ public sealed partial class ReactorWindow : IDisposable
     /// Make a mounted WinUI <c>TitleBar</c> control safe to tear down, before
     /// the native window close runs. (issue #537)
     /// <para>
-    /// The WinUI <c>Microsoft.UI.Xaml.Controls.TitleBar</c> control corrupts the
+    /// The WinUI <c>Windows.UI.Xaml.Controls.TitleBar</c> control corrupts the
     /// heap (<c>STATUS_HEAP_CORRUPTION</c>, 0xC0000374) during its teardown when
     /// the window's <c>ExtendsContentIntoTitleBar</c> is <c>false</c> — the
     /// control is designed for the content-extended (custom title bar) mode and

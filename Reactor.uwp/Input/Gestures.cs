@@ -25,7 +25,7 @@ public enum GesturePhase
 
 /// <summary>
 /// Axis constraint for <c>.OnPan</c>. Controls which translation axes are tracked
-/// and which flag bits end up in the computed <see cref="Microsoft.UI.Xaml.Input.ManipulationModes"/>.
+/// and which flag bits end up in the computed <see cref="Windows.UI.Xaml.Input.ManipulationModes"/>.
 /// </summary>
 public enum PanAxis
 {

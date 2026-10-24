@@ -1,8 +1,8 @@
 using System.Runtime.CompilerServices;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Controls.Primitives;
-using Microsoft.UI.Xaml.Input;
+using Windows.UI.Xaml;
+using Windows.UI.Xaml.Controls;
+using Windows.UI.Xaml.Controls.Primitives;
+using Windows.UI.Xaml.Input;
 
 namespace Microsoft.UI.Reactor.Core;
 
@@ -43,7 +43,7 @@ internal static class CommandBindings
         if (cmd.Description is not null)
         {
             ToolTipService.SetToolTip(btn, cmd.Description);
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(btn, cmd.Description);
+            Windows.UI.Xaml.Automation.AutomationProperties.SetHelpText(btn, cmd.Description);
         }
         else if (cmd.Accelerator is not null && !string.IsNullOrEmpty(cmd.Label))
         {
@@ -57,7 +57,7 @@ internal static class CommandBindings
             // intentionally don't set HelpText: the visible Label is already
             // exposed to assistive tech, no need to duplicate.
             ToolTipService.SetToolTip(btn, cmd.Label);
-            btn.ClearValue(Microsoft.UI.Xaml.Automation.AutomationProperties.HelpTextProperty);
+            btn.ClearValue(Windows.UI.Xaml.Automation.AutomationProperties.HelpTextProperty);
         }
         else
         {
@@ -65,7 +65,7 @@ internal static class CommandBindings
             // non-null to null, the previously-set tooltip and UIA HelpText
             // would otherwise persist as stale values. Clear them.
             ToolTipService.SetToolTip(btn, null);
-            btn.ClearValue(Microsoft.UI.Xaml.Automation.AutomationProperties.HelpTextProperty);
+            btn.ClearValue(Windows.UI.Xaml.Automation.AutomationProperties.HelpTextProperty);
         }
         if (cmd.AccessKey is not null) btn.AccessKey = cmd.AccessKey;
         else btn.AccessKey = "";
@@ -122,7 +122,7 @@ internal static class CommandBindings
     internal static void ClearButtonCommandMetadata(Control btn)
     {
         ToolTipService.SetToolTip(btn, null);
-        btn.ClearValue(Microsoft.UI.Xaml.Automation.AutomationProperties.HelpTextProperty);
+        btn.ClearValue(Windows.UI.Xaml.Automation.AutomationProperties.HelpTextProperty);
         btn.AccessKey = "";
         if (_commandAccelerators.TryGetValue(btn, out var prior))
         {

@@ -1,6 +1,6 @@
 using Microsoft.UI.Reactor.Core;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Media;
+using Windows.UI.Xaml;
+using Windows.UI.Xaml.Media;
 
 namespace Microsoft.UI.Reactor.Elements;
 
@@ -23,7 +23,7 @@ public sealed record ResourceOverrides(
 /// <para>
 /// Lightweight styling lets you override built-in control resources (e.g.,
 /// <c>ButtonBackground</c>, <c>ButtonBackgroundPointerOver</c>) without
-/// replacing the entire control template. The control's <see cref="Microsoft.UI.Xaml.VisualStateManager"/>
+/// replacing the entire control template. The control's <see cref="Windows.UI.Xaml.VisualStateManager"/>
 /// continues to function normally, so hover/pressed/disabled states respect
 /// the overrides automatically.
 /// </para>

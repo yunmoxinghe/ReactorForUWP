@@ -1,7 +1,7 @@
 using System;
 using Microsoft.UI.Reactor.Core.Internal;
-using Microsoft.UI.Xaml.Controls;
-using WinUI = Microsoft.UI.Xaml.Controls;
+using Windows.UI.Xaml.Controls;
+using WinUI = Windows.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor.Core.V1Protocol;
 
@@ -30,12 +30,12 @@ internal static class IconResolver
     /// provide. Matches the lookup idiom already used by <c>Theme.cs</c>.
     /// </para>
     /// </summary>
-    private static Microsoft.UI.Xaml.Media.FontFamily ResolveSymbolFontFamily()
+    private static Windows.UI.Xaml.Media.FontFamily ResolveSymbolFontFamily()
     {
-        var resources = Microsoft.UI.Xaml.Application.Current?.Resources;
+        var resources = Windows.UI.Xaml.Application.Current?.Resources;
         if (resources is not null
             && resources.TryGetValue("SymbolThemeFontFamily", out var value)
-            && value is Microsoft.UI.Xaml.Media.FontFamily themeFont)
+            && value is Windows.UI.Xaml.Media.FontFamily themeFont)
         {
             return themeFont;
         }
@@ -58,7 +58,7 @@ internal static class IconResolver
                 FontIconData fi => CreateFontIcon(fi),
                 BitmapIconData bi => new WinUI.BitmapIcon { UriSource = bi.Source, ShowAsMonochrome = bi.ShowAsMonochrome },
                 PathIconData pi => CreatePathIcon(pi),
-                ImageIconData ii => new WinUI.ImageIcon { Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(ii.Source) },
+                ImageIconData ii => new WinUI.ImageIcon { Source = new Windows.UI.Xaml.Media.Imaging.BitmapImage(ii.Source) },
                 _ => null,
             };
         }
@@ -113,7 +113,7 @@ internal static class IconResolver
         PathIconData pi => CreatePathIconSource(pi),
         ImageIconData ii => new WinUI.ImageIconSource
         {
-            ImageSource = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(ii.Source),
+            ImageSource = new Windows.UI.Xaml.Media.Imaging.BitmapImage(ii.Source),
         },
         _ => null,
     };
@@ -121,9 +121,9 @@ internal static class IconResolver
     internal static WinUI.PathIconSource? CreatePathIconSource(PathIconData pi)
     {
         var src = new WinUI.PathIconSource();
-        if (Microsoft.UI.Xaml.Markup.XamlReader.Load(
+        if (Windows.UI.Xaml.Markup.XamlReader.Load(
             $"<Geometry xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>{pi.Data}</Geometry>")
-            is Microsoft.UI.Xaml.Media.Geometry geo)
+            is Windows.UI.Xaml.Media.Geometry geo)
         {
             src.Data = geo;
         }
@@ -154,9 +154,9 @@ internal static class IconResolver
     internal static WinUI.PathIcon CreatePathIcon(PathIconData pi)
     {
         var icon = new WinUI.PathIcon();
-        if (Microsoft.UI.Xaml.Markup.XamlReader.Load(
+        if (Windows.UI.Xaml.Markup.XamlReader.Load(
             $"<Geometry xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>{pi.Data}</Geometry>")
-            is Microsoft.UI.Xaml.Media.Geometry geo)
+            is Windows.UI.Xaml.Media.Geometry geo)
         {
             icon.Data = geo;
         }

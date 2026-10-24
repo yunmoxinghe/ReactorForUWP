@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using Microsoft.UI.Xaml.Media;
+using Windows.UI.Xaml.Media;
 
 namespace Microsoft.UI.Reactor.Core;
 
@@ -19,7 +19,7 @@ namespace Microsoft.UI.Reactor.Core;
 /// <para>A source that left the tree itself usually has a composition node only because of the
 /// preparation. Cancelling the preparation before that frame clears the requirement, so the frame
 /// renders no node for it, and <c>PreCommit</c> dereferences null: <c>0xC0000005</c> at
-/// <c>Microsoft.UI.Xaml.dll</c> <c>CConnectedAnimationService::PreCommit+0x81</c> (issue #1152).
+/// <c>Windows.UI.Xaml.dll</c> <c>CConnectedAnimationService::PreCommit+0x81</c> (issue #1152).
 /// <c>PrepareToAnimate</c> with a key that is still in use is such a cancel: WinUI cancels the
 /// earlier animation before it creates the new one.</para>
 ///

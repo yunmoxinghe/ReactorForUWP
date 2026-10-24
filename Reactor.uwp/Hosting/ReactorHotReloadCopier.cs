@@ -213,8 +213,8 @@ internal static class ReactorHotReloadCopier
             if (name == "Microsoft.UI.Composition.Compositor" ||
                 name == "Microsoft.UI.Composition.Visual" ||
                 name == "Microsoft.UI.Composition.CompositionObject" ||
-                name == "Microsoft.UI.Xaml.UIElement" ||
-                name == "Microsoft.UI.Xaml.DependencyObject")
+                name == "Windows.UI.Xaml.UIElement" ||
+                name == "Windows.UI.Xaml.DependencyObject")
                 return true;
         }
         return false;

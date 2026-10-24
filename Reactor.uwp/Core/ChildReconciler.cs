@@ -1,8 +1,8 @@
 using System.Buffers;
 using System.Collections.Concurrent;
-using Microsoft.UI.Xaml;
+using Windows.UI.Xaml;
 using Microsoft.UI.Reactor.Core.Internal;
-using WinUI = Microsoft.UI.Xaml.Controls;
+using WinUI = Windows.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor.Core;
 
@@ -988,7 +988,7 @@ internal static class ChildReconciler
         if (curve is null) return;
         try
         {
-            var visual = global::Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(ctrl);
+            var visual = global::Windows.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(ctrl);
             var compositor = visual.Compositor;
             var anim = Animation.AnimationHelper.CreateVector3ImplicitAnimation(compositor, "Offset", curve);
             var coll = compositor.CreateImplicitAnimationCollection();

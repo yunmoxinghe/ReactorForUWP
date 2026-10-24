@@ -45,7 +45,7 @@ public static class ErrorStyling
     /// <summary>
     /// Default border thickness applied when an error is present.
     /// </summary>
-    public static readonly Microsoft.UI.Xaml.Thickness ErrorBorderThickness = new(2);
+    public static readonly Windows.UI.Xaml.Thickness ErrorBorderThickness = new(2);
 
     /// <summary>
     /// Gets the theme resource key for the specified severity.

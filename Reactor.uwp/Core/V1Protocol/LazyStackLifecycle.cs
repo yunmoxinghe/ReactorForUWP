@@ -2,9 +2,9 @@ using System;
 using System.Collections.Generic;
 using Microsoft.UI.Reactor.Animation;
 using Microsoft.UI.Reactor.Core.Internal;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
-using WinUI = Microsoft.UI.Xaml.Controls;
+using Windows.UI.Xaml;
+using Windows.UI.Xaml.Controls;
+using WinUI = Windows.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor.Core.V1Protocol;
 
@@ -44,10 +44,10 @@ internal static class LazyStackLifecycle
 
         var sv = reconciler._pool.TryRent(typeof(WinUI.ScrollViewer)) as WinUI.ScrollViewer ?? new WinUI.ScrollViewer();
         sv.Content = repeater;
-        sv.HorizontalScrollBarVisibility = lazy.Orientation == Microsoft.UI.Xaml.Controls.Orientation.Horizontal
+        sv.HorizontalScrollBarVisibility = lazy.Orientation == Windows.UI.Xaml.Controls.Orientation.Horizontal
             ? WinUI.ScrollBarVisibility.Auto
             : WinUI.ScrollBarVisibility.Disabled;
-        sv.VerticalScrollBarVisibility = lazy.Orientation == Microsoft.UI.Xaml.Controls.Orientation.Vertical
+        sv.VerticalScrollBarVisibility = lazy.Orientation == Windows.UI.Xaml.Controls.Orientation.Vertical
             ? WinUI.ScrollBarVisibility.Auto
             : WinUI.ScrollBarVisibility.Disabled;
         Reconciler.SetElementTag(sv, lazy);

@@ -1,6 +1,6 @@
 using Microsoft.UI.Reactor.Controls.Validation;
-using Microsoft.UI.Xaml;
-using WinUI = Microsoft.UI.Xaml.Controls;
+using Windows.UI.Xaml;
+using WinUI = Windows.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor.Core.V1Protocol.Handlers;
 

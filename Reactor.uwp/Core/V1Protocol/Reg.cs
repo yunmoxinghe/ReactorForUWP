@@ -1,5 +1,5 @@
 using System;
-using Microsoft.UI.Xaml;
+using Windows.UI.Xaml;
 
 namespace Microsoft.UI.Reactor.Core.V1Protocol;
 
@@ -26,7 +26,7 @@ namespace Microsoft.UI.Reactor.Core.V1Protocol;
 /// <code>
 /// public static TextBlockElement TextBlock(string text)
 /// {
-///     _ = Reg&lt;TextBlockElement, Microsoft.UI.Xaml.Controls.TextBlock, TextBlockHandler&gt;.Done;
+///     _ = Reg&lt;TextBlockElement, Windows.UI.Xaml.Controls.TextBlock, TextBlockHandler&gt;.Done;
 ///     return new TextBlockElement(text);
 /// }
 /// </code>

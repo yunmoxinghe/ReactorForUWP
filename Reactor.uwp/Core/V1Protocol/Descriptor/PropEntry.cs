@@ -1,5 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
-using Microsoft.UI.Xaml;
+using Windows.UI.Xaml;
 
 namespace Microsoft.UI.Reactor.Core.V1Protocol.Descriptor;
 
@@ -1086,19 +1086,19 @@ internal sealed class ImmediatePropEntry<TElement, TControl, TPayload> : PropEnt
     where TPayload : class, new()
 {
     private readonly Func<TElement, Delegate?> _callbackGate;
-    private readonly Microsoft.UI.Xaml.DependencyProperty _observeProperty;
-    private readonly Microsoft.UI.Xaml.DependencyPropertyChangedCallback _observeCallback;
+    private readonly Windows.UI.Xaml.DependencyProperty _observeProperty;
+    private readonly Windows.UI.Xaml.DependencyPropertyChangedCallback _observeCallback;
     private readonly Func<TPayload, bool> _observeSlotIsNull;
-    private readonly Action<TPayload, Microsoft.UI.Xaml.DependencyPropertyChangedCallback> _setObserveSlot;
-    private readonly Microsoft.UI.Xaml.RoutedEventHandler? _loadedHook;
+    private readonly Action<TPayload, Windows.UI.Xaml.DependencyPropertyChangedCallback> _setObserveSlot;
+    private readonly Windows.UI.Xaml.RoutedEventHandler? _loadedHook;
 
     public ImmediatePropEntry(
         Func<TElement, Delegate?> callbackGate,
-        Microsoft.UI.Xaml.DependencyProperty observeProperty,
-        Microsoft.UI.Xaml.DependencyPropertyChangedCallback observeCallback,
+        Windows.UI.Xaml.DependencyProperty observeProperty,
+        Windows.UI.Xaml.DependencyPropertyChangedCallback observeCallback,
         Func<TPayload, bool> observeSlotIsNull,
-        Action<TPayload, Microsoft.UI.Xaml.DependencyPropertyChangedCallback> setObserveSlot,
-        Microsoft.UI.Xaml.RoutedEventHandler? loadedHook)
+        Action<TPayload, Windows.UI.Xaml.DependencyPropertyChangedCallback> setObserveSlot,
+        Windows.UI.Xaml.RoutedEventHandler? loadedHook)
     {
         _callbackGate = callbackGate;
         _observeProperty = observeProperty;

@@ -49,8 +49,8 @@ public static class CellRenderers
                 .Background(on ? SystemSuccess : ControlFillSecondary)
                 .CornerRadius(8)
                 .Padding(horizontal: 6, vertical: 2)
-                .HAlign(Microsoft.UI.Xaml.HorizontalAlignment.Left)
-                .VAlign(Microsoft.UI.Xaml.VerticalAlignment.Center);
+                .HAlign(Windows.UI.Xaml.HorizontalAlignment.Left)
+                .VAlign(Windows.UI.Xaml.VerticalAlignment.Center);
         };
 
     // ══════════════════════════════════════════════════════════════
@@ -59,10 +59,10 @@ public static class CellRenderers
 
     public static Func<object, Element> Number(string? format = null)
         => value => TextBlock(FormatValue(value, format))
-            .TextAlignment(Microsoft.UI.Xaml.TextAlignment.Right)
+            .TextAlignment(Windows.UI.Xaml.TextAlignment.Right)
             // Stretch the text block so TextAlignment.Right actually takes effect —
             // otherwise the TextBlock sizes to its content and sits at the left.
-            .HAlign(Microsoft.UI.Xaml.HorizontalAlignment.Stretch);
+            .HAlign(Windows.UI.Xaml.HorizontalAlignment.Stretch);
 
     // ══════════════════════════════════════════════════════════════
     //  Date / Time

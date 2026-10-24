@@ -8,15 +8,15 @@ using Microsoft.UI.Reactor.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.UI.Composition;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Hosting;
-using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Media.Animation;
-using Microsoft.UI.Xaml.Media.Imaging;
-using WinUI = Microsoft.UI.Xaml.Controls;
-using WinPrim = Microsoft.UI.Xaml.Controls.Primitives;
-using WinShapes = Microsoft.UI.Xaml.Shapes;
+using Windows.UI.Xaml;
+using Windows.UI.Xaml.Controls;
+using Windows.UI.Xaml.Hosting;
+using Windows.UI.Xaml.Media;
+using Windows.UI.Xaml.Media.Animation;
+using Windows.UI.Xaml.Media.Imaging;
+using WinUI = Windows.UI.Xaml.Controls;
+using WinPrim = Windows.UI.Xaml.Controls.Primitives;
+using WinShapes = Windows.UI.Xaml.Shapes;
 
 namespace Microsoft.UI.Reactor.Core;
 
@@ -412,7 +412,7 @@ public sealed partial class Reconciler : IDisposable
     /// Parsed once via XamlReader.Load, reused across all items controls (ListView, GridView, FlipView).
     /// </summary>
     internal static readonly Lazy<DataTemplate> SharedContentControlTemplate = new(() =>
-        (DataTemplate)Microsoft.UI.Xaml.Markup.XamlReader.Load(
+        (DataTemplate)Windows.UI.Xaml.Markup.XamlReader.Load(
             "<DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>" +
             "<ContentControl HorizontalContentAlignment='Stretch' VerticalContentAlignment='Stretch'/>" +
             "</DataTemplate>"));
@@ -426,7 +426,7 @@ public sealed partial class Reconciler : IDisposable
     /// (a <c>TreeViewNodeData</c>) → its <c>Content</c> (the display string).
     /// </summary>
     internal static readonly Lazy<DataTemplate> TreeViewTextItemTemplate = new(() =>
-        (DataTemplate)Microsoft.UI.Xaml.Markup.XamlReader.Load(
+        (DataTemplate)Windows.UI.Xaml.Markup.XamlReader.Load(
             "<DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>" +
             "<TextBlock Text='{Binding Content.Content}'/>" +
             "</DataTemplate>"));
@@ -1296,31 +1296,31 @@ public sealed partial class Reconciler : IDisposable
     // can update the per-control trampoline without exposing the private
     // ModifierEventHandlerState type. Strongly-typed delegates only — no reflection.
 
-    internal static void BindOnPointerPressed(FrameworkElement fe, Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? handler)
+    internal static void BindOnPointerPressed(FrameworkElement fe, Action<object, Windows.UI.Xaml.Input.PointerRoutedEventArgs>? handler)
         => EnsurePointerPressedSubscribed(fe, GetOrCreateModifierState(fe), handler);
-    internal static void BindOnPointerMoved(FrameworkElement fe, Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? handler)
+    internal static void BindOnPointerMoved(FrameworkElement fe, Action<object, Windows.UI.Xaml.Input.PointerRoutedEventArgs>? handler)
         => EnsurePointerMovedSubscribed(fe, GetOrCreateModifierState(fe), handler);
-    internal static void BindOnPointerReleased(FrameworkElement fe, Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? handler)
+    internal static void BindOnPointerReleased(FrameworkElement fe, Action<object, Windows.UI.Xaml.Input.PointerRoutedEventArgs>? handler)
         => EnsurePointerReleasedSubscribed(fe, GetOrCreateModifierState(fe), handler);
-    internal static void BindOnPointerEntered(FrameworkElement fe, Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? handler)
+    internal static void BindOnPointerEntered(FrameworkElement fe, Action<object, Windows.UI.Xaml.Input.PointerRoutedEventArgs>? handler)
         => EnsurePointerEnteredSubscribed(fe, GetOrCreateModifierState(fe), handler);
-    internal static void BindOnPointerExited(FrameworkElement fe, Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? handler)
+    internal static void BindOnPointerExited(FrameworkElement fe, Action<object, Windows.UI.Xaml.Input.PointerRoutedEventArgs>? handler)
         => EnsurePointerExitedSubscribed(fe, GetOrCreateModifierState(fe), handler);
-    internal static void BindOnPointerCaptureLost(FrameworkElement fe, Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? handler)
+    internal static void BindOnPointerCaptureLost(FrameworkElement fe, Action<object, Windows.UI.Xaml.Input.PointerRoutedEventArgs>? handler)
         => EnsurePointerCaptureLostSubscribed(fe, GetOrCreateModifierState(fe), handler);
-    internal static void BindOnPointerWheelChanged(FrameworkElement fe, Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? handler)
+    internal static void BindOnPointerWheelChanged(FrameworkElement fe, Action<object, Windows.UI.Xaml.Input.PointerRoutedEventArgs>? handler)
         => EnsurePointerWheelChangedSubscribed(fe, GetOrCreateModifierState(fe), handler);
-    internal static void BindOnTapped(FrameworkElement fe, Action<object, Microsoft.UI.Xaml.Input.TappedRoutedEventArgs>? handler)
+    internal static void BindOnTapped(FrameworkElement fe, Action<object, Windows.UI.Xaml.Input.TappedRoutedEventArgs>? handler)
         => EnsureTappedSubscribed(fe, GetOrCreateModifierState(fe), handler, oldHandler: null);
-    internal static void BindOnDoubleTapped(FrameworkElement fe, Action<object, Microsoft.UI.Xaml.Input.DoubleTappedRoutedEventArgs>? handler)
+    internal static void BindOnDoubleTapped(FrameworkElement fe, Action<object, Windows.UI.Xaml.Input.DoubleTappedRoutedEventArgs>? handler)
         => EnsureDoubleTappedSubscribed(fe, GetOrCreateModifierState(fe), handler, oldHandler: null);
-    internal static void BindOnRightTapped(FrameworkElement fe, Action<object, Microsoft.UI.Xaml.Input.RightTappedRoutedEventArgs>? handler)
+    internal static void BindOnRightTapped(FrameworkElement fe, Action<object, Windows.UI.Xaml.Input.RightTappedRoutedEventArgs>? handler)
         => EnsureRightTappedSubscribed(fe, GetOrCreateModifierState(fe), handler, oldHandler: null);
-    internal static void BindOnHolding(FrameworkElement fe, Action<object, Microsoft.UI.Xaml.Input.HoldingRoutedEventArgs>? handler)
+    internal static void BindOnHolding(FrameworkElement fe, Action<object, Windows.UI.Xaml.Input.HoldingRoutedEventArgs>? handler)
         => EnsureHoldingSubscribed(fe, GetOrCreateModifierState(fe), handler, oldHandler: null);
-    internal static void BindOnKeyDown(FrameworkElement fe, Action<object, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs>? handler)
+    internal static void BindOnKeyDown(FrameworkElement fe, Action<object, Windows.UI.Xaml.Input.KeyRoutedEventArgs>? handler)
         => EnsureKeyDownSubscribed(fe, GetOrCreateModifierState(fe), handler);
-    internal static void BindOnKeyUp(FrameworkElement fe, Action<object, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs>? handler)
+    internal static void BindOnKeyUp(FrameworkElement fe, Action<object, Windows.UI.Xaml.Input.KeyRoutedEventArgs>? handler)
         => EnsureKeyUpSubscribed(fe, GetOrCreateModifierState(fe), handler);
     internal static void BindOnGotFocus(FrameworkElement fe, Action<object, RoutedEventArgs>? handler)
         => EnsureGotFocusSubscribed(fe, GetOrCreateModifierState(fe), handler);
@@ -1835,7 +1835,7 @@ public sealed partial class Reconciler : IDisposable
             // reaches the Component's UpdateComponent path.
             set.Add(control);
             var child = control;
-            var cursor = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(control) as UIElement;
+            var cursor = Windows.UI.Xaml.Media.VisualTreeHelper.GetParent(control) as UIElement;
             while (cursor is not null)
             {
                 // Record the edge before the early-out: a second self-triggered node joining
@@ -1843,7 +1843,7 @@ public sealed partial class Reconciler : IDisposable
                 AddDirtyPathChild(edges, cursor, child);
                 if (!set.Add(cursor)) break; // already on a previously-walked path
                 child = cursor;
-                cursor = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(cursor) as UIElement;
+                cursor = Windows.UI.Xaml.Media.VisualTreeHelper.GetParent(cursor) as UIElement;
             }
         }
         _dirtyAncestorPath = set;
@@ -2538,10 +2538,10 @@ public sealed partial class Reconciler : IDisposable
         {
             // ItemsRepeater does not expose a Children collection; realized and
             // recycled row hosts live in its visual subtree.
-            int count = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(repeater);
+            int count = Windows.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(repeater);
             for (int i = 0; i < count; i++)
             {
-                if (Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(repeater, i) is UIElement child && !visit(child))
+                if (Windows.UI.Xaml.Media.VisualTreeHelper.GetChild(repeater, i) is UIElement child && !visit(child))
                     return;
             }
         }
@@ -2591,9 +2591,9 @@ public sealed partial class Reconciler : IDisposable
     /// </summary>
     internal void UnmountTypedTreeViewContainers(WinUI.TreeView treeView)
     {
-        int count = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(treeView);
+        int count = Windows.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(treeView);
         for (int i = 0; i < count; i++)
-            UnmountTypedTreeViewContainersRecursive(Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(treeView, i));
+            UnmountTypedTreeViewContainersRecursive(Windows.UI.Xaml.Media.VisualTreeHelper.GetChild(treeView, i));
     }
 
     internal void UnmountTypedTreeViewContainersRecursive(DependencyObject node)
@@ -2606,9 +2606,9 @@ public sealed partial class Reconciler : IDisposable
             ClearElementTag(cc);
             return; // the view's own subtree is handled by UnmountChild
         }
-        int count = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(node);
+        int count = Windows.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(node);
         for (int i = 0; i < count; i++)
-            UnmountTypedTreeViewContainersRecursive(Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(node, i));
+            UnmountTypedTreeViewContainersRecursive(Windows.UI.Xaml.Media.VisualTreeHelper.GetChild(node, i));
     }
 
     /// <summary>
@@ -2626,10 +2626,10 @@ public sealed partial class Reconciler : IDisposable
 
     private static WinUI.ListView? FindDescendantListView(DependencyObject root)
     {
-        int count = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(root);
+        int count = Windows.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(root);
         for (int i = 0; i < count; i++)
         {
-            var child = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(root, i);
+            var child = Windows.UI.Xaml.Media.VisualTreeHelper.GetChild(root, i);
             if (child is WinUI.ListView lv) return lv;
             if (FindDescendantListView(child) is { } nested) return nested;
         }
@@ -2715,7 +2715,7 @@ public sealed partial class Reconciler : IDisposable
 
         try
         {
-            var visual = global::Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(control);
+            var visual = global::Windows.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(control);
             var compositor = visual.Compositor;
             var batch = compositor.CreateScopedBatch(global::Microsoft.UI.Composition.CompositionBatchTypes.Animation);
             var anim = Microsoft.UI.Reactor.Animation.AnimationHelper.CreateScalarTargetAnimation(compositor, 0f, curve);
@@ -3157,10 +3157,10 @@ public sealed partial class Reconciler : IDisposable
     {
         if (fe is null) return;
         if (string.IsNullOrWhiteSpace(caption)) return;
-        var existing = Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(fe);
+        var existing = Windows.UI.Xaml.Automation.AutomationProperties.GetName(fe);
         if (!string.IsNullOrEmpty(existing)) return;
         var trimmed = caption.Length > 100 ? caption.Substring(0, 100) : caption;
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(fe, trimmed);
+        Windows.UI.Xaml.Automation.AutomationProperties.SetName(fe, trimmed);
     }
 
     // Update variant: a label change ("+ 1" → "+ 2") should update UIA Name as
@@ -3179,13 +3179,13 @@ public sealed partial class Reconciler : IDisposable
     {
         if (fe is null) return;
         if (string.IsNullOrWhiteSpace(newCaption)) return;
-        var current = Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(fe);
+        var current = Windows.UI.Xaml.Automation.AutomationProperties.GetName(fe);
         bool authorOverride =
             !string.IsNullOrEmpty(current) &&
             (oldCaption is null || !string.Equals(current, oldCaption, StringComparison.Ordinal));
         if (authorOverride) return;
         var trimmed = newCaption.Length > 100 ? newCaption.Substring(0, 100) : newCaption;
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(fe, trimmed);
+        Windows.UI.Xaml.Automation.AutomationProperties.SetName(fe, trimmed);
     }
 
     internal static string? ExtractElementCaption(Element? element) => element switch
@@ -3253,7 +3253,7 @@ public sealed partial class Reconciler : IDisposable
 
         if (themeT?.Children is { } children)
         {
-            var tc = new Microsoft.UI.Xaml.Media.Animation.TransitionCollection();
+            var tc = new Windows.UI.Xaml.Media.Animation.TransitionCollection();
             foreach (var t in children) tc.Add(t);
             switch (uie)
             {
@@ -3268,7 +3268,7 @@ public sealed partial class Reconciler : IDisposable
 
         if (themeT?.ItemContainer is { } itemTransitions)
         {
-            var tc = new Microsoft.UI.Xaml.Media.Animation.TransitionCollection();
+            var tc = new Windows.UI.Xaml.Media.Animation.TransitionCollection();
             foreach (var t in itemTransitions) tc.Add(t);
             if (uie is WinUI.ListViewBase lvb)
                 lvb.ItemContainerTransitions = tc;
@@ -3682,25 +3682,25 @@ public sealed partial class Reconciler : IDisposable
         uie.LostFocus -= OnInteractionLostFocus;
     }
 
-    private static void OnInteractionPointerEntered(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+    private static void OnInteractionPointerEntered(object sender, Windows.UI.Xaml.Input.PointerRoutedEventArgs e)
     {
         if (sender is UIElement uie && _interactionTrackers.TryGetValue(uie, out var tracker))
             TransitionToState(uie, tracker, InteractionState.PointerOver);
     }
 
-    private static void OnInteractionPointerExited(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+    private static void OnInteractionPointerExited(object sender, Windows.UI.Xaml.Input.PointerRoutedEventArgs e)
     {
         if (sender is UIElement uie && _interactionTrackers.TryGetValue(uie, out var tracker))
             TransitionToState(uie, tracker, InteractionState.Normal);
     }
 
-    private static void OnInteractionPointerPressed(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+    private static void OnInteractionPointerPressed(object sender, Windows.UI.Xaml.Input.PointerRoutedEventArgs e)
     {
         if (sender is UIElement uie && _interactionTrackers.TryGetValue(uie, out var tracker))
             TransitionToState(uie, tracker, InteractionState.Pressed);
     }
 
-    private static void OnInteractionPointerReleased(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+    private static void OnInteractionPointerReleased(object sender, Windows.UI.Xaml.Input.PointerRoutedEventArgs e)
     {
         if (sender is UIElement uie && _interactionTrackers.TryGetValue(uie, out var tracker))
         {
@@ -3709,7 +3709,7 @@ public sealed partial class Reconciler : IDisposable
         }
     }
 
-    private static void OnInteractionPointerCaptureLost(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+    private static void OnInteractionPointerCaptureLost(object sender, Windows.UI.Xaml.Input.PointerRoutedEventArgs e)
     {
         if (sender is UIElement uie && _interactionTrackers.TryGetValue(uie, out var tracker))
             TransitionToState(uie, tracker, InteractionState.Normal);
@@ -3996,7 +3996,7 @@ public sealed partial class Reconciler : IDisposable
         // targets were started — StopAnimation is a no-op if no animation is running on that property.
         try
         {
-            var visual = Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(uie);
+            var visual = Windows.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(uie);
             visual.StopAnimation("Opacity");
             visual.StopAnimation("Scale");
             visual.StopAnimation("Offset");
@@ -4481,15 +4481,15 @@ public sealed partial class Reconciler : IDisposable
 
         // AutomationProperties.Name
         if (m.AutomationName is not null && m.AutomationName != oldM?.AutomationName)
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(fe, m.AutomationName);
+            Windows.UI.Xaml.Automation.AutomationProperties.SetName(fe, m.AutomationName);
         else if (m.AutomationName is null && oldM?.AutomationName is not null)
-            fe.ClearValue(Microsoft.UI.Xaml.Automation.AutomationProperties.NameProperty);
+            fe.ClearValue(Windows.UI.Xaml.Automation.AutomationProperties.NameProperty);
 
         // AutomationProperties.AutomationId
         if (m.AutomationId is not null && m.AutomationId != oldM?.AutomationId)
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(fe, m.AutomationId);
+            Windows.UI.Xaml.Automation.AutomationProperties.SetAutomationId(fe, m.AutomationId);
         else if (m.AutomationId is null && oldM?.AutomationId is not null)
-            fe.ClearValue(Microsoft.UI.Xaml.Automation.AutomationProperties.AutomationIdProperty);
+            fe.ClearValue(Windows.UI.Xaml.Automation.AutomationProperties.AutomationIdProperty);
 
         // TitleBar.IsDragRegion (attached; inert outside a TitleBar). WinApp SDK ≥ 2.1.3.
         if (m.IsDragRegion.HasValue && m.IsDragRegion != oldM?.IsDragRegion)
@@ -4510,9 +4510,9 @@ public sealed partial class Reconciler : IDisposable
 
         // ── Accessibility — Tier 1 (inline properties) ──────────────
         if (m.HeadingLevel.HasValue && m.HeadingLevel != oldM?.HeadingLevel)
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetHeadingLevel(fe, m.HeadingLevel.Value);
+            Windows.UI.Xaml.Automation.AutomationProperties.SetHeadingLevel(fe, m.HeadingLevel.Value);
         else if (!m.HeadingLevel.HasValue && oldM?.HeadingLevel.HasValue == true)
-            fe.ClearValue(Microsoft.UI.Xaml.Automation.AutomationProperties.HeadingLevelProperty);
+            fe.ClearValue(Windows.UI.Xaml.Automation.AutomationProperties.HeadingLevelProperty);
 
         if (m.IsTabStop.HasValue && m.IsTabStop != oldM?.IsTabStop)
             fe.IsTabStop = m.IsTabStop.Value;
@@ -4636,28 +4636,28 @@ public sealed partial class Reconciler : IDisposable
             ReferenceSlots.ModifierRef_LabeledBy,
             m.Accessibility?.LabeledByRef,
             oldM?.Accessibility?.LabeledByRef,
-            static (c, target) => Microsoft.UI.Xaml.Automation.AutomationProperties.SetLabeledBy(c, target));
+            static (c, target) => Windows.UI.Xaml.Automation.AutomationProperties.SetLabeledBy(c, target));
 
         WireModifierReferenceList(
             fe,
             ReferenceSlots.ModifierRef_DescribedBy,
             m.Accessibility?.DescribedByRefs,
             oldM?.Accessibility?.DescribedByRefs,
-            static c => Microsoft.UI.Xaml.Automation.AutomationProperties.GetDescribedBy(c));
+            static c => Windows.UI.Xaml.Automation.AutomationProperties.GetDescribedBy(c));
 
         WireModifierReferenceList(
             fe,
             ReferenceSlots.ModifierRef_FlowsTo,
             m.Accessibility?.FlowsToRefs,
             oldM?.Accessibility?.FlowsToRefs,
-            static c => Microsoft.UI.Xaml.Automation.AutomationProperties.GetFlowsTo(c));
+            static c => Windows.UI.Xaml.Automation.AutomationProperties.GetFlowsTo(c));
 
         WireModifierReferenceList(
             fe,
             ReferenceSlots.ModifierRef_FlowsFrom,
             m.Accessibility?.FlowsFromRefs,
             oldM?.Accessibility?.FlowsFromRefs,
-            static c => Microsoft.UI.Xaml.Automation.AutomationProperties.GetFlowsFrom(c));
+            static c => Windows.UI.Xaml.Automation.AutomationProperties.GetFlowsFrom(c));
 
         WireModifierScalarReference(
             fe,
@@ -4796,54 +4796,54 @@ public sealed partial class Reconciler : IDisposable
         if (a is null && oldA is null) return;
 
         if (a is not null && a.HelpText is not null && a.HelpText != oldA?.HelpText)
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(fe, a.HelpText);
+            Windows.UI.Xaml.Automation.AutomationProperties.SetHelpText(fe, a.HelpText);
         else if (a?.HelpText is null && oldA?.HelpText is not null)
-            fe.ClearValue(Microsoft.UI.Xaml.Automation.AutomationProperties.HelpTextProperty);
+            fe.ClearValue(Windows.UI.Xaml.Automation.AutomationProperties.HelpTextProperty);
 
         if (a is not null && a.FullDescription is not null && a.FullDescription != oldA?.FullDescription)
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetFullDescription(fe, a.FullDescription);
+            Windows.UI.Xaml.Automation.AutomationProperties.SetFullDescription(fe, a.FullDescription);
         else if (a?.FullDescription is null && oldA?.FullDescription is not null)
-            fe.ClearValue(Microsoft.UI.Xaml.Automation.AutomationProperties.FullDescriptionProperty);
+            fe.ClearValue(Windows.UI.Xaml.Automation.AutomationProperties.FullDescriptionProperty);
 
         if (a is not null && a.LandmarkType.HasValue && a.LandmarkType != oldA?.LandmarkType)
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetLandmarkType(fe, a.LandmarkType.Value);
+            Windows.UI.Xaml.Automation.AutomationProperties.SetLandmarkType(fe, a.LandmarkType.Value);
         else if (a?.LandmarkType.HasValue != true && oldA?.LandmarkType.HasValue == true)
-            fe.ClearValue(Microsoft.UI.Xaml.Automation.AutomationProperties.LandmarkTypeProperty);
+            fe.ClearValue(Windows.UI.Xaml.Automation.AutomationProperties.LandmarkTypeProperty);
 
         if (a is not null && a.AccessibilityView.HasValue && a.AccessibilityView != oldA?.AccessibilityView)
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAccessibilityView(fe, a.AccessibilityView.Value);
+            Windows.UI.Xaml.Automation.AutomationProperties.SetAccessibilityView(fe, a.AccessibilityView.Value);
         else if (a?.AccessibilityView.HasValue != true && oldA?.AccessibilityView.HasValue == true)
-            fe.ClearValue(Microsoft.UI.Xaml.Automation.AutomationProperties.AccessibilityViewProperty);
+            fe.ClearValue(Windows.UI.Xaml.Automation.AutomationProperties.AccessibilityViewProperty);
 
         if (a is not null && a.IsRequiredForForm.HasValue && a.IsRequiredForForm != oldA?.IsRequiredForForm)
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetIsRequiredForForm(fe, a.IsRequiredForForm.Value);
+            Windows.UI.Xaml.Automation.AutomationProperties.SetIsRequiredForForm(fe, a.IsRequiredForForm.Value);
         else if (a?.IsRequiredForForm.HasValue != true && oldA?.IsRequiredForForm.HasValue == true)
-            fe.ClearValue(Microsoft.UI.Xaml.Automation.AutomationProperties.IsRequiredForFormProperty);
+            fe.ClearValue(Windows.UI.Xaml.Automation.AutomationProperties.IsRequiredForFormProperty);
 
         if (a is not null && a.LiveSetting.HasValue && a.LiveSetting != oldA?.LiveSetting)
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetLiveSetting(fe, a.LiveSetting.Value);
+            Windows.UI.Xaml.Automation.AutomationProperties.SetLiveSetting(fe, a.LiveSetting.Value);
         else if (a?.LiveSetting.HasValue != true && oldA?.LiveSetting.HasValue == true)
-            fe.ClearValue(Microsoft.UI.Xaml.Automation.AutomationProperties.LiveSettingProperty);
+            fe.ClearValue(Windows.UI.Xaml.Automation.AutomationProperties.LiveSettingProperty);
 
         if (a is not null && a.PositionInSet.HasValue && a.PositionInSet != oldA?.PositionInSet)
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetPositionInSet(fe, a.PositionInSet.Value);
+            Windows.UI.Xaml.Automation.AutomationProperties.SetPositionInSet(fe, a.PositionInSet.Value);
         else if (a?.PositionInSet.HasValue != true && oldA?.PositionInSet.HasValue == true)
-            fe.ClearValue(Microsoft.UI.Xaml.Automation.AutomationProperties.PositionInSetProperty);
+            fe.ClearValue(Windows.UI.Xaml.Automation.AutomationProperties.PositionInSetProperty);
 
         if (a is not null && a.SizeOfSet.HasValue && a.SizeOfSet != oldA?.SizeOfSet)
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetSizeOfSet(fe, a.SizeOfSet.Value);
+            Windows.UI.Xaml.Automation.AutomationProperties.SetSizeOfSet(fe, a.SizeOfSet.Value);
         else if (a?.SizeOfSet.HasValue != true && oldA?.SizeOfSet.HasValue == true)
-            fe.ClearValue(Microsoft.UI.Xaml.Automation.AutomationProperties.SizeOfSetProperty);
+            fe.ClearValue(Windows.UI.Xaml.Automation.AutomationProperties.SizeOfSetProperty);
 
         if (a is not null && a.Level.HasValue && a.Level != oldA?.Level)
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetLevel(fe, a.Level.Value);
+            Windows.UI.Xaml.Automation.AutomationProperties.SetLevel(fe, a.Level.Value);
         else if (a?.Level.HasValue != true && oldA?.Level.HasValue == true)
-            fe.ClearValue(Microsoft.UI.Xaml.Automation.AutomationProperties.LevelProperty);
+            fe.ClearValue(Windows.UI.Xaml.Automation.AutomationProperties.LevelProperty);
 
         if (a is not null && a.ItemStatus is not null && a.ItemStatus != oldA?.ItemStatus)
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(fe, a.ItemStatus);
+            Windows.UI.Xaml.Automation.AutomationProperties.SetItemStatus(fe, a.ItemStatus);
         else if (a?.ItemStatus is null && oldA?.ItemStatus is not null)
-            fe.ClearValue(Microsoft.UI.Xaml.Automation.AutomationProperties.ItemStatusProperty);
+            fe.ClearValue(Windows.UI.Xaml.Automation.AutomationProperties.ItemStatusProperty);
 
         if (a is not null && a.TabFocusNavigation.HasValue && a.TabFocusNavigation != oldA?.TabFocusNavigation)
             fe.TabFocusNavigation = a.TabFocusNavigation.Value;
@@ -4866,7 +4866,7 @@ public sealed partial class Reconciler : IDisposable
                 // resolves a LabeledBy synchronously.
                 if (TryGetReactorState(fe, out var resolvedState))
                     resolvedState.PendingLabeledBy = null;
-                Microsoft.UI.Xaml.Automation.AutomationProperties.SetLabeledBy(fe, target);
+                Windows.UI.Xaml.Automation.AutomationProperties.SetLabeledBy(fe, target);
             }
             else
             {
@@ -4885,7 +4885,7 @@ public sealed partial class Reconciler : IDisposable
                     pending.PendingLabeledBy = null;
                     var deferred = FindByAutomationId(fe, labelId);
                     if (deferred is not null)
-                        Microsoft.UI.Xaml.Automation.AutomationProperties.SetLabeledBy(fe, deferred);
+                        Windows.UI.Xaml.Automation.AutomationProperties.SetLabeledBy(fe, deferred);
                 }
                 fe.Loaded += OnLoaded;
             }
@@ -4896,7 +4896,7 @@ public sealed partial class Reconciler : IDisposable
             // re-apply the dropped label the moment the element loads.
             if (TryGetReactorState(fe, out var pendingState))
                 pendingState.PendingLabeledBy = null;
-            fe.ClearValue(Microsoft.UI.Xaml.Automation.AutomationProperties.LabeledByProperty);
+            fe.ClearValue(Windows.UI.Xaml.Automation.AutomationProperties.LabeledByProperty);
         }
     }
 
@@ -4914,13 +4914,13 @@ public sealed partial class Reconciler : IDisposable
     private static UIElement? WalkForAutomationId(DependencyObject node, string automationId)
     {
         if (node is UIElement uie
-            && Microsoft.UI.Xaml.Automation.AutomationProperties.GetAutomationId(uie) == automationId)
+            && Windows.UI.Xaml.Automation.AutomationProperties.GetAutomationId(uie) == automationId)
             return uie;
 
-        int count = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(node);
+        int count = Windows.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(node);
         for (int i = 0; i < count; i++)
         {
-            var child = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(node, i);
+            var child = Windows.UI.Xaml.Media.VisualTreeHelper.GetChild(node, i);
             var found = WalkForAutomationId(child, automationId);
             if (found is not null) return found;
         }
@@ -4944,50 +4944,50 @@ public sealed partial class Reconciler : IDisposable
     {
         // Current user handlers (mutable; null means "no-op")
         public Action<object, SizeChangedEventArgs>? CurrentSizeChanged;
-        public Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? CurrentPointerPressed;
-        public Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? CurrentPointerMoved;
-        public Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? CurrentPointerReleased;
-        public Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? CurrentPointerEntered;
-        public Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? CurrentPointerExited;
-        public Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? CurrentPointerCanceled;
-        public Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? CurrentPointerCaptureLost;
-        public Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? CurrentPointerWheelChanged;
-        public Action<object, Microsoft.UI.Xaml.Input.TappedRoutedEventArgs>? CurrentTapped;
-        public Action<object, Microsoft.UI.Xaml.Input.DoubleTappedRoutedEventArgs>? CurrentDoubleTapped;
-        public Action<object, Microsoft.UI.Xaml.Input.RightTappedRoutedEventArgs>? CurrentRightTapped;
-        public Action<object, Microsoft.UI.Xaml.Input.HoldingRoutedEventArgs>? CurrentHolding;
-        public Action<object, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs>? CurrentKeyDown;
-        public Action<object, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs>? CurrentKeyUp;
-        public Action<object, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs>? CurrentPreviewKeyDown;
-        public Action<object, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs>? CurrentPreviewKeyUp;
-        public Action<UIElement, Microsoft.UI.Xaml.Input.CharacterReceivedRoutedEventArgs>? CurrentCharacterReceived;
+        public Action<object, Windows.UI.Xaml.Input.PointerRoutedEventArgs>? CurrentPointerPressed;
+        public Action<object, Windows.UI.Xaml.Input.PointerRoutedEventArgs>? CurrentPointerMoved;
+        public Action<object, Windows.UI.Xaml.Input.PointerRoutedEventArgs>? CurrentPointerReleased;
+        public Action<object, Windows.UI.Xaml.Input.PointerRoutedEventArgs>? CurrentPointerEntered;
+        public Action<object, Windows.UI.Xaml.Input.PointerRoutedEventArgs>? CurrentPointerExited;
+        public Action<object, Windows.UI.Xaml.Input.PointerRoutedEventArgs>? CurrentPointerCanceled;
+        public Action<object, Windows.UI.Xaml.Input.PointerRoutedEventArgs>? CurrentPointerCaptureLost;
+        public Action<object, Windows.UI.Xaml.Input.PointerRoutedEventArgs>? CurrentPointerWheelChanged;
+        public Action<object, Windows.UI.Xaml.Input.TappedRoutedEventArgs>? CurrentTapped;
+        public Action<object, Windows.UI.Xaml.Input.DoubleTappedRoutedEventArgs>? CurrentDoubleTapped;
+        public Action<object, Windows.UI.Xaml.Input.RightTappedRoutedEventArgs>? CurrentRightTapped;
+        public Action<object, Windows.UI.Xaml.Input.HoldingRoutedEventArgs>? CurrentHolding;
+        public Action<object, Windows.UI.Xaml.Input.KeyRoutedEventArgs>? CurrentKeyDown;
+        public Action<object, Windows.UI.Xaml.Input.KeyRoutedEventArgs>? CurrentKeyUp;
+        public Action<object, Windows.UI.Xaml.Input.KeyRoutedEventArgs>? CurrentPreviewKeyDown;
+        public Action<object, Windows.UI.Xaml.Input.KeyRoutedEventArgs>? CurrentPreviewKeyUp;
+        public Action<UIElement, Windows.UI.Xaml.Input.CharacterReceivedRoutedEventArgs>? CurrentCharacterReceived;
         public Action<object, RoutedEventArgs>? CurrentGotFocus;
         public Action<object, RoutedEventArgs>? CurrentLostFocus;
-        public Action<UIElement, Microsoft.UI.Xaml.Input.AccessKeyDisplayRequestedEventArgs>? CurrentAccessKeyDisplayRequested;
+        public Action<UIElement, Windows.UI.Xaml.Input.AccessKeyDisplayRequestedEventArgs>? CurrentAccessKeyDisplayRequested;
 
         // Stable trampoline delegates — captured for reference-equality detach (never used)
         // and to prevent GC collection of the compiler-generated closure.
         public SizeChangedEventHandler? SizeChangedTrampoline;
-        public Microsoft.UI.Xaml.Input.PointerEventHandler? PointerPressedTrampoline;
-        public Microsoft.UI.Xaml.Input.PointerEventHandler? PointerMovedTrampoline;
-        public Microsoft.UI.Xaml.Input.PointerEventHandler? PointerReleasedTrampoline;
-        public Microsoft.UI.Xaml.Input.PointerEventHandler? PointerEnteredTrampoline;
-        public Microsoft.UI.Xaml.Input.PointerEventHandler? PointerExitedTrampoline;
-        public Microsoft.UI.Xaml.Input.PointerEventHandler? PointerCanceledTrampoline;
-        public Microsoft.UI.Xaml.Input.PointerEventHandler? PointerCaptureLostTrampoline;
-        public Microsoft.UI.Xaml.Input.PointerEventHandler? PointerWheelChangedTrampoline;
-        public Microsoft.UI.Xaml.Input.TappedEventHandler? TappedTrampoline;
-        public Microsoft.UI.Xaml.Input.DoubleTappedEventHandler? DoubleTappedTrampoline;
-        public Microsoft.UI.Xaml.Input.RightTappedEventHandler? RightTappedTrampoline;
-        public Microsoft.UI.Xaml.Input.HoldingEventHandler? HoldingTrampoline;
-        public Microsoft.UI.Xaml.Input.KeyEventHandler? KeyDownTrampoline;
-        public Microsoft.UI.Xaml.Input.KeyEventHandler? KeyUpTrampoline;
-        public Microsoft.UI.Xaml.Input.KeyEventHandler? PreviewKeyDownTrampoline;
-        public Microsoft.UI.Xaml.Input.KeyEventHandler? PreviewKeyUpTrampoline;
-        public global::Windows.Foundation.TypedEventHandler<UIElement, Microsoft.UI.Xaml.Input.CharacterReceivedRoutedEventArgs>? CharacterReceivedTrampoline;
+        public Windows.UI.Xaml.Input.PointerEventHandler? PointerPressedTrampoline;
+        public Windows.UI.Xaml.Input.PointerEventHandler? PointerMovedTrampoline;
+        public Windows.UI.Xaml.Input.PointerEventHandler? PointerReleasedTrampoline;
+        public Windows.UI.Xaml.Input.PointerEventHandler? PointerEnteredTrampoline;
+        public Windows.UI.Xaml.Input.PointerEventHandler? PointerExitedTrampoline;
+        public Windows.UI.Xaml.Input.PointerEventHandler? PointerCanceledTrampoline;
+        public Windows.UI.Xaml.Input.PointerEventHandler? PointerCaptureLostTrampoline;
+        public Windows.UI.Xaml.Input.PointerEventHandler? PointerWheelChangedTrampoline;
+        public Windows.UI.Xaml.Input.TappedEventHandler? TappedTrampoline;
+        public Windows.UI.Xaml.Input.DoubleTappedEventHandler? DoubleTappedTrampoline;
+        public Windows.UI.Xaml.Input.RightTappedEventHandler? RightTappedTrampoline;
+        public Windows.UI.Xaml.Input.HoldingEventHandler? HoldingTrampoline;
+        public Windows.UI.Xaml.Input.KeyEventHandler? KeyDownTrampoline;
+        public Windows.UI.Xaml.Input.KeyEventHandler? KeyUpTrampoline;
+        public Windows.UI.Xaml.Input.KeyEventHandler? PreviewKeyDownTrampoline;
+        public Windows.UI.Xaml.Input.KeyEventHandler? PreviewKeyUpTrampoline;
+        public global::Windows.Foundation.TypedEventHandler<UIElement, Windows.UI.Xaml.Input.CharacterReceivedRoutedEventArgs>? CharacterReceivedTrampoline;
         public RoutedEventHandler? GotFocusTrampoline;
         public RoutedEventHandler? LostFocusTrampoline;
-        public global::Windows.Foundation.TypedEventHandler<UIElement, Microsoft.UI.Xaml.Input.AccessKeyDisplayRequestedEventArgs>? AccessKeyDisplayRequestedTrampoline;
+        public global::Windows.Foundation.TypedEventHandler<UIElement, Windows.UI.Xaml.Input.AccessKeyDisplayRequestedEventArgs>? AccessKeyDisplayRequestedTrampoline;
 
         /// <summary>
         /// Null out every Current* user delegate so trampolines already attached
@@ -5089,7 +5089,7 @@ public sealed partial class Reconciler : IDisposable
 
         // Shape auto-fill: Shape subclasses need a non-null Fill to hit-test pointer events.
         // If any pointer-family handler is attached and Fill is null, set transparent brush.
-        if (fe is Microsoft.UI.Xaml.Shapes.Shape shape && shape.Fill is null && HasAnyPointerHandler(m))
+        if (fe is Windows.UI.Xaml.Shapes.Shape shape && shape.Fill is null && HasAnyPointerHandler(m))
         {
             shape.Fill = new SolidColorBrush(global::Microsoft.UI.Colors.Transparent);
         }
@@ -5120,7 +5120,7 @@ public sealed partial class Reconciler : IDisposable
     }
     // </snippet:event-trampoline>
 
-    private static void EnsurePointerPressedSubscribed(FrameworkElement fe, ModifierEventHandlerState state, Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? handler)
+    private static void EnsurePointerPressedSubscribed(FrameworkElement fe, ModifierEventHandlerState state, Action<object, Windows.UI.Xaml.Input.PointerRoutedEventArgs>? handler)
     {
         state.CurrentPointerPressed = handler;
         if (state.PointerPressedTrampoline is null && handler is not null)
@@ -5135,7 +5135,7 @@ public sealed partial class Reconciler : IDisposable
         }
     }
 
-    private static void EnsurePointerMovedSubscribed(FrameworkElement fe, ModifierEventHandlerState state, Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? handler)
+    private static void EnsurePointerMovedSubscribed(FrameworkElement fe, ModifierEventHandlerState state, Action<object, Windows.UI.Xaml.Input.PointerRoutedEventArgs>? handler)
     {
         state.CurrentPointerMoved = handler;
         if (state.PointerMovedTrampoline is null && handler is not null)
@@ -5150,7 +5150,7 @@ public sealed partial class Reconciler : IDisposable
         }
     }
 
-    private static void EnsurePointerReleasedSubscribed(FrameworkElement fe, ModifierEventHandlerState state, Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? handler)
+    private static void EnsurePointerReleasedSubscribed(FrameworkElement fe, ModifierEventHandlerState state, Action<object, Windows.UI.Xaml.Input.PointerRoutedEventArgs>? handler)
     {
         state.CurrentPointerReleased = handler;
         if (state.PointerReleasedTrampoline is null && handler is not null)
@@ -5165,7 +5165,7 @@ public sealed partial class Reconciler : IDisposable
         }
     }
 
-    private static void EnsurePointerEnteredSubscribed(FrameworkElement fe, ModifierEventHandlerState state, Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? handler)
+    private static void EnsurePointerEnteredSubscribed(FrameworkElement fe, ModifierEventHandlerState state, Action<object, Windows.UI.Xaml.Input.PointerRoutedEventArgs>? handler)
     {
         state.CurrentPointerEntered = handler;
         if (state.PointerEnteredTrampoline is null && handler is not null)
@@ -5180,7 +5180,7 @@ public sealed partial class Reconciler : IDisposable
         }
     }
 
-    private static void EnsurePointerExitedSubscribed(FrameworkElement fe, ModifierEventHandlerState state, Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? handler)
+    private static void EnsurePointerExitedSubscribed(FrameworkElement fe, ModifierEventHandlerState state, Action<object, Windows.UI.Xaml.Input.PointerRoutedEventArgs>? handler)
     {
         state.CurrentPointerExited = handler;
         if (state.PointerExitedTrampoline is null && handler is not null)
@@ -5195,7 +5195,7 @@ public sealed partial class Reconciler : IDisposable
         }
     }
 
-    private static void EnsurePointerCanceledSubscribed(FrameworkElement fe, ModifierEventHandlerState state, Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? handler)
+    private static void EnsurePointerCanceledSubscribed(FrameworkElement fe, ModifierEventHandlerState state, Action<object, Windows.UI.Xaml.Input.PointerRoutedEventArgs>? handler)
     {
         state.CurrentPointerCanceled = handler;
         if (state.PointerCanceledTrampoline is null && handler is not null)
@@ -5210,7 +5210,7 @@ public sealed partial class Reconciler : IDisposable
         }
     }
 
-    private static void EnsurePointerCaptureLostSubscribed(FrameworkElement fe, ModifierEventHandlerState state, Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? handler)
+    private static void EnsurePointerCaptureLostSubscribed(FrameworkElement fe, ModifierEventHandlerState state, Action<object, Windows.UI.Xaml.Input.PointerRoutedEventArgs>? handler)
     {
         state.CurrentPointerCaptureLost = handler;
         if (state.PointerCaptureLostTrampoline is null && handler is not null)
@@ -5225,7 +5225,7 @@ public sealed partial class Reconciler : IDisposable
         }
     }
 
-    private static void EnsurePointerWheelChangedSubscribed(FrameworkElement fe, ModifierEventHandlerState state, Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? handler)
+    private static void EnsurePointerWheelChangedSubscribed(FrameworkElement fe, ModifierEventHandlerState state, Action<object, Windows.UI.Xaml.Input.PointerRoutedEventArgs>? handler)
     {
         state.CurrentPointerWheelChanged = handler;
         if (state.PointerWheelChangedTrampoline is null && handler is not null)
@@ -5240,7 +5240,7 @@ public sealed partial class Reconciler : IDisposable
         }
     }
 
-    private static void EnsureTappedSubscribed(FrameworkElement fe, ModifierEventHandlerState state, Action<object, Microsoft.UI.Xaml.Input.TappedRoutedEventArgs>? handler, Action<object, Microsoft.UI.Xaml.Input.TappedRoutedEventArgs>? oldHandler)
+    private static void EnsureTappedSubscribed(FrameworkElement fe, ModifierEventHandlerState state, Action<object, Windows.UI.Xaml.Input.TappedRoutedEventArgs>? handler, Action<object, Windows.UI.Xaml.Input.TappedRoutedEventArgs>? oldHandler)
     {
         state.CurrentTapped = handler;
         if (state.TappedTrampoline is null && handler is not null)
@@ -5257,7 +5257,7 @@ public sealed partial class Reconciler : IDisposable
         {
             fe.IsTapEnabled = true;
             // Make tappable elements keyboard-accessible and visible in UIA tree
-            if (fe is Microsoft.UI.Xaml.Controls.Control ctrl && !ctrl.IsTabStop)
+            if (fe is Windows.UI.Xaml.Controls.Control ctrl && !ctrl.IsTabStop)
                 ctrl.IsTabStop = true;
         }
         else if (oldHandler is not null)
@@ -5266,7 +5266,7 @@ public sealed partial class Reconciler : IDisposable
         }
     }
 
-    private static void EnsureDoubleTappedSubscribed(FrameworkElement fe, ModifierEventHandlerState state, Action<object, Microsoft.UI.Xaml.Input.DoubleTappedRoutedEventArgs>? handler, Action<object, Microsoft.UI.Xaml.Input.DoubleTappedRoutedEventArgs>? oldHandler)
+    private static void EnsureDoubleTappedSubscribed(FrameworkElement fe, ModifierEventHandlerState state, Action<object, Windows.UI.Xaml.Input.DoubleTappedRoutedEventArgs>? handler, Action<object, Windows.UI.Xaml.Input.DoubleTappedRoutedEventArgs>? oldHandler)
     {
         state.CurrentDoubleTapped = handler;
         if (state.DoubleTappedTrampoline is null && handler is not null)
@@ -5283,7 +5283,7 @@ public sealed partial class Reconciler : IDisposable
         else if (oldHandler is not null) fe.IsDoubleTapEnabled = false;
     }
 
-    private static void EnsureRightTappedSubscribed(FrameworkElement fe, ModifierEventHandlerState state, Action<object, Microsoft.UI.Xaml.Input.RightTappedRoutedEventArgs>? handler, Action<object, Microsoft.UI.Xaml.Input.RightTappedRoutedEventArgs>? oldHandler)
+    private static void EnsureRightTappedSubscribed(FrameworkElement fe, ModifierEventHandlerState state, Action<object, Windows.UI.Xaml.Input.RightTappedRoutedEventArgs>? handler, Action<object, Windows.UI.Xaml.Input.RightTappedRoutedEventArgs>? oldHandler)
     {
         state.CurrentRightTapped = handler;
         if (state.RightTappedTrampoline is null && handler is not null)
@@ -5300,7 +5300,7 @@ public sealed partial class Reconciler : IDisposable
         else if (oldHandler is not null) fe.IsRightTapEnabled = false;
     }
 
-    private static void EnsureHoldingSubscribed(FrameworkElement fe, ModifierEventHandlerState state, Action<object, Microsoft.UI.Xaml.Input.HoldingRoutedEventArgs>? handler, Action<object, Microsoft.UI.Xaml.Input.HoldingRoutedEventArgs>? oldHandler)
+    private static void EnsureHoldingSubscribed(FrameworkElement fe, ModifierEventHandlerState state, Action<object, Windows.UI.Xaml.Input.HoldingRoutedEventArgs>? handler, Action<object, Windows.UI.Xaml.Input.HoldingRoutedEventArgs>? oldHandler)
     {
         state.CurrentHolding = handler;
         if (state.HoldingTrampoline is null && handler is not null)
@@ -5317,7 +5317,7 @@ public sealed partial class Reconciler : IDisposable
         else if (oldHandler is not null) fe.IsHoldingEnabled = false;
     }
 
-    private static void EnsureKeyDownSubscribed(FrameworkElement fe, ModifierEventHandlerState state, Action<object, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs>? handler)
+    private static void EnsureKeyDownSubscribed(FrameworkElement fe, ModifierEventHandlerState state, Action<object, Windows.UI.Xaml.Input.KeyRoutedEventArgs>? handler)
     {
         state.CurrentKeyDown = handler;
         if (state.KeyDownTrampoline is null && handler is not null)
@@ -5332,7 +5332,7 @@ public sealed partial class Reconciler : IDisposable
         }
     }
 
-    private static void EnsureKeyUpSubscribed(FrameworkElement fe, ModifierEventHandlerState state, Action<object, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs>? handler)
+    private static void EnsureKeyUpSubscribed(FrameworkElement fe, ModifierEventHandlerState state, Action<object, Windows.UI.Xaml.Input.KeyRoutedEventArgs>? handler)
     {
         state.CurrentKeyUp = handler;
         if (state.KeyUpTrampoline is null && handler is not null)
@@ -5347,7 +5347,7 @@ public sealed partial class Reconciler : IDisposable
         }
     }
 
-    private static void EnsurePreviewKeyDownSubscribed(FrameworkElement fe, ModifierEventHandlerState state, Action<object, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs>? handler)
+    private static void EnsurePreviewKeyDownSubscribed(FrameworkElement fe, ModifierEventHandlerState state, Action<object, Windows.UI.Xaml.Input.KeyRoutedEventArgs>? handler)
     {
         state.CurrentPreviewKeyDown = handler;
         if (state.PreviewKeyDownTrampoline is null && handler is not null)
@@ -5362,7 +5362,7 @@ public sealed partial class Reconciler : IDisposable
         }
     }
 
-    private static void EnsurePreviewKeyUpSubscribed(FrameworkElement fe, ModifierEventHandlerState state, Action<object, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs>? handler)
+    private static void EnsurePreviewKeyUpSubscribed(FrameworkElement fe, ModifierEventHandlerState state, Action<object, Windows.UI.Xaml.Input.KeyRoutedEventArgs>? handler)
     {
         state.CurrentPreviewKeyUp = handler;
         if (state.PreviewKeyUpTrampoline is null && handler is not null)
@@ -5377,7 +5377,7 @@ public sealed partial class Reconciler : IDisposable
         }
     }
 
-    private static void EnsureCharacterReceivedSubscribed(FrameworkElement fe, ModifierEventHandlerState state, Action<UIElement, Microsoft.UI.Xaml.Input.CharacterReceivedRoutedEventArgs>? handler)
+    private static void EnsureCharacterReceivedSubscribed(FrameworkElement fe, ModifierEventHandlerState state, Action<UIElement, Windows.UI.Xaml.Input.CharacterReceivedRoutedEventArgs>? handler)
     {
         state.CurrentCharacterReceived = handler;
         if (state.CharacterReceivedTrampoline is null && handler is not null)
@@ -5422,7 +5422,7 @@ public sealed partial class Reconciler : IDisposable
         }
     }
 
-    private static void EnsureAccessKeyDisplayRequestedSubscribed(FrameworkElement fe, ModifierEventHandlerState state, Action<UIElement, Microsoft.UI.Xaml.Input.AccessKeyDisplayRequestedEventArgs>? handler)
+    private static void EnsureAccessKeyDisplayRequestedSubscribed(FrameworkElement fe, ModifierEventHandlerState state, Action<UIElement, Windows.UI.Xaml.Input.AccessKeyDisplayRequestedEventArgs>? handler)
     {
         state.CurrentAccessKeyDisplayRequested = handler;
         if (state.AccessKeyDisplayRequestedTrampoline is null && handler is not null)
@@ -5488,7 +5488,7 @@ public sealed partial class Reconciler : IDisposable
                 $"<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='{targetType}'>" +
                 setters.ToString() +
                 "</Style>";
-            var style = (Style)Microsoft.UI.Xaml.Markup.XamlReader.Load(xaml);
+            var style = (Style)Windows.UI.Xaml.Markup.XamlReader.Load(xaml);
             _styleCache.TryAdd(cacheKey, style);
             ApplyStyleToElement(fe, style);
         }

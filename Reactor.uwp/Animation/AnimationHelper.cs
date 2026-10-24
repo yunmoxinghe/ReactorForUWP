@@ -1,8 +1,8 @@
 using System.Numerics;
 using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Composition;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Hosting;
+using Windows.UI.Xaml;
+using Windows.UI.Xaml.Hosting;
 
 namespace Microsoft.UI.Reactor.Animation;
 

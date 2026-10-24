@@ -1,6 +1,6 @@
 using Microsoft.UI.Reactor.Core;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
+using Windows.UI.Xaml;
+using Windows.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor.Hooks;
 
@@ -185,7 +185,7 @@ public static class FocusExtensions
             // (REACTOR_EVENT_001).
             .OnMountAdd(fe =>
             {
-                if (autoFocus && fe is Microsoft.UI.Xaml.Controls.TextBox loaded)
+                if (autoFocus && fe is Windows.UI.Xaml.Controls.TextBox loaded)
                     FocusWhenLoaded(loaded);
             });
     }
@@ -202,7 +202,7 @@ public static class FocusExtensions
             // handler does not accumulate across reconciles (REACTOR_EVENT_001).
             .OnMountAdd(fe =>
             {
-                if (autoFocus && fe is Microsoft.UI.Xaml.Controls.NumberBox loaded)
+                if (autoFocus && fe is Windows.UI.Xaml.Controls.NumberBox loaded)
                     FocusWhenLoaded(loaded);
             });
     }
@@ -220,7 +220,7 @@ public static class FocusExtensions
     //
     // Plain comment rather than <summary>: the docs reference generator emits a page for every
     // XML-documented member of a public static class, private or not.
-    private static void FocusWhenLoaded(Microsoft.UI.Xaml.Controls.Control control)
+    private static void FocusWhenLoaded(Windows.UI.Xaml.Controls.Control control)
     {
         if (control.IsLoaded)
         {
@@ -228,7 +228,7 @@ public static class FocusExtensions
             return;
         }
 
-        Microsoft.UI.Xaml.RoutedEventHandler? handler = null;
+        Windows.UI.Xaml.RoutedEventHandler? handler = null;
         handler = (_, _) =>
         {
             if (handler is not null) control.Loaded -= handler;

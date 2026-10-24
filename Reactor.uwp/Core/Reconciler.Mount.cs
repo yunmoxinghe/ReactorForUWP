@@ -5,12 +5,12 @@ using Microsoft.UI.Reactor.Core.V1Protocol;
 using Microsoft.UI.Reactor.Hooks;
 using Microsoft.UI.Reactor.Hosting;
 using Microsoft.Extensions.Logging;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media.Imaging;
-using WinUI = Microsoft.UI.Xaml.Controls;
-using WinPrim = Microsoft.UI.Xaml.Controls.Primitives;
-using WinShapes = Microsoft.UI.Xaml.Shapes;
+using Windows.UI.Xaml;
+using Windows.UI.Xaml.Controls;
+using Windows.UI.Xaml.Media.Imaging;
+using WinUI = Windows.UI.Xaml.Controls;
+using WinPrim = Windows.UI.Xaml.Controls.Primitives;
+using WinShapes = Windows.UI.Xaml.Shapes;
 namespace Microsoft.UI.Reactor.Core;
 
 // AI-HINT: Reconciler.Mount.cs — creates real WinUI controls from Element descriptions.
@@ -397,7 +397,7 @@ public sealed partial class Reconciler
     // Spec 047 §14 Phase 3-final Batch B — widened to internal static so
     // NumberBoxDescriptor can register the same captured-free trampolines
     // via the .Immediate entry shape.
-    internal static readonly Microsoft.UI.Xaml.DependencyPropertyChangedCallback NumberBoxImmediateTextChanged =
+    internal static readonly Windows.UI.Xaml.DependencyPropertyChangedCallback NumberBoxImmediateTextChanged =
         (sender, _) =>
         {
             if (sender is not WinUI.NumberBox box) return;
@@ -427,10 +427,10 @@ public sealed partial class Reconciler
 
     internal static T? FindDescendant<T>(DependencyObject root) where T : DependencyObject
     {
-        int count = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(root);
+        int count = Windows.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(root);
         for (int i = 0; i < count; i++)
         {
-            var child = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(root, i);
+            var child = Windows.UI.Xaml.Media.VisualTreeHelper.GetChild(root, i);
             if (child is T match) return match;
             var nested = FindDescendant<T>(child);
             if (nested is not null) return nested;
@@ -492,12 +492,12 @@ public sealed partial class Reconciler
         var sp = new WinUI.StackPanel
         {
             Orientation = WinUI.Orientation.Horizontal,
-            VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Center,
+            VerticalAlignment = Windows.UI.Xaml.VerticalAlignment.Center,
         };
         var text = new WinUI.TextBlock
         {
             Text = tabItem.Header,
-            VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Center,
+            VerticalAlignment = Windows.UI.Xaml.VerticalAlignment.Center,
         };
         sp.Children.Add(text);
         sp.Children.Add(BuildPinButton(tabItem));
@@ -523,11 +523,11 @@ public sealed partial class Reconciler
         if (newTab.IsPinnable)
         {
             if (oldTab is not { IsPinnable: true } || oldTab.Header != newTab.Header)
-                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(tabViewItem, newTab.Header);
+                Windows.UI.Xaml.Automation.AutomationProperties.SetName(tabViewItem, newTab.Header);
         }
         else if (oldTab is { IsPinnable: true })
         {
-            tabViewItem.ClearValue(Microsoft.UI.Xaml.Automation.AutomationProperties.NameProperty);
+            tabViewItem.ClearValue(Windows.UI.Xaml.Automation.AutomationProperties.NameProperty);
         }
     }
 
@@ -564,19 +564,19 @@ public sealed partial class Reconciler
         {
             if (!string.IsNullOrEmpty(newTab.PinAutomationName))
             {
-                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(pinBtn, newTab.PinAutomationName);
-                Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(pinBtn, newTab.PinAutomationName);
+                Windows.UI.Xaml.Automation.AutomationProperties.SetName(pinBtn, newTab.PinAutomationName);
+                Windows.UI.Xaml.Controls.ToolTipService.SetToolTip(pinBtn, newTab.PinAutomationName);
             }
             else
             {
-                pinBtn.ClearValue(Microsoft.UI.Xaml.Automation.AutomationProperties.NameProperty);
-                Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(pinBtn, null);
+                pinBtn.ClearValue(Windows.UI.Xaml.Automation.AutomationProperties.NameProperty);
+                Windows.UI.Xaml.Controls.ToolTipService.SetToolTip(pinBtn, null);
             }
         }
         if (oldTab.PinAutomationId != newTab.PinAutomationId
             && !string.IsNullOrEmpty(newTab.PinAutomationId))
         {
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(pinBtn, newTab.PinAutomationId);
+            Windows.UI.Xaml.Automation.AutomationProperties.SetAutomationId(pinBtn, newTab.PinAutomationId);
         }
         return true;
     }
@@ -585,10 +585,10 @@ public sealed partial class Reconciler
     {
         var btn = new WinUI.Button
         {
-            Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(global::Windows.UI.Color.FromArgb(0, 0, 0, 0)),
-            BorderThickness = new Microsoft.UI.Xaml.Thickness(0),
-            Padding = new Microsoft.UI.Xaml.Thickness(4, 0, 4, 0),
-            Margin = new Microsoft.UI.Xaml.Thickness(6, 0, 0, 0),
+            Background = new Windows.UI.Xaml.Media.SolidColorBrush(global::Windows.UI.Color.FromArgb(0, 0, 0, 0)),
+            BorderThickness = new Windows.UI.Xaml.Thickness(0),
+            Padding = new Windows.UI.Xaml.Thickness(4, 0, 4, 0),
+            Margin = new Windows.UI.Xaml.Thickness(6, 0, 0, 0),
             MinWidth = 0,
             MinHeight = 0,
             Content = new WinUI.FontIcon
@@ -600,11 +600,11 @@ public sealed partial class Reconciler
         };
         if (!string.IsNullOrEmpty(tabItem.PinAutomationName))
         {
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(btn, tabItem.PinAutomationName);
-            Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(btn, tabItem.PinAutomationName);
+            Windows.UI.Xaml.Automation.AutomationProperties.SetName(btn, tabItem.PinAutomationName);
+            Windows.UI.Xaml.Controls.ToolTipService.SetToolTip(btn, tabItem.PinAutomationName);
         }
         if (!string.IsNullOrEmpty(tabItem.PinAutomationId))
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(btn, tabItem.PinAutomationId);
+            Windows.UI.Xaml.Automation.AutomationProperties.SetAutomationId(btn, tabItem.PinAutomationId);
         // Tag with the TabViewItemData so updates can re-resolve the live
         // OnPinRequested closure (handler is captured at mount; if the
         // closure changes between renders the tag-based lookup picks up
@@ -745,12 +745,12 @@ public sealed partial class Reconciler
     {
         var name = itemRoot is null
             ? null
-            : global::Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(itemRoot);
+            : global::Windows.UI.Xaml.Automation.AutomationProperties.GetName(itemRoot);
 
         if (string.IsNullOrEmpty(name))
-            container.ClearValue(global::Microsoft.UI.Xaml.Automation.AutomationProperties.NameProperty);
+            container.ClearValue(global::Windows.UI.Xaml.Automation.AutomationProperties.NameProperty);
         else
-            global::Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(container, name);
+            global::Windows.UI.Xaml.Automation.AutomationProperties.SetName(container, name);
     }
 
     /// <summary>
@@ -769,7 +769,7 @@ public sealed partial class Reconciler
 
         try
         {
-            var visual = global::Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(container);
+            var visual = global::Windows.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(container);
             var compositor = visual.Compositor;
 
             // Set initial state, then animate to final. Opacity carries the
@@ -965,7 +965,7 @@ public sealed partial class Reconciler
     /// <summary>
     /// Translate the user-facing layout-kind enum to a real WinUI
     /// <see cref="WinUI.Layout"/>. All three layouts live under
-    /// <c>Microsoft.UI.Xaml.Controls</c>; <c>StackLayout</c> here is the
+    /// <c>Windows.UI.Xaml.Controls</c>; <c>StackLayout</c> here is the
     /// virtualizing layout (not the panel of the same name).
     /// </summary>
     private static WinUI.Layout BuildItemsViewLayout(ItemsViewLayoutKind kind) => kind switch

@@ -1,13 +1,13 @@
 using System.Diagnostics.CodeAnalysis;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Controls.Primitives;
-using Microsoft.UI.Xaml.Media;
+using Windows.UI.Xaml;
+using Windows.UI.Xaml.Controls;
+using Windows.UI.Xaml.Controls.Primitives;
+using Windows.UI.Xaml.Media;
 using Microsoft.UI.Text;
 using Windows.UI.Text;
-using WinUI = Microsoft.UI.Xaml.Controls;
-using WinPrim = Microsoft.UI.Xaml.Controls.Primitives;
-using WinShapes = Microsoft.UI.Xaml.Shapes;
+using WinUI = Windows.UI.Xaml.Controls;
+using WinPrim = Windows.UI.Xaml.Controls.Primitives;
+using WinShapes = Windows.UI.Xaml.Shapes;
 
 namespace Microsoft.UI.Reactor.Core;
 
@@ -1186,7 +1186,7 @@ public abstract record Element
         return false;
     }
 
-    private static bool FontFamiliesEqual(Microsoft.UI.Xaml.Media.FontFamily? a, Microsoft.UI.Xaml.Media.FontFamily? b)
+    private static bool FontFamiliesEqual(Windows.UI.Xaml.Media.FontFamily? a, Windows.UI.Xaml.Media.FontFamily? b)
     {
         if (ReferenceEquals(a, b)) return true;
         if (a is null || b is null) return false;
@@ -2134,7 +2134,7 @@ public record ElementModifiers
     /// <c>Left</c>, <c>Right</c>, <c>Mouse</c>); the edge-aligned placements belong to
     /// the separate <c>FlyoutPlacementMode</c> enum and are not expressible here.
     /// </summary>
-    public Microsoft.UI.Xaml.Controls.Primitives.PlacementMode? ToolTipPlacement { get; init; }
+    public Windows.UI.Xaml.Controls.Primitives.PlacementMode? ToolTipPlacement { get; init; }
     /// <summary>
     /// <c>ToolTipService.PlacementTarget</c> — position the tooltip relative to a
     /// different element than the one it is attached to. Resolved through the same
@@ -2155,7 +2155,7 @@ public record ElementModifiers
         init => Visual = Visual is null ? new VisualModifiers { Foreground = value } : Visual with { Foreground = value };
     }
     public bool? IsEnabled { get; init; }
-    public Microsoft.UI.Xaml.CornerRadius? CornerRadius
+    public Windows.UI.Xaml.CornerRadius? CornerRadius
     {
         get => Visual?.CornerRadius;
         init => Visual = Visual is null ? new VisualModifiers { CornerRadius = value } : Visual with { CornerRadius = value };
@@ -2188,23 +2188,23 @@ public record ElementModifiers
 
     // ── Declarative event handlers (re-attached on every update) ────
     public Action<object, SizeChangedEventArgs>? OnSizeChanged { get; init; }
-    public Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? OnPointerPressed { get; init; }
-    public Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? OnPointerMoved { get; init; }
-    public Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? OnPointerReleased { get; init; }
-    public Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? OnPointerEntered { get; init; }
-    public Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? OnPointerExited { get; init; }
-    public Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? OnPointerCanceled { get; init; }
-    public Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? OnPointerCaptureLost { get; init; }
-    public Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>? OnPointerWheelChanged { get; init; }
-    public Action<object, Microsoft.UI.Xaml.Input.TappedRoutedEventArgs>? OnTapped { get; init; }
-    public Action<object, Microsoft.UI.Xaml.Input.DoubleTappedRoutedEventArgs>? OnDoubleTapped { get; init; }
-    public Action<object, Microsoft.UI.Xaml.Input.RightTappedRoutedEventArgs>? OnRightTapped { get; init; }
-    public Action<object, Microsoft.UI.Xaml.Input.HoldingRoutedEventArgs>? OnHolding { get; init; }
-    public Action<object, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs>? OnKeyDown { get; init; }
-    public Action<object, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs>? OnKeyUp { get; init; }
-    public Action<object, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs>? OnPreviewKeyDown { get; init; }
-    public Action<object, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs>? OnPreviewKeyUp { get; init; }
-    public Action<UIElement, Microsoft.UI.Xaml.Input.CharacterReceivedRoutedEventArgs>? OnCharacterReceived { get; init; }
+    public Action<object, Windows.UI.Xaml.Input.PointerRoutedEventArgs>? OnPointerPressed { get; init; }
+    public Action<object, Windows.UI.Xaml.Input.PointerRoutedEventArgs>? OnPointerMoved { get; init; }
+    public Action<object, Windows.UI.Xaml.Input.PointerRoutedEventArgs>? OnPointerReleased { get; init; }
+    public Action<object, Windows.UI.Xaml.Input.PointerRoutedEventArgs>? OnPointerEntered { get; init; }
+    public Action<object, Windows.UI.Xaml.Input.PointerRoutedEventArgs>? OnPointerExited { get; init; }
+    public Action<object, Windows.UI.Xaml.Input.PointerRoutedEventArgs>? OnPointerCanceled { get; init; }
+    public Action<object, Windows.UI.Xaml.Input.PointerRoutedEventArgs>? OnPointerCaptureLost { get; init; }
+    public Action<object, Windows.UI.Xaml.Input.PointerRoutedEventArgs>? OnPointerWheelChanged { get; init; }
+    public Action<object, Windows.UI.Xaml.Input.TappedRoutedEventArgs>? OnTapped { get; init; }
+    public Action<object, Windows.UI.Xaml.Input.DoubleTappedRoutedEventArgs>? OnDoubleTapped { get; init; }
+    public Action<object, Windows.UI.Xaml.Input.RightTappedRoutedEventArgs>? OnRightTapped { get; init; }
+    public Action<object, Windows.UI.Xaml.Input.HoldingRoutedEventArgs>? OnHolding { get; init; }
+    public Action<object, Windows.UI.Xaml.Input.KeyRoutedEventArgs>? OnKeyDown { get; init; }
+    public Action<object, Windows.UI.Xaml.Input.KeyRoutedEventArgs>? OnKeyUp { get; init; }
+    public Action<object, Windows.UI.Xaml.Input.KeyRoutedEventArgs>? OnPreviewKeyDown { get; init; }
+    public Action<object, Windows.UI.Xaml.Input.KeyRoutedEventArgs>? OnPreviewKeyUp { get; init; }
+    public Action<UIElement, Windows.UI.Xaml.Input.CharacterReceivedRoutedEventArgs>? OnCharacterReceived { get; init; }
     public Action<object, RoutedEventArgs>? OnGotFocus { get; init; }
     public Action<object, RoutedEventArgs>? OnLostFocus { get; init; }
 
@@ -2262,7 +2262,7 @@ public record ElementModifiers
     }
 
     /// <summary>
-    /// When set, writes the <c>Microsoft.UI.Xaml.Controls.TitleBar.IsDragRegion</c>
+    /// When set, writes the <c>Windows.UI.Xaml.Controls.TitleBar.IsDragRegion</c>
     /// attached property on this element's control (WinApp SDK ≥ 2.1.3):
     /// <c>true</c> = draggable, <c>false</c> = clickable. Unset leaves the title bar
     /// to decide (interactive controls are auto-excluded from the drag region).
@@ -2271,17 +2271,17 @@ public record ElementModifiers
     public bool? IsDragRegion { get; init; }
 
     // ── Accessibility — Tier 1 (inline, commonly needed for WCAG AA) ─
-    public Microsoft.UI.Xaml.Automation.Peers.AutomationHeadingLevel? HeadingLevel { get; init; }
+    public Windows.UI.Xaml.Automation.Peers.AutomationHeadingLevel? HeadingLevel { get; init; }
     public bool? IsTabStop { get; init; }
     public bool? IsHitTestVisible { get; init; }
     public int? TabIndex { get; init; }
     public string? AccessKey { get; init; }
-    public Microsoft.UI.Xaml.Input.XYFocusKeyboardNavigationMode? XYFocusKeyboardNavigation { get; init; }
+    public Windows.UI.Xaml.Input.XYFocusKeyboardNavigationMode? XYFocusKeyboardNavigation { get; init; }
     public Microsoft.UI.Reactor.Input.ElementRef? XYFocusUpRef { get; init; }
     public Microsoft.UI.Reactor.Input.ElementRef? XYFocusDownRef { get; init; }
     public Microsoft.UI.Reactor.Input.ElementRef? XYFocusLeftRef { get; init; }
     public Microsoft.UI.Reactor.Input.ElementRef? XYFocusRightRef { get; init; }
-    public Action<UIElement, Microsoft.UI.Xaml.Input.AccessKeyDisplayRequestedEventArgs>? OnAccessKeyDisplayRequested { get; init; }
+    public Action<UIElement, Windows.UI.Xaml.Input.AccessKeyDisplayRequestedEventArgs>? OnAccessKeyDisplayRequested { get; init; }
 
     /// <summary>
     /// Imperative ref slot (spec 027 Tier 5). The reconciler writes the mounted
@@ -2463,7 +2463,7 @@ public record VisualModifiers
     public Brush? Foreground { get; init; }
     public Brush? BorderBrush { get; init; }
     public Thickness? BorderThickness { get; init; }
-    public Microsoft.UI.Xaml.CornerRadius? CornerRadius { get; init; }
+    public Windows.UI.Xaml.CornerRadius? CornerRadius { get; init; }
     public double? Opacity { get; init; }
     public global::System.Numerics.Vector3? Scale { get; init; }
     public float? Rotation { get; init; }
@@ -2505,16 +2505,16 @@ public record AccessibilityModifiers
     public string? FullDescription { get; init; }
 
     /// <summary>AutomationProperties.LandmarkType — landmark region (Main, Navigation, Search, Form).</summary>
-    public Microsoft.UI.Xaml.Automation.Peers.AutomationLandmarkType? LandmarkType { get; init; }
+    public Windows.UI.Xaml.Automation.Peers.AutomationLandmarkType? LandmarkType { get; init; }
 
     /// <summary>AutomationProperties.AccessibilityView — UIA tree visibility (Content, Control, Raw).</summary>
-    public Microsoft.UI.Xaml.Automation.Peers.AccessibilityView? AccessibilityView { get; init; }
+    public Windows.UI.Xaml.Automation.Peers.AccessibilityView? AccessibilityView { get; init; }
 
     /// <summary>AutomationProperties.IsRequiredForForm — screen readers announce "required".</summary>
     public bool? IsRequiredForForm { get; init; }
 
     /// <summary>AutomationProperties.LiveSetting — live region announcement mode (Polite, Assertive).</summary>
-    public Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting? LiveSetting { get; init; }
+    public Windows.UI.Xaml.Automation.Peers.AutomationLiveSetting? LiveSetting { get; init; }
 
     /// <summary>AutomationProperties.PositionInSet — ordinal position (1-based) in a group.</summary>
     public int? PositionInSet { get; init; }
@@ -2544,7 +2544,7 @@ public record AccessibilityModifiers
     public IReadOnlyList<Microsoft.UI.Reactor.Input.ElementRef>? FlowsFromRefs { get; init; }
 
     /// <summary>UIElement.TabFocusNavigation — Tab behavior within a container (Local, Once, Cycle).</summary>
-    public Microsoft.UI.Xaml.Input.KeyboardNavigationMode? TabFocusNavigation { get; init; }
+    public Windows.UI.Xaml.Input.KeyboardNavigationMode? TabFocusNavigation { get; init; }
 
     public AccessibilityModifiers Merge(AccessibilityModifiers other)
     {
@@ -2596,10 +2596,10 @@ public record ImplicitTransitions
 /// </summary>
 public record ThemeTransitions
 {
-    public Microsoft.UI.Xaml.Media.Animation.Transition[]? Children { get; init; }
-    public Microsoft.UI.Xaml.Media.Animation.Transition[]? ItemContainer { get; init; }
+    public Windows.UI.Xaml.Media.Animation.Transition[]? Children { get; init; }
+    public Windows.UI.Xaml.Media.Animation.Transition[]? ItemContainer { get; init; }
 }
-// Note: Transition is in Microsoft.UI.Xaml.Media.Animation (not imported by default in Element.cs)
+// Note: Transition is in Windows.UI.Xaml.Media.Animation (not imported by default in Element.cs)
 
 /// <summary>
 /// Configuration for Composition-layer layout animations.
@@ -2636,8 +2636,8 @@ public record LayoutAnimationConfig
 
 // Reactor reuses WinUI types directly — no shadow enums.
 // See: Microsoft.UI.Xaml (Thickness, HorizontalAlignment, VerticalAlignment)
-//      Microsoft.UI.Xaml.Controls (Orientation, InfoBarSeverity, ExpandDirection, etc.)
-//      Microsoft.UI.Xaml.Controls.Primitives (FlyoutPlacementMode)
+//      Windows.UI.Xaml.Controls (Orientation, InfoBarSeverity, ExpandDirection, etc.)
+//      Windows.UI.Xaml.Controls.Primitives (FlyoutPlacementMode)
 //      global::Windows.UI.Text (FontWeight, FontWeights)
 
 // ════════════════════════════════════════════════════════════════════════
@@ -2898,7 +2898,7 @@ public partial record TextBlockElement(string Content) : Element
     public TextAlignment? TextAlignment { get; init; }
     public TextTrimming? TextTrimming { get; init; }
     public bool? IsTextSelectionEnabled { get; init; }
-    public Microsoft.UI.Xaml.Media.FontFamily? FontFamily { get; init; }
+    public Windows.UI.Xaml.Media.FontFamily? FontFamily { get; init; }
     /// <summary>Line height in pixels. <c>null</c> uses the WinUI default (proportional to FontSize).</summary>
     public double? LineHeight { get; init; }
     /// <summary>Maximum number of lines to render before truncating per <see cref="TextTrimming"/>. <c>0</c> (default) = no limit.</summary>
@@ -2966,7 +2966,7 @@ internal enum TextPropChanged : ushort
 public partial record RichTextBlockElement(string Text) : Element
 {
     public double? FontSize { get; init; }
-    public Microsoft.UI.Xaml.Media.FontFamily? FontFamily { get; init; }
+    public Windows.UI.Xaml.Media.FontFamily? FontFamily { get; init; }
     public global::Windows.UI.Text.FontWeight? FontWeight { get; init; }
     public global::Windows.UI.Text.FontStyle? FontStyle { get; init; }
     public global::Windows.UI.Text.FontStretch? FontStretch { get; init; }
@@ -2994,7 +2994,7 @@ public partial record RichTextBlockElement(string Text) : Element
     public bool? IsTextScaleFactorEnabled { get; init; }
     public bool? IsColorFontEnabled { get; init; }
     public OpticalMarginAlignment? OpticalMarginAlignment { get; init; }
-    public Microsoft.UI.Xaml.Media.SolidColorBrush? SelectionHighlightColor { get; init; }
+    public Windows.UI.Xaml.Media.SolidColorBrush? SelectionHighlightColor { get; init; }
     internal Action<WinUI.RichTextBlock>[] Setters { get; init; } = [];
 
     // Text/Paragraphs: incremental block-list build/diff (preserves Route A inline
@@ -3078,7 +3078,7 @@ public record RichTextHyperlink(string Text, Uri NavigateUri) : RichTextInline
     /// as a pure navigation link using <see cref="NavigateUri"/>.
     /// </summary>
     public Action? OnClick { get; init; }
-    public Microsoft.UI.Xaml.Documents.UnderlineStyle? UnderlineStyle { get; init; }
+    public Windows.UI.Xaml.Documents.UnderlineStyle? UnderlineStyle { get; init; }
     public bool? IsTabStop { get; init; }
     public int? TabIndex { get; init; }
 }
@@ -3086,7 +3086,7 @@ public record RichTextHyperlink(string Text, Uri NavigateUri) : RichTextInline
 public record RichTextLineBreak() : RichTextInline;
 
 /// <summary>
-/// Mirrors WinUI's <c>Microsoft.UI.Xaml.Documents.InlineUIContainer</c> — an
+/// Mirrors WinUI's <c>Windows.UI.Xaml.Documents.InlineUIContainer</c> — an
 /// inline that embeds a UIElement inside a flowing <see cref="RichTextBlockElement"/>.
 ///
 /// <para><b>Two embedding routes</b> (issue #480):
@@ -3105,7 +3105,7 @@ public record RichTextLineBreak() : RichTextInline;
 ///   remounts the child along with the rest of the block.</item>
 ///   <item><b>Route B — imperative native factory (<see cref="Factory"/>):</b>
 ///   the embedded UI is produced by a caller-supplied lambda returning a
-///   raw WinUI <see cref="Microsoft.UI.Xaml.FrameworkElement"/>. Useful as
+///   raw WinUI <see cref="Windows.UI.Xaml.FrameworkElement"/>. Useful as
 ///   an escape hatch for native controls that have no Reactor element
 ///   counterpart. The factory is opaque to the reconciler, so the
 ///   incremental path re-invokes it only when the delegate identity
@@ -3187,7 +3187,7 @@ public partial record ButtonElement(string Label, Action? OnClick = null) : Elem
     internal bool EffectiveIsEnabled => IsEnabled && (Command?.IsEnabled ?? true);
 
     // <snippet:click-trampoline>
-    private static readonly global::Microsoft.UI.Xaml.RoutedEventHandler __ClickTrampoline = (s, _) =>
+    private static readonly global::Windows.UI.Xaml.RoutedEventHandler __ClickTrampoline = (s, _) =>
     {
         if (global::Microsoft.UI.Reactor.Core.Reconciler.GetElementTag((WinUI.Button)s!) is ButtonElement live)
         {
@@ -3207,7 +3207,7 @@ public partial record ButtonElement(string Label, Action? OnClick = null) : Elem
             GetChild: static e => e.ContentElement,
             SetChild: static (c, ui) => { if (ui is not null) c.Content = ui; })
         {
-            GetCurrentChild = static c => c.Content as global::Microsoft.UI.Xaml.UIElement,
+            GetCurrentChild = static c => c.Content as global::Windows.UI.Xaml.UIElement,
         };
         return d
             .OneWayConditional(
@@ -3229,10 +3229,10 @@ public partial record ButtonElement(string Label, Action? OnClick = null) : Elem
                     }
                     else
                     {
-                        c.ClearValue(global::Microsoft.UI.Xaml.UIElement.OpacityProperty);
+                        c.ClearValue(global::Windows.UI.Xaml.UIElement.OpacityProperty);
                     }
                 })
-            .HandCodedEvent<global::Microsoft.UI.Reactor.Core.V1Protocol.ButtonEventPayload, global::Microsoft.UI.Xaml.RoutedEventHandler>(
+            .HandCodedEvent<global::Microsoft.UI.Reactor.Core.V1Protocol.ButtonEventPayload, global::Windows.UI.Xaml.RoutedEventHandler>(
                 subscribe:        static (c, h) => c.Click += h,
                 callbackPresent:  static e => global::Microsoft.UI.Reactor.Core.CommandBindings.EffectiveCallback(e.OnClick, e.Command),
                 trampoline:       __ClickTrampoline,
@@ -3262,7 +3262,7 @@ public partial record HyperlinkButtonElement(string Content, Uri? NavigateUri = 
     internal Action<WinUI.HyperlinkButton>[] Setters { get; init; } = [];
     internal override bool HasCallbacks => global::Microsoft.UI.Reactor.Core.CommandBindings.EffectiveCallback(OnClick, Command) is not null;
 
-    private static readonly global::Microsoft.UI.Xaml.RoutedEventHandler __ClickTrampoline = (s, _) =>
+    private static readonly global::Windows.UI.Xaml.RoutedEventHandler __ClickTrampoline = (s, _) =>
     {
         if (global::Microsoft.UI.Reactor.Core.Reconciler.GetElementTag((WinUI.HyperlinkButton)s!) is HyperlinkButtonElement live)
         {
@@ -3273,7 +3273,7 @@ public partial record HyperlinkButtonElement(string Content, Uri? NavigateUri = 
 
     private static partial global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<HyperlinkButtonElement, WinUI.HyperlinkButton> Customize(
         global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<HyperlinkButtonElement, WinUI.HyperlinkButton> d)
-        => d.HandCodedEvent<global::Microsoft.UI.Reactor.Core.V1Protocol.HyperlinkButtonEventPayload, global::Microsoft.UI.Xaml.RoutedEventHandler>(
+        => d.HandCodedEvent<global::Microsoft.UI.Reactor.Core.V1Protocol.HyperlinkButtonEventPayload, global::Windows.UI.Xaml.RoutedEventHandler>(
                 subscribe:        static (c, h) => c.Click += h,
                 callbackPresent:  static e => global::Microsoft.UI.Reactor.Core.CommandBindings.EffectiveCallback(e.OnClick, e.Command),
                 trampoline:       __ClickTrampoline,
@@ -3297,7 +3297,7 @@ public partial record RepeatButtonElement(string Label, Action? OnClick = null) 
     internal Action<WinPrim.RepeatButton>[] Setters { get; init; } = [];
     internal override bool HasCallbacks => global::Microsoft.UI.Reactor.Core.CommandBindings.EffectiveCallback(OnClick, Command) is not null;
 
-    private static readonly global::Microsoft.UI.Xaml.RoutedEventHandler __ClickTrampoline = (s, _) =>
+    private static readonly global::Windows.UI.Xaml.RoutedEventHandler __ClickTrampoline = (s, _) =>
     {
         if (global::Microsoft.UI.Reactor.Core.Reconciler.GetElementTag((WinPrim.RepeatButton)s!) is RepeatButtonElement live)
         {
@@ -3308,7 +3308,7 @@ public partial record RepeatButtonElement(string Label, Action? OnClick = null) 
 
     private static partial global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<RepeatButtonElement, WinPrim.RepeatButton> Customize(
         global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<RepeatButtonElement, WinPrim.RepeatButton> d)
-        => d.HandCodedEvent<global::Microsoft.UI.Reactor.Core.V1Protocol.RepeatButtonEventPayload, global::Microsoft.UI.Xaml.RoutedEventHandler>(
+        => d.HandCodedEvent<global::Microsoft.UI.Reactor.Core.V1Protocol.RepeatButtonEventPayload, global::Windows.UI.Xaml.RoutedEventHandler>(
                 subscribe:        static (c, h) => c.Click += h,
                 callbackPresent:  static e => global::Microsoft.UI.Reactor.Core.CommandBindings.EffectiveCallback(e.OnClick, e.Command),
                 trampoline:       __ClickTrampoline,
@@ -3348,7 +3348,7 @@ public partial record ToggleButtonElement(string Label, bool IsChecked = false, 
     internal Action<WinPrim.ToggleButton>[] Setters { get; init; } = [];
     internal override bool HasCallbacks => OnIsCheckedChanged is not null || global::Microsoft.UI.Reactor.Core.CommandBindings.EffectiveCallback(OnCheckedStateChanged, Command) is not null;
 
-    private static readonly global::Microsoft.UI.Xaml.RoutedEventHandler __ClickTrampoline = (s, _) =>
+    private static readonly global::Windows.UI.Xaml.RoutedEventHandler __ClickTrampoline = (s, _) =>
     {
         var t = (WinPrim.ToggleButton)s!;
         if (global::Microsoft.UI.Reactor.Core.Reconciler.GetElementTag(t) is not ToggleButtonElement live) return;
@@ -3371,7 +3371,7 @@ public partial record ToggleButtonElement(string Label, bool IsChecked = false, 
             .OneWay<bool?>(
                 get: static e => e.IsThreeState ? e.CheckedState : e.IsChecked,
                 set: static (c, v) => c.IsChecked = v)
-            .HandCodedEvent<global::Microsoft.UI.Reactor.Core.V1Protocol.ToggleButtonEventPayload, global::Microsoft.UI.Xaml.RoutedEventHandler>(
+            .HandCodedEvent<global::Microsoft.UI.Reactor.Core.V1Protocol.ToggleButtonEventPayload, global::Windows.UI.Xaml.RoutedEventHandler>(
                 subscribe:        static (c, h) => c.Click += h,
                 callbackPresent:  static e => (Delegate?)e.OnIsCheckedChanged ?? global::Microsoft.UI.Reactor.Core.CommandBindings.EffectiveCallback(e.OnCheckedStateChanged, e.Command),
                 trampoline:       __ClickTrampoline,
@@ -3559,7 +3559,7 @@ public partial record TextBoxElement(
         (state.Element as TextBoxElement)?.OnChanged?.Invoke(tb.Text);
     };
 
-    private static readonly global::Microsoft.UI.Xaml.RoutedEventHandler __SelectionChangedTrampoline = (s, _) =>
+    private static readonly global::Windows.UI.Xaml.RoutedEventHandler __SelectionChangedTrampoline = (s, _) =>
     {
         var tb = (WinUI.TextBox)s!;
         (global::Microsoft.UI.Reactor.Core.Reconciler.GetElementTag(tb) as TextBoxElement)
@@ -3589,7 +3589,7 @@ public partial record TextBoxElement(
                 trampoline:  __TextChangedTrampoline,
                 slotIsNull:  static p => p.TextChangedTrampoline is null,
                 setSlot:     static (p, h) => p.TextChangedTrampoline = h)
-            .HandCodedEvent<global::Microsoft.UI.Reactor.Core.V1Protocol.TextBoxEventPayload, global::Microsoft.UI.Xaml.RoutedEventHandler>(
+            .HandCodedEvent<global::Microsoft.UI.Reactor.Core.V1Protocol.TextBoxEventPayload, global::Windows.UI.Xaml.RoutedEventHandler>(
                 subscribe:        static (c, h) => c.SelectionChanged += h,
                 callbackPresent:  static e => e.OnSelectionChanged,
                 trampoline:       __SelectionChangedTrampoline,
@@ -3886,7 +3886,7 @@ public partial record CheckBoxElement(
 
     private static partial global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<CheckBoxElement, WinUI.CheckBox> Customize(
         global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<CheckBoxElement, WinUI.CheckBox> d)
-        => d.Controlled<bool?, global::Microsoft.UI.Xaml.RoutedEventArgs>(
+        => d.Controlled<bool?, global::Windows.UI.Xaml.RoutedEventArgs>(
             get:         static e => e.IsChecked,
             set:         static (c, v) => c.IsChecked = v,
             subscribe:   static (fe, h) =>
@@ -3931,7 +3931,7 @@ public partial record RadioButtonElement(
     // non-nullable bool, the control as bool? — so readBack bridges null → false.
     private static partial global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<RadioButtonElement, WinUI.RadioButton> Customize(
         global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<RadioButtonElement, WinUI.RadioButton> d)
-        => d.Controlled<bool, global::Microsoft.UI.Xaml.RoutedEventArgs>(
+        => d.Controlled<bool, global::Windows.UI.Xaml.RoutedEventArgs>(
             get:         static e => e.IsChecked,
             set:         static (c, v) => c.IsChecked = v,
             subscribe:   static (fe, h) =>
@@ -4301,8 +4301,8 @@ public partial record ImageElement(string Source) : Element
                 {
                     var uri = new Uri(v, UriKind.RelativeOrAbsolute);
                     c.Source = v.EndsWith(".svg", StringComparison.OrdinalIgnoreCase)
-                        ? new global::Microsoft.UI.Xaml.Media.Imaging.SvgImageSource(uri)
-                        : new global::Microsoft.UI.Xaml.Media.Imaging.BitmapImage(uri);
+                        ? new global::Windows.UI.Xaml.Media.Imaging.SvgImageSource(uri)
+                        : new global::Windows.UI.Xaml.Media.Imaging.BitmapImage(uri);
                 }
                 catch (UriFormatException)
                 {
@@ -4332,7 +4332,7 @@ public partial record PersonPictureElement
         global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<PersonPictureElement, WinUI.PersonPicture> d)
         => d.OneWayConditional<string>(
             static e => e.ProfilePicture!,
-            static (c, v) => c.ProfilePicture = new global::Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new global::System.Uri(v, global::System.UriKind.RelativeOrAbsolute)),
+            static (c, v) => c.ProfilePicture = new global::Windows.UI.Xaml.Media.Imaging.BitmapImage(new global::System.Uri(v, global::System.UriKind.RelativeOrAbsolute)),
             static e => e.ProfilePicture is not null);
 }
 
@@ -4462,7 +4462,7 @@ public partial record RichEditBoxElement(
     /// <summary>Whether Enter inserts a newline (vs committing). Defaults to <c>true</c>.</summary>
     public bool AcceptsReturn { get; init; } = true;
     /// <summary>Brush used to render the selection highlight. <c>null</c> = WinUI default (accent).</summary>
-    public Microsoft.UI.Xaml.Media.SolidColorBrush? SelectionHighlightColor { get; init; }
+    public Windows.UI.Xaml.Media.SolidColorBrush? SelectionHighlightColor { get; init; }
     internal Action<WinUI.RichEditBox>[] Setters { get; init; } = [];
     internal override bool HasCallbacks => OnTextChanged is not null;
 
@@ -4471,31 +4471,31 @@ public partial record RichEditBoxElement(
     // SetText fires TextChanged asynchronously), readBack/trampoline read
     // Document.GetText trimming a trailing \r. Reused verbatim from the hand-written
     // descriptor so the deferred suppress-counter echo behaviour is identical.
-    private static readonly global::Microsoft.UI.Xaml.RoutedEventHandler __TextChangedTrampoline = (s, _) =>
+    private static readonly global::Windows.UI.Xaml.RoutedEventHandler __TextChangedTrampoline = (s, _) =>
     {
         var r = (WinUI.RichEditBox)s!;
         if (!global::Microsoft.UI.Reactor.Core.Reconciler.TryGetReactorState(r, out var state)) return;
         if (global::Microsoft.UI.Reactor.Core.ChangeEchoSuppressor.ShouldSuppress(state)) return;
-        r.Document.GetText(global::Microsoft.UI.Text.TextGetOptions.None, out var text);
+        r.Document.GetText(global::Windows.UI.Text.TextGetOptions.None, out var text);
         (state.Element as RichEditBoxElement)
             ?.OnTextChanged?.Invoke(text?.TrimEnd('\r') ?? "");
     };
 
     private static partial global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<RichEditBoxElement, WinUI.RichEditBox> Customize(
         global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<RichEditBoxElement, WinUI.RichEditBox> d)
-        => d.HandCodedControlled<global::Microsoft.UI.Reactor.Core.V1Protocol.RichEditBoxEventPayload, string, global::Microsoft.UI.Xaml.RoutedEventHandler>(
+        => d.HandCodedControlled<global::Microsoft.UI.Reactor.Core.V1Protocol.RichEditBoxEventPayload, string, global::Windows.UI.Xaml.RoutedEventHandler>(
             get:         static e => e.Text,
             set:         static (c, v) =>
             {
                 if (!string.IsNullOrEmpty(v))
                 {
                     global::Microsoft.UI.Reactor.Core.ChangeEchoSuppressor.BeginSuppress(c);
-                    c.Document.SetText(global::Microsoft.UI.Text.TextSetOptions.None, v);
+                    c.Document.SetText(global::Windows.UI.Text.TextSetOptions.None, v);
                 }
             },
             readBack:    static c =>
             {
-                c.Document.GetText(global::Microsoft.UI.Text.TextGetOptions.None, out var text);
+                c.Document.GetText(global::Windows.UI.Text.TextGetOptions.None, out var text);
                 return text?.TrimEnd('\r') ?? "";
             },
             subscribe:   static (c, h) => c.TextChanged += h,
@@ -4592,7 +4592,7 @@ public partial record FlexElement(Element[] Children) : Element
             get: static e => e.FlexPadding,
             set: static (c, v) => c.FlexPadding = v);
 
-    private static void ApplyFlexChildAttached(Layout.FlexPanel panel, Microsoft.UI.Xaml.UIElement ctrl, Element child)
+    private static void ApplyFlexChildAttached(Layout.FlexPanel panel, Windows.UI.Xaml.UIElement ctrl, Element child)
     {
         var fa = child.GetAttached<FlexAttached>();
         // Always apply — reset to defaults when no FlexAttached so stale values from pool-rented
@@ -4647,7 +4647,7 @@ public partial record ScrollViewerElement(Element Child) : Element
 }
 
 /// <summary>
-/// Maps to the modern <see cref="Microsoft.UI.Xaml.Controls.ScrollView"/>
+/// Maps to the modern <see cref="Windows.UI.Xaml.Controls.ScrollView"/>
 /// (InteractionTracker-backed, derives from <c>FrameworkElement</c>), as
 /// opposed to <see cref="ScrollViewerElement"/>, which targets the classic
 /// <c>ScrollViewer</c>. Issue #348.
@@ -4722,7 +4722,7 @@ public partial record ExpanderElement(
     /// <summary>Custom Element header (overrides the string <see cref="Header"/>).</summary>
     public Element? HeaderTemplate { get; init; }
     /// <summary>Custom <c>TransitionCollection</c> applied to the expanding content area.</summary>
-    public Microsoft.UI.Xaml.Media.Animation.TransitionCollection? ContentTransitions { get; init; }
+    public Windows.UI.Xaml.Media.Animation.TransitionCollection? ContentTransitions { get; init; }
     internal Action<WinUI.Expander>[] Setters { get; init; } = [];
     internal override bool HasCallbacks => OnIsExpandedChanged is not null;
 
@@ -4749,7 +4749,7 @@ public partial record ExpanderElement(
             GetChild: static el => el.Content,
             SetChild: static (ctrl, ui) => ctrl.Content = ui)
         {
-            GetCurrentChild = static ctrl => ctrl.Content as global::Microsoft.UI.Xaml.UIElement,
+            GetCurrentChild = static ctrl => ctrl.Content as global::Windows.UI.Xaml.UIElement,
         };
         return d
             .ImperativeBridged(
@@ -4762,7 +4762,7 @@ public partial record ExpanderElement(
                 update: static (ctx, c, oldEl, newEl) =>
                 {
                     if (oldEl.HeaderTemplate is null && newEl.HeaderTemplate is null) return;
-                    var existing = c.Header as global::Microsoft.UI.Xaml.UIElement;
+                    var existing = c.Header as global::Windows.UI.Xaml.UIElement;
                     var next = ctx.Reconciler.ReconcileV1Child(
                         oldEl.HeaderTemplate, newEl.HeaderTemplate, existing, ctx.RequestRerender);
                     if (!ReferenceEquals(existing, next))
@@ -4843,14 +4843,14 @@ public partial record SplitViewElement(
                 GetChild: static e => e.Pane,
                 SetChild: static (c, ui) => c.Pane = ui)
             {
-                GetCurrentChild = static c => c.Pane as global::Microsoft.UI.Xaml.UIElement,
+                GetCurrentChild = static c => c.Pane as global::Windows.UI.Xaml.UIElement,
             },
             new global::Microsoft.UI.Reactor.Core.V1Protocol.NamedSlot<SplitViewElement, WinUI.SplitView>(
                 Name: "Content",
                 GetChild: static e => e.Content,
-                SetChild: static (c, ui) => c.Content = ui as global::Microsoft.UI.Xaml.UIElement)
+                SetChild: static (c, ui) => c.Content = ui as global::Windows.UI.Xaml.UIElement)
             {
-                GetCurrentChild = static c => c.Content as global::Microsoft.UI.Xaml.UIElement,
+                GetCurrentChild = static c => c.Content as global::Windows.UI.Xaml.UIElement,
             },
         });
         return d
@@ -5210,14 +5210,14 @@ public partial record TitleBarElement(
                 GetChild: static e => e.Content,
                 SetChild: static (c, ui) => c.Content = ui)
             {
-                GetCurrentChild = static c => c.Content as global::Microsoft.UI.Xaml.UIElement,
+                GetCurrentChild = static c => c.Content as global::Windows.UI.Xaml.UIElement,
             },
             new global::Microsoft.UI.Reactor.Core.V1Protocol.NamedSlot<TitleBarElement, WinUI.TitleBar>(
                 Name: "RightHeader",
                 GetChild: static e => e.RightHeader,
                 SetChild: static (c, ui) => c.RightHeader = ui)
             {
-                GetCurrentChild = static c => c.RightHeader as global::Microsoft.UI.Xaml.UIElement,
+                GetCurrentChild = static c => c.RightHeader as global::Windows.UI.Xaml.UIElement,
             },
         });
         return d
@@ -5388,7 +5388,7 @@ public partial record TabViewElement(
     /// arranged at its <em>desired</em> height and the <c>*</c> content row in its template
     /// never receives any leftover space — tab content is sized to content and the rest of
     /// the tab body stays unpainted. Setting this to <c>true</c> writes
-    /// <see cref="Microsoft.UI.Xaml.VerticalAlignment.Stretch"/> on the control, which is
+    /// <see cref="Windows.UI.Xaml.VerticalAlignment.Stretch"/> on the control, which is
     /// what the XAML TabView templates do by hand. An explicit <c>.VAlign(…)</c> on this
     /// element always wins over the opt-in.
     /// <para>Defaults to <c>false</c> so the WinUI style default is preserved.</para>
@@ -5815,14 +5815,14 @@ public partial record TeachingTipElement(
                 GetChild: static e => e.Content,
                 SetChild: static (c, ui) => c.Content = ui)
             {
-                GetCurrentChild = static c => c.Content as global::Microsoft.UI.Xaml.UIElement,
+                GetCurrentChild = static c => c.Content as global::Windows.UI.Xaml.UIElement,
             },
             new global::Microsoft.UI.Reactor.Core.V1Protocol.NamedSlot<TeachingTipElement, WinUI.TeachingTip>(
                 Name: "HeroContent",
                 GetChild: static e => e.HeroContent,
                 SetChild: static (c, ui) => c.HeroContent = ui)
             {
-                GetCurrentChild = static c => c.HeroContent as global::Microsoft.UI.Xaml.UIElement,
+                GetCurrentChild = static c => c.HeroContent as global::Windows.UI.Xaml.UIElement,
             },
         });
         return d
@@ -6780,7 +6780,7 @@ public partial record PathElement() : Element
     public Brush? Fill { get; init; }
     public Brush? Stroke { get; init; }
     public double StrokeThickness { get; init; } = 1;
-    public Microsoft.UI.Xaml.Media.DoubleCollection? StrokeDashArray { get; init; }
+    public Windows.UI.Xaml.Media.DoubleCollection? StrokeDashArray { get; init; }
     public Transform? RenderTransform { get; init; }
     /// <summary>Cap rendered at the start of an open stroke. Defaults to <c>Flat</c>.</summary>
     public PenLineCap StrokeStartLineCap { get; init; } = PenLineCap.Flat;
@@ -6817,7 +6817,7 @@ public partial record PathElement() : Element
                 get: static e => e.FillRule,
                 set: static (c, v) =>
                 {
-                    if (c.Data is global::Microsoft.UI.Xaml.Media.PathGeometry pg && pg.FillRule != v) pg.FillRule = v;
+                    if (c.Data is global::Windows.UI.Xaml.Media.PathGeometry pg && pg.FillRule != v) pg.FillRule = v;
                 })
             .OneWayConditional(
                 get:         static e => e.StrokeDashArray,
@@ -6837,7 +6837,7 @@ public partial record PathElement() : Element
                 attemptedXaml =
                     "<Path xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" Data=\""
                     + safe + "\" />";
-                if (global::Microsoft.UI.Xaml.Markup.XamlReader.Load(attemptedXaml) is WinShapes.Path loaded
+                if (global::Windows.UI.Xaml.Markup.XamlReader.Load(attemptedXaml) is WinShapes.Path loaded
                     && loaded.Data is not null)
                 {
                     c.Data = loaded.Data;
@@ -6968,7 +6968,7 @@ public partial record MediaPlayerElementElement(string? Source = null) : Element
         };
     }
 
-    private static void DispatchToElement(global::Microsoft.UI.Xaml.FrameworkElement control, global::System.Action<MediaPlayerElementElement> body)
+    private static void DispatchToElement(global::Windows.UI.Xaml.FrameworkElement control, global::System.Action<MediaPlayerElementElement> body)
     {
         var dispatcher = control.DispatcherQueue;
         if (dispatcher is null) return;
@@ -7016,7 +7016,7 @@ public partial record SemanticZoomElement(Element ZoomedInView, Element ZoomedOu
                     if (ui is WinUI.ISemanticZoomInformation info) c.ZoomedInView = info;
                 })
             {
-                GetCurrentChild = static c => c.ZoomedInView as global::Microsoft.UI.Xaml.UIElement,
+                GetCurrentChild = static c => c.ZoomedInView as global::Windows.UI.Xaml.UIElement,
             },
             new global::Microsoft.UI.Reactor.Core.V1Protocol.NamedSlot<SemanticZoomElement, WinUI.SemanticZoom>(
                 Name: "ZoomedOutView",
@@ -7026,7 +7026,7 @@ public partial record SemanticZoomElement(Element ZoomedInView, Element ZoomedOu
                     if (ui is WinUI.ISemanticZoomInformation info) c.ZoomedOutView = info;
                 })
             {
-                GetCurrentChild = static c => c.ZoomedOutView as global::Microsoft.UI.Xaml.UIElement,
+                GetCurrentChild = static c => c.ZoomedOutView as global::Windows.UI.Xaml.UIElement,
             },
         });
         return d;
@@ -7358,10 +7358,10 @@ public partial record CalendarViewElement() : Element
 public record SwipeItemData(
     string Text,
     Action? OnInvoked = null,
-    Microsoft.UI.Xaml.Controls.IconSource? IconSource = null,
-    Microsoft.UI.Xaml.Media.Brush? Background = null,
-    Microsoft.UI.Xaml.Media.Brush? Foreground = null,
-    Microsoft.UI.Xaml.Controls.SwipeBehaviorOnInvoked BehaviorOnInvoked = Microsoft.UI.Xaml.Controls.SwipeBehaviorOnInvoked.Auto);
+    Windows.UI.Xaml.Controls.IconSource? IconSource = null,
+    Windows.UI.Xaml.Media.Brush? Background = null,
+    Windows.UI.Xaml.Media.Brush? Foreground = null,
+    Windows.UI.Xaml.Controls.SwipeBehaviorOnInvoked BehaviorOnInvoked = Windows.UI.Xaml.Controls.SwipeBehaviorOnInvoked.Auto);
 
 // Spec 058 §15 (P5.25) — SwipeControl. Content auto-maps (SingleContent). LeftItems/RightItems +
 // their modes build SwipeItems collections via a bespoke .Imperative → [WrapManual] + Customize.
@@ -7375,8 +7375,8 @@ public partial record SwipeControlElement(Element Content) : Element
 {
     public SwipeItemData[]? LeftItems { get; init; }
     public SwipeItemData[]? RightItems { get; init; }
-    public Microsoft.UI.Xaml.Controls.SwipeMode LeftItemsMode { get; init; } = Microsoft.UI.Xaml.Controls.SwipeMode.Reveal;
-    public Microsoft.UI.Xaml.Controls.SwipeMode RightItemsMode { get; init; } = Microsoft.UI.Xaml.Controls.SwipeMode.Reveal;
+    public Windows.UI.Xaml.Controls.SwipeMode LeftItemsMode { get; init; } = Windows.UI.Xaml.Controls.SwipeMode.Reveal;
+    public Windows.UI.Xaml.Controls.SwipeMode RightItemsMode { get; init; } = Windows.UI.Xaml.Controls.SwipeMode.Reveal;
     internal Action<WinUI.SwipeControl>[] Setters { get; init; } = [];
 
     private static partial global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<SwipeControlElement, WinUI.SwipeControl> Customize(
@@ -7528,21 +7528,21 @@ public partial record FrameElement() : Element
 
     internal Action<WinUI.Frame>[] Setters { get; init; } = [];
 
-    private static readonly global::Microsoft.UI.Xaml.Navigation.NavigatedEventHandler s_navigatedTrampoline =
+    private static readonly global::Windows.UI.Xaml.Navigation.NavigatedEventHandler s_navigatedTrampoline =
         static (s, args) =>
         {
             if (Reconciler.GetElementTag((FrameworkElement)s) is FrameElement live)
                 live.OnNavigated?.Invoke(args.SourcePageType);
         };
 
-    private static readonly global::Microsoft.UI.Xaml.Navigation.NavigatingCancelEventHandler s_navigatingTrampoline =
+    private static readonly global::Windows.UI.Xaml.Navigation.NavigatingCancelEventHandler s_navigatingTrampoline =
         static (s, args) =>
         {
             if (Reconciler.GetElementTag((FrameworkElement)s) is FrameElement live)
                 live.OnNavigating?.Invoke(args.SourcePageType);
         };
 
-    private static readonly global::Microsoft.UI.Xaml.Navigation.NavigationFailedEventHandler s_navigationFailedTrampoline =
+    private static readonly global::Windows.UI.Xaml.Navigation.NavigationFailedEventHandler s_navigationFailedTrampoline =
         static (s, args) =>
         {
             if (Reconciler.GetElementTag((FrameworkElement)s) is not FrameElement live) return;
@@ -7573,19 +7573,19 @@ public partial record FrameElement() : Element
         => d
             .WithAfterChildrenMount(static (in global::Microsoft.UI.Reactor.Core.V1Protocol.MountContext _, FrameElement el, WinUI.Frame frame)
                 => NavigateOnMount(frame, el))
-            .HandCodedEvent<global::Microsoft.UI.Reactor.Core.V1Protocol.FrameEventPayload, global::Microsoft.UI.Xaml.Navigation.NavigatedEventHandler>(
+            .HandCodedEvent<global::Microsoft.UI.Reactor.Core.V1Protocol.FrameEventPayload, global::Windows.UI.Xaml.Navigation.NavigatedEventHandler>(
                 subscribe: static (c, h) => c.Navigated += h,
                 callbackPresent: static el => el.OnNavigated,
                 trampoline: s_navigatedTrampoline,
                 slotIsNull: static p => p.NavigatedTrampoline is null,
                 setSlot: static (p, h) => p.NavigatedTrampoline = h)
-            .HandCodedEvent<global::Microsoft.UI.Reactor.Core.V1Protocol.FrameEventPayload, global::Microsoft.UI.Xaml.Navigation.NavigatingCancelEventHandler>(
+            .HandCodedEvent<global::Microsoft.UI.Reactor.Core.V1Protocol.FrameEventPayload, global::Windows.UI.Xaml.Navigation.NavigatingCancelEventHandler>(
                 subscribe: static (c, h) => c.Navigating += h,
                 callbackPresent: static el => el.OnNavigating,
                 trampoline: s_navigatingTrampoline,
                 slotIsNull: static p => p.NavigatingTrampoline is null,
                 setSlot: static (p, h) => p.NavigatingTrampoline = h)
-            .HandCodedEvent<global::Microsoft.UI.Reactor.Core.V1Protocol.FrameEventPayload, global::Microsoft.UI.Xaml.Navigation.NavigationFailedEventHandler>(
+            .HandCodedEvent<global::Microsoft.UI.Reactor.Core.V1Protocol.FrameEventPayload, global::Windows.UI.Xaml.Navigation.NavigationFailedEventHandler>(
                 subscribe: static (c, h) => c.NavigationFailed += h,
                 callbackPresent: static el => el.OnNavigationFailed,
                 trampoline: s_navigationFailedTrampoline,

@@ -6,10 +6,10 @@ using Microsoft.UI.Reactor.Hosting.Devtools;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.UI.Dispatching;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Markup;
-using WinUI = Microsoft.UI.Xaml.Controls;
+using Windows.UI.Xaml;
+using Windows.UI.Xaml.Controls;
+using Windows.UI.Xaml.Markup;
+using WinUI = Windows.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor;
 
@@ -1328,7 +1328,7 @@ public partial class ReactorApplication : Application, IXamlMetadataProvider
     {
         var t = global::System.Type.GetType("Microsoft.UI.Reactor.Reactor_XamlTypeInfo.XamlMetaDataProvider, Reactor", throwOnError: false);
         return t is null
-            ? new Microsoft.UI.Xaml.XamlTypeInfo.XamlControlsXamlMetaDataProvider()
+            ? new Windows.UI.Xaml.XamlTypeInfo.XamlControlsXamlMetaDataProvider()
             : (IXamlMetadataProvider)global::System.Activator.CreateInstance(t)!;
     }
 

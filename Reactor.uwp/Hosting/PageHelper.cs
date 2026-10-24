@@ -1,6 +1,6 @@
 using Microsoft.UI.Reactor.Core;
-using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Navigation;
+using Windows.UI.Xaml.Controls;
+using Windows.UI.Xaml.Navigation;
 
 namespace Microsoft.UI.Reactor.Hosting;
 

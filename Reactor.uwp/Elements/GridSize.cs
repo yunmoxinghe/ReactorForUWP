@@ -1,7 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.Globalization;
-using Microsoft.UI.Xaml;
+using Windows.UI.Xaml;
 
 namespace Microsoft.UI.Reactor;
 
@@ -16,7 +16,7 @@ namespace Microsoft.UI.Reactor;
 /// <para>
 /// Spec 033 §1. The smart constructors <see cref="Auto"/>, <see cref="Star"/>,
 /// and <see cref="Px"/> validate their inputs at the boundary; the implicit
-/// conversion to <see cref="Microsoft.UI.Xaml.GridLength"/> lets the typed
+/// conversion to <see cref="Windows.UI.Xaml.GridLength"/> lets the typed
 /// form compose with anything that takes a WinUI <see cref="GridLength"/>.
 /// </para>
 /// <para>

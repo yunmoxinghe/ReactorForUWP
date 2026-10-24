@@ -1,5 +1,5 @@
 using System;
-using WinUI = Microsoft.UI.Xaml.Controls;
+using WinUI = Windows.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor.Core.V1Protocol;
 
@@ -17,12 +17,12 @@ internal static class MenuCommandFactory
                 abb.Icon = IconResolver.ResolveIcon(cmd.IconElement, cmd.Icon);
                 if (cmd.KeyboardAccelerators is not null)
                     foreach (var ka in cmd.KeyboardAccelerators)
-                        abb.KeyboardAccelerators.Add(new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = ka.Key, Modifiers = ka.Modifiers });
+                        abb.KeyboardAccelerators.Add(new Windows.UI.Xaml.Input.KeyboardAccelerator { Key = ka.Key, Modifiers = ka.Modifiers });
                 if (cmd.AccessKey is not null) abb.AccessKey = cmd.AccessKey;
                 if (cmd.Description is not null)
                 {
                     WinUI.ToolTipService.SetToolTip(abb, cmd.Description);
-                    Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(abb, cmd.Description);
+                    Windows.UI.Xaml.Automation.AutomationProperties.SetHelpText(abb, cmd.Description);
                 }
                 abb.Tag = cmd;
                 abb.Click += (s, _) => ((AppBarButtonData)((WinUI.AppBarButton)s!).Tag!).OnClick?.Invoke();
@@ -55,12 +55,12 @@ internal static class MenuCommandFactory
                 flyoutItem.Icon = IconResolver.ResolveIcon(mfi.IconElement, mfi.Icon);
                 if (mfi.KeyboardAccelerators is not null)
                     foreach (var ka in mfi.KeyboardAccelerators)
-                        flyoutItem.KeyboardAccelerators.Add(new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = ka.Key, Modifiers = ka.Modifiers });
+                        flyoutItem.KeyboardAccelerators.Add(new Windows.UI.Xaml.Input.KeyboardAccelerator { Key = ka.Key, Modifiers = ka.Modifiers });
                 if (mfi.AccessKey is not null) flyoutItem.AccessKey = mfi.AccessKey;
                 if (mfi.Description is not null)
                 {
                     WinUI.ToolTipService.SetToolTip(flyoutItem, mfi.Description);
-                    Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(flyoutItem, mfi.Description);
+                    Windows.UI.Xaml.Automation.AutomationProperties.SetHelpText(flyoutItem, mfi.Description);
                 }
                 flyoutItem.Tag = mfi;
                 flyoutItem.Click += (s, _) => ((MenuFlyoutItemData)((WinUI.MenuFlyoutItem)s!).Tag!).OnClick?.Invoke();
@@ -120,7 +120,7 @@ internal static class MenuCommandFactory
                     if (mfi.Description is not null)
                     {
                         WinUI.ToolTipService.SetToolTip(existing, mfi.Description);
-                        Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(existing, mfi.Description);
+                        Windows.UI.Xaml.Automation.AutomationProperties.SetHelpText(existing, mfi.Description);
                     }
                     existing.Tag = mfi;
                     break;
@@ -187,7 +187,7 @@ internal static class MenuCommandFactory
                     if (cmd.Description is not null)
                     {
                         WinUI.ToolTipService.SetToolTip(abb, cmd.Description);
-                        Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(abb, cmd.Description);
+                        Windows.UI.Xaml.Automation.AutomationProperties.SetHelpText(abb, cmd.Description);
                     }
                     abb.Tag = cmd;
                     break;
