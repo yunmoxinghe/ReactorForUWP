@@ -1535,6 +1535,12 @@ public abstract record Element
 /// </summary>
 public record EmptyElement : Element
 {
+    static EmptyElement()
+    {
+        _ = global::Microsoft.UI.Reactor.Core.V1Protocol.Reg<
+            global::Microsoft.UI.Reactor.Core.EmptyElement, Windows.UI.Xaml.Controls.Grid, global::Reactor.Uwp.Internal.EmptyV1Handler>.Done;
+    }
+
     public static readonly EmptyElement Instance = new();
 }
 
@@ -1543,7 +1549,13 @@ public record EmptyElement : Element
 /// any layout container — its children are flattened into the parent.
 /// Produced by <c>ForEach</c> and <c>Group()</c> in the DSL.
 /// </summary>
-public record GroupElement(Element[] Children) : Element;
+public record GroupElement(Element[] Children) : Element {
+    static GroupElement()
+    {
+        _ = global::Microsoft.UI.Reactor.Core.V1Protocol.Reg<
+            global::Microsoft.UI.Reactor.Core.GroupElement, Windows.UI.Xaml.Controls.Grid, global::Reactor.Uwp.Internal.GroupV1Handler>.Done;
+    }
+}
 
 /// <summary>
 /// Catches render errors in its child subtree and displays fallback UI.

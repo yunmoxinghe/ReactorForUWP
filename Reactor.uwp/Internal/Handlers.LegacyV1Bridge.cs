@@ -77,3 +77,139 @@ internal sealed class SettingsExpanderV1Handler
         Microsoft.UI.Reactor.Core.V1Protocol.UnmountContext ctx, SettingsExpander control)
         => _legacy.Unmount(ctx.Reconciler, control);
 }
+
+/// <summary>V1-protocol bridge for the legacy <see cref="BitmapIconHandler"/>.</summary>
+internal sealed class BitmapIconV1Handler
+    : Microsoft.UI.Reactor.Core.V1Protocol.IElementHandler<BitmapIconElement, Windows.UI.Xaml.Controls.BitmapIcon>
+{
+    private readonly IElementHandler _legacy = new BitmapIconHandler();
+    public Windows.UI.Xaml.Controls.BitmapIcon Mount(
+        Microsoft.UI.Reactor.Core.V1Protocol.MountContext ctx, BitmapIconElement element)
+        => (Windows.UI.Xaml.Controls.BitmapIcon)_legacy.Mount(ctx.Reconciler, element, ctx.RequestRerender);
+    public void Update(
+        Microsoft.UI.Reactor.Core.V1Protocol.UpdateContext ctx,
+        BitmapIconElement oldEl, BitmapIconElement newEl, Windows.UI.Xaml.Controls.BitmapIcon control)
+        => _legacy.TryUpdate(ctx.Reconciler, oldEl, newEl, control, ctx.RequestRerender);
+    public void Unmount(
+        Microsoft.UI.Reactor.Core.V1Protocol.UnmountContext ctx, Windows.UI.Xaml.Controls.BitmapIcon control)
+        => _legacy.Unmount(ctx.Reconciler, control);
+}
+
+/// <summary>V1-protocol bridge for the legacy <see cref="ImageIconHandler"/>.</summary>
+internal sealed class ImageIconV1Handler
+    : Microsoft.UI.Reactor.Core.V1Protocol.IElementHandler<ImageIconElement, Microsoft.UI.Xaml.Controls.ImageIcon>
+{
+    private readonly IElementHandler _legacy = new ImageIconHandler();
+    public Microsoft.UI.Xaml.Controls.ImageIcon Mount(
+        Microsoft.UI.Reactor.Core.V1Protocol.MountContext ctx, ImageIconElement element)
+        => (Microsoft.UI.Xaml.Controls.ImageIcon)_legacy.Mount(ctx.Reconciler, element, ctx.RequestRerender);
+    public void Update(
+        Microsoft.UI.Reactor.Core.V1Protocol.UpdateContext ctx,
+        ImageIconElement oldEl, ImageIconElement newEl, Microsoft.UI.Xaml.Controls.ImageIcon control)
+        => _legacy.TryUpdate(ctx.Reconciler, oldEl, newEl, control, ctx.RequestRerender);
+    public void Unmount(
+        Microsoft.UI.Reactor.Core.V1Protocol.UnmountContext ctx, Microsoft.UI.Xaml.Controls.ImageIcon control)
+        => _legacy.Unmount(ctx.Reconciler, control);
+}
+
+/// <summary>V1-protocol bridge for the legacy <see cref="RatingControlHandler"/>.</summary>
+internal sealed class RatingV1Handler
+    : Microsoft.UI.Reactor.Core.V1Protocol.IElementHandler<RatingElement, Microsoft.UI.Xaml.Controls.RatingControl>
+{
+    private readonly IElementHandler _legacy = new RatingControlHandler();
+    public Microsoft.UI.Xaml.Controls.RatingControl Mount(
+        Microsoft.UI.Reactor.Core.V1Protocol.MountContext ctx, RatingElement element)
+        => (Microsoft.UI.Xaml.Controls.RatingControl)_legacy.Mount(ctx.Reconciler, element, ctx.RequestRerender);
+    public void Update(
+        Microsoft.UI.Reactor.Core.V1Protocol.UpdateContext ctx,
+        RatingElement oldEl, RatingElement newEl, Microsoft.UI.Xaml.Controls.RatingControl control)
+        => _legacy.TryUpdate(ctx.Reconciler, oldEl, newEl, control, ctx.RequestRerender);
+    public void Unmount(
+        Microsoft.UI.Reactor.Core.V1Protocol.UnmountContext ctx, Microsoft.UI.Xaml.Controls.RatingControl control)
+        => _legacy.Unmount(ctx.Reconciler, control);
+}
+
+/// <summary>V1-protocol bridge for the legacy <see cref="TwoPaneViewHandler"/>.</summary>
+internal sealed class TwoPaneViewV1Handler
+    : Microsoft.UI.Reactor.Core.V1Protocol.IElementHandler<TwoPaneViewElement, Microsoft.UI.Xaml.Controls.TwoPaneView>
+{
+    private readonly IElementHandler _legacy = new TwoPaneViewHandler();
+    public Microsoft.UI.Xaml.Controls.TwoPaneView Mount(
+        Microsoft.UI.Reactor.Core.V1Protocol.MountContext ctx, TwoPaneViewElement element)
+        => (Microsoft.UI.Xaml.Controls.TwoPaneView)_legacy.Mount(ctx.Reconciler, element, ctx.RequestRerender);
+    public void Update(
+        Microsoft.UI.Reactor.Core.V1Protocol.UpdateContext ctx,
+        TwoPaneViewElement oldEl, TwoPaneViewElement newEl, Microsoft.UI.Xaml.Controls.TwoPaneView control)
+        => _legacy.TryUpdate(ctx.Reconciler, oldEl, newEl, control, ctx.RequestRerender);
+    public void Unmount(
+        Microsoft.UI.Reactor.Core.V1Protocol.UnmountContext ctx, Microsoft.UI.Xaml.Controls.TwoPaneView control)
+        => _legacy.Unmount(ctx.Reconciler, control);
+}
+
+/// <summary>V1-protocol bridge for the legacy <see cref="VariableSizedWrapGridHandler"/>.</summary>
+internal sealed class VariableSizedWrapGridV1Handler
+    : Microsoft.UI.Reactor.Core.V1Protocol.IElementHandler<VariableSizedWrapGridElement, Windows.UI.Xaml.Controls.VariableSizedWrapGrid>
+{
+    private readonly IElementHandler _legacy = new VariableSizedWrapGridHandler();
+    public Windows.UI.Xaml.Controls.VariableSizedWrapGrid Mount(
+        Microsoft.UI.Reactor.Core.V1Protocol.MountContext ctx, VariableSizedWrapGridElement element)
+        => (Windows.UI.Xaml.Controls.VariableSizedWrapGrid)_legacy.Mount(ctx.Reconciler, element, ctx.RequestRerender);
+    public void Update(
+        Microsoft.UI.Reactor.Core.V1Protocol.UpdateContext ctx,
+        VariableSizedWrapGridElement oldEl, VariableSizedWrapGridElement newEl, Windows.UI.Xaml.Controls.VariableSizedWrapGrid control)
+        => _legacy.TryUpdate(ctx.Reconciler, oldEl, newEl, control, ctx.RequestRerender);
+    public void Unmount(
+        Microsoft.UI.Reactor.Core.V1Protocol.UnmountContext ctx, Windows.UI.Xaml.Controls.VariableSizedWrapGrid control)
+        => _legacy.Unmount(ctx.Reconciler, control);
+}
+
+/// <summary>V1-protocol bridge for the legacy <see cref="NativeHandler"/>.</summary>
+internal sealed class NativeV1Handler
+    : Microsoft.UI.Reactor.Core.V1Protocol.IElementHandler<NativeElement, Windows.UI.Xaml.Controls.Border>
+{
+    private readonly IElementHandler _legacy = new NativeHandler();
+    public Windows.UI.Xaml.Controls.Border Mount(
+        Microsoft.UI.Reactor.Core.V1Protocol.MountContext ctx, NativeElement element)
+        => (Windows.UI.Xaml.Controls.Border)_legacy.Mount(ctx.Reconciler, element, ctx.RequestRerender);
+    public void Update(
+        Microsoft.UI.Reactor.Core.V1Protocol.UpdateContext ctx,
+        NativeElement oldEl, NativeElement newEl, Windows.UI.Xaml.Controls.Border control)
+        => _legacy.TryUpdate(ctx.Reconciler, oldEl, newEl, control, ctx.RequestRerender);
+    public void Unmount(
+        Microsoft.UI.Reactor.Core.V1Protocol.UnmountContext ctx, Windows.UI.Xaml.Controls.Border control)
+        => _legacy.Unmount(ctx.Reconciler, control);
+}
+
+/// <summary>V1-protocol bridge for the legacy <see cref="EmptyHandler"/>.</summary>
+internal sealed class EmptyV1Handler
+    : Microsoft.UI.Reactor.Core.V1Protocol.IElementHandler<EmptyElement, Windows.UI.Xaml.Controls.Grid>
+{
+    private readonly IElementHandler _legacy = new EmptyHandler();
+    public Windows.UI.Xaml.Controls.Grid Mount(
+        Microsoft.UI.Reactor.Core.V1Protocol.MountContext ctx, EmptyElement element)
+        => (Windows.UI.Xaml.Controls.Grid)_legacy.Mount(ctx.Reconciler, element, ctx.RequestRerender);
+    public void Update(
+        Microsoft.UI.Reactor.Core.V1Protocol.UpdateContext ctx,
+        EmptyElement oldEl, EmptyElement newEl, Windows.UI.Xaml.Controls.Grid control)
+        => _legacy.TryUpdate(ctx.Reconciler, oldEl, newEl, control, ctx.RequestRerender);
+    public void Unmount(
+        Microsoft.UI.Reactor.Core.V1Protocol.UnmountContext ctx, Windows.UI.Xaml.Controls.Grid control)
+        => _legacy.Unmount(ctx.Reconciler, control);
+}
+
+/// <summary>V1-protocol bridge for the legacy <see cref="GroupHandler"/>.</summary>
+internal sealed class GroupV1Handler
+    : Microsoft.UI.Reactor.Core.V1Protocol.IElementHandler<GroupElement, Windows.UI.Xaml.Controls.Grid>
+{
+    private readonly IElementHandler _legacy = new GroupHandler();
+    public Windows.UI.Xaml.Controls.Grid Mount(
+        Microsoft.UI.Reactor.Core.V1Protocol.MountContext ctx, GroupElement element)
+        => (Windows.UI.Xaml.Controls.Grid)_legacy.Mount(ctx.Reconciler, element, ctx.RequestRerender);
+    public void Update(
+        Microsoft.UI.Reactor.Core.V1Protocol.UpdateContext ctx,
+        GroupElement oldEl, GroupElement newEl, Windows.UI.Xaml.Controls.Grid control)
+        => _legacy.TryUpdate(ctx.Reconciler, oldEl, newEl, control, ctx.RequestRerender);
+    public void Unmount(
+        Microsoft.UI.Reactor.Core.V1Protocol.UnmountContext ctx, Windows.UI.Xaml.Controls.Grid control)
+        => _legacy.Unmount(ctx.Reconciler, control);
+}

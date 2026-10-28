@@ -155,6 +155,12 @@ public sealed record VirtualizingListElement(
 /// </summary>
 public sealed record VariableSizedWrapGridElement(IReadOnlyList<Element?> Children) : Element
 {
+    static VariableSizedWrapGridElement()
+    {
+        _ = global::Microsoft.UI.Reactor.Core.V1Protocol.Reg<
+            global::Microsoft.UI.Reactor.Core.VariableSizedWrapGridElement, Windows.UI.Xaml.Controls.VariableSizedWrapGrid, global::Reactor.Uwp.Internal.VariableSizedWrapGridV1Handler>.Done;
+    }
+
     /// <summary>排布方向（决定先填满行还是先填满列）。</summary>
     public Orientation? Orientation { get; init; }
 
@@ -170,6 +176,12 @@ public sealed record VariableSizedWrapGridElement(IReadOnlyList<Element?> Childr
 /// <summary>位图图标（模板里关于页用它在 SettingsExpander 头显示应用图标）。</summary>
 public sealed record BitmapIconElement(string UriSource) : Element
 {
+    static BitmapIconElement()
+    {
+        _ = global::Microsoft.UI.Reactor.Core.V1Protocol.Reg<
+            global::Microsoft.UI.Reactor.Core.BitmapIconElement, Windows.UI.Xaml.Controls.BitmapIcon, global::Reactor.Uwp.Internal.BitmapIconV1Handler>.Done;
+    }
+
     public bool ShowAsMonochrome { get; init; } = true;
     public double? Width { get; init; }
     public double? Height { get; init; }
@@ -195,7 +207,14 @@ public sealed record BitmapIconElement(string UriSource) : Element
 /// 两套入口会让"图标多大"有两个答案。
 /// </para>
 /// </remarks>
-public sealed record ImageIconElement(string UriSource) : Element;
+public sealed record ImageIconElement(string UriSource) : Element {
+    static ImageIconElement()
+    {
+        _ = global::Microsoft.UI.Reactor.Core.V1Protocol.Reg<
+            global::Microsoft.UI.Reactor.Core.ImageIconElement, Microsoft.UI.Xaml.Controls.ImageIcon, global::Reactor.Uwp.Internal.ImageIconV1Handler>.Done;
+    }
+}
+
 
 
 /// <summary>字体图标（Segoe Fluent Icons 的 glyph，如 <c>"\uE80F"</c>）。</summary>
@@ -237,6 +256,12 @@ public sealed record RatingElement(
     Optional<double> Value = default,
     Action<double>? OnValueChanged = null) : Element
 {
+    static RatingElement()
+    {
+        _ = global::Microsoft.UI.Reactor.Core.V1Protocol.Reg<
+            global::Microsoft.UI.Reactor.Core.RatingElement, Microsoft.UI.Xaml.Controls.RatingControl, global::Reactor.Uwp.Internal.RatingV1Handler>.Done;
+    }
+
     /// <summary>一共几颗星（XAML 的 <c>MaxRating</c>，官方默认 5）。</summary>
     public int MaxRating { get; init; } = 5;
 
@@ -287,6 +312,12 @@ public sealed record RatingElement(
 /// </remarks>
 public sealed record TwoPaneViewElement(Element? Pane1 = null, Element? Pane2 = null) : Element
 {
+    static TwoPaneViewElement()
+    {
+        _ = global::Microsoft.UI.Reactor.Core.V1Protocol.Reg<
+            global::Microsoft.UI.Reactor.Core.TwoPaneViewElement, Microsoft.UI.Xaml.Controls.TwoPaneView, global::Reactor.Uwp.Internal.TwoPaneViewV1Handler>.Done;
+    }
+
     /// <summary>空间只够一块时留哪一块（官方 <c>PanePriority</c>）。</summary>
     public MuxControls.TwoPaneViewPriority PanePriority { get; init; } =
         MuxControls.TwoPaneViewPriority.Pane1;
@@ -334,6 +365,12 @@ public sealed record TwoPaneViewElement(Element? Pane1 = null, Element? Pane2 = 
 /// </remarks>
 public sealed record NativeElement(Func<UIElement> Factory) : Element
 {
+    static NativeElement()
+    {
+        _ = global::Microsoft.UI.Reactor.Core.V1Protocol.Reg<
+            global::Microsoft.UI.Reactor.Core.NativeElement, Windows.UI.Xaml.Controls.Border, global::Reactor.Uwp.Internal.NativeV1Handler>.Done;
+    }
+
     /// <summary>
     /// 重建令牌：与上一次不等就丢弃旧控件、重新调 <see cref="Factory"/>。
     /// null 表示"永不重建"（默认）。想强制重建时给个自增的 int / Guid 即可。
