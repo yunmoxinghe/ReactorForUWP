@@ -24,8 +24,8 @@
 # 退出码：0 完整一轮且红线全过；1 没跑成（没证据 / 进程死了）；2 跑完了但红线有 FAIL。
 param([switch]$NoBuild, [int]$WaitSec = 90)
 $ErrorActionPreference = 'Continue'
-$proj = 'D:\fluentapps\repos\test\ReactorForUWP\UwpApp\UwpApp.csproj'
-$base = 'D:\fluentapps\repos\test\ReactorForUWP\UwpApp\bin\x64\Debug\net10.0-windows10.0.26100.0\win-x64'
+$proj = Join-Path $PSScriptRoot 'UwpApp\UwpApp.csproj'
+$base = Join-Path $PSScriptRoot 'UwpApp\bin\x64\Debug\net10.0-windows10.0.26100.0\win-x64'
 $identity = '996f8761-686b-4dd5-b261-7301ef0e55a5'   # Package.appxmanifest / Identity Name
 $evidenceName = 'inline-component.ndjson'
 $switchName = 'inline-component-autopilot.txt'

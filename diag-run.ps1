@@ -13,8 +13,8 @@
 #   真人测试时直接点左侧菜单切换即可，这个参数只是给无人值守脚本用的。
 param([int]$Mode = -1)
 $ErrorActionPreference = 'Continue'
-$proj = 'D:\fluentapps\repos\test\ReactorForUWP\UwpApp\UwpApp.csproj'
-$base = 'D:\fluentapps\repos\test\ReactorForUWP\UwpApp\bin\x64\Debug\net10.0-windows10.0.26100.0\win-x64'
+$proj = Join-Path $PSScriptRoot 'UwpApp\UwpApp.csproj'
+$base = Join-Path $PSScriptRoot 'UwpApp\bin\x64\Debug\net10.0-windows10.0.26100.0\win-x64'
 
 # 1) 构建
 $build = dotnet build $proj -p:Platform=x64 2>&1

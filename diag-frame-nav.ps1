@@ -12,11 +12,11 @@
 # 退出码：0 拿到完整一轮（probe_done 落盘），1 没跑成或跑一半死了。
 param([switch]$NoBuild, [int]$WaitSec = 60)
 $ErrorActionPreference = 'Continue'
-$proj = 'D:\fluentapps\repos\test\ReactorForUWP\UwpApp\UwpApp.csproj'
-$base = 'D:\fluentapps\repos\test\ReactorForUWP\UwpApp\bin\x64\Debug\net10.0-windows10.0.26100.0\win-x64'
+$proj = Join-Path $PSScriptRoot 'UwpApp\UwpApp.csproj'
+$base = Join-Path $PSScriptRoot 'UwpApp\bin\x64\Debug\net10.0-windows10.0.26100.0\win-x64'
 $identity = '996f8761-686b-4dd5-b261-7301ef0e55a5'   # Package.appxmanifest / Identity Name
 $evidenceName = 'frame-nav-probe.ndjson'
-$repo = 'D:\fluentapps\repos\test\ReactorForUWP'
+$repo = $PSScriptRoot   # 本脚本在仓库根，PSScriptRoot 即仓库根（:49/:198 数 dumps 用）
 
 # 1) 构建。--no-restore：包资产齐（obj/project.assets.json 在），不要为验证去碰网络。
 if (-not $NoBuild) {
