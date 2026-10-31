@@ -400,18 +400,18 @@ public sealed partial class Reconciler
     internal static readonly Windows.UI.Xaml.DependencyPropertyChangedCallback NumberBoxImmediateTextChanged =
         (sender, _) =>
         {
-            if (sender is not WinUI.NumberBox box) return;
+            if (sender is not Microsoft.UI.Xaml.Controls.NumberBox box) return;
             HandleNumberBoxImmediateTextChanged(box, box.Text);
         };
 
     internal static void NumberBoxLoadedEnsureImmediateTextBox(object sender, RoutedEventArgs _)
     {
-        if (sender is not WinUI.NumberBox box) return;
+        if (sender is not Microsoft.UI.Xaml.Controls.NumberBox box) return;
         if (EnsureNumberBoxImmediateTextBoxWiring(box))
             box.Loaded -= NumberBoxLoadedEnsureImmediateTextBox;
     }
 
-    internal static bool EnsureNumberBoxImmediateTextBoxWiring(WinUI.NumberBox box)
+    internal static bool EnsureNumberBoxImmediateTextBoxWiring(Microsoft.UI.Xaml.Controls.NumberBox box)
     {
         var payload = GetOrCreateControlEventPayload<V1Protocol.NumberBoxEventPayload>(box);
         if (payload.ImmediateInnerWired) return true;
@@ -438,7 +438,7 @@ public sealed partial class Reconciler
         return null;
     }
 
-    internal static void HandleNumberBoxImmediateTextChanged(WinUI.NumberBox box, string text)
+    internal static void HandleNumberBoxImmediateTextChanged(Microsoft.UI.Xaml.Controls.NumberBox box, string text)
     {
         if (GetElementTag(box) is not NumberBoxElement el) return;
         if (el.OnValueChanged is null) return;
@@ -516,7 +516,7 @@ public sealed partial class Reconciler
     /// <paramref name="oldTab"/> as null for a freshly created container.
     /// </summary>
     internal static void SyncTabAutomationName(
-        WinUI.TabViewItem tabViewItem,
+        Microsoft.UI.Xaml.Controls.TabViewItem tabViewItem,
         TabViewItemData? oldTab,
         TabViewItemData newTab)
     {
@@ -968,7 +968,7 @@ public sealed partial class Reconciler
     /// <c>Windows.UI.Xaml.Controls</c>; <c>StackLayout</c> here is the
     /// virtualizing layout (not the panel of the same name).
     /// </summary>
-    private static WinUI.Layout BuildItemsViewLayout(ItemsViewLayoutKind kind) => kind switch
+    private static Microsoft.UI.Xaml.Controls.Layout BuildItemsViewLayout(ItemsViewLayoutKind kind) => kind switch
     {
         ItemsViewLayoutKind.LinedFlowLayout => new WinUI.LinedFlowLayout
         {

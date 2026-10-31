@@ -9,9 +9,9 @@ using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Controls;
-using WinUI = Microsoft.UI.Xaml.Controls;
+using WinUI = Windows.UI.Xaml.Controls;
 using MuxControls = Microsoft.UI.Xaml.Controls;
-using WinPrim = Microsoft.UI.Xaml.Controls.Primitives;
+using WinPrim = Windows.UI.Xaml.Controls.Primitives;
 using WinShapes = Windows.UI.Xaml.Shapes;
 
 namespace Microsoft.UI.Reactor.Core;

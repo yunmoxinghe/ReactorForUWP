@@ -64,12 +64,12 @@ public partial record NavigationViewElement
         __DisplayModeChangedTrampoline = (s, args) =>
             (Reconciler.GetElementTag(s) as NavigationViewElement)?.OnDisplayModeChanged?.Invoke(args.DisplayMode);
 
-    private static readonly TypedEventHandler<WinUI.NavigationView, WinUI.NavigationViewItemExpandingEventArgs>
+    private static readonly TypedEventHandler<WinUI.NavigationView, Microsoft.UI.Xaml.Controls.NavigationViewItemExpandingEventArgs>
         __ExpandingTrampoline = (s, args) =>
             (Reconciler.GetElementTag(s) as NavigationViewElement)?.OnItemExpanding?.Invoke(
                 args.ExpandingItemContainer?.Tag as string);
 
-    private static readonly TypedEventHandler<WinUI.NavigationView, WinUI.NavigationViewItemCollapsedEventArgs>
+    private static readonly TypedEventHandler<WinUI.NavigationView, Microsoft.UI.Xaml.Controls.NavigationViewItemCollapsedEventArgs>
         __CollapsedTrampoline = (s, args) =>
             (Reconciler.GetElementTag(s) as NavigationViewElement)?.OnItemCollapsed?.Invoke(
                 args.CollapsedItemContainer?.Tag as string);

@@ -396,7 +396,7 @@ internal static class CompositeLifecycle
                     Severity.Warning => InfoBarSeverity.Warning,
                     _ => InfoBarSeverity.Informational,
                 };
-                var infoBar = new WinUI.InfoBar
+                var infoBar = new Microsoft.UI.Xaml.Controls.InfoBar
                 {
                     Title = vv.Title ?? (severity == Severity.Error ? "Errors" : "Warnings"),
                     Message = string.Join("\n", caught.Select(m => m.Text)),

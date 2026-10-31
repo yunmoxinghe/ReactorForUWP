@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
     <!-- 19041：与两个示例 / UwpApp / UWP-Blank-Template 一致。库声明的下限会传给
@@ -14,6 +14,10 @@
     <DisableRuntimeMarshalling>true</DisableRuntimeMarshalling>
     <!-- LibraryImport 生成的封送存根内部用到了 unsafe -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- P1 变换管线验收需要可 diff 审查的生成物：把 Wrappers.Generator 的输出落盘到
+         obj\generated\，用于诊断 CS0759/CS0535（对照上游生成物逐行比对）。
+         不进 Compile（SDK 自动包含 obj 下生成物，须靠默认排除规则），仅作证据留存。 -->
+    <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
   </PropertyGroup>
 
   <!-- 临时探针需要访问 Internal 层的封装，待 NativeElementFactory 接入正式 Element 后移除 -->
@@ -205,5 +209,10 @@
     <Using Include="Windows.UI.Text" />
     <Using Include="Windows.Foundation" />
   </ItemGroup>
-
+<!-- P1-RESYNC-BEGIN（tools/p1/resync.ps1 管理，勿手改：上游 Wrappers 源生成器） -->
+  <ItemGroup>
+    <ProjectReference Include="..\tools\p1\wrappers-generator\Reactor.Wrappers.Generator.csproj"
+                      OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+  <!-- P1-RESYNC-END -->
 </Project>

@@ -7,7 +7,7 @@ using Microsoft.UI.Reactor.Core.V1Protocol;
 using Microsoft.UI.Reactor.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.UI.Composition;
+using Windows.UI.Composition;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Hosting;
@@ -2534,7 +2534,7 @@ public sealed partial class Reconciler : IDisposable
             foreach (var child in panel.Children)
                 if (!visit(child)) return;
         }
-        else if (control is WinUI.ItemsRepeater repeater)
+        else if (control is Microsoft.UI.Xaml.Controls.ItemsRepeater repeater)
         {
             // ItemsRepeater does not expose a Children collection; realized and
             // recycled row hosts live in its visual subtree.
@@ -2717,7 +2717,7 @@ public sealed partial class Reconciler : IDisposable
         {
             var visual = global::Windows.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(control);
             var compositor = visual.Compositor;
-            var batch = compositor.CreateScopedBatch(global::Microsoft.UI.Composition.CompositionBatchTypes.Animation);
+            var batch = compositor.CreateScopedBatch(global::Windows.UI.Composition.CompositionBatchTypes.Animation);
             var anim = Microsoft.UI.Reactor.Animation.AnimationHelper.CreateScalarTargetAnimation(compositor, 0f, curve);
             visual.StartAnimation("Opacity", anim);
             batch.End();

@@ -1,4 +1,8 @@
 using Microsoft.UI.Reactor;
+// Reconciler / ShapeElement / EllipseElement 等都在 Microsoft.UI.Reactor.Core
+// （7f74e90 上游 resync 把 Reconciler 从 Reactor.Uwp.Internal 迁到 Core 后，
+//  本文件的 using 没跟上 → 62 条 CS0246/CS0314）。
+using Microsoft.UI.Reactor.Core;
 using Windows.UI.Xaml.Media;
 using Windows.UI.Xaml.Shapes;
 

@@ -31,7 +31,7 @@ internal static class ItemsViewAnchoring
         }
     }
 
-    private static void OnAnchorRequested(ScrollView sender, ScrollingAnchorRequestedEventArgs args)
+    private static void OnAnchorRequested(ScrollView sender, Microsoft.UI.Xaml.Controls.ScrollingAnchorRequestedEventArgs args)
     {
         if (args.AnchorElement is ItemContainer anchor
             && VisualTreeHelper.GetParent(anchor) is ItemsRepeater repeater

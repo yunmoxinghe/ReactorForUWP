@@ -215,7 +215,7 @@ internal sealed class BackdropApplier
         BackdropKind.Mica => new MicaBackdrop(),
         BackdropKind.MicaAlt => new MicaBackdrop
         {
-            Kind = global::Microsoft.UI.Composition.SystemBackdrops.MicaKind.BaseAlt,
+            Kind = global::Windows.UI.Composition.SystemBackdrops.MicaKind.BaseAlt,
         },
         BackdropKind.DesktopAcrylic => new DesktopAcrylicBackdrop(),
         // AcrylicThin: WinAppSDK 2.0 preview's DesktopAcrylicBackdrop does not

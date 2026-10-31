@@ -22,10 +22,10 @@ namespace Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.Descriptors;
 /// descriptor itself is non-generic in TItem.</para>
 ///
 /// <para><b>Behavior difference vs hand-coded handler:</b> the legacy
-/// <c>MountLazyStack</c> wraps the <see cref="WinUI.ItemsRepeater"/> in a
+/// <c>MountLazyStack</c> wraps the <see cref="Microsoft.UI.Xaml.Controls.ItemsRepeater"/> in a
 /// <see cref="WinUI.ScrollViewer"/> with orientation-appropriate
 /// scrollbars and applies the element's <c>ScrollViewerSetters</c> to
-/// that wrapper. The descriptor port uses <see cref="WinUI.ItemsRepeater"/>
+/// that wrapper. The descriptor port uses <see cref="Microsoft.UI.Xaml.Controls.ItemsRepeater"/>
 /// directly as <c>TControl</c> — the descriptor's
 /// <c>RentControl</c> returns a single <c>TControl</c>, so there is no
 /// equivalent place to install the wrapping ScrollViewer. Authors who
@@ -37,8 +37,8 @@ namespace Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.Descriptors;
 /// </summary>
 internal static class LazyStackDescriptor
 {
-    public static readonly ControlDescriptor<LazyStackElementBase, WinUI.ItemsRepeater> Descriptor =
-        new ControlDescriptor<LazyStackElementBase, WinUI.ItemsRepeater>
+    public static readonly ControlDescriptor<LazyStackElementBase, Microsoft.UI.Xaml.Controls.ItemsRepeater> Descriptor =
+        new ControlDescriptor<LazyStackElementBase, Microsoft.UI.Xaml.Controls.ItemsRepeater>
         {
             // Routes through Reconciler.BindErasedKeyedItemsSource → the
             // ItemsRepeater arm (Engine (1)), which casts the source to
@@ -46,10 +46,10 @@ internal static class LazyStackDescriptor
             // / AttachListStateToFactory / TryUpdateFactory /
             // RefreshRealizedItems. Both interfaces are implemented on
             // LazyStackElementBase itself, so the cast is the same object.
-            Children = new TemplatedItemsErased<LazyStackElementBase, WinUI.ItemsRepeater>(
+            Children = new TemplatedItemsErased<LazyStackElementBase, Microsoft.UI.Xaml.Controls.ItemsRepeater>(
                 GetSource: static el => (IKeyedItemSource)el),
             GetSetters = static el => el.RepeaterSetters is { Length: > 0 } s
                 ? s
-                : global::System.Array.Empty<global::System.Action<WinUI.ItemsRepeater>>(),
+                : global::System.Array.Empty<global::System.Action<Microsoft.UI.Xaml.Controls.ItemsRepeater>>(),
         };
 }

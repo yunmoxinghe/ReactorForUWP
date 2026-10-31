@@ -1311,7 +1311,7 @@ public sealed partial class Reconciler
         // *after* the position change still animates subsequent layout
         // shifts on the same container, which is the right shape for
         // continued reordering inside one Animate block.
-        var dq = global::Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
+        var dq = global::Windows.System.DispatcherQueue.GetForCurrentThread();
         Action attach = () =>
         {
             for (int i = 0; i < moved.Count; i++)
@@ -1327,19 +1327,19 @@ public sealed partial class Reconciler
                 catch { /* best-effort */ }
             }
         };
-        if (dq is not null) dq.TryEnqueue(global::Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => attach());
+        if (dq is not null) dq.TryEnqueue(global::Windows.System.DispatcherQueuePriority.Low, () => attach());
         else attach();
     }
 
     /// <summary>
     /// Spec 042 §6 — same as <see cref="ApplyMoveAnimations"/> but routed
-    /// through <see cref="WinUI.ItemsRepeater.TryGetElement"/> because
+    /// through <see cref="Microsoft.UI.Xaml.Controls.ItemsRepeater.TryGetElement"/> because
     /// ItemsRepeater doesn't expose <c>ContainerFromItem</c>. Row.Index is
     /// the post-move target position, which is what TryGetElement keys on.
     /// </summary>
     // Internal so V1-owned lifecycle classes (LazyStackLifecycle and the templated
     // families) can reuse the shared repeater move-animation helper.
-    internal void ApplyMoveAnimationsRepeater(WinUI.ItemsRepeater repeater, IReadOnlyList<ReactorRow> moved, AnimationKind kind)
+    internal void ApplyMoveAnimationsRepeater(Microsoft.UI.Xaml.Controls.ItemsRepeater repeater, IReadOnlyList<ReactorRow> moved, AnimationKind kind)
     {
         var curve = AnimationKindMap.ToCurve(kind);
         if (curve is null) return;

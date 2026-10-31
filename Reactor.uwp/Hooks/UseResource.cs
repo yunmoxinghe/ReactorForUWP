@@ -42,11 +42,11 @@ public interface IHookDispatcher
 /// </summary>
 internal sealed class WindowsDispatcherHookDispatcher : IHookDispatcher
 {
-    private readonly Microsoft.UI.Dispatching.DispatcherQueue? _queue;
+    private readonly Windows.System.DispatcherQueue? _queue;
 
     public WindowsDispatcherHookDispatcher()
     {
-        _queue = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
+        _queue = Windows.System.DispatcherQueue.GetForCurrentThread();
     }
 
     public void Post(Action action)
@@ -166,7 +166,7 @@ public static class UseResourceExtensions
         // dispatcher" so the hook's inline continuation path kicks in.
         try
         {
-            var dq = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
+            var dq = Windows.System.DispatcherQueue.GetForCurrentThread();
             return dq is null ? null : new WindowsDispatcherHookDispatcher();
         }
         catch (global::System.Runtime.InteropServices.COMException)

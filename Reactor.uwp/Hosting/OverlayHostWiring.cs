@@ -1,6 +1,6 @@
 using System.Diagnostics;
-using Microsoft.UI.Composition;
-using Microsoft.UI.Dispatching;
+using Windows.UI.Composition;
+using Windows.System;
 using Microsoft.UI.Reactor.Core;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;

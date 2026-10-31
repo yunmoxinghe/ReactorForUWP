@@ -27,7 +27,7 @@ namespace Microsoft.UI.Reactor.Core;
 //     `RefreshRealizedContainers` — exactly the legacy ordering.
 //
 // MVP supports `WinUI.ListViewBase` (ListView + GridView). The strategy
-// shape is open to `WinUI.ItemsRepeater` / virtualized panels later;
+// shape is open to `Microsoft.UI.Xaml.Controls.ItemsRepeater` / virtualized panels later;
 // adding a control-type arm is purely additive and doesn't require an
 // engine API break.
 
@@ -121,18 +121,18 @@ public sealed partial class Reconciler
             case WinUI.ListViewBase lvb:
                 BindListViewBaseErasedKeyedItems(lvb, source, requestRerender, isMount);
                 return;
-            case WinUI.ItemsRepeater ir:
+            case Microsoft.UI.Xaml.Controls.ItemsRepeater ir:
                 BindItemsRepeaterErasedKeyedItems(ir, source, requestRerender, isMount);
                 return;
-            case WinUI.ItemsView iv:
+            case Microsoft.UI.Xaml.Controls.ItemsView iv:
                 BindItemsViewErasedKeyedItems(iv, source, requestRerender, isMount);
                 return;
             default:
                 throw new InvalidOperationException(
                     $"TemplatedItemsErased<> binder does not yet support {control.GetType().FullName}. " +
                     "Supported on Mount/Update: WinUI.ListViewBase (ListView, GridView), " +
-                    "WinUI.ItemsRepeater (LazyVStack<T>, LazyHStack<T>, ItemsRepeater<T>), " +
-                    "and WinUI.ItemsView. FlipView stays carved.");
+                    "Microsoft.UI.Xaml.Controls.ItemsRepeater (LazyVStack<T>, LazyHStack<T>, ItemsRepeater<T>), " +
+                    "and Microsoft.UI.Xaml.Controls.ItemsView. FlipView stays carved.");
         }
     }
 
@@ -157,7 +157,7 @@ public sealed partial class Reconciler
     // future `ItemsRepeater<T>` descriptor that erases TItem at the
     // strategy level.
     private void BindItemsRepeaterErasedKeyedItems(
-        WinUI.ItemsRepeater ir,
+        Microsoft.UI.Xaml.Controls.ItemsRepeater ir,
         IKeyedItemSource source,
         Action requestRerender,
         bool isMount)
@@ -213,7 +213,7 @@ public sealed partial class Reconciler
     /// binding stays valid.
     /// </summary>
     private void ApplyErasedKeyedDiffOrFallback(
-        WinUI.ItemsRepeater ir,
+        Microsoft.UI.Xaml.Controls.ItemsRepeater ir,
         IKeyedItemSource source,
         IItemsRepeaterFactorySource factorySource,
         IElementFactory factory)
@@ -244,7 +244,7 @@ public sealed partial class Reconciler
     }
 
     private void BindItemsViewErasedKeyedItems(
-        WinUI.ItemsView iv,
+        Microsoft.UI.Xaml.Controls.ItemsView iv,
         IKeyedItemSource source,
         Action requestRerender,
         bool isMount)
@@ -267,7 +267,7 @@ public sealed partial class Reconciler
             return;
         }
 
-        var repeater = iv.ScrollView?.Content as WinUI.ItemsRepeater;
+        var repeater = iv.ScrollView?.Content as Microsoft.UI.Xaml.Controls.ItemsRepeater;
         if (repeater is not null
             && repeater.ItemTemplate is IElementFactory existingFactory
             && itemsViewSource.TryUpdateFactory(existingFactory))
@@ -286,8 +286,8 @@ public sealed partial class Reconciler
     }
 
     private void ApplyItemsViewErasedKeyedDiffOrFallback(
-        WinUI.ItemsView iv,
-        WinUI.ItemsRepeater repeater,
+        Microsoft.UI.Xaml.Controls.ItemsView iv,
+        Microsoft.UI.Xaml.Controls.ItemsRepeater repeater,
         IKeyedItemSource source,
         ItemsViewElementBase itemsViewSource,
         IElementFactory factory)

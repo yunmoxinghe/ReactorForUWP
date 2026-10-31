@@ -63,10 +63,10 @@ public record VirtualListElement : Element
 public sealed class VirtualListRef
 {
     private readonly ScrollViewer? _scrollViewer;
-    private readonly ItemsRepeater? _repeater;
+    private readonly Microsoft.UI.Xaml.Controls.ItemsRepeater? _repeater;
     private readonly double? _itemHeight;
 
-    internal VirtualListRef(ScrollViewer? scrollViewer, ItemsRepeater? repeater, double? itemHeight)
+    internal VirtualListRef(ScrollViewer? scrollViewer, Microsoft.UI.Xaml.Controls.ItemsRepeater? repeater, double? itemHeight)
     {
         _scrollViewer = scrollViewer;
         _repeater = repeater;
@@ -74,7 +74,7 @@ public sealed class VirtualListRef
     }
 
     /// <summary>The underlying ItemsRepeater, for advanced scenarios.</summary>
-    public ItemsRepeater? Repeater => _repeater;
+    public Microsoft.UI.Xaml.Controls.ItemsRepeater? Repeater => _repeater;
 
     /// <summary>
     /// Programmatically scroll to bring the item at the given index into view.

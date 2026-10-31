@@ -18,7 +18,7 @@ internal static class LazyStackLifecycle
 {
     internal static UIElement Mount(Reconciler reconciler, LazyStackElementBase lazy, Action requestRerender)
     {
-        var repeater = new WinUI.ItemsRepeater();
+        var repeater = new Microsoft.UI.Xaml.Controls.ItemsRepeater();
 
         repeater.Layout = new WinUI.StackLayout
         {
@@ -58,7 +58,7 @@ internal static class LazyStackLifecycle
 
     internal static UIElement? Update(Reconciler reconciler, LazyStackElementBase n, WinUI.ScrollViewer sv, Action requestRerender)
     {
-        if (sv.Content is WinUI.ItemsRepeater repeater)
+        if (sv.Content is Microsoft.UI.Xaml.Controls.ItemsRepeater repeater)
         {
             // Try to update the existing factory in place. This avoids
             // replacing ItemTemplate, which would cause ItemsRepeater to
@@ -99,7 +99,7 @@ internal static class LazyStackLifecycle
         return null;
     }
 
-    private static void ApplyLazyKeyedDiffOrFallback(Reconciler reconciler, WinUI.ItemsRepeater repeater, LazyStackElementBase n, IElementFactory factory)
+    private static void ApplyLazyKeyedDiffOrFallback(Reconciler reconciler, Microsoft.UI.Xaml.Controls.ItemsRepeater repeater, LazyStackElementBase n, IElementFactory factory)
     {
         var state = Reconciler.GetListState(repeater);
         if (state is null || !ReferenceEquals(repeater.ItemsSource, state.Source))

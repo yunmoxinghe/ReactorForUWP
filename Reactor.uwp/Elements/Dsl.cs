@@ -4,7 +4,7 @@ using Microsoft.UI.Reactor.Localization;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Controls.Primitives;
-using Microsoft.UI.Text;
+using Windows.UI.Text;
 using Windows.UI.Text;
 using MenuFlyoutItemBase = Microsoft.UI.Reactor.Core.MenuFlyoutItemBase;
 // Spec 048 §7 — aliases for the per-factory `Reg<>` registration touch.
@@ -559,7 +559,7 @@ public static partial class Factories
     /// </summary>
     /// <remarks>
     /// For the newer InteractionTracker-backed
-    /// <see cref="Windows.UI.Xaml.Controls.ScrollView"/> (different enum
+    /// <see cref="Microsoft.UI.Xaml.Controls.ScrollView"/> (different enum
     /// surface, different events, additive features like
     /// <c>ContentOrientation</c> and anchor ratios), use
     /// <see cref="ScrollView(Element)"/>. Issue #348.
@@ -582,7 +582,7 @@ public static partial class Factories
 
     /// <summary>
     /// Creates a <see cref="ScrollViewElement"/> wrapping <paramref name="child"/>
-    /// in the modern <see cref="Windows.UI.Xaml.Controls.ScrollView"/>
+    /// in the modern <see cref="Microsoft.UI.Xaml.Controls.ScrollView"/>
     /// (InteractionTracker-backed, derives from <c>FrameworkElement</c>).
     /// </summary>
     /// <remarks>
@@ -1655,7 +1655,7 @@ public static partial class Factories
 
     /// <summary>
     /// Creates a virtualized <see cref="ItemsRepeaterElement{T}"/> — a bare
-    /// <c>WinUI.ItemsRepeater</c> driven through the spec-042 keyed
+    /// <c>Microsoft.UI.Xaml.Controls.ItemsRepeater</c> driven through the spec-042 keyed
     /// realization pipeline (same machinery LazyVStack/LazyHStack use, but
     /// without the implicit <c>ScrollViewer</c> wrap and with no hard-coded
     /// <c>StackLayout</c>). Author supplies a <see cref="Windows.UI.Xaml.Controls.Layout"/>

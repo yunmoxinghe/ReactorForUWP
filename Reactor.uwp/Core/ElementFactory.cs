@@ -336,7 +336,7 @@ public sealed partial class ElementFactory<T> : IElementFactory
     internal Func<bool>? ShouldSkipRefresh;
 #pragma warning restore CS0649
 
-    internal void RefreshRealizedItems(Windows.UI.Xaml.Controls.ItemsRepeater repeater)
+    internal void RefreshRealizedItems(Microsoft.UI.Xaml.Controls.ItemsRepeater repeater)
     {
         // If scrolling restarted after the render was dispatched, skip reconciliation.
         // The next settle timer will pick it up when scrolling truly stops.
@@ -512,7 +512,7 @@ public sealed partial class ElementFactory<T> : IElementFactory
         (_pendingReRealize ??= new(global::System.StringComparer.Ordinal)).Add(key);
         if (_reRealizeQueued) return;
 
-        var queue = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
+        var queue = Windows.System.DispatcherQueue.GetForCurrentThread();
         if (queue is null)
         {
             // No dispatcher (headless harnesses): apply immediately. There is no layout pass

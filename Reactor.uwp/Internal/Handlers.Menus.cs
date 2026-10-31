@@ -100,7 +100,7 @@ internal static class MenuFlyouts
     /// 必须落在同一个名字上（第十六道按名字比"作用在谁身上"），递归里换一个变量名
     /// 会把"三者是否同一个控件"这件事在扫描器眼里弄丢。
     /// </remarks>
-    private static void ForgetNested(IList<MenuFlyoutItemBase> items)
+    private static void ForgetNested(IList<WuControls.MenuFlyoutItemBase> items)
     {
         foreach (var native in items)
         {
@@ -118,7 +118,7 @@ internal static class MenuFlyouts
     /// 是 internal 而不是 private：<c>MenuBar</c> 的每一组收的也是
     /// <c>MenuFlyoutItemBase</c>（<c>MenuBarItem.Items</c>），要复用这一份。
     /// </remarks>
-    internal static MenuFlyoutItemBase? Materialize(Element? element) => element switch
+    internal static WuControls.MenuFlyoutItemBase? Materialize(Element? element) => element switch
     {
         MenuFlyoutItemElement item => CreateItem(item),
         ToggleMenuFlyoutItemElement item => CreateToggle(item),
@@ -186,7 +186,7 @@ internal static class MenuFlyouts
         return native;
     }
 
-    private static MenuFlyoutItemBase CreateToggle(ToggleMenuFlyoutItemElement element)
+    private static WuControls.MenuFlyoutItemBase CreateToggle(ToggleMenuFlyoutItemElement element)
     {
         var native = new ToggleMenuFlyoutItem { Text = element.Text ?? string.Empty };
 
@@ -203,7 +203,7 @@ internal static class MenuFlyouts
         return native;
     }
 
-    private static MenuFlyoutItemBase CreateRadio(RadioMenuFlyoutItemElement element)
+    private static WuControls.MenuFlyoutItemBase CreateRadio(RadioMenuFlyoutItemElement element)
     {
         var native = new MuxControls.RadioMenuFlyoutItem { Text = element.Text ?? string.Empty };
 
@@ -342,7 +342,7 @@ internal static class MenuFlyouts
     /// <remarks>实现已提到 <see cref="IconElements"/>：命令条按钮用同一个槽位类型。</remarks>
     private static WuControls.IconElement? CreateIcon(Element element) => IconElements.From(element);
 
-    private static MenuFlyoutItemBase? Report(Element element)
+    private static WuControls.MenuFlyoutItemBase? Report(Element element)
     {
         ReactorApplication.Trace(
             $"[reactor] 菜单只收 MenuItem / ToggleMenuItem / RadioMenuItem / " +

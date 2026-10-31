@@ -81,7 +81,7 @@ public sealed class ElementPool : IDisposable
         typeof(WinUI.ProgressBar),
         typeof(WinUI.ProgressRing),
         typeof(WinUI.Image),
-        typeof(WinUI.InfoBadge),
+        typeof(Microsoft.UI.Xaml.Controls.InfoBadge),
         // Interactive controls — safe to pool because the Tag-based event pattern
         // reads the current element from Tag at invocation time, so recycled controls
         // automatically dispatch to the new element's callbacks after SetElementTag.
@@ -500,7 +500,7 @@ public sealed class ElementPool : IDisposable
             case WinUI.Image img:
                 img.Source = null;
                 break;
-            case WinUI.InfoBadge badge:
+            case Microsoft.UI.Xaml.Controls.InfoBadge badge:
                 badge.Value = -1; // WinUI default (hidden)
                 break;
 

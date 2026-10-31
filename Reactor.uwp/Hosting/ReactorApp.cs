@@ -5,7 +5,7 @@ using Microsoft.UI.Reactor.Hosting;
 using Microsoft.UI.Reactor.Hosting.Devtools;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.UI.Dispatching;
+using Windows.System;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Markup;
@@ -72,7 +72,7 @@ public static partial class ReactorApp
     private static ReactorTrayIcon[] _trayIcons = global::System.Array.Empty<ReactorTrayIcon>();
     private static ReactorWindow? _primaryWindow;
     private static int _shutdownPolicy = (int)ShutdownPolicy.OnPrimaryWindowClosed;
-    private static Microsoft.UI.Dispatching.DispatcherQueue? _uiDispatcher;
+    private static Windows.System.DispatcherQueue? _uiDispatcher;
     private static ReactorAppContext? _appContext;
 
     /// <summary>
@@ -92,10 +92,10 @@ public static partial class ReactorApp
     }
 
     /// <summary>
-    /// The UI <see cref="Microsoft.UI.Dispatching.DispatcherQueue"/> captured
+    /// The UI <see cref="Windows.System.DispatcherQueue"/> captured
     /// at <c>OnLaunched</c> — null until the first window has been bootstrapped.
     /// </summary>
-    public static Microsoft.UI.Dispatching.DispatcherQueue? UIDispatcher
+    public static Windows.System.DispatcherQueue? UIDispatcher
     {
         get => Volatile.Read(ref _uiDispatcher);
         internal set => Volatile.Write(ref _uiDispatcher, value);
@@ -1399,12 +1399,12 @@ public partial class ReactorApplication : Application, IXamlMetadataProvider
         };
     }
 
-    protected override void OnLaunched(LaunchActivatedEventArgs args)
+    protected override void OnLaunched(Windows.ApplicationModel.Activation.LaunchActivatedEventArgs args)
     {
         // Capture the UI dispatcher first thing so anything below — including
         // a startup callback that itself opens windows — sees the right
         // process-wide UI thread reference. (spec 036 §4.3 / §6.1)
-        ReactorApp.UIDispatcher = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
+        ReactorApp.UIDispatcher = Windows.System.DispatcherQueue.GetForCurrentThread();
 
         var opts = ReactorApp.Options;
         var activation = ParseLaunchActivation(args);
@@ -1480,7 +1480,7 @@ public partial class ReactorApplication : Application, IXamlMetadataProvider
     /// and falls back to <see cref="Microsoft.UI.Reactor.LaunchActivation.Normal"/>
     /// so a malformed activation never breaks startup. (spec 036 §11.6)
     /// </summary>
-    private static Microsoft.UI.Reactor.LaunchActivation ParseLaunchActivation(LaunchActivatedEventArgs args)
+    private static Microsoft.UI.Reactor.LaunchActivation ParseLaunchActivation(Windows.ApplicationModel.Activation.LaunchActivatedEventArgs args)
     {
         // SECURITY (spec 036 §0.5): never log Arguments / Files at default
         // verbosity — they may carry user paths or untrusted shell strings.

@@ -33,8 +33,8 @@ public static class UseElementFocusExtensions
         // GetForCurrentThread() would return the wrong queue or null.
         // Guard the call itself: in unit-test / headless contexts the WinUI activation
         // factory isn't registered and GetForCurrentThread throws a COMException.
-        Microsoft.UI.Dispatching.DispatcherQueue? uiQueue;
-        try { uiQueue = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread(); }
+        Windows.System.DispatcherQueue? uiQueue;
+        try { uiQueue = Windows.System.DispatcherQueue.GetForCurrentThread(); }
         catch { uiQueue = null; }
         Action requestFocus = () =>
         {

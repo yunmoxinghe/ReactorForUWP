@@ -112,7 +112,7 @@ public static class UseInfiniteResourceExtensions
     {
         try
         {
-            var dq = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
+            var dq = Windows.System.DispatcherQueue.GetForCurrentThread();
             return dq is null ? null : new WindowsDispatcherHookDispatcher();
         }
         catch (global::System.Runtime.InteropServices.COMException)

@@ -18,7 +18,7 @@ internal sealed class ExpanderHandler : IDecoratorElementHandler<ExpanderElement
     public UIElement Mount(MountContext ctx, ExpanderElement el)
     {
         var requestRerender = ctx.RequestRerender;
-        var expander = new WinUI.Expander
+        var expander = new CommunityToolkit.WinUI.Controls.Expander
         {
             ExpandDirection = el.ExpandDirection,
         };
@@ -46,7 +46,7 @@ internal sealed class ExpanderHandler : IDecoratorElementHandler<ExpanderElement
     {
         var reconciler = ctx.Reconciler;
         var requestRerender = ctx.RequestRerender;
-        var exp = (WinUI.Expander)control;
+        var exp = (CommunityToolkit.WinUI.Controls.Expander)control;
         if (newEl.IsExpanded.HasValue && exp.IsExpanded != newEl.IsExpanded.Value)
             ReactorBinding.WriteSuppressed(exp, () => exp.IsExpanded = newEl.IsExpanded.Value);
         exp.ExpandDirection = newEl.ExpandDirection;

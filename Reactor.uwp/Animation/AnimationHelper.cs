@@ -1,6 +1,6 @@
 using System.Numerics;
 using Microsoft.UI.Reactor.Core;
-using Microsoft.UI.Composition;
+using Windows.UI.Composition;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Hosting;
 

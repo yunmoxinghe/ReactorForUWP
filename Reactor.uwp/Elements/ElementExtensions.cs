@@ -5,7 +5,7 @@ using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Controls.Primitives;
 using Windows.UI.Xaml.Media;
 using Windows.UI.Xaml.Media.Animation;
-using Microsoft.UI.Text;
+using Windows.UI.Text;
 using Windows.UI.Text;
 using WinUI = Windows.UI.Xaml.Controls;
 using WinPrim = Windows.UI.Xaml.Controls.Primitives;
@@ -1152,7 +1152,7 @@ public static partial class ElementExtensions
     // ── PipsPager extras (spec §12) ─────────────────────────────────
 
     /// <summary>Whether the selected index wraps around the ends.</summary>
-    public static PipsPagerElement WrapMode(this PipsPagerElement el, PipsPagerWrapMode mode) =>
+    public static PipsPagerElement WrapMode(this PipsPagerElement el, Microsoft.UI.Xaml.Controls.PipsPagerWrapMode mode) =>
         el with { WrapMode = mode };
 
     /// <summary>Maximum number of visible pips.</summary>
@@ -1160,11 +1160,11 @@ public static partial class ElementExtensions
         el with { MaxVisiblePips = max };
 
     /// <summary>When the previous button shows.</summary>
-    public static PipsPagerElement PreviousButtonVisibility(this PipsPagerElement el, PipsPagerButtonVisibility visibility) =>
+    public static PipsPagerElement PreviousButtonVisibility(this PipsPagerElement el, Microsoft.UI.Xaml.Controls.PipsPagerButtonVisibility visibility) =>
         el with { PreviousButtonVisibility = visibility };
 
     /// <summary>When the next button shows.</summary>
-    public static PipsPagerElement NextButtonVisibility(this PipsPagerElement el, PipsPagerButtonVisibility visibility) =>
+    public static PipsPagerElement NextButtonVisibility(this PipsPagerElement el, Microsoft.UI.Xaml.Controls.PipsPagerButtonVisibility visibility) =>
         el with { NextButtonVisibility = visibility };
 
     // ── RefreshContainer extras (spec §12) ──────────────────────────
@@ -1508,7 +1508,7 @@ public static partial class ElementExtensions
     public static NumberBoxElement Range(this NumberBoxElement el, double min, double max) =>
         el with { Minimum = min, Maximum = max };
 
-    public static NumberBoxElement SpinButtons(this NumberBoxElement el, NumberBoxSpinButtonPlacementMode placement = NumberBoxSpinButtonPlacementMode.Inline) =>
+    public static NumberBoxElement SpinButtons(this NumberBoxElement el, Microsoft.UI.Xaml.Controls.NumberBoxSpinButtonPlacementMode placement = Microsoft.UI.Xaml.Controls.NumberBoxSpinButtonPlacementMode.Inline) =>
         el with { SpinButtonPlacement = placement };
 
     /// <summary>Sets a custom number formatter (currency, percent, scientific, etc.).</summary>
@@ -1520,7 +1520,7 @@ public static partial class ElementExtensions
         el with { AcceptsExpression = accepts };
 
     /// <summary>Controls how invalid input is handled on commit.</summary>
-    public static NumberBoxElement ValidationMode(this NumberBoxElement el, NumberBoxValidationMode mode) =>
+    public static NumberBoxElement ValidationMode(this NumberBoxElement el, Microsoft.UI.Xaml.Controls.NumberBoxValidationMode mode) =>
         el with { ValidationMode = mode };
 
     /// <summary>Sets the help/description text rendered below the box.</summary>
@@ -1741,7 +1741,7 @@ public static partial class ElementExtensions
         el.IsReadOnly(readOnly);
     // ── InfoBar sugar ───────────────────────────────────────────────
 
-    public static InfoBarElement Severity(this InfoBarElement el, InfoBarSeverity severity) =>
+    public static InfoBarElement Severity(this InfoBarElement el, Microsoft.UI.Xaml.Controls.InfoBarSeverity severity) =>
         el with { Severity = severity };
 
     /// <summary>Sets whether the InfoBar can be closed by the user.</summary>
@@ -1865,7 +1865,7 @@ public static partial class ElementExtensions
         el with { PlacementMargin = margin };
 
     /// <summary>Preferred placement edge.</summary>
-    public static TeachingTipElement PreferredPlacement(this TeachingTipElement el, TeachingTipPlacementMode placement) =>
+    public static TeachingTipElement PreferredPlacement(this TeachingTipElement el, Microsoft.UI.Xaml.Controls.TeachingTipPlacementMode placement) =>
         el with { PreferredPlacement = placement };
 
     // ── WrapGrid attached-prop fluents ──────────────────────────────
@@ -2243,11 +2243,11 @@ public static partial class ElementExtensions
         el with { IsAddTabButtonVisible = visible };
 
     /// <summary>Controls how tab widths are sized (Equal, SizeToContent, Compact).</summary>
-    public static TabViewElement TabWidthMode(this TabViewElement el, TabViewWidthMode mode) =>
+    public static TabViewElement TabWidthMode(this TabViewElement el, Microsoft.UI.Xaml.Controls.TabViewWidthMode mode) =>
         el with { TabWidthMode = mode };
 
     /// <summary>Controls when the per-tab close button is visible (Auto, OnPointerOver, Always).</summary>
-    public static TabViewElement CloseButtonOverlayMode(this TabViewElement el, TabViewCloseButtonOverlayMode mode) =>
+    public static TabViewElement CloseButtonOverlayMode(this TabViewElement el, Microsoft.UI.Xaml.Controls.TabViewCloseButtonOverlayMode mode) =>
         el with { CloseButtonOverlayMode = mode };
 
     /// <summary>Whether tabs can be dragged out (e.g. to detach into a new window).</summary>
@@ -2365,7 +2365,7 @@ public static partial class ElementExtensions
     public static PasswordBoxElement Set(this PasswordBoxElement el, Action<WinUI.PasswordBox> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
-    public static NumberBoxElement Set(this NumberBoxElement el, Action<WinUI.NumberBox> configure) =>
+    public static NumberBoxElement Set(this NumberBoxElement el, Action<Microsoft.UI.Xaml.Controls.NumberBox> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
     public static AutoSuggestBoxElement Set(this AutoSuggestBoxElement el, Action<WinUI.AutoSuggestBox> configure) =>
@@ -2377,7 +2377,7 @@ public static partial class ElementExtensions
     public static RadioButtonElement Set(this RadioButtonElement el, Action<WinUI.RadioButton> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
-    public static RadioButtonsElement Set(this RadioButtonsElement el, Action<WinUI.RadioButtons> configure) =>
+    public static RadioButtonsElement Set(this RadioButtonsElement el, Action<Microsoft.UI.Xaml.Controls.RadioButtons> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
     public static ComboBoxElement Set(this ComboBoxElement el, Action<WinUI.ComboBox> configure) =>
@@ -2419,7 +2419,7 @@ public static partial class ElementExtensions
     public static PersonPictureElement Set(this PersonPictureElement el, Action<WinUI.PersonPicture> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
-    public static WebView2Element Set(this WebView2Element el, Action<WinUI.WebView2> configure) =>
+    public static WebView2Element Set(this WebView2Element el, Action<Microsoft.UI.Xaml.Controls.WebView2> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
     // Layout / Containers
@@ -2438,13 +2438,13 @@ public static partial class ElementExtensions
     public static ScrollViewerElement Set(this ScrollViewerElement el, Action<WinUI.ScrollViewer> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
-    public static ScrollViewElement Set(this ScrollViewElement el, Action<WinUI.ScrollView> configure) =>
+    public static ScrollViewElement Set(this ScrollViewElement el, Action<Microsoft.UI.Xaml.Controls.ScrollView> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
     public static BorderElement Set(this BorderElement el, Action<WinUI.Border> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
-    public static ExpanderElement Set(this ExpanderElement el, Action<WinUI.Expander> configure) =>
+    public static ExpanderElement Set(this ExpanderElement el, Action<CommunityToolkit.WinUI.Controls.Expander> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
     public static SplitViewElement Set(this SplitViewElement el, Action<WinUI.SplitView> configure) =>
@@ -2466,10 +2466,10 @@ public static partial class ElementExtensions
     public static NavigationViewElement Set(this NavigationViewElement el, Action<WinUI.NavigationView> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
-    public static TabViewElement Set(this TabViewElement el, Action<WinUI.TabView> configure) =>
+    public static TabViewElement Set(this TabViewElement el, Action<Microsoft.UI.Xaml.Controls.TabView> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
-    public static BreadcrumbBarElement Set(this BreadcrumbBarElement el, Action<WinUI.BreadcrumbBar> configure) =>
+    public static BreadcrumbBarElement Set(this BreadcrumbBarElement el, Action<Microsoft.UI.Xaml.Controls.BreadcrumbBar> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
     public static PivotElement Set(this PivotElement el, Action<WinUI.Pivot> configure) =>
@@ -2495,13 +2495,13 @@ public static partial class ElementExtensions
     public static FlyoutElement Set(this FlyoutElement el, Action<WinUI.Flyout> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
-    public static TeachingTipElement Set(this TeachingTipElement el, Action<WinUI.TeachingTip> configure) =>
+    public static TeachingTipElement Set(this TeachingTipElement el, Action<Microsoft.UI.Xaml.Controls.TeachingTip> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
-    public static InfoBarElement Set(this InfoBarElement el, Action<WinUI.InfoBar> configure) =>
+    public static InfoBarElement Set(this InfoBarElement el, Action<Microsoft.UI.Xaml.Controls.InfoBar> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
-    public static InfoBadgeElement Set(this InfoBadgeElement el, Action<WinUI.InfoBadge> configure) =>
+    public static InfoBadgeElement Set(this InfoBadgeElement el, Action<Microsoft.UI.Xaml.Controls.InfoBadge> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
     // Menus
@@ -2535,7 +2535,7 @@ public static partial class ElementExtensions
     public static MediaPlayerElementElement Set(this MediaPlayerElementElement el, Action<WinUI.MediaPlayerElement> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
-    public static AnimatedVisualPlayerElement Set(this AnimatedVisualPlayerElement el, Action<WinUI.AnimatedVisualPlayer> configure) =>
+    public static AnimatedVisualPlayerElement Set(this AnimatedVisualPlayerElement el, Action<Microsoft.UI.Xaml.Controls.AnimatedVisualPlayer> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
     // Additional collections
@@ -2546,13 +2546,13 @@ public static partial class ElementExtensions
         el with { Setters = [.. el.Setters, configure] };
 
     // Additional navigation
-    public static SelectorBarElement Set(this SelectorBarElement el, Action<WinUI.SelectorBar> configure) =>
+    public static SelectorBarElement Set(this SelectorBarElement el, Action<Microsoft.UI.Xaml.Controls.SelectorBar> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
-    public static PipsPagerElement Set(this PipsPagerElement el, Action<WinUI.PipsPager> configure) =>
+    public static PipsPagerElement Set(this PipsPagerElement el, Action<Microsoft.UI.Xaml.Controls.PipsPager> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
-    public static AnnotatedScrollBarElement Set(this AnnotatedScrollBarElement el, Action<WinUI.AnnotatedScrollBar> configure) =>
+    public static AnnotatedScrollBarElement Set(this AnnotatedScrollBarElement el, Action<Microsoft.UI.Xaml.Controls.AnnotatedScrollBar> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
     // Additional overlays / containers
@@ -2574,7 +2574,7 @@ public static partial class ElementExtensions
         el with { Setters = [.. el.Setters, configure] };
 
     // AnimatedIcon
-    public static AnimatedIconElement Set(this AnimatedIconElement el, Action<WinUI.AnimatedIcon> configure) =>
+    public static AnimatedIconElement Set(this AnimatedIconElement el, Action<Microsoft.UI.Xaml.Controls.AnimatedIcon> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
     // Icon
@@ -2586,7 +2586,7 @@ public static partial class ElementExtensions
         el with { Setters = [.. el.Setters, configure] };
 
     // MapControl
-    public static MapControlElement Set(this MapControlElement el, Action<WinUI.MapControl> configure) =>
+    public static MapControlElement Set(this MapControlElement el, Action<Windows.UI.Xaml.Controls.Maps.MapControl> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
     // Frame
@@ -2594,11 +2594,11 @@ public static partial class ElementExtensions
         el with { Setters = [.. el.Setters, configure] };
 
     // ItemsView
-    public static ItemsViewElement<T> Set<T>(this ItemsViewElement<T> el, Action<WinUI.ItemsView> configure) =>
+    public static ItemsViewElement<T> Set<T>(this ItemsViewElement<T> el, Action<Microsoft.UI.Xaml.Controls.ItemsView> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
     // ItemContainer (required root of ItemsView's view builder)
-    public static ItemContainerElement Set(this ItemContainerElement el, Action<WinUI.ItemContainer> configure) =>
+    public static ItemContainerElement Set(this ItemContainerElement el, Action<Microsoft.UI.Xaml.Controls.ItemContainer> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
     // Typed templated collections
@@ -2653,13 +2653,13 @@ public static partial class ElementExtensions
     public static LazyVStackElement<T> Set<T>(this LazyVStackElement<T> el, Action<WinUI.ScrollViewer> configure) =>
         el with { ScrollViewerSetters = [.. el.ScrollViewerSetters, configure] };
 
-    public static LazyVStackElement<T> SetRepeater<T>(this LazyVStackElement<T> el, Action<WinUI.ItemsRepeater> configure) =>
+    public static LazyVStackElement<T> SetRepeater<T>(this LazyVStackElement<T> el, Action<Microsoft.UI.Xaml.Controls.ItemsRepeater> configure) =>
         el with { RepeaterSetters = [.. el.RepeaterSetters, configure] };
 
     public static LazyHStackElement<T> Set<T>(this LazyHStackElement<T> el, Action<WinUI.ScrollViewer> configure) =>
         el with { ScrollViewerSetters = [.. el.ScrollViewerSetters, configure] };
 
-    public static LazyHStackElement<T> SetRepeater<T>(this LazyHStackElement<T> el, Action<WinUI.ItemsRepeater> configure) =>
+    public static LazyHStackElement<T> SetRepeater<T>(this LazyHStackElement<T> el, Action<Microsoft.UI.Xaml.Controls.ItemsRepeater> configure) =>
         el with { RepeaterSetters = [.. el.RepeaterSetters, configure] };
 
     // ════════════════════════════════════════════════════════════════
@@ -2808,16 +2808,16 @@ public static partial class ElementExtensions
     //  ScrollView (modern) modifiers
     // ════════════════════════════════════════════════════════════════
 
-    public static ScrollViewElement ContentOrientation(this ScrollViewElement el, WinUI.ScrollingContentOrientation orientation) =>
+    public static ScrollViewElement ContentOrientation(this ScrollViewElement el, Microsoft.UI.Xaml.Controls.ScrollingContentOrientation orientation) =>
         el with { ContentOrientation = orientation };
 
-    public static ScrollViewElement ZoomMode(this ScrollViewElement el, WinUI.ScrollingZoomMode mode) =>
+    public static ScrollViewElement ZoomMode(this ScrollViewElement el, Microsoft.UI.Xaml.Controls.ScrollingZoomMode mode) =>
         el with { ZoomMode = mode };
 
-    public static ScrollViewElement HorizontalScrollMode(this ScrollViewElement el, WinUI.ScrollingScrollMode mode) =>
+    public static ScrollViewElement HorizontalScrollMode(this ScrollViewElement el, Microsoft.UI.Xaml.Controls.ScrollingScrollMode mode) =>
         el with { HorizontalScrollMode = mode };
 
-    public static ScrollViewElement VerticalScrollMode(this ScrollViewElement el, WinUI.ScrollingScrollMode mode) =>
+    public static ScrollViewElement VerticalScrollMode(this ScrollViewElement el, Microsoft.UI.Xaml.Controls.ScrollingScrollMode mode) =>
         el with { VerticalScrollMode = mode };
 
     public static ScrollViewElement ZoomRange(this ScrollViewElement el, double min, double max) =>
@@ -2956,7 +2956,7 @@ public static partial class ElementExtensions
 
     /// <summary>
     /// Marks how this element participates in a window title bar's drag region
-    /// (<c>Windows.UI.Xaml.Controls.TitleBar.IsDragRegion</c>, WinApp SDK ≥ 2.1.3):
+    /// (<c>Microsoft.UI.Xaml.Controls.TitleBar.IsDragRegion</c>, WinApp SDK ≥ 2.1.3):
     /// <c>true</c> = draggable, <c>false</c> = clickable, <c>null</c> = defer to the
     /// title bar (interactive controls are auto-excluded from the drag region). Only
     /// meaningful for an element inside a <c>TitleBar</c>'s content; inert elsewhere.

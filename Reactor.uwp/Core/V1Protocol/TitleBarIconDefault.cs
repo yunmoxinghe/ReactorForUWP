@@ -196,7 +196,7 @@ internal static class TitleBarIconDefault
         internal readonly Windows.UI.Xaml.Controls.IconSource? Source = source;
     }
 
-    private static readonly ConditionalWeakTable<Windows.UI.Xaml.Controls.TitleBar, AppliedIcon>
+    private static readonly ConditionalWeakTable<Microsoft.UI.Xaml.Controls.TitleBar, AppliedIcon>
         s_applied = new();
 
     /// <summary>True when the element declares the icon itself, or opted out.</summary>
@@ -233,7 +233,7 @@ internal static class TitleBarIconDefault
     /// exactly what any descriptor prop under a setter already pays: the write lands
     /// first and the setter overwrites it immediately afterwards.</para>
     /// </remarks>
-    internal static void Apply(Windows.UI.Xaml.Controls.TitleBar control, TitleBarElement element, bool force)
+    internal static void Apply(Microsoft.UI.Xaml.Controls.TitleBar control, TitleBarElement element, bool force)
     {
         var owned = OwnsIconSlot(element);
         var projected = Project(element);
@@ -314,7 +314,7 @@ internal static class TitleBarIconDefault
     /// one-shot. Neither is inferable from the element, because the element does not say
     /// what its callbacks touch. Observing at both stages answers it directly.</para>
     /// </remarks>
-    internal static void ObserveAfterSetters(Windows.UI.Xaml.Controls.TitleBar control)
+    internal static void ObserveAfterSetters(Microsoft.UI.Xaml.Controls.TitleBar control)
     {
         if (!s_applied.TryGetValue(control, out var last)) return;
         if (ReferenceEquals(control.IconSource, last.Source)) return;
@@ -346,7 +346,7 @@ internal static class TitleBarIconDefault
     /// would strand its value on the control after the modifier was removed.
     /// </param>
     internal static void ObserveAfterModifiers(
-        Windows.UI.Xaml.Controls.TitleBar control, bool isMount)
+        Microsoft.UI.Xaml.Controls.TitleBar control, bool isMount)
     {
         if (!s_applied.TryGetValue(control, out var last)) return;
         if (ReferenceEquals(control.IconSource, last.Source)) return;
@@ -424,7 +424,7 @@ internal static class TitleBarIconDefault
     /// </para>
     /// </remarks>
     internal static void ResyncInheritedIcon(
-        Windows.UI.Xaml.Controls.TitleBar control,
+        Microsoft.UI.Xaml.Controls.TitleBar control,
         WindowSpec spec,
         bool? declaredIconApplied,
         string? unloadableConventionPath)

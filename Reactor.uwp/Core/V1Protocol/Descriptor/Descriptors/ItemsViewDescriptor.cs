@@ -12,19 +12,19 @@ namespace Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.Descriptors;
 /// </summary>
 internal static class ItemsViewDescriptor
 {
-    private static readonly TypedEventHandler<WinUI.ItemsView, WinUI.ItemsViewItemInvokedEventArgs>
+    private static readonly TypedEventHandler<Microsoft.UI.Xaml.Controls.ItemsView, Microsoft.UI.Xaml.Controls.ItemsViewItemInvokedEventArgs>
         ItemInvokedTrampoline = (s, args) =>
         {
-            var c = (WinUI.ItemsView)s!;
+            var c = (Microsoft.UI.Xaml.Controls.ItemsView)s!;
             if (Reconciler.GetElementTag(c) is not ItemsViewElementBase current) return;
             if (args.InvokedItem is ReactorRow row)
                 current.InvokeItemInvoked(row.Index);
         };
 
-    private static readonly TypedEventHandler<WinUI.ItemsView, WinUI.ItemsViewSelectionChangedEventArgs>
+    private static readonly TypedEventHandler<Microsoft.UI.Xaml.Controls.ItemsView, Microsoft.UI.Xaml.Controls.ItemsViewSelectionChangedEventArgs>
         SelectionChangedTrampoline = (s, _) =>
         {
-            var c = (WinUI.ItemsView)s!;
+            var c = (Microsoft.UI.Xaml.Controls.ItemsView)s!;
             if (Reconciler.GetElementTag(c) is not ItemsViewElementBase current) return;
             var selected = c.SelectedItems;
             if (selected is null || selected.Count == 0)
@@ -41,10 +41,10 @@ internal static class ItemsViewDescriptor
             current.InvokeSelectionChanged(indices);
         };
 
-    public static readonly ControlDescriptor<ItemsViewElementBase, WinUI.ItemsView> Descriptor =
-        new ControlDescriptor<ItemsViewElementBase, WinUI.ItemsView>
+    public static readonly ControlDescriptor<ItemsViewElementBase, Microsoft.UI.Xaml.Controls.ItemsView> Descriptor =
+        new ControlDescriptor<ItemsViewElementBase, Microsoft.UI.Xaml.Controls.ItemsView>
         {
-            Children = new TemplatedItemsErased<ItemsViewElementBase, WinUI.ItemsView>(
+            Children = new TemplatedItemsErased<ItemsViewElementBase, Microsoft.UI.Xaml.Controls.ItemsView>(
                 GetSource: static el => (IKeyedItemSource)el),
             GetSetters = static el => el.Setters,
         }
@@ -52,21 +52,21 @@ internal static class ItemsViewDescriptor
         .OneWay(get: static el => el.SelectionMode, set: static (ctrl, v) => ctrl.SelectionMode = v)
         .OneWay(get: static el => el.IsItemInvokedEnabled, set: static (ctrl, v) => ctrl.IsItemInvokedEnabled = v)
         .HandCodedEvent<ItemsViewEventPayload,
-            TypedEventHandler<WinUI.ItemsView, WinUI.ItemsViewItemInvokedEventArgs>>(
+            TypedEventHandler<Microsoft.UI.Xaml.Controls.ItemsView, Microsoft.UI.Xaml.Controls.ItemsViewItemInvokedEventArgs>>(
             subscribe:        static (c, h) => c.ItemInvoked += h,
             callbackPresent:  static e => e.HasCallbacks ? (global::System.Action<int>)e.InvokeItemInvoked : null,
             trampoline:       ItemInvokedTrampoline,
             slotIsNull:       static p => p.ItemInvokedTrampoline is null,
             setSlot:          static (p, h) => p.ItemInvokedTrampoline = h)
         .HandCodedEvent<ItemsViewEventPayload,
-            TypedEventHandler<WinUI.ItemsView, WinUI.ItemsViewSelectionChangedEventArgs>>(
+            TypedEventHandler<Microsoft.UI.Xaml.Controls.ItemsView, Microsoft.UI.Xaml.Controls.ItemsViewSelectionChangedEventArgs>>(
             subscribe:        static (c, h) => c.SelectionChanged += h,
             callbackPresent:  static e => e.HasCallbacks ? (global::System.Action<global::System.Collections.Generic.IReadOnlyList<int>>)e.InvokeSelectionChanged : null,
             trampoline:       SelectionChangedTrampoline,
             slotIsNull:       static p => p.SelectionChangedTrampoline is null,
             setSlot:          static (p, h) => p.SelectionChangedTrampoline = h);
 
-    private static WinUI.Layout BuildItemsViewLayout(ItemsViewLayoutKind kind) => kind switch
+    private static Microsoft.UI.Xaml.Controls.Layout BuildItemsViewLayout(ItemsViewLayoutKind kind) => kind switch
     {
         ItemsViewLayoutKind.LinedFlowLayout => new WinUI.LinedFlowLayout
         {
@@ -100,8 +100,8 @@ internal static class ItemsViewDescriptor
 
         private static byte Init()
         {
-            ControlRegistry.RegisterForDerivedTypes<ItemsViewElementBase, WinUI.ItemsView>(
-                static () => new DescriptorHandler<ItemsViewElementBase, WinUI.ItemsView>(Descriptor));
+            ControlRegistry.RegisterForDerivedTypes<ItemsViewElementBase, Microsoft.UI.Xaml.Controls.ItemsView>(
+                static () => new DescriptorHandler<ItemsViewElementBase, Microsoft.UI.Xaml.Controls.ItemsView>(Descriptor));
             return 1;
         }
     }

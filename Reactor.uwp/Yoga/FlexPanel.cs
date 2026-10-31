@@ -949,7 +949,7 @@ public partial class FlexPanel : Panel
         // their viewport; their CSS-equivalent overflow is scroll, which per
         // §4.5 makes the automatic minimum size 0.
         return el is ScrollViewer
-            || el is Windows.UI.Xaml.Controls.ScrollView;
+            || el is Microsoft.UI.Xaml.Controls.ScrollView;
     }
 
     private double ComputeMinContent(UIElement el, bool isWidth)

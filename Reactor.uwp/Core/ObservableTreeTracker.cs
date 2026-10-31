@@ -20,14 +20,14 @@ internal class ObservableTreeTracker : IDisposable
     // share state and could lose nodes. Replaced with a stack-local set
     // passed through recursion. TASK-062.
     private INotifyPropertyChanged? _root;
-    private readonly Microsoft.UI.Dispatching.DispatcherQueue? _dispatcherQueue;
+    private readonly Windows.System.DispatcherQueue? _dispatcherQueue;
 
     private static readonly ConcurrentDictionary<Type, PropertyInfo[]> _inpcPropertyCache = new();
 
     public ObservableTreeTracker(Action requestRerender)
     {
         _requestRerender = requestRerender;
-        try { _dispatcherQueue = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread(); }
+        try { _dispatcherQueue = Windows.System.DispatcherQueue.GetForCurrentThread(); }
         catch { /* No WinUI runtime (e.g. unit tests) */ }
     }
 
@@ -150,8 +150,8 @@ internal class ObservableTreeTracker : IDisposable
 
         // SyncSubscriptions mutates non-thread-safe _subscriptions and _visiting.
         // PropertyChanged can fire from any thread, so marshal to the UI thread.
-        Microsoft.UI.Dispatching.DispatcherQueue? currentDispatcher = null;
-        try { currentDispatcher = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread(); }
+        Windows.System.DispatcherQueue? currentDispatcher = null;
+        try { currentDispatcher = Windows.System.DispatcherQueue.GetForCurrentThread(); }
         catch { /* No WinUI runtime (e.g. unit tests) */ }
         if (currentDispatcher is not null || _dispatcherQueue is null)
         {
