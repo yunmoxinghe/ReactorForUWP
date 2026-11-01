@@ -32,7 +32,7 @@ public sealed partial class Reconciler
     /// touching its unsynchronized tables or controls. A reconciler with no dispatcher recorded
     /// is not inspected, and its rerenders fall back to <c>ReactorApp.UIDispatcher</c>.
     /// </summary>
-    internal Microsoft.UI.Dispatching.DispatcherQueue? OwningDispatcher { get; set; }
+    internal Windows.System.DispatcherQueue? OwningDispatcher { get; set; }
 
     private bool IsInspectableFromThisThread => OwningDispatcher is { HasThreadAccess: true };
 

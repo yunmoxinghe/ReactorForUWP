@@ -521,7 +521,7 @@ public sealed partial class ElementFactory<T> : IElementFactory
         (_pendingReRealize ??= new(global::System.StringComparer.Ordinal)).Add(key);
         if (_reRealizeQueued) return;
 
-        var queue = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
+        var queue = Windows.System.DispatcherQueue.GetForCurrentThread();
         if (queue is null)
         {
             // No dispatcher (headless harnesses): apply immediately. There is no layout pass

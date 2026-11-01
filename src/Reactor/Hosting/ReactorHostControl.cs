@@ -4,7 +4,7 @@ using Microsoft.UI.Reactor.Controls.Validation;
 using Microsoft.UI.Reactor.Core;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.UI.Dispatching;
+using Windows.System;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using WinUI = Windows.UI.Xaml.Controls;
@@ -126,7 +126,7 @@ public sealed partial class ReactorHostControl : ContentControl, IDisposable, Co
     // is the DispatcherQueueHandler passed to TryEnqueue; _requestRenderAction is
     // the parameterless RequestRender method group reused for BeginRender and
     // Reconcile instead of re-allocating an Action 2-3x per render.
-    private Microsoft.UI.Dispatching.DispatcherQueueHandler? _renderLoopHandler;
+    private Windows.System.DispatcherQueueHandler? _renderLoopHandler;
     private Action? _requestRenderAction;
 
     // Public perf snapshot — updated every ~1 second, readable from components

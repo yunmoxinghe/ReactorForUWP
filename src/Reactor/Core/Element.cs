@@ -3821,7 +3821,7 @@ public partial record AutoSuggestBoxElement(
 
         // Per UI thread: a box's callbacks, and the timer that releases it, run on its thread.
         [global::System.ThreadStatic] private static global::System.Collections.Generic.Dictionary<WinUI.AutoSuggestBox, long>? t_heldUntil;
-        [global::System.ThreadStatic] private static global::Microsoft.UI.Dispatching.DispatcherQueueTimer? t_release;
+        [global::System.ThreadStatic] private static global::Windows.System.DispatcherQueueTimer? t_release;
 
         internal static readonly RoutedEventHandler OnUnloaded = static (sender, _) =>
         {
@@ -3835,7 +3835,7 @@ public partial record AutoSuggestBoxElement(
 
         internal static void Hold(WinUI.AutoSuggestBox box)
         {
-            var queue = global::Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
+            var queue = global::Windows.System.DispatcherQueue.GetForCurrentThread();
             if (queue is null) return;
 
             var held = t_heldUntil ??= new(global::System.Collections.Generic.ReferenceEqualityComparer.Instance);
@@ -3850,7 +3850,7 @@ public partial record AutoSuggestBoxElement(
             if (!t_release.IsRunning) t_release.Start();
         }
 
-        private static void ReleaseExpired(global::Microsoft.UI.Dispatching.DispatcherQueueTimer timer, object _)
+        private static void ReleaseExpired(global::Windows.System.DispatcherQueueTimer timer, object _)
         {
             var held = t_heldUntil;
             if (held is not null)

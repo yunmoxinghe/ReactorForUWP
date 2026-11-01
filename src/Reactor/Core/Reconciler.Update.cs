@@ -1530,7 +1530,7 @@ public sealed partial class Reconciler
         // *after* the position change still animates subsequent layout
         // shifts on the same container, which is the right shape for
         // continued reordering inside one Animate block.
-        var dq = global::Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
+        var dq = global::Windows.System.DispatcherQueue.GetForCurrentThread();
         Action attach = () =>
         {
             for (int i = 0; i < moved.Count; i++)
@@ -1546,7 +1546,7 @@ public sealed partial class Reconciler
                 catch { /* best-effort */ }
             }
         };
-        if (dq is not null) dq.TryEnqueue(global::Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => attach());
+        if (dq is not null) dq.TryEnqueue(global::Windows.System.DispatcherQueuePriority.Low, () => attach());
         else attach();
     }
 

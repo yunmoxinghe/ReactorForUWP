@@ -4,7 +4,7 @@ using Microsoft.UI.Reactor.Controls.Validation;
 using Microsoft.UI.Reactor.Core;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.UI.Dispatching;
+using Windows.System;
 using Windows.UI.Xaml;
 using WinUI = Windows.UI.Xaml.Controls;
 
@@ -152,7 +152,7 @@ public sealed class ReactorHost : IDisposable, Core.Diagnostics.IReactorDiagnost
     // RequestRender (which can't bind to an Action method group directly);
     // _renderLoopHandler is the DispatcherQueueHandler passed to TryEnqueue.
     private Action? _rerenderAction;
-    private Microsoft.UI.Dispatching.DispatcherQueueHandler? _renderLoopHandler;
+    private Windows.System.DispatcherQueueHandler? _renderLoopHandler;
 
     /// <summary>
     /// Live render performance snapshot, updated every ~1 second.

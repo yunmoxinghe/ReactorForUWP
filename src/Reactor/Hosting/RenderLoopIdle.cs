@@ -1,5 +1,5 @@
 using System.Diagnostics;
-using Microsoft.UI.Dispatching;
+using Windows.System;
 
 namespace Microsoft.UI.Reactor.Hosting;
 
