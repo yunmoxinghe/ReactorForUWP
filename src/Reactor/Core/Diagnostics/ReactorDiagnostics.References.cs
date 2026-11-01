@@ -1,5 +1,5 @@
 using Microsoft.UI.Reactor.Input;
-using Microsoft.UI.Xaml;
+using Windows.UI.Xaml;
 
 namespace Microsoft.UI.Reactor.Core.Diagnostics;
 
@@ -78,9 +78,9 @@ public static partial class ReactorDiagnostics
             authoredLabeledBy = id;
             // The live property can outlive its target: an unmounted label stays referenced until
             // something rewrites LabeledBy. Only a target still loaded in the control's own tree counts.
-            if (Microsoft.UI.Xaml.Automation.AutomationProperties.GetLabeledBy(control) is FrameworkElement { IsLoaded: true } live
+            if (Windows.UI.Xaml.Automation.AutomationProperties.GetLabeledBy(control) is FrameworkElement { IsLoaded: true } live
                 && ReferenceEquals(live.XamlRoot, control.XamlRoot)
-                && string.Equals(Microsoft.UI.Xaml.Automation.AutomationProperties.GetAutomationId(live), id, StringComparison.Ordinal))
+                && string.Equals(Windows.UI.Xaml.Automation.AutomationProperties.GetAutomationId(live), id, StringComparison.Ordinal))
                 resolvedLabeledBy = live;
         }
 

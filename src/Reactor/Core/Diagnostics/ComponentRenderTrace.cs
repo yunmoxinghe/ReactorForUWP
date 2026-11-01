@@ -238,18 +238,18 @@ internal sealed class ComponentControlRegistry<TControl> where TControl : class
 /// <summary>Runtime instance of <see cref="ComponentControlRegistry{TControl}"/>.</summary>
 internal static class ComponentRenderControls
 {
-    internal static readonly ComponentControlRegistry<Microsoft.UI.Xaml.UIElement> Registry = new(ReadId, WriteId);
+    internal static readonly ComponentControlRegistry<Windows.UI.Xaml.UIElement> Registry = new(ReadId, WriteId);
 
     // Component wrappers are Borders, so the id slot lives on ReactorState. A
     // non-FrameworkElement control has no slot and is never reverse-mapped.
-    private static long ReadId(Microsoft.UI.Xaml.UIElement control)
-        => control is Microsoft.UI.Xaml.FrameworkElement fe && Reconciler.TryGetReactorState(fe, out var state)
+    private static long ReadId(Windows.UI.Xaml.UIElement control)
+        => control is Windows.UI.Xaml.FrameworkElement fe && Reconciler.TryGetReactorState(fe, out var state)
             ? state.ComponentDiagnosticId
             : 0;
 
-    private static void WriteId(Microsoft.UI.Xaml.UIElement control, long id)
+    private static void WriteId(Windows.UI.Xaml.UIElement control, long id)
     {
-        if (control is not Microsoft.UI.Xaml.FrameworkElement fe) return;
+        if (control is not Windows.UI.Xaml.FrameworkElement fe) return;
         if (id != 0) Reconciler.GetOrCreateReactorState(fe).ComponentDiagnosticId = id;
         else if (Reconciler.TryGetReactorState(fe, out var state)) state.ComponentDiagnosticId = 0;
     }
@@ -334,7 +334,7 @@ internal sealed class RootRenderDiagnostics
     /// the old mapping is dropped instead, so it can never name a control that left the
     /// screen; the next traced render maps it again. A no-op until the root has an id.
     /// </summary>
-    public void TrackContent(Microsoft.UI.Xaml.UIElement? control)
+    public void TrackContent(Windows.UI.Xaml.UIElement? control)
     {
         if (_id == 0) return;
         if (ComponentRenderTrace.IsEnabled)

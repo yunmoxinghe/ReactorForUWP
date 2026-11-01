@@ -1,8 +1,8 @@
 using System;
 using Microsoft.UI.Reactor.Core.V1Protocol;
-using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Media.Imaging;
-using WinUI = Microsoft.UI.Xaml.Controls;
+using Windows.UI.Xaml.Media;
+using Windows.UI.Xaml.Media.Imaging;
+using WinUI = Windows.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor.Core;
 
@@ -44,7 +44,7 @@ public partial record IconElement
                 bitmapIcon.ShowAsMonochrome = bi.ShowAsMonochrome;
                 return true;
             case PathIconData pi when icon is WinUI.PathIcon pathIcon:
-                if (Microsoft.UI.Xaml.Markup.XamlReader.Load(
+                if (Windows.UI.Xaml.Markup.XamlReader.Load(
                     $"<Geometry xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>{pi.Data}</Geometry>")
                     is Geometry geo)
                     pathIcon.Data = geo;

@@ -1,16 +1,16 @@
-using Microsoft.UI.Xaml.Media;
+using Windows.UI.Xaml.Media;
 
 namespace Microsoft.UI.Reactor.Core;
 
 /// <summary>
 /// Declarative selector for the WinUI <see cref="SystemBackdrop"/> applied to a
-/// Reactor-hosted <see cref="Microsoft.UI.Xaml.Window"/>. Set via the
+/// Reactor-hosted <see cref="Windows.UI.Xaml.Window"/>. Set via the
 /// <see cref="Microsoft.UI.Reactor.BackdropExtensions.Backdrop{T}(T, BackdropKind)"/>
 /// modifier on a Reactor root tree.
 /// </summary>
 /// <remarks>
 /// Spec 033 §6. Mica/Acrylic backdrops are a Windows 11 (build 22000+) feature.
-/// On Windows 10 the WinUI <see cref="Microsoft.UI.Xaml.Window.SystemBackdrop"/>
+/// On Windows 10 the WinUI <see cref="Windows.UI.Xaml.Window.SystemBackdrop"/>
 /// setter no-ops; we delegate to that behavior rather than reimplementing the
 /// fallback ladder.
 /// </remarks>

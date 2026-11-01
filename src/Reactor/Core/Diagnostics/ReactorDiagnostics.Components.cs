@@ -1,4 +1,4 @@
-using Microsoft.UI.Xaml;
+using Windows.UI.Xaml;
 
 namespace Microsoft.UI.Reactor.Core.Diagnostics;
 
@@ -181,7 +181,7 @@ public static partial class ReactorDiagnostics
             return global::System.Array.Empty<AppliedProperty>();
 
         var described = AppliedModifierMap.DescribeChain(
-            chain, control.GetType(), Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(control));
+            chain, control.GetType(), Windows.UI.Xaml.Automation.AutomationProperties.GetName(control));
         var applied = new AppliedProperty[described.Count];
         for (int i = 0; i < applied.Length; i++) applied[i] = ToText(described[i]);
         return applied;

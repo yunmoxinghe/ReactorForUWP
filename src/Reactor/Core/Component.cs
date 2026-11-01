@@ -111,7 +111,7 @@ public abstract class Component
     protected Ref<T> UseRef<T>(T initialValue = default!)
         => Context.UseRef(initialValue);
 
-    protected (double Width, double Height) UseWindowSize(Microsoft.UI.Xaml.Window window)
+    protected (double Width, double Height) UseWindowSize(Windows.UI.Xaml.Window window)
         => Context.UseWindowSize(window);
 
     /// <summary>
@@ -122,7 +122,7 @@ public abstract class Component
     protected (double Width, double Height) UseWindowSize()
         => Context.UseWindowSize();
 
-    protected bool UseBreakpoint(Microsoft.UI.Xaml.Window window, double minWidth)
+    protected bool UseBreakpoint(Windows.UI.Xaml.Window window, double minWidth)
         => Context.UseBreakpoint(window, minWidth);
 
     /// <summary>
@@ -275,7 +275,7 @@ public abstract class Component
 
     protected void UseSystemBackButton<TRoute>(
         Navigation.NavigationHandle<TRoute> nav,
-        Microsoft.UI.Xaml.Window window) where TRoute : notnull
+        Windows.UI.Xaml.Window window) where TRoute : notnull
         => Context.UseSystemBackButton(nav, window);
 
     protected (T Value, Action<T> Set) UsePersisted<T>(string key, T initialValue)

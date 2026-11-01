@@ -1,5 +1,5 @@
 using Microsoft.UI.Reactor.Hosting;
-using Microsoft.UI.Xaml;
+using Windows.UI.Xaml;
 
 namespace Microsoft.UI.Reactor.Core.Diagnostics;
 
@@ -8,7 +8,7 @@ public enum ReactorHostKind
 {
     /// <summary>
     /// A <see cref="Microsoft.UI.Reactor.Hosting.ReactorHost"/> rendering into a WinUI
-    /// <see cref="Microsoft.UI.Xaml.Window"/> — either a window opened through
+    /// <see cref="Windows.UI.Xaml.Window"/> — either a window opened through
     /// <c>ReactorApp.Run</c> / <c>ReactorApp.OpenWindow</c> (see
     /// <see cref="ReactorHostInfo.ReactorWindow"/>) or a <c>new ReactorHost(window)</c>
     /// on any window, optionally redirected into a

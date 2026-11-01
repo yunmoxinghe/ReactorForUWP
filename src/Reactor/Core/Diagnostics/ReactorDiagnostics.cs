@@ -265,7 +265,7 @@ public static partial class ReactorDiagnostics
     private static ConcurrentDictionary<long, int> LedgerFor(object? controlInstance)
     {
         if (controlInstance is null) return _seenContextual;
-        if (controlInstance is global::Microsoft.UI.Xaml.FrameworkElement control)
+        if (controlInstance is global::Windows.UI.Xaml.FrameworkElement control)
             return Reconciler.GetOrCreateReactorState(control).KeyedDiagnosticLedger ??= new();
         return _seenPerControl.GetValue(controlInstance, static _ => new ConcurrentDictionary<long, int>());
     }
