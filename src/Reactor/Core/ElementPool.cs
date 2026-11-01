@@ -1,7 +1,7 @@
 using System.Runtime.CompilerServices;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
-using WinUI = Microsoft.UI.Xaml.Controls;
+using Windows.UI.Xaml;
+using Windows.UI.Xaml.Controls;
+using WinUI = Windows.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor.Core;
 
@@ -274,12 +274,12 @@ public sealed class ElementPool : IDisposable
 
         // Clear accessibility / automation properties so pooled controls don't
         // carry stale UIA state (Name, LabeledBy, LiveSetting, etc.) into reuse.
-        fe.ClearValue(Microsoft.UI.Xaml.Automation.AutomationProperties.NameProperty);
-        fe.ClearValue(Microsoft.UI.Xaml.Automation.AutomationProperties.AutomationIdProperty);
-        fe.ClearValue(Microsoft.UI.Xaml.Automation.AutomationProperties.HelpTextProperty);
-        fe.ClearValue(Microsoft.UI.Xaml.Automation.AutomationProperties.FullDescriptionProperty);
-        fe.ClearValue(Microsoft.UI.Xaml.Automation.AutomationProperties.LandmarkTypeProperty);
-        fe.ClearValue(Microsoft.UI.Xaml.Automation.AutomationProperties.AccessibilityViewProperty);
+        fe.ClearValue(Windows.UI.Xaml.Automation.AutomationProperties.NameProperty);
+        fe.ClearValue(Windows.UI.Xaml.Automation.AutomationProperties.AutomationIdProperty);
+        fe.ClearValue(Windows.UI.Xaml.Automation.AutomationProperties.HelpTextProperty);
+        fe.ClearValue(Windows.UI.Xaml.Automation.AutomationProperties.FullDescriptionProperty);
+        fe.ClearValue(Windows.UI.Xaml.Automation.AutomationProperties.LandmarkTypeProperty);
+        fe.ClearValue(Windows.UI.Xaml.Automation.AutomationProperties.AccessibilityViewProperty);
         // Issue #162: chart label/tick subtree-hiding (and any other code path) sets
         // IsHitTestVisible / IsTabStop imperatively on poolable controls. The pool already
         // resets AccessibilityView above; it must also reset these two so a control hidden
@@ -389,19 +389,19 @@ public sealed class ElementPool : IDisposable
         // spec 059: clear the TitleBar.IsDragRegion attached prop so a pooled
         // control marked .IsDragRegion(...) can't poison the next renter.
         fe.ClearValue(WinUI.TitleBar.IsDragRegionProperty);
-        fe.ClearValue(Microsoft.UI.Xaml.Automation.AutomationProperties.IsRequiredForFormProperty);
-        fe.ClearValue(Microsoft.UI.Xaml.Automation.AutomationProperties.LiveSettingProperty);
-        fe.ClearValue(Microsoft.UI.Xaml.Automation.AutomationProperties.PositionInSetProperty);
-        fe.ClearValue(Microsoft.UI.Xaml.Automation.AutomationProperties.SizeOfSetProperty);
-        fe.ClearValue(Microsoft.UI.Xaml.Automation.AutomationProperties.LevelProperty);
-        fe.ClearValue(Microsoft.UI.Xaml.Automation.AutomationProperties.ItemStatusProperty);
-        fe.ClearValue(Microsoft.UI.Xaml.Automation.AutomationProperties.LabeledByProperty);
+        fe.ClearValue(Windows.UI.Xaml.Automation.AutomationProperties.IsRequiredForFormProperty);
+        fe.ClearValue(Windows.UI.Xaml.Automation.AutomationProperties.LiveSettingProperty);
+        fe.ClearValue(Windows.UI.Xaml.Automation.AutomationProperties.PositionInSetProperty);
+        fe.ClearValue(Windows.UI.Xaml.Automation.AutomationProperties.SizeOfSetProperty);
+        fe.ClearValue(Windows.UI.Xaml.Automation.AutomationProperties.LevelProperty);
+        fe.ClearValue(Windows.UI.Xaml.Automation.AutomationProperties.ItemStatusProperty);
+        fe.ClearValue(Windows.UI.Xaml.Automation.AutomationProperties.LabeledByProperty);
         // Spec 057 CR-002: also clear the relationship-list automation properties so a
         // pooled control doesn't carry stale DescribedBy/FlowsTo/FlowsFrom targets, and
         // drop any XYFocus navigation references for the same reason.
-        fe.ClearValue(Microsoft.UI.Xaml.Automation.AutomationProperties.DescribedByProperty);
-        fe.ClearValue(Microsoft.UI.Xaml.Automation.AutomationProperties.FlowsToProperty);
-        fe.ClearValue(Microsoft.UI.Xaml.Automation.AutomationProperties.FlowsFromProperty);
+        fe.ClearValue(Windows.UI.Xaml.Automation.AutomationProperties.DescribedByProperty);
+        fe.ClearValue(Windows.UI.Xaml.Automation.AutomationProperties.FlowsToProperty);
+        fe.ClearValue(Windows.UI.Xaml.Automation.AutomationProperties.FlowsFromProperty);
         fe.ClearValue(FrameworkElement.XYFocusUpProperty);
         fe.ClearValue(FrameworkElement.XYFocusDownProperty);
         fe.ClearValue(FrameworkElement.XYFocusLeftProperty);
@@ -413,7 +413,7 @@ public sealed class ElementPool : IDisposable
         fe.ClearValue(WinUI.ToolTipService.ToolTipProperty);
         fe.ClearValue(WinUI.ToolTipService.PlacementProperty);
         fe.ClearValue(WinUI.ToolTipService.PlacementTargetProperty);
-        fe.ClearValue(Microsoft.UI.Xaml.Automation.AutomationProperties.HeadingLevelProperty);
+        fe.ClearValue(Windows.UI.Xaml.Automation.AutomationProperties.HeadingLevelProperty);
         fe.ClearValue(UIElement.AccessKeyProperty);
 
         // Clear flex attached properties so pooled controls don't carry stale

@@ -1,8 +1,8 @@
 using System.Collections.Generic;
 using System.Linq;
-using Microsoft.UI.Xaml;
+using Windows.UI.Xaml;
 using Windows.Foundation;
-using WinUI = Microsoft.UI.Xaml.Controls;
+using WinUI = Windows.UI.Xaml.Controls;
 using Desc = Microsoft.UI.Reactor.Core.V1Protocol.Descriptor;
 using V1 = Microsoft.UI.Reactor.Core.V1Protocol;
 
@@ -232,16 +232,16 @@ public partial record NavigationViewElement
     }
 
     internal static Navigation.NavigationTransition? GetRecommendedNavigationTransition(
-        global::Microsoft.UI.Xaml.Media.Animation.NavigationTransitionInfo? transitionInfo) =>
+        global::Windows.UI.Xaml.Media.Animation.NavigationTransitionInfo? transitionInfo) =>
         transitionInfo switch
         {
-            global::Microsoft.UI.Xaml.Media.Animation.SlideNavigationTransitionInfo slide =>
+            global::Windows.UI.Xaml.Media.Animation.SlideNavigationTransitionInfo slide =>
                 GetRecommendedSlideTransition(slide.Effect),
-            global::Microsoft.UI.Xaml.Media.Animation.EntranceNavigationTransitionInfo =>
+            global::Windows.UI.Xaml.Media.Animation.EntranceNavigationTransitionInfo =>
                 Navigation.NavigationTransition.Entrance(),
-            global::Microsoft.UI.Xaml.Media.Animation.DrillInNavigationTransitionInfo =>
+            global::Windows.UI.Xaml.Media.Animation.DrillInNavigationTransitionInfo =>
                 Navigation.NavigationTransition.DrillIn(),
-            global::Microsoft.UI.Xaml.Media.Animation.SuppressNavigationTransitionInfo =>
+            global::Windows.UI.Xaml.Media.Animation.SuppressNavigationTransitionInfo =>
                 Navigation.NavigationTransition.None,
             // Null, or a NavigationTransitionInfo Reactor has no counterpart for. Return null
             // rather than NavigationTransition.Default: the caller turns a non-null value into
@@ -253,12 +253,12 @@ public partial record NavigationViewElement
         };
 
     internal static Navigation.NavigationTransition GetRecommendedSlideTransition(
-        global::Microsoft.UI.Xaml.Media.Animation.SlideNavigationTransitionEffect effect) =>
+        global::Windows.UI.Xaml.Media.Animation.SlideNavigationTransitionEffect effect) =>
         effect switch
         {
-            global::Microsoft.UI.Xaml.Media.Animation.SlideNavigationTransitionEffect.FromLeft =>
+            global::Windows.UI.Xaml.Media.Animation.SlideNavigationTransitionEffect.FromLeft =>
                 Navigation.NavigationTransition.Slide(Navigation.SlideDirection.FromLeft),
-            global::Microsoft.UI.Xaml.Media.Animation.SlideNavigationTransitionEffect.FromRight =>
+            global::Windows.UI.Xaml.Media.Animation.SlideNavigationTransitionEffect.FromRight =>
                 Navigation.NavigationTransition.Slide(Navigation.SlideDirection.FromRight),
             _ => Navigation.NavigationTransition.Slide(Navigation.SlideDirection.FromBottom),
         };

@@ -3,7 +3,7 @@ using System.Globalization;
 using System.Text.RegularExpressions;
 using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Reactor.Core.Diagnostics;
-using Microsoft.UI.Xaml;
+using Windows.UI.Xaml;
 using static Microsoft.UI.Reactor.Factories;
 
 namespace Microsoft.UI.Reactor.Localization;

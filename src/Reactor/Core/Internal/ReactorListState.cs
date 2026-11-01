@@ -121,13 +121,13 @@ internal sealed class ReactorListState
     /// The list's one-shot <c>EffectiveViewportChanged</c> handler while a sweep waits for the
     /// collapsed list to be laid out again.
     /// </summary>
-    internal global::Windows.Foundation.TypedEventHandler<Microsoft.UI.Xaml.FrameworkElement, Microsoft.UI.Xaml.EffectiveViewportChangedEventArgs>? ShownWatch { get; set; }
+    internal global::Windows.Foundation.TypedEventHandler<Windows.UI.Xaml.FrameworkElement, Windows.UI.Xaml.EffectiveViewportChangedEventArgs>? ShownWatch { get; set; }
 
     /// <summary>
     /// The list's one-shot <c>Loaded</c> handler while a sweep waits for the list to enter the
     /// tree again.
     /// </summary>
-    internal Microsoft.UI.Xaml.RoutedEventHandler? LoadedWatch { get; set; }
+    internal Windows.UI.Xaml.RoutedEventHandler? LoadedWatch { get; set; }
 
     public ReactorListState() => Source.CollectionChanged += (_, _) => StructureChanged = true;
 

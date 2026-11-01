@@ -1,6 +1,6 @@
 using System.Collections.Generic;
-using Microsoft.UI.Xaml;
-using WinUI = Microsoft.UI.Xaml.Controls;
+using Windows.UI.Xaml;
+using WinUI = Windows.UI.Xaml.Controls;
 using Desc = Microsoft.UI.Reactor.Core.V1Protocol.Descriptor;
 
 namespace Microsoft.UI.Reactor.Core;

@@ -1,6 +1,6 @@
 using Microsoft.UI.Reactor.Core.Internal;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
+using Windows.UI.Xaml;
+using Windows.UI.Xaml.Controls;
 using System.Diagnostics.CodeAnalysis;
 
 namespace Microsoft.UI.Reactor.Core;
@@ -336,7 +336,7 @@ public sealed partial class ElementFactory<T> : IElementFactory
     internal Func<bool>? ShouldSkipRefresh;
 #pragma warning restore CS0649
 
-    internal void RefreshRealizedItems(Microsoft.UI.Xaml.Controls.ItemsRepeater repeater)
+    internal void RefreshRealizedItems(Windows.UI.Xaml.Controls.ItemsRepeater repeater)
     {
         // If scrolling restarted after the render was dispatched, skip reconciliation.
         // The next settle timer will pick it up when scrolling truly stops. A resource refresh
@@ -798,8 +798,8 @@ public sealed partial class ElementFactory<T> : IElementFactory
     // Include template-owned controls (for example selection chrome), not only
     // Child. Before template application, Child is the only content to park.
     private static UIElement? GetParkingContent(ItemContainer container) =>
-        Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(container) > 0
-            ? Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(container, 0) as UIElement
+        Windows.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(container) > 0
+            ? Windows.UI.Xaml.Media.VisualTreeHelper.GetChild(container, 0) as UIElement
             : container.Child;
 
     // The ONLY shape TryAdoptRealizedReplacement can rescue without losing
@@ -887,9 +887,9 @@ public sealed partial class ElementFactory<T> : IElementFactory
             }
         }
 
-        var count = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(node);
+        var count = Windows.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(node);
         for (var i = 0; i < count; i++)
-            DetachReactorStateRecursive(Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(node, i));
+            DetachReactorStateRecursive(Windows.UI.Xaml.Media.VisualTreeHelper.GetChild(node, i));
     }
 
     // Collapse a container's parking target on its way into the pool, handing back
@@ -945,13 +945,13 @@ public sealed partial class ElementFactory<T> : IElementFactory
         if (control is not FrameworkElement fe) return;
         switch (fe.Parent)
         {
-            case Microsoft.UI.Xaml.Controls.Panel panel:
+            case Windows.UI.Xaml.Controls.Panel panel:
                 panel.Children.Remove(fe);
                 break;
-            case Microsoft.UI.Xaml.Controls.Border border when ReferenceEquals(border.Child, fe):
+            case Windows.UI.Xaml.Controls.Border border when ReferenceEquals(border.Child, fe):
                 border.Child = null;
                 break;
-            case Microsoft.UI.Xaml.Controls.ContentControl cc when ReferenceEquals(cc.Content, fe):
+            case Windows.UI.Xaml.Controls.ContentControl cc when ReferenceEquals(cc.Content, fe):
                 cc.Content = null;
                 break;
         }

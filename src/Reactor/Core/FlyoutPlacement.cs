@@ -1,4 +1,4 @@
-using WinPrim = Microsoft.UI.Xaml.Controls.Primitives;
+using WinPrim = Windows.UI.Xaml.Controls.Primitives;
 
 namespace Microsoft.UI.Reactor.Core;
 
@@ -22,7 +22,7 @@ namespace Microsoft.UI.Reactor.Core;
 /// <para>
 /// Provenance, since these two internals are undocumented and could change between Windows
 /// App SDK versions: the <c>0..12</c> validator range and the <c>GetEffectivePlacement</c>
-/// fall-through were established by disassembling <c>Microsoft.UI.Xaml.dll</c> under a
+/// fall-through were established by disassembling <c>Windows.UI.Xaml.dll</c> under a
 /// debugger with public symbols during the ReactorGallery bug hunt. The enum value and the
 /// <c>Top</c> default come from the published API reference. The resulting crash is pinned
 /// by the <c>FlyoutPlacement*</c> selftest fixtures, which open a default-placement flyout

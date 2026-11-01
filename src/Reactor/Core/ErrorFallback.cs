@@ -1,8 +1,8 @@
 using System;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
-using WinUI = Microsoft.UI.Xaml.Controls;
+using Windows.UI.Xaml;
+using Windows.UI.Xaml.Controls;
+using Windows.UI.Xaml.Media;
+using WinUI = Windows.UI.Xaml.Controls;
 using static Microsoft.UI.Reactor.Factories;
 
 namespace Microsoft.UI.Reactor.Core;
@@ -36,7 +36,7 @@ internal static class ErrorFallback
         var header = new TextBlock
         {
             Text = $"Render error: {ex.GetType().Name}: {ex.Message}",
-            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            FontWeight = Windows.UI.Text.FontWeights.SemiBold,
             FontSize = 14,
             Foreground = new SolidColorBrush(HeaderRed),
             TextWrapping = TextWrapping.Wrap,

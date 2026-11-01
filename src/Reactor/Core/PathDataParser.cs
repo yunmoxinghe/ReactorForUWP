@@ -3,7 +3,7 @@
 // produced by D3's PathBuilder: M, L, A, Q, C, Z, h, v
 
 using System.Globalization;
-using Microsoft.UI.Xaml.Media;
+using Windows.UI.Xaml.Media;
 using Windows.Foundation;
 
 namespace Microsoft.UI.Reactor.Core;

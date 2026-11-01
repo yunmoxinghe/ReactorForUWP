@@ -1,4 +1,4 @@
-﻿using System.Diagnostics.CodeAnalysis;
+using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using Microsoft.UI.Reactor.Animation;
 using Microsoft.UI.Reactor.Controls.Validation;
@@ -7,7 +7,7 @@ using Microsoft.UI.Reactor.Core.V1Protocol;
 using Microsoft.UI.Reactor.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.UI.Composition;
+using Windows.UI.Composition;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Hosting;
@@ -4347,7 +4347,7 @@ public sealed partial class Reconciler : IDisposable
             // (and so cannot be re-rented while its fade, and the removal after it, is pending).
             ElementPool.MarkCompositorTainted(control);
             var compositor = visual.Compositor;
-            var batch = compositor.CreateScopedBatch(global::Microsoft.UI.Composition.CompositionBatchTypes.Animation);
+            var batch = compositor.CreateScopedBatch(global::Windows.UI.Composition.CompositionBatchTypes.Animation);
             var anim = Microsoft.UI.Reactor.Animation.AnimationHelper.CreateScalarTargetAnimation(compositor, 0f, curve);
             visual.StartAnimation("Opacity", anim);
             batch.End();
@@ -6877,7 +6877,7 @@ public sealed partial class Reconciler : IDisposable
         // If any pointer-family handler is attached and Fill is null, set transparent brush.
         if (fe is Windows.UI.Xaml.Shapes.Shape shape && shape.Fill is null && HasAnyPointerHandler(m))
         {
-            shape.Fill = new SolidColorBrush(global::Microsoft.UI.Colors.Transparent);
+            shape.Fill = new SolidColorBrush(global::Windows.UI.Colors.Transparent);
         }
     }
 
