@@ -1,9 +1,10 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Reactor.Controls;
 using Microsoft.UI.Reactor.Data;
+using NavigationViewDisplayMode = Microsoft.UI.Xaml.Controls.NavigationViewDisplayMode;
 using Windows.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor;
@@ -348,16 +349,8 @@ public static partial class ElementExtensions
     public static ListBoxElement SelectionChanged(this ListBoxElement el, Action<IReadOnlyList<int>>? handler) =>
         el with { OnSelectionChanged = handler };
 
-    /// <summary>Wires the item-invoked handler. Passing <c>null</c> clears.</summary>
-    public static ItemsViewElement<T> ItemInvoked<T>(this ItemsViewElement<T> el, Action<T>? handler) =>
-        el with { OnItemInvoked = handler };
-
-    /// <summary>
-    /// Wires the multi-select snapshot handler. Receives the full list of
-    /// currently selected items (not indices). Passing <c>null</c> clears.
-    /// </summary>
-    public static ItemsViewElement<T> SelectionChanged<T>(this ItemsViewElement<T> el, Action<IReadOnlyList<T>>? handler) =>
-        el with { OnSelectionChanged = handler };
+    // UWP 移植：ItemsViewElement<T> 的 ItemInvoked / SelectionChanged 糖已摘除 ——
+    // ItemsView 是 WinUI3 专属控件。
 
     /// <summary>Wires the selected-index-changed handler. Passing <c>null</c> clears.</summary>
     public static TemplatedListViewElement<T> SelectedIndexChanged<T>(this TemplatedListViewElement<T> el, Action<int>? handler) =>
@@ -473,9 +466,8 @@ public static partial class ElementExtensions
 
     // ── §12 Niche / less-common ────────────────────────────────────────
 
-    /// <summary>Wires the selected-index-changed handler. Passing <c>null</c> clears.</summary>
-    public static SelectorBarElement SelectedIndexChanged(this SelectorBarElement el, Action<int>? handler) =>
-        el with { OnSelectedIndexChanged = handler };
+    // UWP 移植：SelectorBarElement 的 SelectedIndexChanged 糖已摘除 ——
+    // SelectorBar 是 WinUI3 专属控件。
 
     /// <summary>Wires the selected-page-index-changed handler. Passing <c>null</c> clears.</summary>
     public static PipsPagerElement SelectedPageIndexChanged(this PipsPagerElement el, Action<int>? handler) =>

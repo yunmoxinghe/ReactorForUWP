@@ -1,4 +1,4 @@
-using Windows.UI.Xaml;
+﻿using Windows.UI.Xaml;
 using Windows.UI.Xaml.Media;
 
 namespace Microsoft.UI.Reactor;
@@ -16,6 +16,18 @@ public static class ThemeResource
 {
     public static Brush Brush(string key) => Get<Brush>(key)
         ?? throw new KeyNotFoundException($"Theme resource '{key}' not found or is not a Brush");
+
+    /// <summary>Try-variant of <see cref="Brush"/>: missing key / wrong type
+    /// yields null instead of throwing.</summary>
+    public static Brush? TryBrush(string key) => Get<Brush>(key);
+
+    /// <summary>Try-variant with an out parameter: missing key / wrong type
+    /// yields false and a null brush instead of throwing.</summary>
+    public static bool TryBrush(string key, out Brush? brush)
+    {
+        brush = Get<Brush>(key);
+        return brush is not null;
+    }
 
     public static double Double(string key) => Get<double>(key, double.NaN) is double v && !double.IsNaN(v)
         ? v

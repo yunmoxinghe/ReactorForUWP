@@ -1,4 +1,4 @@
-using System.Diagnostics.CodeAnalysis;
+﻿using System.Diagnostics.CodeAnalysis;
 using Windows.UI.Xaml;
 
 namespace Microsoft.UI.Reactor.Core.V1Protocol.Descriptor;
@@ -54,6 +54,12 @@ public abstract class PropEntry<TElement, TControl>
     /// <see cref="Mount(in MountContext, TControl, TElement)"/>.</summary>
     public virtual void Update(in UpdateContext ctx, TControl ctrl, TElement oldEl, TElement newEl)
         => Update(ctrl, oldEl, newEl);
+
+    /// <summary>终结卸载钩子（对齐上游）：拥有二级 Element 槽的条目
+    /// （ImperativeBridged 带 unmount 的重载）覆写它；解释器在控件卸载时
+    /// 先跑完全部条目 Unmount，再跑描述器的 OnUnmount。默认无操作。</summary>
+    internal virtual bool HasUnmount => false;
+    internal virtual void Unmount(in UnmountContext ctx, TControl ctrl) { }
 
     /// <summary>Event subscription hook. Default = no-op (one-way / initial
     /// entries do not subscribe to events). Controlled entries override.
@@ -951,13 +957,16 @@ internal sealed class ImperativeBridgedPropEntry<TElement, TControl> : PropEntry
 {
     private readonly Action<MountContext, TControl, TElement> _mount;
     private readonly Action<UpdateContext, TControl, TElement, TElement> _update;
+    private readonly Action<UnmountContext, TControl>? _unmount;
 
     public ImperativeBridgedPropEntry(
         Action<MountContext, TControl, TElement> mount,
-        Action<UpdateContext, TControl, TElement, TElement> update)
+        Action<UpdateContext, TControl, TElement, TElement> update,
+        Action<UnmountContext, TControl>? unmount = null)
     {
         _mount = mount;
         _update = update;
+        _unmount = unmount;
     }
 
     // Parameterless overloads — unreachable; the bridged entry only goes
@@ -973,6 +982,9 @@ internal sealed class ImperativeBridgedPropEntry<TElement, TControl> : PropEntry
     public override void Mount(in MountContext ctx, TControl ctrl, TElement el) => _mount(ctx, ctrl, el);
     public override void Update(in UpdateContext ctx, TControl ctrl, TElement oldEl, TElement newEl)
         => _update(ctx, ctrl, oldEl, newEl);
+
+    internal override bool HasUnmount => _unmount is not null;
+    internal override void Unmount(in UnmountContext ctx, TControl ctrl) => _unmount?.Invoke(ctx, ctrl);
 }
 
 /// <summary>Spec 047 §14 Phase 3-final — <c>.OneWayBridged</c> entry. Same

@@ -1,7 +1,8 @@
-using System.Runtime.CompilerServices;
+﻿using System.Runtime.CompilerServices;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using WinUI = Windows.UI.Xaml.Controls;
+using MuxControls = Microsoft.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor.Core;
 
@@ -79,7 +80,7 @@ public sealed class ElementPool : IDisposable
         typeof(WinUI.Canvas),
         typeof(WinUI.Viewbox),
         typeof(WinUI.ProgressBar),
-        typeof(WinUI.ProgressRing),
+        typeof(MuxControls.ProgressRing),
         typeof(WinUI.Image),
         typeof(Microsoft.UI.Xaml.Controls.InfoBadge),
         // Interactive controls — safe to pool because the Tag-based event pattern
@@ -292,7 +293,7 @@ public sealed class ElementPool : IDisposable
         // into its next renter, which is the #985 shape; the narrower Control.IsTabStopProperty
         // also names the same underlying DP, so this is a widening, not a retarget.
         fe.ClearValue(UIElement.IsHitTestVisibleProperty);
-        fe.ClearValue(UIElement.IsTabStopProperty);
+        fe.ClearValue(Control.IsTabStopProperty); // UWP：IsTabStop 附着在 Control
 
         // Issue #985: six common modifiers are written by ApplyModifiers onto receivers
         // this method never reset, so a pooled control handed its previous renter's local
@@ -386,7 +387,9 @@ public sealed class ElementPool : IDisposable
 
         // spec 059: clear the TitleBar.IsDragRegion attached prop so a pooled
         // control marked .IsDragRegion(...) can't poison the next renter.
-        fe.ClearValue(WinUI.TitleBar.IsDragRegionProperty);
+        // P4 降级：WinUI3 的 TitleBar.IsDragRegion 在 WinUI2/UWP 不存在，
+        // 池化复位随之省略（.IsDragRegion(...) 在本平台本就无效果）。
+        // fe.ClearValue(WinUI.TitleBar.IsDragRegionProperty);
         fe.ClearValue(Windows.UI.Xaml.Automation.AutomationProperties.IsRequiredForFormProperty);
         fe.ClearValue(Windows.UI.Xaml.Automation.AutomationProperties.LiveSettingProperty);
         fe.ClearValue(Windows.UI.Xaml.Automation.AutomationProperties.PositionInSetProperty);
@@ -400,10 +403,13 @@ public sealed class ElementPool : IDisposable
         fe.ClearValue(Windows.UI.Xaml.Automation.AutomationProperties.DescribedByProperty);
         fe.ClearValue(Windows.UI.Xaml.Automation.AutomationProperties.FlowsToProperty);
         fe.ClearValue(Windows.UI.Xaml.Automation.AutomationProperties.FlowsFromProperty);
-        fe.ClearValue(FrameworkElement.XYFocusUpProperty);
-        fe.ClearValue(FrameworkElement.XYFocusDownProperty);
-        fe.ClearValue(FrameworkElement.XYFocusLeftProperty);
-        fe.ClearValue(FrameworkElement.XYFocusRightProperty);
+        // 引用修正：UWP 的 XYFocus* 附加属性挂在 Control 上（winmd 实证：
+        // Windows.UI.Xaml.Controls.Control 持有 XYFocusUp/Down/Left/Right 及对应 DP，
+        // UIElement 上没有），ClearValue 的宿主仍是 FrameworkElement，行为不变。
+        fe.ClearValue(WinUI.Control.XYFocusUpProperty);
+        fe.ClearValue(WinUI.Control.XYFocusDownProperty);
+        fe.ClearValue(WinUI.Control.XYFocusLeftProperty);
+        fe.ClearValue(WinUI.Control.XYFocusRightProperty);
         // Same reasoning for the ToolTipService attached properties: the in-place
         // Update path clears them on a set → unset transition, but a full unmount
         // does not, so a pooled control would carry a stale tooltip (and its
@@ -490,7 +496,7 @@ public sealed class ElementPool : IDisposable
                 pb.ShowError = false;
                 pb.ShowPaused = false;
                 break;
-            case WinUI.ProgressRing pr:
+            case MuxControls.ProgressRing pr:
                 pr.IsIndeterminate = false;
                 pr.IsActive = true;
                 pr.Value = 0;

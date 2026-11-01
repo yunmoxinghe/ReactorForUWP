@@ -1,8 +1,9 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using WinUI = Windows.UI.Xaml.Controls;
+using MuxControls = Microsoft.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor.Core;
 
@@ -29,9 +30,9 @@ public sealed partial class Reconciler
     /// expand/collapse robust under container recycling. <c>node.Content</c>
     /// holds the developer's data item.
     /// </summary>
-    internal WinUI.TreeView MountTemplatedTreeView(TemplatedTreeViewElementBase el, Action requestRerender)
+    internal MuxControls.TreeView MountTemplatedTreeView(TemplatedTreeViewElementBase el, Action requestRerender)
     {
-        var treeView = new WinUI.TreeView
+        var treeView = new MuxControls.TreeView
         {
             SelectionMode = el.GetSelectionMode(),
             CanDragItems = el.GetCanDragItems(),
@@ -57,21 +58,21 @@ public sealed partial class Reconciler
         // loads in-tree), so we subscribe on Loaded and populate the
         // already-realized initial containers there. Loaded also re-attaches
         // after an Unloaded/Loaded cycle; the attach is idempotent.
-        treeView.Loaded += (s, _) => AttachTypedTreeHosting((WinUI.TreeView)s!, requestRerender);
+        treeView.Loaded += (s, _) => AttachTypedTreeHosting((MuxControls.TreeView)s!, requestRerender);
 
         el.ApplyControlSetters(treeView);
         return treeView;
     }
 
     /// <summary>
-    /// Recursively materializes a <see cref="WinUI.TreeViewNode"/> for
+    /// Recursively materializes a <see cref="MuxControls.TreeViewNode"/> for
     /// <paramref name="item"/>. <c>node.Content</c> holds the data item; the
     /// view itself is mounted lazily per realized container, so nothing is
     /// mounted here.
     /// </summary>
-    private static WinUI.TreeViewNode BuildTemplatedTreeNode(TemplatedTreeViewElementBase el, object item)
+    private static MuxControls.TreeViewNode BuildTemplatedTreeNode(TemplatedTreeViewElementBase el, object item)
     {
-        var node = new WinUI.TreeViewNode { Content = item, IsExpanded = el.GetIsExpanded(item) };
+        var node = new MuxControls.TreeViewNode { Content = item, IsExpanded = el.GetIsExpanded(item) };
         var children = el.GetChildren(item);
         if (children is not null)
             foreach (var child in children)
@@ -85,7 +86,7 @@ public sealed partial class Reconciler
     /// Idempotent — presence in <see cref="_typedTreeListControls"/> marks
     /// "already subscribed", so it's safe to call on every Loaded.
     /// </summary>
-    private void AttachTypedTreeHosting(WinUI.TreeView treeView, Action requestRerender)
+    private void AttachTypedTreeHosting(MuxControls.TreeView treeView, Action requestRerender)
     {
         if (_typedTreeListControls.TryGetValue(treeView, out _)) return; // already subscribed
 
@@ -124,7 +125,7 @@ public sealed partial class Reconciler
     /// can stop re-attempting). Virtualized-out indices (null container) are not
     /// counted — ContainerContentChanging hosts them when they realize.
     /// </summary>
-    private bool PopulateRealizedTreeContainers(WinUI.TreeView treeView, WinUI.ListView list, Action requestRerender)
+    private bool PopulateRealizedTreeContainers(MuxControls.TreeView treeView, WinUI.ListView list, Action requestRerender)
     {
         bool complete = true;
         for (int i = 0; i < list.Items.Count; i++)
@@ -147,7 +148,7 @@ public sealed partial class Reconciler
     /// selection visuals) and must keep doing so.
     /// </summary>
     private void OnTypedTreeContainerContentChanging(
-        WinUI.TreeView treeView, ContainerContentChangingEventArgs args, Action requestRerender)
+        MuxControls.TreeView treeView, ContainerContentChangingEventArgs args, Action requestRerender)
     {
         if (args.ItemContainer?.ContentTemplateRoot is not ContentControl cc) return;
 
@@ -167,27 +168,27 @@ public sealed partial class Reconciler
     /// it's already populated. The developer's data item is <c>node.Content</c>.
     /// </summary>
     private void PopulateTypedTreeContainer(
-        WinUI.TreeView treeView, WinUI.Control container, object? item, Action requestRerender)
+        MuxControls.TreeView treeView, WinUI.Control container, object? item, Action requestRerender)
     {
         if (GetElementTag(treeView) is not TemplatedTreeViewElementBase el) return;
         if ((container as ContentControl)?.ContentTemplateRoot is not ContentControl cc) return;
         if (cc.Content is not null) return; // already hosted for this realization
-        if (item is not WinUI.TreeViewNode node || node.Content is not { } data) return;
+        if (item is not MuxControls.TreeViewNode node || node.Content is not { } data) return;
 
         var view = el.BuildView(data);
         cc.Content = Mount(view, requestRerender);
         SetElementTag(cc, view);
     }
 
-    private static void TemplatedTreeItemInvoked(WinUI.TreeView sender, WinUI.TreeViewItemInvokedEventArgs args)
+    private static void TemplatedTreeItemInvoked(MuxControls.TreeView sender, MuxControls.TreeViewItemInvokedEventArgs args)
     {
-        if (args.InvokedItem is WinUI.TreeViewNode node
+        if (args.InvokedItem is MuxControls.TreeViewNode node
             && node.Content is { } item
             && GetElementTag(sender) is TemplatedTreeViewElementBase el)
             el.InvokeItemInvoked(item);
     }
 
-    private static void TemplatedTreeExpanding(WinUI.TreeView sender, WinUI.TreeViewExpandingEventArgs args)
+    private static void TemplatedTreeExpanding(MuxControls.TreeView sender, MuxControls.TreeViewExpandingEventArgs args)
     {
         if (args.Node.Content is { } item
             && GetElementTag(sender) is TemplatedTreeViewElementBase el)
@@ -201,7 +202,7 @@ public sealed partial class Reconciler
     /// <c>GetElementTag</c>, so refreshing the element tag is all that's needed
     /// to pick up new callbacks — no re-subscription.
     /// </summary>
-    internal UIElement? UpdateTemplatedTreeView(TemplatedTreeViewElementBase o, TemplatedTreeViewElementBase n, WinUI.TreeView tv, Action requestRerender)
+    internal UIElement? UpdateTemplatedTreeView(TemplatedTreeViewElementBase o, TemplatedTreeViewElementBase n, MuxControls.TreeView tv, Action requestRerender)
     {
         // Diff the node hierarchy (structure + each node's data item). The view
         // reconcile is a separate flat pass over the realized containers below —
@@ -232,14 +233,14 @@ public sealed partial class Reconciler
     /// <c>ListView.Items</c> via index (the AOT-robust lookup), so
     /// it covers visible nodes at every depth in one pass.
     /// </summary>
-    private void RefreshRealizedTreeContainers(WinUI.TreeView tv, WinUI.ListView? list, TemplatedTreeViewElementBase n, Action requestRerender)
+    private void RefreshRealizedTreeContainers(MuxControls.TreeView tv, WinUI.ListView? list, TemplatedTreeViewElementBase n, Action requestRerender)
     {
         if (list is null) return;
         for (int i = 0; i < list.Items.Count; i++)
         {
             if (list.ContainerFromIndex(i) is not ContentControl container) continue;
             if (container.ContentTemplateRoot is not ContentControl cc) continue;
-            if (list.Items[i] is not WinUI.TreeViewNode node || node.Content is not { } data) continue;
+            if (list.Items[i] is not MuxControls.TreeViewNode node || node.Content is not { } data) continue;
 
             var newView = n.BuildView(data);
             if (cc.Content is UIElement existing && GetElementTag(cc) is Element oldView && CanUpdate(oldView, newView))
@@ -263,25 +264,25 @@ public sealed partial class Reconciler
     /// Keyed, in-place hierarchical reconcile of a typed TreeView node list.
     /// Keys on the element's <c>KeySelector</c>. Matched nodes are reused (their
     /// data item and any realized container view reconciled in place); the live
-    /// <see cref="WinUI.TreeViewNode"/> collection is then reordered with minimal
+    /// <see cref="MuxControls.TreeViewNode"/> collection is then reordered with minimal
     /// insert/move/remove ops so that <b>unchanged-order updates touch the
     /// collection not at all</b> — avoiding the container churn that a
     /// clear-and-rebuild would force.
     /// </summary>
     private void DiffTemplatedTreeNodes(
-        IList<WinUI.TreeViewNode> liveNodes,
+        IList<MuxControls.TreeViewNode> liveNodes,
         TemplatedTreeViewElementBase oldEl, IReadOnlyList<object> oldItems,
         TemplatedTreeViewElementBase newEl, IReadOnlyList<object> newItems)
     {
         // Snapshot: map old key → (live node, old item). Live nodes correspond
         // 1:1 to oldItems in order.
-        var oldByKey = new Dictionary<string, (WinUI.TreeViewNode Node, object OldItem)>(oldItems.Count);
+        var oldByKey = new Dictionary<string, (MuxControls.TreeViewNode Node, object OldItem)>(oldItems.Count);
         for (int i = 0; i < oldItems.Count && i < liveNodes.Count; i++)
             oldByKey.TryAdd(oldEl.GetKey(oldItems[i]), (liveNodes[i], oldItems[i]));
 
         // Resolve the target node sequence: reuse-and-reconcile matched nodes,
         // build fresh ones for new keys.
-        var target = new List<WinUI.TreeViewNode>(newItems.Count);
+        var target = new List<MuxControls.TreeViewNode>(newItems.Count);
         for (int i = 0; i < newItems.Count; i++)
         {
             var newItem = newItems[i];
@@ -330,7 +331,7 @@ public sealed partial class Reconciler
             liveNodes.RemoveAt(liveNodes.Count - 1);
     }
 
-    private static int IndexOfNode(IList<WinUI.TreeViewNode> nodes, WinUI.TreeViewNode target, int startAt)
+    private static int IndexOfNode(IList<MuxControls.TreeViewNode> nodes, MuxControls.TreeViewNode target, int startAt)
     {
         for (int i = startAt; i < nodes.Count; i++)
             if (ReferenceEquals(nodes[i], target)) return i;

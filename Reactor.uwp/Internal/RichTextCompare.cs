@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
 using Microsoft.UI.Reactor;
+// RichTextBlockElement / RichTextParagraph / RichTextInline 都在
+// Microsoft.UI.Reactor.Core（上游 resync 后元素记录的居所）。
+using Microsoft.UI.Reactor.Core;
 using Windows.UI.Xaml.Media;
 
 namespace Reactor.Uwp.Internal;

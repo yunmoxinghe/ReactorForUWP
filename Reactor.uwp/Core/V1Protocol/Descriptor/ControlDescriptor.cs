@@ -1,4 +1,4 @@
-using System.Diagnostics.CodeAnalysis;
+﻿using System.Diagnostics.CodeAnalysis;
 using Windows.UI.Xaml;
 
 namespace Microsoft.UI.Reactor.Core.V1Protocol.Descriptor;
@@ -455,6 +455,19 @@ public sealed class ControlDescriptor<TElement, TControl>
         Action<UpdateContext, TControl, TElement, TElement> update)
     {
         _properties.Add(new ImperativeBridgedPropEntry<TElement, TControl>(mount, update));
+        return this;
+    }
+
+    /// <summary>上游同名重载（WinUI3 生成器为 TabStripHeader/Footer 等二级槽发
+    /// <c>unmount:</c>）：带终结卸载的引擎桥接条目。unmount 回调在控件卸载时
+    /// 先于描述器的 OnUnmount 钩子执行；声明该回调会为控件（含无键控件）
+    /// 根化 ReactorState。</summary>
+    public ControlDescriptor<TElement, TControl> ImperativeBridged(
+        Action<MountContext, TControl, TElement> mount,
+        Action<UpdateContext, TControl, TElement, TElement> update,
+        Action<UnmountContext, TControl> unmount)
+    {
+        _properties.Add(new ImperativeBridgedPropEntry<TElement, TControl>(mount, update, unmount));
         return this;
     }
 

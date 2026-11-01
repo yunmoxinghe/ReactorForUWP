@@ -1,6 +1,7 @@
 using System;
 using Microsoft.UI.Reactor.Core;
 using Windows.UI.Xaml.Controls;
+using InfoBarSeverity = Microsoft.UI.Xaml.Controls.InfoBarSeverity;
 using Windows.UI.Xaml.Input;
 
 namespace Microsoft.UI.Reactor;

@@ -137,11 +137,11 @@ internal sealed class PivotHandler : ElementHandler<PivotElement, WuControls.Piv
     private static void ApplyItems(
         Reconciler reconciler,
         WuControls.Pivot pivot,
-        IReadOnlyList<PivotItemElement>? oldItems,
-        IReadOnlyList<PivotItemElement>? newItems)
+        IReadOnlyList<PivotItemData>? oldItems,
+        IReadOnlyList<PivotItemData>? newItems)
     {
-        var list = newItems ?? Array.Empty<PivotItemElement>();
-        var old = oldItems ?? Array.Empty<PivotItemElement>();
+        var list = newItems ?? Array.Empty<PivotItemData>();
+        var old = oldItems ?? Array.Empty<PivotItemData>();
 
         // 第一段：就地 patch 共有的那些页。页数不动 → 控件不会重算选中，
         // 这一段的写入作者是我们，不需要开窗。
@@ -183,7 +183,7 @@ internal sealed class PivotHandler : ElementHandler<PivotElement, WuControls.Piv
         Reconciler reconciler,
         WuControls.Pivot pivot,
         int target,
-        IReadOnlyList<PivotItemElement> old)
+        IReadOnlyList<PivotItemData> old)
     {
         while (pivot.Items.Count > target)
         {
@@ -204,7 +204,7 @@ internal sealed class PivotHandler : ElementHandler<PivotElement, WuControls.Piv
     private static void AppendMissingPages(
         Reconciler reconciler,
         WuControls.Pivot pivot,
-        IReadOnlyList<PivotItemElement> list,
+        IReadOnlyList<PivotItemData> list,
         int first)
     {
         for (var i = first; i < list.Count; i++)
@@ -218,8 +218,8 @@ internal sealed class PivotHandler : ElementHandler<PivotElement, WuControls.Piv
     private static void ApplyItem(
         Reconciler reconciler,
         WuControls.PivotItem item,
-        PivotItemElement? old,
-        PivotItemElement next)
+        PivotItemData? old,
+        PivotItemData next)
     {
         if (!Equals(item.Header as string, next.Header))
         {

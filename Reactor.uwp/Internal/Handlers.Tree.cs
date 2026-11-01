@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using Microsoft.UI.Reactor;
 using Microsoft.UI.Reactor.Core;
@@ -26,7 +26,8 @@ namespace Reactor.Uwp.Internal;
 /// 运行中要换结构就换 <c>key</c> 让控件重建。
 /// </para>
 /// <para>
-/// <b>节点内容是字符串</b>（<see cref="TreeNodeElement.Text"/>）。
+/// <b>节点内容是 <see cref="TreeViewNodeData"/> 数据对象</b>（上游 V1 形状；
+/// 文本由 <c>ItemTemplate</c> 绑定 "Content.Content" 展示）。
 /// <c>TreeViewNode.Content</c> 收的是 <c>object</c>，塞 <c>UIElement</c> 也能显示，
 /// 但那些元素就住在协调器视野之外——没人替它们跑 cleanup。所以这条路不提供。
 /// </para>
@@ -43,7 +44,7 @@ internal sealed class TreeViewHandler : ElementHandler<TreeViewElement, MuxContr
     private static readonly WeakTable<MuxControls.TreeView, TreeCallbacks> Callbacks = new();
 
     /// <summary>
-    /// 挂在控件上的三个委托（ItemInvoked / Expanding / Collapsed），Unmount 要拿它们解绑。
+    /// 挂在控件上的两个委托（ItemInvoked / Expanding），Unmount 要拿它们解绑。
     /// 语义与 <c>RadioButtonsHandler.Handlers</c> 一致，详见那边的注释。
     /// </summary>
     /// <remarks>
@@ -57,12 +58,16 @@ internal sealed class TreeViewHandler : ElementHandler<TreeViewElement, MuxContr
     private static readonly WeakTable<
         MuxControls.TreeView,
         (Windows.Foundation.TypedEventHandler<MuxControls.TreeView, MuxControls.TreeViewItemInvokedEventArgs>? Invoked,
-         Windows.Foundation.TypedEventHandler<MuxControls.TreeView, MuxControls.TreeViewExpandingEventArgs>? Expanding,
-         Windows.Foundation.TypedEventHandler<MuxControls.TreeView, MuxControls.TreeViewCollapsedEventArgs>? Collapsed)> Handlers = new();
+         Windows.Foundation.TypedEventHandler<MuxControls.TreeView, MuxControls.TreeViewExpandingEventArgs>? Expanding)> Handlers = new();
 
     protected override MuxControls.TreeView Mount(Reconciler reconciler, TreeViewElement element)
     {
-        var control = new MuxControls.TreeView { SelectionMode = element.SelectionMode };
+        var control = new MuxControls.TreeView {
+            SelectionMode = element.SelectionMode,
+            // Content 挂的是 TreeViewNodeData 数据对象（不是字符串），
+            // 文本展示走协调器的文本模板（绑定 "Content.Content"）。
+            ItemTemplate = Reconciler.TreeViewTextItemTemplate.Value,
+        };
 
         foreach (var node in element.Nodes)
         {
@@ -100,11 +105,6 @@ internal sealed class TreeViewHandler : ElementHandler<TreeViewElement, MuxContr
                 control.Expanding -= onExpanding;
             }
 
-            if (tuple.Collapsed is { } onCollapsed)
-            {
-                control.Collapsed -= onCollapsed;
-            }
-
             Handlers.Remove(control);
         }
 
@@ -112,17 +112,20 @@ internal sealed class TreeViewHandler : ElementHandler<TreeViewElement, MuxContr
     }
 
     /// <summary>把一个节点（连同它的子树）物化成 <c>TreeViewNode</c>。</summary>
-    private static MuxControls.TreeViewNode BuildNode(TreeNodeElement element)
+    private static MuxControls.TreeViewNode BuildNode(TreeViewNodeData data)
     {
         var node = new MuxControls.TreeViewNode
         {
-            Content = element.Text,
-            IsExpanded = element.Expanded,
+            Content = data,
+            IsExpanded = data.IsExpanded,
         };
 
-        foreach (var child in element.Children)
+        if (data.Children is not null)
         {
-            node.Children.Add(BuildNode(child));
+            foreach (var child in data.Children)
+            {
+                node.Children.Add(BuildNode(child));
+            }
         }
 
         return node;
@@ -143,8 +146,12 @@ internal sealed class TreeViewHandler : ElementHandler<TreeViewElement, MuxContr
                 {
                     if (Callbacks.TryGetValue(control, out var box))
                     {
-                        // 节点的 Content 就是我们放进去的那个 Text，所以能直接对回来。
-                        box.ItemInvoked?.Invoke(args.InvokedItem as string);
+                        // Content 是挂载时放进去的 TreeViewNodeData，模式匹配对回来。
+                        if (args.InvokedItem is MuxControls.TreeViewNode invokedNode
+                            && invokedNode.Content is TreeViewNodeData invokedData)
+                        {
+                            box.ItemInvoked?.Invoke(invokedData);
+                        }
                     }
                 });
 
@@ -154,25 +161,17 @@ internal sealed class TreeViewHandler : ElementHandler<TreeViewElement, MuxContr
                 {
                     if (Callbacks.TryGetValue(control, out var box))
                     {
-                        box.Expanding?.Invoke(args.Node?.Content as string);
-                    }
-                });
-
-            var collapsed = new Windows.Foundation.TypedEventHandler<
-                MuxControls.TreeView, MuxControls.TreeViewCollapsedEventArgs>(
-                (s, args) =>
-                {
-                    if (Callbacks.TryGetValue(control, out var box))
-                    {
-                        box.Collapsed?.Invoke(args.Node?.Content as string);
+                        if (args.Node?.Content is TreeViewNodeData expandingData)
+                        {
+                            box.Expanding?.Invoke(expandingData);
+                        }
                     }
                 });
 
             control.ItemInvoked += invoked;
             control.Expanding += expanding;
-            control.Collapsed += collapsed;
 
-            Handlers.Set(control, (invoked, expanding, collapsed));
+            Handlers.Set(control, (invoked, expanding));
         }
 
         // 整只盒子换掉（理由同 <c>SelectorHandler</c>：取出来改字段，在源码扫描里
@@ -180,16 +179,14 @@ internal sealed class TreeViewHandler : ElementHandler<TreeViewElement, MuxContr
         Callbacks.Set(control, new TreeCallbacks
         {
             ItemInvoked = element.OnItemInvoked,
-            Expanding = element.OnNodeExpanding,
-            Collapsed = element.OnNodeCollapsed,
+            Expanding = element.OnExpanding,
         });
     }
 
     /// <summary>三个通知通道的存放盒（引用类型：三个都可能同时是 null）。</summary>
     private sealed class TreeCallbacks
     {
-        public Action<string?>? ItemInvoked { get; init; }
-        public Action<string?>? Expanding { get; init; }
-        public Action<string?>? Collapsed { get; init; }
+        public Action<TreeViewNodeData>? ItemInvoked { get; init; }
+        public Action<TreeViewNodeData>? Expanding { get; init; }
     }
 }

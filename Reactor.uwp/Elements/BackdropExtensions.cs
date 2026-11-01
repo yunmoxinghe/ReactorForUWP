@@ -30,11 +30,11 @@ public static class BackdropExtensions
     }
 
     /// <summary>
-    /// Sets the system backdrop on the hosting window using a custom factory.
-    /// Use this overload to apply tinted Mica, custom blur tints, or any other
-    /// <see cref="SystemBackdrop"/> subclass.
+    /// Sets the backdrop on the hosting window using a custom factory.
+    /// UWP 移植：工厂返回 Brush（WinUI3 侧是 SystemBackdrop 子类），
+    /// 宿主把它应用到窗口内容根的背景。
     /// </summary>
-    public static T Backdrop<T>(this T el, global::System.Func<SystemBackdrop?> factory) where T : Element
+    public static T Backdrop<T>(this T el, global::System.Func<Brush?> factory) where T : Element
     {
         if (el is null) throw new global::System.ArgumentNullException(nameof(el));
         if (factory is null) throw new global::System.ArgumentNullException(nameof(factory));

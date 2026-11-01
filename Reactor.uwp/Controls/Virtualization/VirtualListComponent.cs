@@ -2,6 +2,7 @@ using Microsoft.UI.Reactor.Core;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using static Microsoft.UI.Reactor.Factories;
+using MuxControls = Microsoft.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor.Controls;
 
@@ -68,7 +69,7 @@ public class VirtualListComponent : Component<VirtualListElement>
                     // Always update the Ref (new VirtualListRef pointing at same controls)
                     if (elRef is not null)
                     {
-                        var repeater = sv.Content as ItemsRepeater;
+                        var repeater = sv.Content as MuxControls.ItemsRepeater;
                         elRef(new VirtualListRef(sv, repeater, elHeight));
                     }
 

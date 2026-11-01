@@ -466,7 +466,10 @@ public sealed partial class Reconciler
             {
                 var s2 = GetAnchorState(sv);
                 EvaluateRestore(
-                    s2, () => (sv.VerticalOffset, sv.ScrollableHeight), sv.DispatcherQueue,
+                    // 引用修正：UWP 的 ScrollViewer 没有 DispatcherQueue 属性（winmd 实证，
+                    // 该属性是 WinUI3/WinAppSDK 面），等价物取当前 UI 线程调度器（先例：
+                    // UseElementFocus 同形取法）；本段在 UI 线程 LayoutUpdated 内执行。
+                    s2, () => (sv.VerticalOffset, sv.ScrollableHeight), DispatcherQueue.GetForCurrentThread(),
                     target => sv.ChangeView(null, target, null, disableAnimation: true));
             };
             st.Wired = true;
@@ -504,10 +507,16 @@ public sealed partial class Reconciler
             {
                 var s2 = GetAnchorState(sv);
                 EvaluateRestore(
-                    s2, () => (sv.VerticalOffset, sv.ScrollableHeight), sv.DispatcherQueue,
+                    // 引用修正：同 ScrollViewer 那处 —— MUXC.ScrollView 也没有 DispatcherQueue，
+                    // 取当前 UI 线程调度器（本段在 UI 线程 LayoutUpdated 内执行）。
+                    s2, () => (sv.VerticalOffset, sv.ScrollableHeight), DispatcherQueue.GetForCurrentThread(),
                     target => sv.ScrollTo(
                         sv.HorizontalOffset, target,
-                        new WinUI.ScrollingScrollOptions(WinUI.ScrollingAnimationMode.Disabled)));
+                        // 引用修正：ScrollingScrollOptions/ScrollingAnimationMode 在 WinUI2 投影
+                        // （Microsoft.UI.Xaml.Controls）而非 UWP 的 Windows.UI.Xaml.Controls 下，
+                        // 元数据取证：投影含 ScrollTo(Double,Double,ScrollingScrollOptions) 重载。
+                        new Microsoft.UI.Xaml.Controls.ScrollingScrollOptions(
+                            Microsoft.UI.Xaml.Controls.ScrollingAnimationMode.Disabled)));
             };
             st.Wired = true;
         }

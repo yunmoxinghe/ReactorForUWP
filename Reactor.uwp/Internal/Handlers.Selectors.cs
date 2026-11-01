@@ -292,7 +292,18 @@ internal sealed class ListBoxHandler : SelectorHandler<ListBoxElement, ListBox>
         return control;
     }
 
-    protected override IReadOnlyList<Element?> ItemsOf(ListBoxElement element) => element.Items;
+    // 字符串条目翻成 TextBlock 元素（协调器那条 Build/PatchItems 路只认 Element）：
+    // TextBlockElement 是纯值记录，结构相等 → 逐帧重建的比较会判"没变"，不会闪。
+    protected override IReadOnlyList<Element?> ItemsOf(ListBoxElement element)
+    {
+        var items = new Element?[element.Items.Length];
+        for (var i = 0; i < element.Items.Length; i++)
+        {
+            items[i] = new TextBlockElement(element.Items[i]);
+        }
+
+        return items;
+    }
     protected override Optional<int> SelectedIndexOf(ListBoxElement element) => element.SelectedIndex;
     protected override Action<int>? SelectionCallbackOf(ListBoxElement element) => element.OnSelectedIndexChanged;
 

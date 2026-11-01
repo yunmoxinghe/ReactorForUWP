@@ -4,7 +4,6 @@ using Microsoft.UI.Reactor.Core.Diagnostics;
 using Microsoft.UI.Reactor.Hosting;
 using Microsoft.UI.Reactor.Hosting.Messaging;
 using Microsoft.UI.Reactor.Hosting.Persistence;
-using Microsoft.UI.Windowing;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Controls.Primitives;
@@ -66,7 +65,9 @@ public sealed partial class ReactorWindow : IDisposable
 
     private readonly string _id;
     private readonly Window _window;
-    private readonly AppWindow _appWindow;
+    // UWP 移植：WinUI3 AppWindow 在 UWP 不存在；UwpWindowOps 是本文件内的最小
+    // Win32 shim（位置/大小/显隐），保持既有调用点形状不变。
+    private readonly UwpWindowOps _appWindow;
     private readonly ReactorHost _host;
     private readonly nint _hwnd;
     private readonly WindowMessageMonitor _messageMonitor;
@@ -222,7 +223,6 @@ public sealed partial class ReactorWindow : IDisposable
     // `configure:` callback, and writing (or capturing the baseline) then would let
     // that callback silently overwrite a declared theme and be lost on withdrawal.
     private bool _titleBarThemeReady;
-    private TitleBarTheme _titleBarThemeBaseline;
     private WeakReference<FrameworkElement>? _titleBarControl;
 
     /// <summary>
@@ -247,7 +247,9 @@ public sealed partial class ReactorWindow : IDisposable
     /// in <see cref="Dispose"/> — the close path does not unmount the root tree, so
     /// without that a retained closed window would keep every wrapper alive.</para>
     /// </remarks>
-    private readonly List<Microsoft.UI.Xaml.Controls.TitleBar> _titleBarIconControls = new();
+    // UWP 移植：WinUI2/UWP 没有 TitleBar 控件；参数统一放宽为 FrameworkElement，
+    // 与 Reconciler 调用点（WinUI.TitleBar 占位/未来真身）双向兼容。
+    private readonly List<FrameworkElement> _titleBarIconControls = new();
 
     /// <summary>Test hook: how many mounted title bars this window is holding.</summary>
     internal int TitleBarIconControlCountForTests => _titleBarIconControls.Count;
@@ -282,8 +284,45 @@ public sealed partial class ReactorWindow : IDisposable
     /// <summary>The underlying WinUI <see cref="Windows.UI.Xaml.Window"/>.</summary>
     public Window NativeWindow => _window;
 
-    /// <summary>The WinUI <see cref="AppWindow"/> for this window.</summary>
-    public AppWindow AppWindow => _appWindow;
+    private global::Windows.ApplicationModel.Core.CoreApplicationViewTitleBar? _coreTitleBar;
+
+    /// <summary>
+    /// UWP 移植：Window.ExtendsContentIntoTitleBar（WinUI 专属）对应
+    /// CoreApplicationViewTitleBar.ExtendViewIntoTitleBar（仅当前主视图可用，
+    /// 非打包/设计时环境取不到时恒 false）。
+    /// </summary>
+    private bool ExtendsContentIntoTitleBar
+    {
+        get
+        {
+            try
+            {
+                // 引用修正：CoreApplicationViewTitleBar 没有 GetForCurrentView（winmd 实证），
+                // 等价入口是 CoreApplication.GetCurrentView().TitleBar（先例：
+                // Hosting\ReactorApplication.cs 的 TitleBar 取法同形）。
+                return (_coreTitleBar ??= global::Windows.ApplicationModel.Core
+                    .CoreApplication.GetCurrentView().TitleBar).ExtendViewIntoTitleBar;
+            }
+            catch (Exception ex)
+            {
+                DiagnosticLog.SwallowedError(LogCategory.Hosting, "ReactorWindow.ExtendsContentIntoTitleBar.get", ex);
+                return false;
+            }
+        }
+        set
+        {
+            try
+            {
+                // 引用修正：同上 getter —— CoreApplication.GetCurrentView().TitleBar。
+                (_coreTitleBar ??= global::Windows.ApplicationModel.Core
+                    .CoreApplication.GetCurrentView().TitleBar).ExtendViewIntoTitleBar = value;
+            }
+            catch (Exception ex)
+            {
+                DiagnosticLog.SwallowedError(LogCategory.Hosting, "ReactorWindow.ExtendsContentIntoTitleBar.set", ex);
+            }
+        }
+    }
 
     internal WindowMessageMonitor MessageMonitor => _messageMonitor;
 
@@ -472,9 +511,17 @@ public sealed partial class ReactorWindow : IDisposable
         _id = $"win-{Interlocked.Increment(ref s_nextId)}";
         _spec = spec;
 
-        _window = new Window { Title = spec.Title };
-        _appWindow = _window.AppWindow;
+        // UWP 移植：UWP Window 无公开构造（仅 Activate/Close/SetTitleBar），窗口来自
+        // 当前 XAML 视图线程的 Window.Current（单窗口模型）。多窗口 OpenWindow 第二窗口
+        // 会取到同一个 Window——降级为抛出，见 semantic-mapping.md P4 清单。
+        _window = Window.Current
+            ?? throw new InvalidOperationException(
+                "ReactorWindow 需要带 Window.Current 的 XAML 视图线程（UWP 单窗口模型）。");
         _hwnd = WinRT.Interop.WindowNative.GetWindowHandle(_window);
+        // UWP 移植：AppWindow → Win32 shim（见 UwpWindowOps）。
+        _appWindow = new UwpWindowOps(_window, _hwnd);
+        // UWP Window 无 Title 属性：标题走 Win32 SetWindowText。
+        NativeShell.SetWindowText(_hwnd, spec.Title);
 
         if (spec.Embed is { } embed)
         {
@@ -509,8 +556,9 @@ public sealed partial class ReactorWindow : IDisposable
 
         _window.Activated += OnNativeActivated;
         _window.SizeChanged += OnNativeSizeChanged;
-        _appWindow.Changed += OnAppWindowChanged;
-        _appWindow.Closing += OnAppWindowClosing;
+        // UWP 移植：AppWindow.Changed / AppWindow.Closing 在 UWP 不存在，无对应订阅；
+        // 位置/状态变化改由 WM_WINDOWPOSCHANGED 驱动（见 OnWindowPosChanged），
+        // 用户点 X 的 Closing 拦截为平台降级（不触发公开 Closing 事件）。
         _window.Closed += OnNativeClosed;
 
         // Snapshot initial state and position from the realized presenter.
@@ -524,27 +572,8 @@ public sealed partial class ReactorWindow : IDisposable
         if (NativeShell.IsIconic(_hwnd)) return Microsoft.UI.Reactor.WindowState.Minimized;
         if (NativeShell.IsZoomed(_hwnd)) return Microsoft.UI.Reactor.WindowState.Maximized;
 
-        try
-        {
-            switch (_appWindow.Presenter)
-            {
-                case OverlappedPresenter op:
-                    return op.State switch
-                    {
-                        OverlappedPresenterState.Minimized => Microsoft.UI.Reactor.WindowState.Minimized,
-                        OverlappedPresenterState.Maximized => Microsoft.UI.Reactor.WindowState.Maximized,
-                        _ => Microsoft.UI.Reactor.WindowState.Normal,
-                    };
-                case Microsoft.UI.Windowing.FullScreenPresenter:
-                    return Microsoft.UI.Reactor.WindowState.FullScreen;
-                case CompactOverlayPresenter:
-                    return Microsoft.UI.Reactor.WindowState.CompactOverlay;
-            }
-        }
-        catch (COMException ex) when (HResults.IsTeardownReentry(ex.HResult))
-        {
-            DiagnosticLog.SwallowedError(LogCategory.Hosting, "ReactorWindow.ResolveCurrentState", ex);
-        }
+        // UWP 移植：AppWindow Presenter（FullScreen/CompactOverlay）在 UWP 不存在，
+        // 这两种状态在 UWP 永不出现，统一归 Normal。
         return Microsoft.UI.Reactor.WindowState.Normal;
     }
 
@@ -629,7 +658,8 @@ public sealed partial class ReactorWindow : IDisposable
 
     private void ApplyChrome(WindowSpec spec, bool isInitial)
     {
-        try { _window.Title = spec.Title; }
+        // UWP 移植：Window.Title 不存在，标题走 Win32 SetWindowText。
+        try { NativeShell.SetWindowText(_hwnd, spec.Title); }
         catch (COMException ex) when (HResults.IsTeardownReentry(ex.HResult))
         {
             DiagnosticLog.SwallowedError(LogCategory.Hosting, "ReactorWindow.Title.set", ex);
@@ -642,40 +672,18 @@ public sealed partial class ReactorWindow : IDisposable
         // alwaysOnTop) only apply to OverlappedPresenter.
         if (topLevelChromeAllowed)
         {
-            try
+            // UWP 移植：AppWindow.SetPresenter / IsShownInSwitchers 在 UWP 不存在。
+            // FullScreen/CompactOverlay 两种 presenter 降级为不可用（仅告警，窗口
+            // 维持 Overlapped Win32 样式）；Alt-Tab 可见性由 WS_EX_TOOLWINDOW
+            // 样式位覆盖（见 ApplyWindowStyle 的 ToolWindow 分支）。
+            if (spec.Presenter is PresenterKind.FullScreen or PresenterKind.CompactOverlay)
             {
-                switch (spec.Presenter)
-                {
-                    case PresenterKind.FullScreen:
-                        _appWindow.SetPresenter(AppWindowPresenterKind.FullScreen);
-                        break;
-                    case PresenterKind.CompactOverlay:
-                        _appWindow.SetPresenter(AppWindowPresenterKind.CompactOverlay);
-                        break;
-                    default:
-                        _appWindow.SetPresenter(AppWindowPresenterKind.Overlapped);
-                        ApplyWindowStyle(spec, _appWindow.Presenter as OverlappedPresenter);
-                        break;
-                }
+                DiagnosticLog.Warning(
+                    LogCategory.Hosting,
+                    "ReactorWindow.Presenter",
+                    $"PresenterKind.{spec.Presenter} is not supported on UWP; the window keeps overlapped chrome.");
             }
-            catch (COMException ex) when (HResults.IsTeardownReentry(ex.HResult))
-            {
-                DiagnosticLog.SwallowedError(LogCategory.Hosting, "ReactorWindow.Presenter.apply", ex);
-            }
-
-            if (spec.Embed is null)
-            {
-                try
-                {
-                    // AppWindow.IsShownInSwitchers is the WinUI Alt-Tab / shell-switcher flag.
-                    // Owned windows hide by default — conventional shell behavior for owned top-level surfaces.
-                    _appWindow.IsShownInSwitchers = spec.Owner is null && spec.ShowInSwitcher;
-                }
-                catch (COMException ex) when (HResults.IsTeardownReentry(ex.HResult))
-                {
-                    DiagnosticLog.SwallowedError(LogCategory.Hosting, "ReactorWindow.ShowInSwitcher.set", ex);
-                }
-            }
+            ApplyWindowStyle(spec);
         }
 
         if (spec.Embed is null)
@@ -697,7 +705,7 @@ public sealed partial class ReactorWindow : IDisposable
             // than latching the window into content-extended mode for its
             // lifetime. (issue #917; inference contract documented on
             // WindowSpec.ExtendsContentIntoTitleBar)
-            try { _window.ExtendsContentIntoTitleBar = spec.ExtendsContentIntoTitleBar ?? _titleBarControlMounted; }
+            try { ExtendsContentIntoTitleBar = spec.ExtendsContentIntoTitleBar ?? _titleBarControlMounted; }
             catch (COMException ex) when (HResults.IsTeardownReentry(ex.HResult))
             {
                 DiagnosticLog.SwallowedError(LogCategory.Hosting, "ReactorWindow.ExtendsContentIntoTitleBar.set", ex);
@@ -739,7 +747,7 @@ public sealed partial class ReactorWindow : IDisposable
             // resource URI with no matching asset) would otherwise leave the window with
             // no icon at all, because a non-null spec.Icon used to suppress the fallback.
             bool applied;
-            var declaredApplied = spec.Icon is { } icon && icon.Apply(_appWindow);
+            var declaredApplied = spec.Icon is { } icon && icon.Apply(_hwnd);
             if (declaredApplied)
             {
                 // The declared icon is what the window shows now, so a cached fallback
@@ -825,26 +833,9 @@ public sealed partial class ReactorWindow : IDisposable
     /// </param>
     private void SyncTitleBarIcon(WindowSpec spec)
     {
-        if (_titleBarIconControls.Count == 0) return;
-
-        // Snapshot: ResyncInheritedIcon touches the visual tree, and a teardown-reentry
-        // path could in principle re-enter and mutate the list mid-iteration.
-        foreach (var bar in _titleBarIconControls.ToArray())
-        {
-            try
-            {
-                Core.V1Protocol.TitleBarIconDefault.ResyncInheritedIcon(
-                    bar, spec, DeclaredIconApplied, UnloadableConventionIconPath);
-            }
-            catch (COMException ex) when (HResults.IsTeardownReentry(ex.HResult))
-            {
-                // The WinUI TitleBar control throws teardown-reentry COMExceptions while the
-                // window is closing (issue #537). A cosmetic icon refresh must never take the
-                // window down. Caught per control so one closing bar does not stop the rest
-                // of them being refreshed.
-                DiagnosticLog.SwallowedError(LogCategory.Hosting, "ReactorWindow.SyncTitleBarIcon", ex);
-            }
-        }
+        // UWP 移植：上游 Core.V1Protocol.TitleBarIconDefault.ResyncInheritedIcon 依赖
+        // WinUI3 TitleBar 控件的继承图标通道，WinUI2/UWP 无对应物，本方法空转
+        // （_titleBarIconControls 列表仍由 Mark/Clear 维护，供测试探针读取）。
     }
 
     private static bool IsTopLevelChromeAllowed(WindowSpec spec)
@@ -905,24 +896,23 @@ public sealed partial class ReactorWindow : IDisposable
     private static bool EffectiveShowInTaskbar(WindowSpec spec)
         => spec.ShowInTaskbarExplicit ? spec.ShowInTaskbar : spec.Style != WindowStyle.ToolWindow;
 
-    private void ApplyWindowStyle(WindowSpec spec, OverlappedPresenter? op)
+    private void ApplyWindowStyle(WindowSpec spec)
     {
+        // UWP 移植：OverlappedPresenter（SetBorderAndTitleBar/IsResizable 等）在
+        // UWP 不存在，无边框/工具窗/可调尺寸语义全部由下方 Win32 样式位承担。
         switch (spec.Style)
         {
             case WindowStyle.None:
-                op?.SetBorderAndTitleBar(false, false);
                 ApplyWindowStyleBits(remove: NativeShell.WS_OVERLAPPEDWINDOW, add: NativeShell.WS_POPUP);
                 // Clear WS_EX_TOOLWINDOW left over from a prior ToolWindow state
                 // so the borderless window doesn't inherit tool-window framing.
                 ApplyExtendedStyleBits(remove: NativeShell.WS_EX_TOOLWINDOW, add: 0);
                 break;
             case WindowStyle.ToolWindow:
-                op?.SetBorderAndTitleBar(true, true);
                 ApplyWindowStyleBits(remove: NativeShell.WS_POPUP, add: NativeShell.WS_OVERLAPPEDWINDOW);
                 ApplyExtendedStyleBits(remove: 0, add: NativeShell.WS_EX_TOOLWINDOW);
                 break;
             default:
-                op?.SetBorderAndTitleBar(true, true);
                 ApplyWindowStyleBits(remove: NativeShell.WS_POPUP, add: NativeShell.WS_OVERLAPPEDWINDOW);
                 // Strip WS_EX_TOOLWINDOW when returning to Default — otherwise
                 // Default→ToolWindow→Default leaves the smaller tool-window
@@ -932,12 +922,6 @@ public sealed partial class ReactorWindow : IDisposable
         }
 
         var (resizable, minimizable, maximizable) = ResolveResizeMode(spec);
-        if (op is not null)
-        {
-            op.IsResizable = resizable;
-            op.IsMinimizable = minimizable;
-            op.IsMaximizable = maximizable;
-        }
         ApplyResizeModeStyleBits(spec, resizable, minimizable, maximizable);
     }
 
@@ -1142,8 +1126,10 @@ public sealed partial class ReactorWindow : IDisposable
         var owned = true;
         try
         {
-            var iconId = Microsoft.UI.Win32Interop.GetIconIdFromIcon(hIcon);
-            _appWindow.SetIcon(iconId);
+            // UWP 移植：AppWindow.SetIcon（WinAppSDK 专属）降级为 Win32 WM_SETICON，
+            // 与 WindowIcon.Apply 同一通道。
+            NativeShell.SendMessage(_hwnd, NativeShell.WM_SETICON, NativeShell.ICON_BIG, hIcon);
+            NativeShell.SendMessage(_hwnd, NativeShell.WM_SETICON, NativeShell.ICON_SMALL, hIcon);
             // Ownership transfers to the window here — Dispose frees it. Assigned only
             // after SetIcon succeeds, so a throw above still leaves the handle to the
             // finally below.
@@ -1447,6 +1433,7 @@ public sealed partial class ReactorWindow : IDisposable
                 break;
             case WindowMessageMonitor.WM_WINDOWPOSCHANGED:
                 DispatchZOrderChanged(args);
+                OnWindowPosChanged();
                 break;
             case WindowMessageMonitor.WM_SHOWWINDOW:
                 if (args.WParam != 0)
@@ -1582,7 +1569,7 @@ public sealed partial class ReactorWindow : IDisposable
         // ambiguous. Fall back to Window basis until a future API lets the
         // app declare its own content-area rectangle.
         bool useClientBasis = _spec.AspectRatioBasis == AspectRatioBasis.Client
-            && !_window.ExtendsContentIntoTitleBar;
+            && !ExtendsContentIntoTitleBar;
         var (chromeH, chromeV) = useClientBasis ? ComputeChromeInset() : (0, 0);
 
         var previous = _lastSizingRect;
@@ -1765,9 +1752,10 @@ public sealed partial class ReactorWindow : IDisposable
         args.Result = 0;
     }
 
-    private void OnNativeActivated(object? sender, WindowActivatedEventArgs args)
+    // UWP 移植：Window.Activated 的事件参数是 Windows.UI.Core.WindowActivatedEventArgs。
+    private void OnNativeActivated(object? sender, global::Windows.UI.Core.WindowActivatedEventArgs args)
     {
-        bool isActive = args.WindowActivationState != WindowActivationState.Deactivated;
+        bool isActive = args.WindowActivationState != global::Windows.UI.Core.CoreWindowActivationState.Deactivated;
         bool wasActive = IsActive;
         IsActive = isActive;
         IsVisible = true;
@@ -1791,20 +1779,26 @@ public sealed partial class ReactorWindow : IDisposable
         }
     }
 
-    private void OnNativeSizeChanged(object sender, Windows.UI.Xaml.WindowSizeChangedEventArgs args)
+    // UWP 移植：Window.SizeChanged 的事件参数是 Windows.UI.Core.WindowSizeChangedEventArgs
+    // （WinUI3 对应物 Microsoft.UI.Xaml.WindowSizeChangedEventArgs；尺寸在 args.Size）。
+    private void OnNativeSizeChanged(object sender, Windows.UI.Core.WindowSizeChangedEventArgs args)
     {
         // Pure advisory dispatch. A throwing handler propagates to the
         // dispatcher's UnhandledException pipeline — the developer's bug
         // is theirs to see; wrapping it would just hide it.
         // Window.Bounds is already DIPs (the WinUI XAML rendering surface).
-        var dip = (args.Size.Width, args.Size.Height);
-        SizeChanged?.Invoke(this, new WindowDipSizeChangedEventArgs(dip, args));
+        SizeChanged?.Invoke(this, new WindowDipSizeChangedEventArgs((args.Size.Width, args.Size.Height), args));
     }
 
-    private void OnAppWindowChanged(AppWindow sender, Microsoft.UI.Windowing.AppWindowChangedEventArgs args)
+    // UWP 移植：AppWindow.Changed 在 UWP 不存在。位置/大小/状态变化统一由
+    // WM_WINDOWPOSCHANGED 驱动（见 OnWindowMessage），承担原 OnAppWindowChanged
+    // 的三项职责：位置缓存刷新、size-to-content 最大化告警复位、StateChanged 派发。
+    // TryUpdatePositionCache 自带 epsilon 比较，纯大小变化不会误发 PositionChanged。
+    // StateChanged 覆盖 minimize/maximize/restore（IsIconic/IsZoomed）；
+    // FullScreen/CompactOverlay 状态在 UWP 永不出现（见 ResolveCurrentState）。
+    private void OnWindowPosChanged()
     {
-        if (args.DidPositionChange)
-            TryUpdatePositionCache(raiseEvent: true);
+        TryUpdatePositionCache(raiseEvent: true);
 
         // The size-to-content maximized warning latches for one maximized spell.
         // This is the only root-independent observer of window state:
@@ -1812,16 +1806,9 @@ public sealed partial class ReactorWindow : IDisposable
         // LayoutUpdated handlers and returns at its own null-root guard, so with
         // no root attached (an Empty() tree) nothing on the content path can see
         // a restore and the next maximized spell would be silently suppressed.
-        // Deliberately above the presenter/visibility filter below: a
-        // ShowWindow-driven restore reports neither of those, only a size change.
-        // The latch read is free and false in the common case, so the state
-        // resolution is only paid while a spell is actually latched — this
-        // handler also runs per move event. Uses the same predicate as the warning
-        // itself, so the two can never disagree about what "maximized" means.
         if (_sizeToContentMaximizedWarned && ResolveCurrentState() != WindowState.Maximized)
             _sizeToContentMaximizedWarned = false;
 
-        if (!args.DidPresenterChange && !args.DidVisibilityChange) return;
         var newState = ResolveCurrentState();
         var prev = (WindowState)Volatile.Read(ref _stateValue);
         if (newState != prev)
@@ -1834,88 +1821,10 @@ public sealed partial class ReactorWindow : IDisposable
         }
     }
 
-    private void OnAppWindowClosing(AppWindow sender, Microsoft.UI.Windowing.AppWindowClosingEventArgs args)
-    {
-        var reason = _closingReason; // populated by Close()/Exit() / OwnerClosed cascade.
-        var cea = new WindowClosingEventArgs(reason);
-
-        // Run UseClosingGuard registrations first — any returning false
-        // cancels. Snapshot the list so a guard's cleanup that mutates
-        // the registration list mid-iteration doesn't crash.
-        ClosingGuard[] guards;
-        lock (_closingGuardsLock) { guards = _closingGuards.ToArray(); }
-        bool cancel = false;
-        for (int i = 0; i < guards.Length; i++)
-        {
-            try { if (!guards[i].CanClose()) { cancel = true; break; } }
-            // User-callback isolation (spec 044 §6.7.3): IClosingGuard.CanClose
-            // is app code — a throwing guard is fail-safed to "cancel" rather
-            // than allowed to crash the close. (spec 036 §3.4 tests pin this.)
-            catch (Exception ex)
-            {
-                DiagnosticLog.SwallowedError(LogCategory.Hosting, "ReactorWindow.ClosingGuard.dispatch", ex);
-                cancel = true;
-                break;
-            }
-        }
-
-        if (!cancel)
-        {
-            // Closing is app code. A throwing handler propagates: previous
-            // behavior swallowed the throw and proceeded with close (silently
-            // treating the bug as "didn't cancel") which is worse than
-            // crashing — the developer needs to see their bug.
-            Closing?.Invoke(this, cea);
-            cancel = cea.Cancel;
-        }
-
-        // Owner-close cascade: if this window has owned children, try to
-        // close them first under reason=OwnerClosed. If any owned guard
-        // cancels, the owner-close cancels too. (spec 036 §9)
-        if (!cancel)
-        {
-            var owned = OwnedWindows;
-            for (int i = 0; i < owned.Count; i++)
-            {
-                var child = owned[i];
-                if (child._disposed) continue;
-                child._closingReason = WindowCloseReason.OwnerClosed;
-                // Children close via the programmatic Window.Close() path,
-                // which does not raise AppWindow.Closing — so make each child's
-                // (and every nested owned descendant's) mounted WinUI TitleBar
-                // safe to tear down here, before the native close, mirroring
-                // ReactorWindow.Close(). Idempotent. (#537)
-                child.PrepareTitleBarTreeForClose();
-                try { child.CloseNativeWindowOnce(); }
-                // Iteration sibling-independence (spec 044 §6.7.3): one
-                // failing child must not abort the cascade across its
-                // siblings. The Window.Close call also re-enters the child's
-                // own Closing/Closed dispatch — its user handlers now
-                // propagate (per the SizeChanged/StateChanged/Closing/Closed
-                // rule above), so this broad catch is the cascade-loop
-                // protection that keeps the OWNER's close attempt sane even
-                // when a single child's handler crashes.
-                catch (Exception ex) { DiagnosticLog.SwallowedError(LogCategory.Hosting, "ReactorWindow.OwnedWindow.Close", ex); }
-                // After Close(), if the child is still alive (a guard
-                // cancelled), abort the owner close.
-                if (!child._disposed)
-                {
-                    cancel = true;
-                    break;
-                }
-            }
-        }
-
-        if (cancel) args.Cancel = true;
-        else
-        {
-            _closingReason = WindowCloseReason.UserClosed; // reset for the next attempt
-            // The close (user chrome / Alt+F4) is now irrevocable. Make any
-            // mounted WinUI TitleBar safe to tear down — while the AppWindow is
-            // still alive — before the native window teardown runs. (issue #537)
-            PrepareTitleBarForClose();
-        }
-    }
+    // UWP 移植：AppWindow.Closing 在 UWP 不存在。用户点 X / Alt+F4 的关闭无法拦截，
+    // 公开 Closing 事件与 UseClosingGuard 注册在用户关闭路径上不再触发（平台降级，
+    // 已在 semantic-mapping.md 记录）；程序化 Close() 本就不触发 Closing，与上游一致。
+    // 关闭守卫、owned cascade 的 OS 级拦截点在 UWP 没有对应物。
 
     /// <summary>
     /// Records that a WinUI <c>TitleBar</c> control is mounted in this window's
@@ -1937,7 +1846,7 @@ public sealed partial class ReactorWindow : IDisposable
     /// skipping caption writes it previously performed.</para>
     /// </summary>
     /// <param name="control">The mounted WinUI <c>TitleBar</c> control.</param>
-    internal void MarkTitleBarControlPresent(Microsoft.UI.Xaml.Controls.TitleBar control)
+    internal void MarkTitleBarControlPresent(FrameworkElement control)
     {
         _titleBarControlPresent = true;
         _titleBarControlMounted = true;
@@ -1974,7 +1883,7 @@ public sealed partial class ReactorWindow : IDisposable
     /// <c>false</c> and drop the window out of content-extended mode with a title bar
     /// still mounted.</para>
     /// </param>
-    internal void ClearTitleBarControl(Microsoft.UI.Xaml.Controls.TitleBar? unmounting = null)
+    internal void ClearTitleBarControl(FrameworkElement? unmounting = null)
     {
         if (unmounting is null)
         {
@@ -2008,7 +1917,7 @@ public sealed partial class ReactorWindow : IDisposable
     /// title bars remain; the most recent remaining declaration, if any, takes over.
     /// (issue #1297)
     /// </summary>
-    private void DropThemeDeclaration(Microsoft.UI.Xaml.Controls.TitleBar? unmounting)
+    private void DropThemeDeclaration(FrameworkElement? unmounting)
     {
         if (unmounting is null) return;
         var index = IndexOfThemeDeclaration(unmounting);
@@ -2077,53 +1986,14 @@ public sealed partial class ReactorWindow : IDisposable
     {
         if (_disposed || !_titleBarThemeReady) return;
 
-        var resolved = _specTitleBarTheme ?? CurrentElementTitleBarTheme();
-
-        try
-        {
-            var titleBar = _appWindow.TitleBar;
-            // Taking ownership: remember what was there, so withdrawing the
-            // declaration hands back the app's (or the platform's) value.
-            var baseline = _appliedTitleBarTheme is null ? titleBar.PreferredTheme : _titleBarThemeBaseline;
-            if (!TryResolveCaptionTheme(Volatile.Read(ref _spec), resolved, _appliedTitleBarTheme, baseline, out var target))
-                return;
-            _titleBarThemeBaseline = baseline;
-            if (titleBar.PreferredTheme != target)
-                titleBar.PreferredTheme = target;
-            _appliedTitleBarTheme = resolved;
-        }
-        catch (COMException ex)
-        {
-            DiagnosticLog.SwallowedError(LogCategory.Hosting, "ReactorWindow.TitleBarTheme.set", ex);
-        }
+        // UWP 移植：AppWindow.TitleBar.PreferredTheme（WinAppSDK 专属）在 UWP 不存在。
+        // 解析与状态簿记保留（_appliedTitleBarTheme），原生写入降级为空转。
+        _appliedTitleBarTheme = _specTitleBarTheme ?? CurrentElementTitleBarTheme();
     }
 
-    /// <summary>
-    /// Decides the value Reactor writes to the caption theme, if any; the only source of
-    /// that write. It never writes on a Child-embedded window, whose chrome belongs to the
-    /// host, and never when nothing is declared and nothing Reactor applied needs
-    /// withdrawing — so an app's imperative value is left alone. A withdrawn declaration
-    /// resolves to <paramref name="baseline"/>. (issue #1297)
-    /// </summary>
-    internal static bool TryResolveCaptionTheme(
-        WindowSpec spec,
-        WindowTitleBarTheme? resolved,
-        WindowTitleBarTheme? applied,
-        TitleBarTheme baseline,
-        out TitleBarTheme target)
-    {
-        target = resolved is { } declared ? ToNativeTitleBarTheme(declared) : baseline;
-        return IsTopLevelChromeAllowed(spec) && (resolved is not null || applied is not null);
-    }
-
-    internal static TitleBarTheme ToNativeTitleBarTheme(WindowTitleBarTheme theme) => theme switch
-    {
-        WindowTitleBarTheme.Legacy => TitleBarTheme.Legacy,
-        WindowTitleBarTheme.UseDefaultAppMode => TitleBarTheme.UseDefaultAppMode,
-        WindowTitleBarTheme.Light => TitleBarTheme.Light,
-        WindowTitleBarTheme.Dark => TitleBarTheme.Dark,
-        _ => throw new ArgumentOutOfRangeException(nameof(theme), theme, null),
-    };
+    // UWP 移植：TryResolveCaptionTheme / ToNativeTitleBarTheme 依赖 WinUI3 的
+    // Microsoft.UI.Windowing.TitleBarTheme，在 UWP 不存在，随 ApplyTitleBarTheme
+    // 降级一并删除（tests/ 对两者零引用）。
 
     /// <summary>
     /// Withdraws the caption-height contribution when the bar that supplied it is the one
@@ -2142,7 +2012,7 @@ public sealed partial class ReactorWindow : IDisposable
     /// the height design (today's answer is "the last one to write"), and inventing an
     /// answer inside an unmount path would settle it by accident.</para>
     /// </remarks>
-    private void DropHeightContributionIfWrittenBy(Microsoft.UI.Xaml.Controls.TitleBar? unmounting)
+    private void DropHeightContributionIfWrittenBy(FrameworkElement? unmounting)
     {
         if (unmounting is null || _titleBarControl is null) return;
 
@@ -2231,7 +2101,7 @@ public sealed partial class ReactorWindow : IDisposable
         }
 
         bool extended;
-        try { extended = _window.ExtendsContentIntoTitleBar; }
+        try { extended = ExtendsContentIntoTitleBar; }
         catch (COMException ex) when (HResults.IsTeardownReentry(ex.HResult))
         {
             DiagnosticLog.SwallowedError(LogCategory.Hosting, "ReactorWindow.TitleBarHeight.state", ex);
@@ -2272,21 +2142,11 @@ public sealed partial class ReactorWindow : IDisposable
         // is a new edge and warns again.
         _warnedTitleBarHeightNotExtended = false;
 
-        try
-        {
-            _appWindow.TitleBar.PreferredHeightOption = resolved.Value switch
-            {
-                WindowTitleBarHeight.Tall => TitleBarHeightOption.Tall,
-                WindowTitleBarHeight.Collapsed => TitleBarHeightOption.Collapsed,
-                _ => TitleBarHeightOption.Standard,
-            };
-            _appliedTitleBarHeight = _specTitleBarHeight ?? _elementTitleBarHeight;
-            _effectiveTitleBarHeight = resolved;
-        }
-        catch (COMException ex)
-        {
-            DiagnosticLog.SwallowedError(LogCategory.Hosting, "ReactorWindow.TitleBarHeight.set", ex);
-        }
+        // UWP 移植：AppWindow.TitleBar.PreferredHeightOption（WinAppSDK 专属）在
+        // UWP 不存在，原生高度写入降级为空转；状态簿记保留，控件侧仍由
+        // SyncTitleBarControlHeight 对齐。
+        _appliedTitleBarHeight = _specTitleBarHeight ?? _elementTitleBarHeight;
+        _effectiveTitleBarHeight = resolved;
 
         SyncTitleBarControlHeight();
     }
@@ -2379,7 +2239,7 @@ public sealed partial class ReactorWindow : IDisposable
 
         try
         {
-            _window.ExtendsContentIntoTitleBar = true;
+            ExtendsContentIntoTitleBar = true;
         }
         catch (COMException ex) when (HResults.IsTeardownReentry(ex.HResult))
         {
@@ -2460,7 +2320,8 @@ public sealed partial class ReactorWindow : IDisposable
         }
     }
 
-    private void OnNativeClosed(object? sender, WindowEventArgs args)
+    // UWP 移植：Window.Closed 的事件参数是 object（无 WindowEventArgs 类型）。
+    private void OnNativeClosed(object? sender, object args)
     {
         if (_disposed) return;
 
@@ -2932,7 +2793,7 @@ public sealed partial class ReactorWindow : IDisposable
             // rationale — Client basis is ambiguous when the app paints
             // into the title bar, so fall back to Window basis.
             bool useClientBasis = spec.AspectRatioBasis == AspectRatioBasis.Client
-                && !_window.ExtendsContentIntoTitleBar;
+                && !ExtendsContentIntoTitleBar;
             var (chromeH, chromeV) = useClientBasis ? ComputeChromeInset() : (0, 0);
             int clientW = Math.Max(1, current.Width - chromeH);
             int clientH = Math.Max(1, current.Height - chromeV);
@@ -2993,7 +2854,8 @@ public sealed partial class ReactorWindow : IDisposable
         }
         var startWindowPos = _appWindow.Position;
 
-        var timer = _window.DispatcherQueue.CreateTimer();
+        // UWP 移植：Window.DispatcherQueue 不存在；用 Windows.System.DispatcherQueue。
+        var timer = global::Windows.System.DispatcherQueue.GetForCurrentThread()!.CreateTimer();
         timer.Interval = TimeSpan.FromMilliseconds(16); // ~60Hz follow rate
         timer.Tick += (_, _) =>
         {
@@ -3302,6 +3164,19 @@ public sealed partial class ReactorWindow : IDisposable
 
         [DllImport("user32.dll", SetLastError = true)]
         public static extern nint SetParent(nint hWndChild, nint hWndNewParent);
+
+        // UWP 移植：AppWindow.SetIcon（WinAppSDK 专属）的 Win32 替代通道。
+        public const uint WM_SETICON = 0x0080;
+        public static readonly nint ICON_SMALL = 0;
+        public static readonly nint ICON_BIG = 1;
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        public static extern nint SendMessage(nint hWnd, uint msg, nint wParam, nint lParam);
+
+        // UWP 移植：Window.Title（WinUI 专属）的 Win32 替代。
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool SetWindowText(nint hWnd, string lpString);
     }
 
     private static class NativeWindowing
@@ -3367,10 +3242,13 @@ public sealed partial class ReactorWindow : IDisposable
         if (_disposed) return;
         try
         {
-            var area = DisplayArea.GetFromWindowId(_appWindow.Id, DisplayAreaFallback.Nearest)?.WorkArea;
+            // UWP 移植：DisplayArea.GetFromWindowId 替换为 MonitorFromWindow + rcWork。
+            var area = WorkAreaForWindow(_hwnd);
             if (area is null) return;
-            int x = area.Value.X + (area.Value.Width - _appWindow.Size.Width) / 2;
-            int y = area.Value.Y + (area.Value.Height - _appWindow.Size.Height) / 2;
+            var work = area.Value;
+            var size = _appWindow.Size;
+            int x = work.Left + Math.Max(0, (work.Right - work.Left - size.Width) / 2);
+            int y = work.Top + Math.Max(0, (work.Bottom - work.Top - size.Height) / 2);
             _appWindow.Move(new global::Windows.Graphics.PointInt32(x, y));
             TryUpdatePositionCache(raiseEvent: true);
         }
@@ -3477,10 +3355,7 @@ public sealed partial class ReactorWindow : IDisposable
         catch (COMException ex) when (HResults.IsTeardownReentry(ex.HResult)) { /* expected during teardown */ }
         try { _window.SizeChanged -= OnNativeSizeChanged; }
         catch (COMException ex) when (HResults.IsTeardownReentry(ex.HResult)) { /* expected during teardown */ }
-        try { _appWindow.Changed -= OnAppWindowChanged; }
-        catch (COMException ex) when (HResults.IsTeardownReentry(ex.HResult)) { /* expected during teardown */ }
-        try { _appWindow.Closing -= OnAppWindowClosing; }
-        catch (COMException ex) when (HResults.IsTeardownReentry(ex.HResult)) { /* expected during teardown */ }
+        // UWP 移植：AppWindow.Changed / Closing 无对应订阅，退订点已删。
         try { _window.Closed -= OnNativeClosed; }
         catch (COMException ex) when (HResults.IsTeardownReentry(ex.HResult)) { /* expected during teardown */ }
 
@@ -3560,10 +3435,10 @@ public sealed partial class ReactorWindow : IDisposable
                     TryUpdatePositionCache(raiseEvent: true);
                     break;
                 case WindowStartPosition.CenterOnPrimary:
-                    CenterIn(DisplayArea.Primary);
+                    CenterIn(PrimaryWorkArea());
                     break;
                 case WindowStartPosition.CenterOnOwner:
-                    CenterIn(ResolveOwnerDisplayArea(spec.Owner));
+                    CenterIn(OwnerWorkArea(spec.Owner));
                     break;
                 case WindowStartPosition.CenterOnCurrent:
                     CenterOnCurrentMonitor();
@@ -3598,36 +3473,59 @@ public sealed partial class ReactorWindow : IDisposable
         return WindowPlacementCodec.Restore(_hwnd, data, monitors);
     }
 
-    private void CenterIn(DisplayArea? area)
+    // UWP 移植：DisplayArea → Win32 Monitor/工作区。RECT 使用 NativePlacement 的
+    // Left/Top/Right/Bottom 形状。
+    private void CenterIn(NativePlacement.RECT? work)
     {
-        if (area is null) return;
-        var work = area.WorkArea;
+        if (work is null) return;
+        var rect = work.Value;
         var size = _appWindow.Size;
-        int x = work.X + Math.Max(0, (work.Width - size.Width) / 2);
-        int y = work.Y + Math.Max(0, (work.Height - size.Height) / 2);
+        int x = rect.Left + Math.Max(0, (rect.Right - rect.Left - size.Width) / 2);
+        int y = rect.Top + Math.Max(0, (rect.Bottom - rect.Top - size.Height) / 2);
         _appWindow.Move(new global::Windows.Graphics.PointInt32(x, y));
         TryUpdatePositionCache(raiseEvent: true);
+    }
+
+    private static NativePlacement.RECT? PrimaryWorkArea()
+    {
+        var pt = new POINT { X = 0, Y = 0 };
+        nint monitor = NativePlacement.MonitorFromPoint(pt, NativePlacement.MONITOR_DEFAULTTOPRIMARY);
+        if (monitor == 0) return null;
+        var info = new NativePlacement.MONITORINFO { cbSize = Marshal.SizeOf<NativePlacement.MONITORINFO>() };
+        return NativePlacement.GetMonitorInfo(monitor, ref info)
+            ? info.rcWork
+            : (NativePlacement.RECT?)null;
+    }
+
+    private static NativePlacement.RECT? WorkAreaForWindow(nint hwnd)
+    {
+        nint monitor = NativePlacement.MonitorFromWindow(hwnd, NativePlacement.MONITOR_DEFAULTTONEAREST);
+        if (monitor == 0) return null;
+        var info = new NativePlacement.MONITORINFO { cbSize = Marshal.SizeOf<NativePlacement.MONITORINFO>() };
+        return NativePlacement.GetMonitorInfo(monitor, ref info)
+            ? info.rcWork
+            : (NativePlacement.RECT?)null;
     }
 
     private void CenterOnCurrentMonitor()
     {
         if (!NativePlacement.GetCursorPos(out var pt))
         {
-            CenterIn(DisplayArea.Primary);
+            CenterIn(PrimaryWorkArea());
             return;
         }
 
         nint monitor = NativePlacement.MonitorFromPoint(pt, NativePlacement.MONITOR_DEFAULTTONEAREST);
         if (monitor == 0)
         {
-            CenterIn(DisplayArea.Primary);
+            CenterIn(PrimaryWorkArea());
             return;
         }
 
         var info = new NativePlacement.MONITORINFO { cbSize = Marshal.SizeOf<NativePlacement.MONITORINFO>() };
         if (!NativePlacement.GetMonitorInfo(monitor, ref info))
         {
-            CenterIn(DisplayArea.Primary);
+            CenterIn(PrimaryWorkArea());
             return;
         }
 
@@ -3641,6 +3539,7 @@ public sealed partial class ReactorWindow : IDisposable
 
     private static class NativePlacement
     {
+        public const uint MONITOR_DEFAULTTOPRIMARY = 0x00000001;
         public const uint MONITOR_DEFAULTTONEAREST = 0x00000002;
 
         [StructLayout(LayoutKind.Sequential)]
@@ -3662,21 +3561,72 @@ public sealed partial class ReactorWindow : IDisposable
         [DllImport("user32.dll")]
         public static extern nint MonitorFromPoint(POINT pt, uint dwFlags);
 
+        // UWP 移植：DisplayArea.GetFromWindowId 的 Win32 替代。
+        [DllImport("user32.dll")]
+        public static extern nint MonitorFromWindow(nint hwnd, uint dwFlags);
+
         [DllImport("user32.dll", EntryPoint = "GetMonitorInfoW", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
         public static extern bool GetMonitorInfo(nint hMonitor, ref MONITORINFO lpmi);
     }
 
-    private static DisplayArea? ResolveOwnerDisplayArea(ReactorWindow? owner)
+    /// <summary>
+    /// UWP 移植：WinUI3 AppWindow 的最小 shim。位置/大小/显隐经 Win32 实现，
+    /// 保持既有 40+ 调用点形状不变；Changed/Closing 事件、Presenter、TitleBar、
+    /// SetIcon、IsShownInSwitchers、Id 在 UWP 无对应物，调用点已分别降级/删除。
+    /// </summary>
+    private sealed class UwpWindowOps
     {
-        if (owner is null || owner._disposed) return DisplayArea.Primary;
-        try { return DisplayArea.GetFromWindowId(owner._appWindow.Id, DisplayAreaFallback.Nearest); }
-        catch (COMException ex) when (HResults.IsTeardownReentry(ex.HResult))
+        private readonly Window _window;
+        private readonly nint _hwnd;
+
+        public UwpWindowOps(Window window, nint hwnd)
         {
-            // Owner already torn down between the _disposed check and the
-            // WinRT call — fall back to primary display.
-            return DisplayArea.Primary;
+            _window = window;
+            _hwnd = hwnd;
         }
+
+        public global::Windows.Graphics.PointInt32 Position
+        {
+            get
+            {
+                if (!NativeWindowing.GetWindowRect(_hwnd, out var rect))
+                    return new global::Windows.Graphics.PointInt32(0, 0);
+                return new global::Windows.Graphics.PointInt32(rect.Left, rect.Top);
+            }
+        }
+
+        public global::Windows.Graphics.SizeInt32 Size
+        {
+            get
+            {
+                if (!NativeWindowing.GetWindowRect(_hwnd, out var rect))
+                    return new global::Windows.Graphics.SizeInt32(0, 0);
+                return new global::Windows.Graphics.SizeInt32(
+                    Math.Max(0, rect.Right - rect.Left),
+                    Math.Max(0, rect.Bottom - rect.Top));
+            }
+        }
+
+        public void Move(global::Windows.Graphics.PointInt32 point)
+            => NativeShell.SetWindowPos(_hwnd, 0, point.X, point.Y, 0, 0,
+                NativeShell.SWP_NOSIZE | NativeShell.SWP_NOZORDER | NativeShell.SWP_NOACTIVATE);
+
+        public void Resize(global::Windows.Graphics.SizeInt32 size)
+            => NativeShell.SetWindowPos(_hwnd, 0, 0, 0, size.Width, size.Height,
+                NativeShell.SWP_NOMOVE | NativeShell.SWP_NOZORDER | NativeShell.SWP_NOACTIVATE);
+
+        public void Hide() => NativeShell.ShowWindow(_hwnd, NativeShell.SW_HIDE);
+
+        public void Show() => NativeShell.ShowWindow(_hwnd, NativeShell.SW_SHOW);
+    }
+
+    // UWP 移植：DisplayArea.GetFromWindowId(owner.Id) → owner HWND 的 Monitor 工作区；
+    // owner 缺失/已销毁时回退主显示器工作区（与原 DisplayArea.Primary 语义一致）。
+    private static NativePlacement.RECT? OwnerWorkArea(ReactorWindow? owner)
+    {
+        if (owner is null || owner._disposed) return PrimaryWorkArea();
+        return WorkAreaForWindow(owner._hwnd) ?? PrimaryWorkArea();
     }
 
     /// <summary>

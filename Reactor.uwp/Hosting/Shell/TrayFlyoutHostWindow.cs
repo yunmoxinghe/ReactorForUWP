@@ -2,7 +2,6 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Reactor.Core.Diagnostics;
-using Microsoft.UI.Windowing;
 using Windows.UI.Xaml;
 
 namespace Microsoft.UI.Reactor.Hosting.Shell;
@@ -31,7 +30,8 @@ internal sealed class TrayFlyoutHostWindow : IDisposable
     private static readonly object s_lock = new();
 
     private readonly Window _window;
-    private readonly AppWindow _appWindow;
+    // UWP 移植：AppWindow（WinAppSDK 专属）降级为 Win32 HWND 直操。
+    private readonly nint _hwnd;
     private ReactorHost? _host;
     private bool _disposed;
     private bool _isShowing;
@@ -69,34 +69,43 @@ internal sealed class TrayFlyoutHostWindow : IDisposable
 
     private TrayFlyoutHostWindow()
     {
-        _window = new Window { Title = "ReactorTrayFlyout" };
-        _appWindow = _window.AppWindow;
-
-        try { _appWindow.IsShownInSwitchers = false; }
-        catch (Exception ex) { Debug.WriteLine($"[Reactor] TrayFlyout IsShownInSwitchers failed: {ex.Message}"); }
+        // UWP 移植：UWP Window 无公开构造与 Title，取当前视图线程的 Window.Current，
+        // 标题走 Win32 SetWindowText（单窗口模型降级，见 semantic-mapping.md P4）。
+        _window = Window.Current
+            ?? throw new InvalidOperationException("TrayFlyoutHostWindow 需要带 Window.Current 的 XAML 视图线程。");
+        // UWP 移植：AppWindow（WinAppSDK 专属）降级为 Win32 HWND 直操。
+        _hwnd = WinRT.Interop.WindowNative.GetWindowHandle(_window);
+        SetWindowText(_hwnd, "ReactorTrayFlyout");
 
         try
         {
-            _appWindow.SetPresenter(AppWindowPresenterKind.Overlapped);
-            if (_appWindow.Presenter is OverlappedPresenter op)
-            {
-                op.IsResizable = false;
-                op.IsMinimizable = false;
-                op.IsMaximizable = false;
-                op.SetBorderAndTitleBar(hasBorder: true, hasTitleBar: false);
-                op.IsAlwaysOnTop = true; // WinUI presenter API; Reactor WindowSpec uses WindowLevel.
-            }
+            // 对应 OverlappedPresenter.SetBorderAndTitleBar(hasBorder:true, hasTitleBar:false)：
+            // 去掉 WS_CAPTION/WS_THICKFRAME，换成 WS_POPUP（无边框、不可调尺寸）。
+            const int GWL_STYLE = -16;
+            int style = GetWindowLong(_hwnd, GWL_STYLE);
+            style &= ~(0x00C00000 /*WS_CAPTION*/ | 0x00040000 /*WS_THICKFRAME*/);
+            style |= unchecked((int)0x80000000) /*WS_POPUP*/;
+            SetWindowLong(_hwnd, GWL_STYLE, style);
         }
-        catch (Exception ex) { Debug.WriteLine($"[Reactor] TrayFlyout presenter setup failed: {ex.Message}"); }
+        catch (Exception ex) { Debug.WriteLine($"[Reactor] TrayFlyout style setup failed: {ex.Message}"); }
+
+        try
+        {
+            // IsResizable/IsMinimizable/IsMaximizable=false 与 IsShownInSwitchers=false
+            // 在 UWP 无对应 API，降级为 no-op；IsAlwaysOnTop=true 走 Win32 置顶。
+            SetWindowPos(_hwnd, -1 /*HWND_TOPMOST*/, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 /*NOMOVE|NOSIZE|NOACTIVATE*/);
+        }
+        catch (Exception ex) { Debug.WriteLine($"[Reactor] TrayFlyout topmost setup failed: {ex.Message}"); }
 
         _window.Activated += OnActivated;
     }
 
-    private void OnActivated(object sender, WindowActivatedEventArgs args)
+    private void OnActivated(object sender, global::Windows.UI.Core.WindowActivatedEventArgs args)
     {
         // Light-dismiss on focus loss — clicking outside the flyout, pressing
         // Esc, or invoking another window all deactivate this one.
-        if (args.WindowActivationState == WindowActivationState.Deactivated && _isShowing)
+        // UWP 移植：WindowActivationState 在 Windows.UI.Core 命名空间。
+        if (args.WindowActivationState == global::Windows.UI.Core.CoreWindowActivationState.Deactivated && _isShowing)
             Hide();
     }
 
@@ -129,12 +138,13 @@ internal sealed class TrayFlyoutHostWindow : IDisposable
         {
             if (TrayIconComInterop.GetCursorPos(out var pt))
             {
-                var area = DisplayArea.GetFromPoint(
-                    new global::Windows.Graphics.PointInt32(pt.x, pt.y),
-                    DisplayAreaFallback.Nearest);
-                var work = area?.WorkArea
-                    ?? DisplayArea.Primary?.WorkArea
-                    ?? new global::Windows.Graphics.RectInt32(0, 0, 1920, 1080);
+                // UWP 移植：DisplayArea.GetFromPoint/WorkArea（WinAppSDK 专属）降级为
+                // Win32 MonitorFromPoint + GetMonitorInfoW 的 rcWork。
+                var mon = MonitorFromPoint(new POINT { x = pt.x, y = pt.y }, MONITOR_DEFAULTTONEAREST);
+                var mi = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+                (int X, int Y, int W, int H) work = (mon != 0 && GetMonitorInfo(mon, ref mi))
+                    ? (mi.rcWork.Left, mi.rcWork.Top, mi.rcWork.Right - mi.rcWork.Left, mi.rcWork.Bottom - mi.rcWork.Top)
+                    : (0, 0, 1920, 1080);
 
                 uint dpi = GetDpiForMonitorSafe(pt);
                 int width  = (int)Math.Round(LogicalWidth  * dpi / 96.0);
@@ -143,12 +153,13 @@ internal sealed class TrayFlyoutHostWindow : IDisposable
                 // Clamp the origin so the flyout's full rect stays within the
                 // work area; if the cursor is in the bottom-right corner, the
                 // flyout opens above/left of the cursor instead of off-screen.
-                int x = Math.Min(pt.x, work.X + work.Width  - width);
-                int y = Math.Min(pt.y, work.Y + work.Height - height);
+                int x = Math.Min(pt.x, work.X + work.W - width);
+                int y = Math.Min(pt.y, work.Y + work.H - height);
                 if (x < work.X) x = work.X;
                 if (y < work.Y) y = work.Y;
 
-                _appWindow.MoveAndResize(new global::Windows.Graphics.RectInt32(x, y, width, height));
+                // UWP 移植：_appWindow.MoveAndResize 降级为 Win32 SetWindowPos。
+                SetWindowPos(_hwnd, 0, x, y, width, height, 0x0004 /*SWP_NOZORDER*/ | 0x0010 /*SWP_NOACTIVATE*/);
             }
         }
         catch (Exception ex) { Debug.WriteLine($"[Reactor] TrayFlyout position failed: {ex.Message}"); }
@@ -163,7 +174,10 @@ internal sealed class TrayFlyoutHostWindow : IDisposable
     {
         if (!_isShowing) return;
         _isShowing = false;
-        try { _appWindow.Hide(); }
+        // UWP 移植：_appWindow.Hide()（WinAppSDK 专属）—— CoreWindow 既无 Hide()/Show()
+        // （winmd 实证：Visible 只读，无 put_Visible），降级为 user32 ShowWindow(SW_HIDE)
+        // 直接隐藏宿主 HWND（先例：ReactorWindow.NativeShell 的 SW_HIDE 同形）。
+        try { ShowWindow(_hwnd, SW_HIDE); }
         catch (Exception ex) { Debug.WriteLine($"[Reactor] TrayFlyout Hide failed: {ex.Message}"); }
 
         // Dispose the per-show host so its hook-state cleanups run promptly;
@@ -208,6 +222,43 @@ internal sealed class TrayFlyoutHostWindow : IDisposable
 
     [StructLayout(LayoutKind.Sequential)]
     private struct POINT { public int x; public int y; }
+
+    // UWP 移植：Win32 窗口/显示器基元，替代 AppWindow 的 presenter/MoveAndResize/Hide。
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RECT { public int Left, Top, Right, Bottom; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MONITORINFO
+    {
+        public int cbSize;
+        public RECT rcMonitor;
+        public RECT rcWork;
+        public int dwFlags;
+    }
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
+    private static extern int GetWindowLong(nint hWnd, int nIndex);
+
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongW")]
+    private static extern int SetWindowLong(nint hWnd, int nIndex, int dwNewLong);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowPos(nint hWnd, nint hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern bool GetMonitorInfo(nint hMonitor, ref MONITORINFO lpmi);
+
+    // UWP 移植：Window.Title 的 Win32 替代。
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowText(nint hWnd, string lpString);
+
+    // UWP 移植：_appWindow.Hide() 的 Win32 替代（CoreWindow 无 Hide）。
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ShowWindow(nint hWnd, int nCmdShow);
+
+    private const int SW_HIDE = 0;
 
     private const uint MONITOR_DEFAULTTONEAREST = 2;
     private const uint MDT_EFFECTIVE_DPI = 0;

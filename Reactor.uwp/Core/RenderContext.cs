@@ -1106,8 +1106,13 @@ public sealed class RenderContext
             {
                 if (e.Key == global::Windows.System.VirtualKey.GoBack ||
                     (e.Key == global::Windows.System.VirtualKey.Left &&
-                     Windows.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(global::Windows.System.VirtualKey.Menu)
-                         .HasFlag(global::Windows.UI.Core.CoreVirtualKeyStates.Down)))
+                     // 引用修正：Windows.UI.Input.InputKeyboardSource 是 WinUI3/WinAppSDK 面
+                     // （winmd 无此类型）；UWP 等价物是 CoreWindow.GetKeyState（先例：
+                     // CoreWindow.GetForCurrentThread 取法同形），返回同一 CoreVirtualKeyStates。
+                     ((global::Windows.UI.Core.CoreWindow.GetForCurrentThread()
+                         ?.GetKeyState(global::Windows.System.VirtualKey.Menu)
+                         ?? global::Windows.UI.Core.CoreVirtualKeyStates.None)
+                         .HasFlag(global::Windows.UI.Core.CoreVirtualKeyStates.Down))))
                 {
                     if (nav.CanGoBack)
                     {
@@ -1887,7 +1892,9 @@ public sealed class RenderContext
 
         UseEffect(() =>
         {
-            void handler(object sender, Windows.UI.Xaml.WindowSizeChangedEventArgs args)
+            // UWP 移植：Window.SizeChanged 的事件参数是 Windows.UI.Core.WindowSizeChangedEventArgs
+            // （WinUI3 对应物 Microsoft.UI.Xaml.WindowSizeChangedEventArgs；尺寸在 args.Size）。
+            void handler(object sender, Windows.UI.Core.WindowSizeChangedEventArgs args)
             {
                 setSize((args.Size.Width, args.Size.Height));
             }
@@ -2061,7 +2068,9 @@ public sealed class RenderContext
 
     private static void EnsurePickerOnUiThread(Microsoft.UI.Reactor.ReactorWindow win, string hookName)
     {
-        if (!win.NativeWindow.DispatcherQueue.HasThreadAccess)
+        // 引用修正：UWP 的 Window 没有 DispatcherQueue 属性（winmd 实证，WinUI3 面），
+        // 等价物取当前线程调度器判断 HasThreadAccess（先例：UseElementFocus 同形取法）。
+        if (global::Windows.System.DispatcherQueue.GetForCurrentThread()?.HasThreadAccess != true)
             throw new InvalidOperationException($"{hookName} must be called on the owning window's UI thread.");
     }
 

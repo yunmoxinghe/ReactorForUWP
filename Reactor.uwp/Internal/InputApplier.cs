@@ -180,7 +180,8 @@ internal static class InputApplier
             return;
         }
 
-        WriteRef(() => native.ContextFlyout, mods.ContextFlyout, v => native.ContextFlyout = v);
+        // mods.ContextFlyout（元素侧）由 Reconciler.ApplyModifiers 统一物化
+        // （CreateFlyoutFromElement / UpdateFlyoutInPlace），这里不再重复写。
     }
 
     /// <summary>
@@ -371,7 +372,7 @@ internal static class InputApplier
     private static void RebindKeyEvent(
         UIElement native,
         WeakTable<UIElement, KeyEventHandler> table,
-        Action<KeyRoutedEventArgs>? callback,
+        Action<object, KeyRoutedEventArgs>? callback,
         Action<KeyEventHandler> add,
         Action<KeyEventHandler> remove)
     {
@@ -394,7 +395,7 @@ internal static class InputApplier
             remove(existing);
         }
 
-        KeyEventHandler handler = (_, e) => callback(e);
+        KeyEventHandler handler = (s, e) => callback(s, e);
         add(handler);
         table.Set(native, handler);
     }

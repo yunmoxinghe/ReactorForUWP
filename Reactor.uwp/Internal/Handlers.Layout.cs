@@ -228,7 +228,7 @@ internal sealed class BorderHandler : ElementHandler<BorderElement, Border>
 
             if (newElement.BorderThickness is { } thickness)
             {
-                border.BorderThickness = thickness;
+                border.BorderThickness = new Thickness(thickness);
             }
 
             if (newElement.Padding is { } padding)
@@ -267,7 +267,7 @@ internal sealed class BorderHandler : ElementHandler<BorderElement, Border>
         {
             if (value is { } thickness)
             {
-                border.BorderThickness = thickness;
+                border.BorderThickness = new Thickness(thickness);
             }
         });
 

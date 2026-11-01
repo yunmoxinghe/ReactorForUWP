@@ -264,7 +264,10 @@ public static class FocusManager
     {
         if (target?._current is not { } fe) return false;
         if (fe is Control ctrl) return ctrl.Focus(state);
-        return fe.Focus(state);
+        // P4(UWP): FrameworkElement.Focus(FocusState) — UWP 的 Focus 只在 Control 上
+        // （winmd 实证），非 Control 元素（TextBlock 等）无法程序化聚焦，显式返回 false；
+        // 原意图是 WinUI3 那条 UIElement.Focus 重载，恢复条件：WinAppSDK 环境下原样恢复。
+        return false;
     }
 
     /// <summary>

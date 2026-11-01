@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Microsoft.UI.Reactor;
 using Microsoft.UI.Reactor.Core;
 using Reactor.Uwp.Hosting;
+using ReactorApplication = Reactor.Uwp.Hosting.ReactorApplication;
 using Windows.UI.Xaml;
 using WuControls = Windows.UI.Xaml.Controls;
 using MuxControls = Microsoft.UI.Xaml.Controls;
@@ -201,8 +202,8 @@ internal sealed class CommandBarHandler : ElementHandler<CommandBarElement, WuCo
             IsSticky = element.IsSticky,
         };
 
-        ApplyCommands(control.PrimaryCommands, element.Primary);
-        ApplyCommands(control.SecondaryCommands, element.Secondary);
+        ApplyCommands(control.PrimaryCommands, element.PrimaryCommands);
+        ApplyCommands(control.SecondaryCommands, element.SecondaryCommands);
         reconciler.PatchSingleChild(control, null, element.Content);
         return control;
     }
@@ -228,8 +229,8 @@ internal sealed class CommandBarHandler : ElementHandler<CommandBarElement, WuCo
             control.IsSticky = newElement.IsSticky;
         }
 
-        ApplyCommands(control.PrimaryCommands, newElement.Primary);
-        ApplyCommands(control.SecondaryCommands, newElement.Secondary);
+        ApplyCommands(control.PrimaryCommands, newElement.PrimaryCommands);
+        ApplyCommands(control.SecondaryCommands, newElement.SecondaryCommands);
         reconciler.PatchSingleChild(control, oldElement.Content, newElement.Content);
     }
 
@@ -246,17 +247,16 @@ internal sealed class CommandBarHandler : ElementHandler<CommandBarElement, WuCo
     /// </remarks>
     private static void ApplyCommands(
         IList<WuControls.ICommandBarElement> target,
-        IReadOnlyList<Element?>? items)
+        IReadOnlyList<AppBarItemBase>? items)
     {
         AppBarCommands.Unmount(target);
         target.Clear();
 
-        foreach (var item in items ?? Array.Empty<Element?>())
+        // 命令组已是数据记录（AppBarItemBase）：物化交给 V1 工厂。
+        foreach (var item in items ?? Array.Empty<AppBarItemBase>())
         {
-            if (AppBarCommands.Materialize(item) is { } native)
-            {
-                target.Add(native);
-            }
+            target.Add(
+                global::Microsoft.UI.Reactor.Core.V1Protocol.MenuCommandFactory.CreateAppBarItem(item));
         }
     }
 }
@@ -475,12 +475,11 @@ internal sealed class MenuBarHandler : ElementHandler<MenuBarElement, MuxControl
         {
             var item = new MuxControls.MenuBarItem { Title = data.Title };
 
+            // 子项已是数据记录（MenuFlyoutItemBase）：物化交给 V1 工厂。
             foreach (var child in data.Items)
             {
-                if (MenuFlyouts.Materialize(child) is { } native)
-                {
-                    item.Items.Add(native);
-                }
+                item.Items.Add(
+                    global::Microsoft.UI.Reactor.Core.V1Protocol.MenuCommandFactory.CreateMenuFlyoutItem(child));
             }
 
             bar.Items.Add(item);
@@ -534,8 +533,8 @@ internal static class CommandBarFlyouts
             AlwaysExpanded = element.AlwaysExpanded,
         };
 
-        Apply(flyout.PrimaryCommands, element.Primary);
-        Apply(flyout.SecondaryCommands, element.Secondary);
+        Apply(flyout.PrimaryCommands, element.PrimaryCommands);
+        Apply(flyout.SecondaryCommands, element.SecondaryCommands);
         return flyout;
     }
 
@@ -560,12 +559,16 @@ internal static class CommandBarFlyouts
             AlwaysExpanded = element.AlwaysExpanded,
         };
 
-        Apply(flyout.PrimaryCommands, element.Primary);
-        Apply(flyout.SecondaryCommands, element.Secondary);
+        ApplyLegacy(flyout.PrimaryCommands, element.PrimaryCommands);
+        ApplyLegacy(flyout.SecondaryCommands, element.SecondaryCommands);
         return flyout;
     }
 
-    private static void Apply(
+    /// <summary>
+    /// TextCommandBarFlyout 的命令槽（ForkExtras 遗留）仍是任意 Element 列表：
+    /// 走 Element 物化。换数据记录会动公共 API，不在本轮调用点适配范围内。
+    /// </summary>
+    private static void ApplyLegacy(
         IList<WuControls.ICommandBarElement> target,
         IReadOnlyList<Element?>? items)
     {
@@ -578,6 +581,21 @@ internal static class CommandBarFlyouts
             {
                 target.Add(native);
             }
+        }
+    }
+
+    private static void Apply(
+        IList<WuControls.ICommandBarElement> target,
+        IReadOnlyList<AppBarItemBase>? items)
+    {
+        AppBarCommands.Unmount(target);
+        target.Clear();
+
+        // 命令组已是数据记录（AppBarItemBase）：物化交给 V1 工厂。
+        foreach (var item in items ?? Array.Empty<AppBarItemBase>())
+        {
+            target.Add(
+                global::Microsoft.UI.Reactor.Core.V1Protocol.MenuCommandFactory.CreateAppBarItem(item));
         }
     }
 }

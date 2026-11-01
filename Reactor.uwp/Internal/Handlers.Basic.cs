@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Microsoft.UI.Reactor;
 using Microsoft.UI.Reactor.Core;
 using Reactor.Uwp.Hosting;
+using ReactorApplication = Reactor.Uwp.Hosting.ReactorApplication;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using MuxControls = Microsoft.UI.Xaml.Controls;
@@ -490,7 +491,7 @@ internal sealed class InfoBadgeHandler : ElementHandler<InfoBadgeElement, MuxCon
 {
     protected override MuxControls.InfoBadge Mount(Reconciler reconciler, InfoBadgeElement element)
     {
-        var badge = new MuxControls.InfoBadge { Value = element.Value };
+        var badge = new MuxControls.InfoBadge { Value = element.Value ?? 0 };
         ApplyStyle(badge, element.BadgeStyle);
         ApplyIcon(badge, element.Icon);
         return badge;
@@ -502,7 +503,7 @@ internal sealed class InfoBadgeHandler : ElementHandler<InfoBadgeElement, MuxCon
         InfoBadgeElement newElement,
         MuxControls.InfoBadge control)
     {
-        PropWriter.Set(oldElement.Value, newElement.Value, value => control.Value = value);
+        PropWriter.Set(oldElement.Value, newElement.Value, value => control.Value = value ?? 0);
         PropWriter.Set(
             oldElement.BadgeStyle,
             newElement.BadgeStyle,

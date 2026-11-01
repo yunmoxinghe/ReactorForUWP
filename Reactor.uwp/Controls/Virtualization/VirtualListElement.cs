@@ -1,5 +1,6 @@
 using Microsoft.UI.Reactor.Core;
 using Windows.UI.Xaml.Controls;
+using MuxControls = Microsoft.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor.Controls;
 
@@ -117,7 +118,7 @@ public sealed class VirtualListRef
 
     private double GetSpacing()
     {
-        if (_repeater?.Layout is StackLayout stack) return stack.Spacing;
+        if (_repeater?.Layout is MuxControls.StackLayout stack) return stack.Spacing;
         return 0;
     }
 }

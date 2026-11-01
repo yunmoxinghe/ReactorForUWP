@@ -663,16 +663,8 @@ public sealed partial class ElementFactory<T> : IElementFactory
             _lastElementByControl[control] = element;
             if (_keyByControl.Count > _maxRealized) _maxRealized = _keyByControl.Count;
 
-            // Issue #383: arm the multi-select checkmark flicker guard on the
-            // realized container. Idempotent per container instance.
-            // Intentionally scoped to ItemContainer (the ItemsView item-root
-            // wrapper): LazyVStack/LazyHStack realize into plain panels via
-            // ItemsRepeater, not ItemContainer, and the MultiSelectStates.Multiple
-            // storyboard the guard collapses only ever runs for multi-select
-            // ItemContainers — so widening this to all controls would be inert
-            // work everywhere else. Do not "generalize" it.
-            if (control is ItemContainer itemContainer)
-                ItemContainerSelectionFlickerGuard.Ensure(itemContainer);
+            // UWP 移植：Issue #383 的多选闪烁守卫（ItemContainerSelectionFlickerGuard）
+            // 已摘除 —— ItemContainer 是 WinUI3 专属控件。
         }
 
         return control ?? new TextBlock { Text = "" };
@@ -761,31 +753,13 @@ public sealed partial class ElementFactory<T> : IElementFactory
     // relying on another layout pass or on the pool being drained immediately.
     // For ordinary controls, collapsing Visibility provides that guarantee.
     //
-    // Keep ItemContainer itself visibility-valid: ItemsView can retain it as a
-    // bring-into-view anchor after recycling. Collapse its template content to
-    // suppress rendering, hit testing and descendant focus without disabled-state
-    // transitions through the row. Reject recycled anchors before their offscreen
-    // bounds feed back into scrolling layout.
+    // UWP 移植：ItemContainer 专属的"折叠模板内容而非自身"分支已摘除 ——
+    // ItemContainer（ItemsView 的 item-root 包装）是 WinUI3 专属控件，
+    // 现在所有控件统一折叠自身 Visibility。
     private static void ParkOrphan(UIElement control)
     {
-        if (control is ItemContainer container)
-        {
-            ItemsViewAnchoring.Ensure(container);
-            if (GetParkingContent(container) is { } content)
-                content.Visibility = Visibility.Collapsed;
-        }
-        else
-        {
-            control.Visibility = Visibility.Collapsed;
-        }
+        control.Visibility = Visibility.Collapsed;
     }
-
-    // Include template-owned controls (for example selection chrome), not only
-    // Child. Before template application, Child is the only content to park.
-    private static UIElement? GetParkingContent(ItemContainer container) =>
-        Windows.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(container) > 0
-            ? Windows.UI.Xaml.Media.VisualTreeHelper.GetChild(container, 0) as UIElement
-            : container.Child;
 
     // The ONLY shape TryAdoptRealizedReplacement can rescue without losing
     // state. Adoption transplants the fresh component subtree plus its
@@ -887,7 +861,9 @@ public sealed partial class ElementFactory<T> : IElementFactory
     // exists to prevent.
     private static bool TryParkForPool(UIElement control, out ParkedVisibility restore)
     {
-        var target = control is ItemContainer container ? GetParkingContent(container) : control;
+        // UWP 移植：ItemContainer 的 GetParkingContent 分流已摘除 ——
+        // ItemContainer 是 WinUI3 专属控件。
+        var target = control;
         var visibility = target?.ReadLocalValue(UIElement.VisibilityProperty);
         if (target is not null && visibility is not Visibility
             && !ReferenceEquals(visibility, DependencyProperty.UnsetValue))

@@ -215,7 +215,8 @@ if [[ $SPLIT -eq 1 ]]; then
     ncomp=$((ncomp+1))
     tick "组 $gi/$gtot：$g（$(wc -l < "$W/mf.txt") 个文件）"
     dotnet build "$PROJ/Reactor.Migration.csproj" -c Debug -nologo -v:m --no-incremental \
-      --no-restore -p:BuildProjectReferences=false -p:ProbeManifest="$mfw" > "$W/grp_build.txt" 2>&1
+      --no-restore -p:BuildProjectReferences=false -p:ProbeManifest="$mfw" \
+      -p:OfficialRoot="$OFFICIAL" > "$W/grp_build.txt" 2>&1
     cat "$W/grp_build.txt" >> "$W/build.txt"
     # 正面自检：这一组**真的**编进去几个文件（探针工程的 target 会报 PROBE-COMPILE-COUNT）。
     # 对不上就停：探针的失败模式是"没编"，而"没编"和"全绿"在错误列表里长得一模一样
@@ -232,7 +233,8 @@ if [[ $SPLIT -eq 1 ]]; then
   tick "分组编译完成（$gtot 组，实际编译 $ncomp 次）"
 else
   tick "开始编译（这一步是全部耗时的大头：连着编 Reactor.uwp）"
-  dotnet build "$PROJ/Reactor.Migration.csproj" -c Debug -nologo -v:m > "$W/build.txt" 2>&1
+  dotnet build "$PROJ/Reactor.Migration.csproj" -c Debug -nologo -v:m \
+    -p:OfficialRoot="$OFFICIAL" > "$W/build.txt" 2>&1
   ncomp=1
   tick "dotnet build 退出码 $?（非 0 = 语料里有搬不过来的代码，这正是要量的东西）"
   got=$(grep -oP 'PROBE-COMPILE-COUNT \K[0-9]+' "$W/build.txt" | tail -1)

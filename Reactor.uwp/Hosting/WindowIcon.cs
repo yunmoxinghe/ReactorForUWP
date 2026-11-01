@@ -1,6 +1,6 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using Microsoft.UI.Reactor.Hosting.Shell;
-using Microsoft.UI.Windowing;
 
 namespace Microsoft.UI.Reactor;
 
@@ -299,14 +299,19 @@ public sealed class WindowIcon
     /// which is the window's business rather than the icon's — so the declaration degrades
     /// to the convention/PE fallback instead of silently doing nothing.</para>
     /// </remarks>
-    internal bool Apply(AppWindow appWindow)
+    // UWP 移植：AppWindow.SetIcon（WinAppSDK 专属）降级为 Win32 WM_SETICON，
+    // 直接对窗口 HWND 设置大/小图标。
+    internal bool Apply(nint hwnd)
     {
-        if (appWindow is null) return false;
+        if (hwnd == 0) return false;
         if (!TryResolvePath(out var target)) return false;
 
         try
         {
-            appWindow.SetIcon(target);
+            nint hIcon = LoadImageW(0, target, IMAGE_ICON, 0, 0, LR_LOADFROMFILE | LR_DEFAULTSIZE);
+            if (hIcon == 0) return false;
+            SendMessage(hwnd, WM_SETICON, 1 /*ICON_BIG*/, hIcon);
+            SendMessage(hwnd, WM_SETICON, 0 /*ICON_SMALL*/, hIcon);
             return true;
         }
         catch (Exception ex)
@@ -315,6 +320,17 @@ public sealed class WindowIcon
             return false;
         }
     }
+
+    private const uint WM_SETICON = 0x0080;
+    private const uint IMAGE_ICON = 1;
+    private const uint LR_LOADFROMFILE = 0x0010;
+    private const uint LR_DEFAULTSIZE = 0x0040;
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern nint LoadImageW(nint hInst, string name, uint type, int cx, int cy, uint fuLoad);
+
+    [DllImport("user32.dll")]
+    private static extern nint SendMessage(nint hWnd, uint msg, nint wParam, nint lParam);
 
     /// <summary>
     /// Resolves this icon to an existing file on disk, whichever kind it was

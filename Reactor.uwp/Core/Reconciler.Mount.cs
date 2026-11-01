@@ -1,4 +1,4 @@
-using Microsoft.UI.Reactor.Animation;
+﻿using Microsoft.UI.Reactor.Animation;
 using Microsoft.UI.Reactor.Controls.Validation;
 using Microsoft.UI.Reactor.Core.Internal;
 using Microsoft.UI.Reactor.Core.V1Protocol;
@@ -9,6 +9,7 @@ using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Media.Imaging;
 using WinUI = Windows.UI.Xaml.Controls;
+using MuxControls = Microsoft.UI.Xaml.Controls;
 using WinPrim = Windows.UI.Xaml.Controls.Primitives;
 using WinShapes = Windows.UI.Xaml.Shapes;
 namespace Microsoft.UI.Reactor.Core;
@@ -141,11 +142,8 @@ public sealed partial class Reconciler
         if (global::Microsoft.UI.Reactor.Diagnostics.LayoutFootgunDetector.AlwaysOnInDebug || ReactorFeatureFlags.WarnLayoutFootguns)
             global::Microsoft.UI.Reactor.Diagnostics.LayoutFootgunDetector.Inspect(element);
 
-        if (control is WinUI.TitleBar preModCtl)
-        {
-            global::Microsoft.UI.Reactor.Core.V1Protocol.TitleBarIconDefault
-                .ObserveAfterSetters(preModCtl);
-        }
+        // UWP 移植：WinUI.TitleBar 控件（TitleBarIconDefault 观察器）在 WinUI2/UWP
+        // 不存在，pre-modifier 观察块已摘除。
 
         // Apply inline modifiers after mounting
         if (modifiers is not null && control is FrameworkElement fe)
@@ -161,25 +159,8 @@ public sealed partial class Reconciler
             && control is FrameworkElement valFe)
             V1Protocol.CompositeLifecycle.TrackElementValidation(valFe, mountValidation);
 
-        // Re-apply the TitleBar's caption-derived height after modifiers so a
-        // .Tall() without an explicit .Height(...) still sizes the control.
-        // (issue #917)
-        // Height sync is element-specific; the icon observation is not. A transparent
-        // Component/Memo wrapper whose native control is a TitleBar still has its own
-        // modifiers applied to that control, so gating the observer on the element would
-        // leave a wrapper-level .OnMount(...) icon write unrecorded — and therefore
-        // clobberable — while the pre-modifier observation above (gated on the control)
-        // already saw it.
-        if (control is WinUI.TitleBar tbCtl)
-        {
-            if (element is TitleBarElement tbEl)
-                TitleBarElement.SyncControlHeightAfterModifiers(tbCtl, tbEl);
-
-            // Anything that changed since the pre-modifier observation came from a
-            // modifier; whether it recurs depends on the phase.
-            global::Microsoft.UI.Reactor.Core.V1Protocol.TitleBarIconDefault
-                .ObserveAfterModifiers(tbCtl, isMount: true);
-        }
+        // UWP 移植：post-modifier TitleBar 高度同步 + TitleBarIconDefault.ObserveAfterModifiers
+        // 块已摘除（依赖 WinUI3 TitleBar 控件，WinUI2/UWP 不存在）。
 
         // After modifiers + setters have had a chance to set an explicit
         // AutomationName, fall back to the control's visible caption so UIA
@@ -468,9 +449,9 @@ public sealed partial class Reconciler
 
 
 
-    private static WinUI.NavigationViewItem CreateNavItem(NavigationViewItemData data)
+    private static MuxControls.NavigationViewItem CreateNavItem(NavigationViewItemData data)
     {
-        var item = new WinUI.NavigationViewItem { Content = data.Content, Tag = data.Tag ?? data.Content };
+        var item = new MuxControls.NavigationViewItem { Content = data.Content, Tag = data.Tag ?? data.Content };
         var icon = IconResolver.ResolveIcon(data.IconElement, data.Icon);
         if (icon is not null) item.Icon = icon;
         if (data.Children is not null)
@@ -633,9 +614,9 @@ public sealed partial class Reconciler
         return false;
     }
 
-    private WinUI.TreeViewNode CreateTreeNode(TreeViewNodeData data, bool mountElements, Action requestRerender)
+    private MuxControls.TreeViewNode CreateTreeNode(TreeViewNodeData data, bool mountElements, Action requestRerender)
     {
-        var node = new WinUI.TreeViewNode { IsExpanded = data.IsExpanded };
+        var node = new MuxControls.TreeViewNode { IsExpanded = data.IsExpanded };
 
         if (mountElements && data.ContentElement is not null)
         {
@@ -657,9 +638,9 @@ public sealed partial class Reconciler
 #pragma warning restore CS0618
 
     /// <summary>Backward-compatible overload for non-ContentElement code paths.</summary>
-    private static WinUI.TreeViewNode CreateTreeNode(TreeViewNodeData data)
+    private static MuxControls.TreeViewNode CreateTreeNode(TreeViewNodeData data)
     {
-        var node = new WinUI.TreeViewNode { Content = data, IsExpanded = data.IsExpanded };
+        var node = new MuxControls.TreeViewNode { Content = data, IsExpanded = data.IsExpanded };
         if (data.Children is not null)
             foreach (var child in data.Children) node.Children.Add(CreateTreeNode(child));
         return node;
@@ -960,34 +941,7 @@ public sealed partial class Reconciler
         return wrapper;
     }
 
-    // ── ItemsView ───────────────────────────────────────────────────────
-
-    /// <summary>
-    /// Translate the user-facing layout-kind enum to a real WinUI
-    /// <see cref="WinUI.Layout"/>. All three layouts live under
-    /// <c>Windows.UI.Xaml.Controls</c>; <c>StackLayout</c> here is the
-    /// virtualizing layout (not the panel of the same name).
-    /// </summary>
-    private static Microsoft.UI.Xaml.Controls.Layout BuildItemsViewLayout(ItemsViewLayoutKind kind) => kind switch
-    {
-        ItemsViewLayoutKind.LinedFlowLayout => new WinUI.LinedFlowLayout
-        {
-            LineSpacing = 4,
-            MinItemSpacing = 4,
-        },
-        // Leave MinItemWidth / MinItemHeight at the WinUI default of 0.
-        // The layout then measures the first realized item and applies
-        // that size uniformly to the rest — far less likely to clip
-        // user content than picking arbitrary minimums. Users who want
-        // explicit cell sizing can override via .Set(iv => iv.Layout =
-        // new UniformGridLayout { MinItemWidth = ..., MinItemHeight = ... }).
-        ItemsViewLayoutKind.UniformGridLayout => new WinUI.UniformGridLayout
-        {
-            MinRowSpacing = 4,
-            MinColumnSpacing = 4,
-        },
-        _ => new WinUI.StackLayout { Spacing = 4 },
-    };
+    // UWP 移植：BuildItemsViewLayout 已摘除 —— ItemsView 是 WinUI3 专属控件。
 
     // ── RelativePanel ───────────────────────────────────────────────────
 
@@ -998,7 +952,7 @@ public sealed partial class Reconciler
     private static void DispatchToElement<TElement>(FrameworkElement fe, Action<TElement> body)
         where TElement : Element
     {
-        var dispatcher = fe.DispatcherQueue;
+        var dispatcher = Windows.System.DispatcherQueue.GetForCurrentThread(); // UWP：FrameworkElement 无 DispatcherQueue，取当前线程实例（P4）
         if (dispatcher is null) return;
         dispatcher.TryEnqueue(() =>
         {

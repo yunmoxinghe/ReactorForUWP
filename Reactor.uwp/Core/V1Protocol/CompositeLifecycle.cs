@@ -1,8 +1,9 @@
-using System;
+﻿using System;
 using System.Linq;
 using Microsoft.UI.Reactor.Controls.Validation;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
+using InfoBarSeverity = Microsoft.UI.Xaml.Controls.InfoBarSeverity;
 using WinUI = Windows.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor.Core.V1Protocol;
@@ -460,7 +461,7 @@ internal static class CompositeLifecycle
                 errorTb.Foreground = brush;
             else
                 errorTb.Foreground = new Windows.UI.Xaml.Media.SolidColorBrush(
-                    Microsoft.UI.Colors.Red);
+                    Windows.UI.Colors.Red);
             panel.Children.Add(errorTb);
         }
 
@@ -889,7 +890,7 @@ internal static class CompositeLifecycle
     }
 
     private static void ApplyFormFieldErrorStyling(
-        UIElement contentControl, ValidationContext? valCtx, string? fieldName, ShowWhen showWhen)
+        UIElement contentControl, ValidationContext? valCtx, string? fieldName, global::Microsoft.UI.Reactor.Controls.Validation.ShowWhen showWhen)
     {
         if (contentControl is not WinUI.Control ctrl)
             return;
@@ -918,7 +919,7 @@ internal static class CompositeLifecycle
 
     private static void ApplyFormFieldDescription(
         TextBlock descTb, ValidationContext? valCtx, string? fieldName,
-        string? description, ShowWhen showWhen)
+        string? description, global::Microsoft.UI.Reactor.Controls.Validation.ShowWhen showWhen)
     {
         var (descText, isError) = FormFieldHelpers.GetDescriptionOrError(
             valCtx, fieldName, description, showWhen, valCtx?.SubmitAttempted ?? false);
@@ -938,7 +939,7 @@ internal static class CompositeLifecycle
         {
             var errorBrush = ThemeRef.Resolve(ErrorStyling.ErrorBrushKey, descTb);
             descTb.Foreground = errorBrush
-                ?? new Windows.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Red);
+                ?? new Windows.UI.Xaml.Media.SolidColorBrush(Windows.UI.Colors.Red);
         }
         else
         {

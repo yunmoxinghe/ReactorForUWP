@@ -1,4 +1,4 @@
-using System.Diagnostics.CodeAnalysis;
+﻿using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using Microsoft.UI.Reactor.Animation;
 using Microsoft.UI.Reactor.Controls.Validation;
@@ -15,6 +15,7 @@ using Windows.UI.Xaml.Media;
 using Windows.UI.Xaml.Media.Animation;
 using Windows.UI.Xaml.Media.Imaging;
 using WinUI = Windows.UI.Xaml.Controls;
+using MuxControls = Microsoft.UI.Xaml.Controls;
 using WinPrim = Windows.UI.Xaml.Controls.Primitives;
 using WinShapes = Windows.UI.Xaml.Shapes;
 
@@ -620,7 +621,7 @@ public sealed partial class Reconciler : IDisposable
     // ListView subclass) per TreeView so Update can reconcile realized
     // containers, and so the ContainerContentChanging subscription is attached
     // exactly once.
-    internal readonly global::System.Runtime.CompilerServices.ConditionalWeakTable<WinUI.TreeView, WinUI.ListView> _typedTreeListControls = new();
+    internal readonly global::System.Runtime.CompilerServices.ConditionalWeakTable<MuxControls.TreeView, WinUI.ListView> _typedTreeListControls = new();
 
     /// <summary>
     /// Spec 047 §14 Phase 1 (1.3) — promoted from internal. Associates a
@@ -2438,9 +2439,12 @@ public sealed partial class Reconciler : IDisposable
         // ExtendsContentIntoTitleBar inference and its caption-height
         // contribution from the owning window, so a window that merely used to
         // host one is not left content-extended and tall for its lifetime.
-        if (control is WinUI.TitleBar unmountingBar
-            && global::Microsoft.UI.Reactor.ReactorApp.ActiveHostInternal?.OwningWindow is { } titleBarWindow)
-            titleBarWindow.ClearTitleBarControl(unmountingBar);
+        // P4(UWP): Windows.UI.Xaml.Controls.TitleBar — WinUI3 专属控件，UWP 没有
+        // （winmd 证实该命名空间下无 TitleBar 类型），本平台元素树不会出现 TitleBar，
+        // 分支恒不触发；恢复条件：WinAppSDK 环境下原样恢复下述两行。
+        // if (control is WinUI.TitleBar unmountingBar
+        //     && global::Microsoft.UI.Reactor.ReactorApp.ActiveHostInternal?.OwningWindow is { } titleBarWindow)
+        //     titleBarWindow.ClearTitleBarControl(unmountingBar);
 
         if (_componentNodes.TryGetValue(control, out var node))
         {
@@ -2589,7 +2593,7 @@ public sealed partial class Reconciler : IDisposable
     /// (recycle of individual containers is handled by the
     /// ContainerContentChanging recycle path).
     /// </summary>
-    internal void UnmountTypedTreeViewContainers(WinUI.TreeView treeView)
+    internal void UnmountTypedTreeViewContainers(MuxControls.TreeView treeView)
     {
         int count = Windows.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(treeView);
         for (int i = 0; i < count; i++)
@@ -2619,7 +2623,7 @@ public sealed partial class Reconciler : IDisposable
     /// <see cref="_typedTreeListControls"/> (its presence marks "subscribed", so
     /// a read-side cache write here would suppress the real subscription).
     /// </summary>
-    internal WinUI.ListView? FindTypedTreeListControl(WinUI.TreeView treeView) =>
+    internal WinUI.ListView? FindTypedTreeListControl(MuxControls.TreeView treeView) =>
         _typedTreeListControls.TryGetValue(treeView, out var cached)
             ? cached
             : FindDescendantListView(treeView);
@@ -2834,9 +2838,11 @@ public sealed partial class Reconciler : IDisposable
         // Issue #917 — mirrors UnmountRecursive: a TitleBar reached through the
         // pooling traversal (nested in a poolable container) must also withdraw
         // its inference and caption-height contribution.
-        if (control is WinUI.TitleBar pooledUnmountingBar
-            && global::Microsoft.UI.Reactor.ReactorApp.ActiveHostInternal?.OwningWindow is { } pooledTitleBarWindow)
-            pooledTitleBarWindow.ClearTitleBarControl(pooledUnmountingBar);
+        // P4(UWP): 同 UnmountRecursive 那处 —— UWP 无 TitleBar 控件，分支恒不触发；
+        // 恢复条件：WinAppSDK 环境下原样恢复下述两行。
+        // if (control is WinUI.TitleBar pooledUnmountingBar
+        //     && global::Microsoft.UI.Reactor.ReactorApp.ActiveHostInternal?.OwningWindow is { } pooledTitleBarWindow)
+        //     pooledTitleBarWindow.ClearTitleBarControl(pooledUnmountingBar);
 
         // Run cleanup logic (component teardown, etc.)
         if (_componentNodes.TryGetValue(control, out var node))
@@ -4492,10 +4498,14 @@ public sealed partial class Reconciler : IDisposable
             fe.ClearValue(Windows.UI.Xaml.Automation.AutomationProperties.AutomationIdProperty);
 
         // TitleBar.IsDragRegion (attached; inert outside a TitleBar). WinApp SDK ≥ 2.1.3.
-        if (m.IsDragRegion.HasValue && m.IsDragRegion != oldM?.IsDragRegion)
-            WinUI.TitleBar.SetIsDragRegion(fe, m.IsDragRegion.Value);
-        else if (!m.IsDragRegion.HasValue && oldM?.IsDragRegion.HasValue == true)
-            fe.ClearValue(WinUI.TitleBar.IsDragRegionProperty);
+        // P4(UWP): WinUI.TitleBar.IsDragRegion — WinUI3/WinAppSDK ≥ 2.1.3 专属附加属性，
+        // UWP 的 Windows.UI.Xaml.Controls 下无 TitleBar 类型（winmd 实证），.IsDragRegion(...)
+        // 在本平台无效果（与 ElementPool 的池化复位省略同源）；恢复条件：WinAppSDK ≥ 2.1.3
+        // 环境下原样恢复下述两分支。
+        // if (m.IsDragRegion.HasValue && m.IsDragRegion != oldM?.IsDragRegion)
+        //     WinUI.TitleBar.SetIsDragRegion(fe, m.IsDragRegion.Value);
+        // else if (!m.IsDragRegion.HasValue && oldM?.IsDragRegion.HasValue == true)
+        //     fe.ClearValue(WinUI.TitleBar.IsDragRegionProperty);
 
         // ElementSoundMode (on Control, not FrameworkElement)
         // The reset arm re-tests `fe is Control` under its own pattern variable rather than
@@ -4514,10 +4524,12 @@ public sealed partial class Reconciler : IDisposable
         else if (!m.HeadingLevel.HasValue && oldM?.HeadingLevel.HasValue == true)
             fe.ClearValue(Windows.UI.Xaml.Automation.AutomationProperties.HeadingLevelProperty);
 
-        if (m.IsTabStop.HasValue && m.IsTabStop != oldM?.IsTabStop)
-            fe.IsTabStop = m.IsTabStop.Value;
-        else if (!m.IsTabStop.HasValue && oldM?.IsTabStop.HasValue == true)
-            fe.ClearValue(UIElement.IsTabStopProperty);
+        // IsTabStop：UWP 挂在 Control 上（winmd 实证：UIElement/ FrameworkElement 均无此属性），
+        // 引用修正为 Control 双分支（与下方 TabIndex 同形，非 Control 元素设 .IsTabStop 本平台无效）。
+        if (m.IsTabStop.HasValue && m.IsTabStop != oldM?.IsTabStop && fe is WinUI.Control tabStopCtrl)
+            tabStopCtrl.IsTabStop = m.IsTabStop.Value;
+        else if (!m.IsTabStop.HasValue && oldM?.IsTabStop.HasValue == true && fe is WinUI.Control tabStopCtrl2)
+            tabStopCtrl2.ClearValue(WinUI.Control.IsTabStopProperty);
 
         if (m.IsHitTestVisible.HasValue && m.IsHitTestVisible != oldM?.IsHitTestVisible)
             fe.IsHitTestVisible = m.IsHitTestVisible.Value;
@@ -4659,33 +4671,36 @@ public sealed partial class Reconciler : IDisposable
             oldM?.Accessibility?.FlowsFromRefs,
             static c => Windows.UI.Xaml.Automation.AutomationProperties.GetFlowsFrom(c));
 
+        // P4(UWP): XYFocus{Up,Down,Left,Right} 挂在 Control 上（winmd 实证，FrameworkElement
+        // 无此属性），apply 形参是 FrameworkElement —— 非 Control 元素的 XYFocus 引用接线
+        // no-op（本平台非 Control 本就无法参与 XY 焦点导航）；恢复条件：WinAppSDK 下可原样恢复。
         WireModifierScalarReference(
             fe,
             ReferenceSlots.ModifierRef_XYFocusUp,
             m.XYFocusUpRef,
             oldM?.XYFocusUpRef,
-            static (c, target) => c.XYFocusUp = target);
+            static (c, target) => { if (c is WinUI.Control xyUpCtrl) xyUpCtrl.XYFocusUp = target; });
 
         WireModifierScalarReference(
             fe,
             ReferenceSlots.ModifierRef_XYFocusDown,
             m.XYFocusDownRef,
             oldM?.XYFocusDownRef,
-            static (c, target) => c.XYFocusDown = target);
+            static (c, target) => { if (c is WinUI.Control xyDownCtrl) xyDownCtrl.XYFocusDown = target; });
 
         WireModifierScalarReference(
             fe,
             ReferenceSlots.ModifierRef_XYFocusLeft,
             m.XYFocusLeftRef,
             oldM?.XYFocusLeftRef,
-            static (c, target) => c.XYFocusLeft = target);
+            static (c, target) => { if (c is WinUI.Control xyLeftCtrl) xyLeftCtrl.XYFocusLeft = target; });
 
         WireModifierScalarReference(
             fe,
             ReferenceSlots.ModifierRef_XYFocusRight,
             m.XYFocusRightRef,
             oldM?.XYFocusRightRef,
-            static (c, target) => c.XYFocusRight = target);
+            static (c, target) => { if (c is WinUI.Control xyRightCtrl) xyRightCtrl.XYFocusRight = target; });
 
         // ToolTipService.PlacementTarget takes a UIElement, so an unset target
         // has to go through ClearValue rather than a null assignment.
@@ -5091,7 +5106,7 @@ public sealed partial class Reconciler : IDisposable
         // If any pointer-family handler is attached and Fill is null, set transparent brush.
         if (fe is Windows.UI.Xaml.Shapes.Shape shape && shape.Fill is null && HasAnyPointerHandler(m))
         {
-            shape.Fill = new SolidColorBrush(global::Microsoft.UI.Colors.Transparent);
+            shape.Fill = new SolidColorBrush(global::Windows.UI.Colors.Transparent);
         }
     }
 

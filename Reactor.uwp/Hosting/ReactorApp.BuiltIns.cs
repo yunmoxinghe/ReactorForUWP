@@ -110,12 +110,12 @@ public static partial class ReactorApp
         _ = V1.RegBaseDecorator<LazyStackElementBase, V1.Handlers.LazyStackHandler>.Done;
         _ = V1.RegBaseDecorator<TemplatedTreeViewElementBase, V1.Handlers.TemplatedTreeViewHandler>.Done;
         _ = Desc.ItemsRepeaterDescriptor.Registration.Done;
-        _ = Desc.ItemsViewDescriptor.Registration.Done;
+        // UWP 移植：ItemsViewDescriptor 注册已摘除 —— ItemsView 是 WinUI3 专属控件。
 
         // ── Standard concrete descriptors (alphabetical) ──
         RuntimeHelpers.RunClassConstructor(typeof(AnimatedIconElement).TypeHandle);
         RuntimeHelpers.RunClassConstructor(typeof(AnimatedVisualPlayerElement).TypeHandle);
-        RuntimeHelpers.RunClassConstructor(typeof(AnnotatedScrollBarElement).TypeHandle);
+        // UWP 移植：AnnotatedScrollBarElement 注册已摘除 —— WinUI3 专属控件。
         RuntimeHelpers.RunClassConstructor(typeof(AnnounceRegionElement).TypeHandle);
         RuntimeHelpers.RunClassConstructor(typeof(AutoSuggestBoxElement).TypeHandle);
         RuntimeHelpers.RunClassConstructor(typeof(CalendarDatePickerElement).TypeHandle);
@@ -125,7 +125,7 @@ public static partial class ReactorApp
         RuntimeHelpers.RunClassConstructor(typeof(ColorPickerElement).TypeHandle);
         RuntimeHelpers.RunClassConstructor(typeof(ComboBoxElement).TypeHandle);
         RuntimeHelpers.RunClassConstructor(typeof(BreadcrumbBarElement).TypeHandle);
-        RuntimeHelpers.RunClassConstructor(typeof(SelectorBarElement).TypeHandle);
+        // UWP 移植：SelectorBarElement 注册已摘除 —— WinUI3 专属控件。
         RuntimeHelpers.RunClassConstructor(typeof(SwipeControlElement).TypeHandle);
         RuntimeHelpers.RunClassConstructor(typeof(SemanticZoomElement).TypeHandle);
         RuntimeHelpers.RunClassConstructor(typeof(DatePickerElement).TypeHandle);
@@ -140,7 +140,7 @@ public static partial class ReactorApp
         RuntimeHelpers.RunClassConstructor(typeof(ImageElement).TypeHandle);
         RuntimeHelpers.RunClassConstructor(typeof(InfoBadgeElement).TypeHandle);
         RuntimeHelpers.RunClassConstructor(typeof(InfoBarElement).TypeHandle);
-        RuntimeHelpers.RunClassConstructor(typeof(ItemContainerElement).TypeHandle);
+        // UWP 移植：ItemContainerElement 注册已摘除 —— WinUI3 专属控件。
         RuntimeHelpers.RunClassConstructor(typeof(LineElement).TypeHandle);
         RuntimeHelpers.RunClassConstructor(typeof(ListBoxElement).TypeHandle);
         RuntimeHelpers.RunClassConstructor(typeof(MapControlElement).TypeHandle);

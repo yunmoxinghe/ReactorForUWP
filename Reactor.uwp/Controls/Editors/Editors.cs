@@ -225,7 +225,7 @@ public static class Editors
     public static Func<object, Action<object>, Element> ColorCompact()
         => (value, onChange) =>
         {
-            var color = (WinUIColor)(value ?? global::Microsoft.UI.Colors.Transparent);
+            var color = (WinUIColor)(value ?? global::Windows.UI.Colors.Transparent);
             var hex = color.ToHexString();
             return HStack(6,
                 Border(Empty())
@@ -244,13 +244,13 @@ public static class Editors
     public static Func<object, Action<object>, Element> Color()
         => (value, onChange) =>
         {
-            var color = (WinUIColor)(value ?? global::Microsoft.UI.Colors.Transparent);
+            var color = (WinUIColor)(value ?? global::Windows.UI.Colors.Transparent);
             return ColorPicker(color, c => onChange(c));
         };
 
     private static bool TryParseHexColor(string text, out WinUIColor color)
     {
-        color = global::Microsoft.UI.Colors.Transparent;
+        color = global::Windows.UI.Colors.Transparent;
         if (string.IsNullOrWhiteSpace(text)) return false;
         var s = text.Trim().TrimStart('#');
         byte a = 0xFF, r, g, b;

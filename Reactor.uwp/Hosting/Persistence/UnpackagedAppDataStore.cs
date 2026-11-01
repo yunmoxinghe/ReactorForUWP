@@ -92,11 +92,28 @@ public sealed class UnpackagedAppDataStore : IWindowPersistenceStore
         if (string.IsNullOrEmpty(product))
             throw new ArgumentException("Product must be non-empty.", nameof(product));
 
-        var appData = global::Microsoft.Windows.Storage.ApplicationData.GetForUnpackaged(publisher, product);
-        var root = appData.LocalPath;
+        // P4(UWP): Microsoft.Windows.Storage.ApplicationData.GetForUnpackaged — WinAppSDK
+        // 专属 API（winmd 无 Microsoft.Windows 命名空间），UWP 没有对应的"unpackaged 应用
+        // 数据根"入口；等价物优先取 UWP 的 ApplicationData.Current.LocalPath（打包运行时
+        // 与 WinAppSDK 的 LocalPath 同落点），取不到（unpackaged/设计时会抛）则回退
+        // %LOCALAPPDATA%\publisher\product（与 GetForUnpackaged 的磁盘布局同形）。
+        // 恢复条件：引用 WindowsAppSDK 包后原样恢复下面两行。
+        // var appData = global::Microsoft.Windows.Storage.ApplicationData.GetForUnpackaged(publisher, product);
+        // var root = appData.LocalPath;
+        string root;
+        try
+        {
+            root = global::Windows.Storage.ApplicationData.Current.LocalFolder.Path;
+        }
+        catch (Exception)
+        {
+            root = global::System.IO.Path.Combine(
+                global::System.Environment.GetFolderPath(global::System.Environment.SpecialFolder.LocalApplicationData),
+                publisher, product);
+        }
         if (string.IsNullOrEmpty(root))
             throw new ArgumentException(
-                $"Windows App SDK returned no LocalPath for publisher '{publisher}' / product '{product}'.",
+                $"No app-data LocalPath could be resolved for publisher '{publisher}' / product '{product}'.",
                 nameof(publisher));
 
         // GetForUnpackaged resolves the path but does NOT create the directory

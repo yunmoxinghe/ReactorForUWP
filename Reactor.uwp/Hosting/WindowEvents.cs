@@ -11,11 +11,14 @@ public sealed class WindowDipSizeChangedEventArgs : EventArgs
     /// <summary>New size of the window's content region in DIPs.</summary>
     public (double Width, double Height) Size { get; }
 
-    /// <summary>Underlying WinUI args. Use only when the DIP-shaped <see cref="Size"/> is insufficient.</summary>
-    public WindowSizeChangedEventArgs? Raw { get; }
+    /// <summary>Underlying platform args. Use only when the DIP-shaped <see cref="Size"/> is insufficient.</summary>
+    // UWP 移植：WinUI3 的 Microsoft.UI.Xaml.WindowSizeChangedEventArgs 在 UWP 不存在；
+    // UWP Window.SizeChanged 的事件参数是 Windows.UI.Core.WindowSizeChangedEventArgs
+    // （尺寸在 args.Size），Raw 逃生口指到它。
+    public global::Windows.UI.Core.WindowSizeChangedEventArgs? Raw { get; }
 
-    /// <summary>Construct from a DIP size and the originating WinUI args.</summary>
-    public WindowDipSizeChangedEventArgs((double Width, double Height) size, WindowSizeChangedEventArgs? raw)
+    /// <summary>Construct from a DIP size and the originating platform args.</summary>
+    public WindowDipSizeChangedEventArgs((double Width, double Height) size, global::Windows.UI.Core.WindowSizeChangedEventArgs? raw)
     {
         Size = size;
         Raw = raw;

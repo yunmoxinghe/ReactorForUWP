@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using Microsoft.UI.Reactor;
 using Microsoft.UI.Reactor.Navigation;
@@ -12,6 +12,7 @@ using Windows.UI.Xaml.Media.Imaging;
 using MuxControls = Microsoft.UI.Xaml.Controls;
 using MuxAnim = Windows.UI.Xaml.Media.Animation;
 using Reactor.Uwp.Hosting;
+using ReactorApplication = Reactor.Uwp.Hosting.ReactorApplication;
 
 namespace Reactor.Uwp.Internal;
 
@@ -2841,7 +2842,7 @@ internal sealed class NavigationViewHandler : ElementHandler<NavigationViewEleme
                 item.Icon = new FontIcon { Glyph = glyph };
             }
 
-            if (data.Children is { Count: > 0 } children)
+            if (data.Children is { Length: > 0 } children)
             {
                 // 递归在 Add 之前：父项先进集合、再挂子项，跟官方 CreateNavItem
                 // （:413-416 先建子项再 return）落成的树形状一致。

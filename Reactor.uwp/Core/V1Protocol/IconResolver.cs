@@ -1,7 +1,11 @@
-using System;
+﻿using System;
 using Microsoft.UI.Reactor.Core.Internal;
 using Windows.UI.Xaml.Controls;
 using WinUI = Windows.UI.Xaml.Controls;
+// IconSource 一族（含 ImageIcon/ImageIconSource，UWP 基础命名空间没有）在 WinUI 2 的
+// MUXC 命名空间；承载这些槽位的控件（NavigationView/TabView/TitleBar 降级件）也是
+// MUXC 控件——解析产物必须与控件属性同型（否则 CS0029/CS0234）。
+using MuxControls = Microsoft.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor.Core.V1Protocol;
 
@@ -58,7 +62,7 @@ internal static class IconResolver
                 FontIconData fi => CreateFontIcon(fi),
                 BitmapIconData bi => new WinUI.BitmapIcon { UriSource = bi.Source, ShowAsMonochrome = bi.ShowAsMonochrome },
                 PathIconData pi => CreatePathIcon(pi),
-                ImageIconData ii => new WinUI.ImageIcon { Source = new Windows.UI.Xaml.Media.Imaging.BitmapImage(ii.Source) },
+                ImageIconData ii => new MuxControls.ImageIcon { Source = new Windows.UI.Xaml.Media.Imaging.BitmapImage(ii.Source) },
                 _ => null,
             };
         }
@@ -86,12 +90,12 @@ internal static class IconResolver
     // IconSource counterpart for controls (TabView, etc.) that take an
     // IconSource instead of IconElement. Same glyph-fallback semantics as
     // ResolveIconString.
-    internal static WinUI.IconSource? ResolveIconSource(string? iconSymbol)
+    internal static MuxControls.IconSource? ResolveIconSource(string? iconSymbol)
     {
         if (string.IsNullOrEmpty(iconSymbol)) return null;
         if (Enum.TryParse<Symbol>(iconSymbol, ignoreCase: true, out var symbol))
-            return new WinUI.SymbolIconSource { Symbol = symbol };
-        return new WinUI.FontIconSource
+            return new MuxControls.SymbolIconSource { Symbol = symbol };
+        return new MuxControls.FontIconSource
         {
             Glyph = iconSymbol,
             FontFamily = ResolveSymbolFontFamily(),
@@ -99,28 +103,28 @@ internal static class IconResolver
     }
 
     /// <summary>
-    /// Strongly-typed <see cref="IconData"/> → <see cref="WinUI.IconSource"/>
+    /// Strongly-typed <see cref="IconData"/> → <see cref="MuxControls.IconSource"/>
     /// projection. Used by controls that expose an <c>IconSource</c> slot
     /// (TitleBar, TabView, etc.). Returns null on unknown subtypes so the
     /// caller can fall through to the string-glyph overload.
     /// </summary>
-    internal static WinUI.IconSource? ResolveIconSource(IconData? iconData) => iconData switch
+    internal static MuxControls.IconSource? ResolveIconSource(IconData? iconData) => iconData switch
     {
         null => null,
         SymbolIconData sym => ResolveIconSource(sym.Symbol),
         FontIconData fi => CreateFontIconSource(fi),
-        BitmapIconData bi => new WinUI.BitmapIconSource { UriSource = bi.Source, ShowAsMonochrome = bi.ShowAsMonochrome },
+        BitmapIconData bi => new MuxControls.BitmapIconSource { UriSource = bi.Source, ShowAsMonochrome = bi.ShowAsMonochrome },
         PathIconData pi => CreatePathIconSource(pi),
-        ImageIconData ii => new WinUI.ImageIconSource
+        ImageIconData ii => new MuxControls.ImageIconSource
         {
             ImageSource = new Windows.UI.Xaml.Media.Imaging.BitmapImage(ii.Source),
         },
         _ => null,
     };
 
-    internal static WinUI.PathIconSource? CreatePathIconSource(PathIconData pi)
+    internal static MuxControls.PathIconSource? CreatePathIconSource(PathIconData pi)
     {
-        var src = new WinUI.PathIconSource();
+        var src = new MuxControls.PathIconSource();
         if (Windows.UI.Xaml.Markup.XamlReader.Load(
             $"<Geometry xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>{pi.Data}</Geometry>")
             is Windows.UI.Xaml.Media.Geometry geo)
@@ -143,9 +147,9 @@ internal static class IconResolver
     // with FontSize = double.NaN (or a null FontFamily) is rejected by
     // TitleBar.set_IconSource with E_INVALIDARG ("Value does not fall within the
     // expected range"), so leave them at their control defaults when unset.
-    internal static WinUI.FontIconSource CreateFontIconSource(FontIconData fi)
+    internal static MuxControls.FontIconSource CreateFontIconSource(FontIconData fi)
     {
-        var src = new WinUI.FontIconSource { Glyph = fi.Glyph };
+        var src = new MuxControls.FontIconSource { Glyph = fi.Glyph };
         if (fi.FontFamily is not null) src.FontFamily = WinRTCache.GetFontFamily(fi.FontFamily);
         if (fi.FontSize.HasValue) src.FontSize = fi.FontSize.Value;
         return src;

@@ -202,31 +202,29 @@ public abstract partial class ReactorApplication : WindowsUIApplication,
             // 注意：CoreApplication.Exit 不能在激活事件处理器里直接调用，这里是在 Closed 回调里调用。
             Window.Current.Closed += (_, _) => CoreApplication.Exit();
 
-            // 启动期的窗口参数（标题 + 首选初始尺寸）。
-            // UWP 的窗口在 OnLaunched 之前就由框架建好了，所以"初始尺寸"只能走
-            // PreferredLaunchViewSize 这条平台入口，且必须在 Activate 之前设；
-            // 其余（最小尺寸 / 呈现方式 / 标题栏延伸）由下面的 ReactorWindow 负责。
-            Microsoft.UI.Reactor.ReactorApp.ApplyWindowSpec();
+            // 旧 API（ReactorApp.ApplyWindowSpec / AttachPrimaryWindow(host)）在上游
+            // 重构后消失：现行架构是 ReactorWindow 构造时自建 ReactorHost，根组件经
+            // MountAndActivate(rootFactory) 挂载。语义等价：先有窗口、再 Mount 根，
+            // 首帧推后到窗口挂好之后（见 ReactorHost.Mount 的 remarks；标题/初始尺寸/
+            // 呈现方式由 ReactorWindow 构造与 ApplyChrome 负责）。
+            var spec = Microsoft.UI.Reactor.ReactorApp.BuildInitialWindowSpec(
+                Microsoft.UI.Reactor.ReactorApp.Options);
 
-            // 首帧刻意推后到窗口挂好之后（见 ReactorHost.Mount 的 remarks）：
-            // 官方的顺序是"先有窗口、再 Mount 根"，构造即渲染会让我们第 1 帧的
-            // UseWindow() 拿到 null，而官方那一帧拿到的是窗口对象。
-            var host = new ReactorHost(CreateRootComponent(), eagerFirstRender: false);
-            Window.Current.Content ??= host.Root;
-            ExtendIntoTitleBar(host.Root);
+            // 包装 Window.Current 并登记成 PrimaryWindow（幂等）：从这里开始组件里
+            // 可以用 UseWindow() 拿到它（尺寸/DPI/可见/激活四条读数与事件都是真接线）。
+            var window = Microsoft.UI.Reactor.ReactorApp.PrimaryWindow ??=
+                new Microsoft.UI.Reactor.ReactorWindow(spec);
 
-            // 把这一个窗口包成 ReactorWindow 并注册成 PrimaryWindow：从这里开始
-            // 组件里可以用 UseWindow() 拿到它（尺寸/DPI/可见/激活四条读数与五个事件都是真接线）。
-            var window = Microsoft.UI.Reactor.ReactorApp.AttachPrimaryWindow(host);
+            // UWP 移植：现行 ReactorHost 直接把渲染结果写进 Window.Current.Content
+            // （无旧版 Frame 壳），下压内边距暂无挂点——P4 清单（标题栏区域仍延伸、
+            // caption 配色照常应用）。
+            ExtendIntoTitleBar(null);
 
-            // 窗口就位之后才渲染首帧——上面两行顺序反过来就是那条 2026-10-20 的运行期错。
-            host.Mount();
+            // 窗口就位之后才渲染首帧——顺序反过来就是那条 2026-10-20 的运行期错。
+            // ActivateOnOpen 的处理在 MountAndActivate 内部（同上游 Run 链路）。
+            window.MountAndActivate(CreateRootComponent, renderFunc: null);
 
-            if (window.Spec.ActivateOnOpen)
-            {
-                window.Activate();
-            }
-            else
+            if (!window.Spec.ActivateOnOpen)
             {
                 // 诚实交代：UWP 面上没有窗口级 Show()，所以设了 false 之后
                 // 唯一的回头路是应用自己调 Window.Current.Activate()。
@@ -338,11 +336,13 @@ public abstract partial class ReactorApplication : WindowsUIApplication,
         }
     }
 
-    private static void ExtendIntoTitleBar(Windows.UI.Xaml.Controls.Frame root)
+    private static void ExtendIntoTitleBar(Windows.UI.Xaml.UIElement? root)
     {
         try
         {
-            _rootFrame = root;
+            // UWP 移植：现行 ReactorHost 不再用 Frame 包壳（直接写 Window.Content），
+            // 只有调用方显式传 Frame 时才启用下压内边距那条路径。
+            _rootFrame = root as Windows.UI.Xaml.Controls.Frame;
 
             CustomizeTitleBar();
 

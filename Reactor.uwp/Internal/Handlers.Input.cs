@@ -219,8 +219,8 @@ internal sealed class AutoSuggestBoxHandler : ElementHandler<AutoSuggestBoxEleme
             newElement.UpdateTextOnSelect,
             value => control.UpdateTextOnSelect = value);
 
-        // 图标是内容槽：比形状，不比引用（理由见 IconElements.SameShape）。
-        if (!IconElements.SameShape(oldElement.QueryIcon, newElement.QueryIcon))
+        // QueryIcon 现在是纯数据记录（IconData）：record 结构相等，直接比。
+        if (!Equals(oldElement.QueryIcon, newElement.QueryIcon))
         {
             ApplyQueryIcon(control, newElement.QueryIcon);
         }
@@ -258,9 +258,11 @@ internal sealed class AutoSuggestBoxHandler : ElementHandler<AutoSuggestBoxEleme
     /// 搜索图标（<c>QueryIcon</c>）：官方这个槽位收的是 <c>IconElement</c>，
     /// 这里是直接物化，不是"元素 → IconSource"的翻译。
     /// </summary>
-    private static void ApplyQueryIcon(AutoSuggestBox control, Element? icon)
+    private static void ApplyQueryIcon(AutoSuggestBox control, IconData? icon)
     {
-        control.QueryIcon = icon is null ? null : IconElements.From(icon);
+        // 元素侧 QueryIcon 已换成数据记录 IconData；官方槽位收 IconElement，
+        // 物化交给 IconResolver（与 MenuCommandFactory 内部同一套解析）。
+        control.QueryIcon = IconResolver.ResolveIcon(icon);
     }
 
     private static void SyncSuggestions(ItemCollection target, IReadOnlyList<string>? items)

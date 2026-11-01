@@ -1,4 +1,4 @@
-using System.Diagnostics.CodeAnalysis;
+﻿using System.Diagnostics.CodeAnalysis;
 using Windows.UI.Xaml;
 using WinUI = Windows.UI.Xaml.Controls;
 
@@ -53,6 +53,7 @@ internal static class CanvasChildrenStrategy
         {
             WinUI.Canvas.SetLeft(fe, ca.Left);
             WinUI.Canvas.SetTop(fe, ca.Top);
+            WinUI.Canvas.SetZIndex(fe, ca.ZIndex);
             if (_canvasAnchorStates.TryGetValue(fe, out var existing))
                 existing.Current = ca;
             return;
@@ -81,6 +82,7 @@ internal static class CanvasChildrenStrategy
     {
         WinUI.Canvas.SetLeft(fe, ca.Left - ca.AnchorX * fe.ActualWidth);
         WinUI.Canvas.SetTop(fe, ca.Top - ca.AnchorY * fe.ActualHeight);
+        WinUI.Canvas.SetZIndex(fe, ca.ZIndex);
     }
 
     // Reset retained anchor state when a reused child no longer carries CanvasAttached.
@@ -88,6 +90,7 @@ internal static class CanvasChildrenStrategy
     {
         fe.ClearValue(WinUI.Canvas.LeftProperty);
         fe.ClearValue(WinUI.Canvas.TopProperty);
+        fe.ClearValue(WinUI.Canvas.ZIndexProperty);
         if (_canvasAnchorStates.TryGetValue(fe, out var existing))
             existing.Current = new CanvasAttached();
     }

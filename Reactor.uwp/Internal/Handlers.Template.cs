@@ -78,11 +78,10 @@ internal sealed class HyperlinkButtonHandler : ElementHandler<HyperlinkButtonEle
         HyperlinkButtonElement? oldElement,
         HyperlinkButtonElement newElement)
     {
-        if (newElement.NavigateUri is { } uri &&
-            !string.Equals(control.Tag as string, uri, StringComparison.Ordinal))
+        // NavigateUri 已是 Uri 类型：非空且与控件当前值不同才写（Uri 的 == 是语义比较）。
+        if (newElement.NavigateUri is { } uri && control.NavigateUri != uri)
         {
-            control.NavigateUri = string.IsNullOrWhiteSpace(uri) ? null : new Uri(uri);
-            control.Tag = uri;
+            control.NavigateUri = uri;
         }
 
         // Content 为元素时递归 diff；否则把 Label 当纯文本（模板两种用法都有）。
@@ -313,7 +312,7 @@ internal sealed class ImageIconHandler : ElementHandler<ImageIconElement, MuxCon
 internal sealed class BreadcrumbBarHandler
     : ElementHandler<BreadcrumbBarElement, MuxControls.BreadcrumbBar>
 {
-    private static readonly WeakTable<MuxControls.BreadcrumbBar, Action<int>?> Callbacks = new();
+    private static readonly WeakTable<MuxControls.BreadcrumbBar, BreadcrumbBarElement?> Callbacks = new();
 
     /// <summary>
     /// 每个面包屑<b>当前正在用的数据源载体</b>。
@@ -351,7 +350,7 @@ internal sealed class BreadcrumbBarHandler
             bar.ItemTemplate = template;
         }
 
-        Callbacks[bar] = element.OnItemClicked;
+        Callbacks[bar] = element;
 
         // 用<b>订阅时那个引用</b>（<c>bar</c>）查表，不用回调给的 <c>sender</c>：
         // WinRT 不保证同一原生对象每次都给同一个托管包装，拿 sender 查表会查不到，
@@ -361,9 +360,10 @@ internal sealed class BreadcrumbBarHandler
             MuxControls.BreadcrumbBarItemClickedEventArgs> handler =
             (s, args) =>
             {
-                if (Callbacks.TryGetValue(bar, out var callback))
+                if (Callbacks.TryGetValue(bar, out var live) && live is { } el &&
+                    args.Index >= 0 && args.Index < el.Items.Length)
                 {
-                    callback?.Invoke(args.Index);
+                    el.OnItemClicked?.Invoke(el.Items[args.Index]);
                 }
             };
 
@@ -379,7 +379,7 @@ internal sealed class BreadcrumbBarHandler
         BreadcrumbBarElement newElement,
         MuxControls.BreadcrumbBar control)
     {
-        Callbacks[control] = newElement.OnItemClicked;
+        Callbacks[control] = newElement;
 
         // 条目内容真变了才动数据源：换引用会让内部 ItemsRepeater 把条目全拆重建，
         // 每轮渲染都换 = 永远在重建。
@@ -457,17 +457,17 @@ internal sealed class BreadcrumbBarHandler
     /// </para>
     /// </remarks>
     private static void ApplyItems(
-        MuxControls.BreadcrumbBar bar, IReadOnlyList<string>? items)
+        MuxControls.BreadcrumbBar bar, IReadOnlyList<BreadcrumbBarItemData>? items)
     {
-        var list = items ?? Array.Empty<string>();
+        var list = items ?? Array.Empty<BreadcrumbBarItemData>();
 
         // 用 ItemsControl.Items 是刻意的：string[] 之类的 CLR 集合在这条
         // AOT + DisableRuntimeMarshalling 栈上封送不到 WinRT 侧，而 ItemCollection
         // 是货真价实的 WinRT 向量。每发一次就 new 一个载体，顺带满足"引用必须变化"。
         var carrier = new ItemsControl();
-        foreach (var text in list)
+        foreach (var data in list)
         {
-            carrier.Items.Add(text);
+            carrier.Items.Add(data.Label);
         }
 
         // ── 把载体钉住 ──────────────────────────────────────────────────
@@ -652,7 +652,7 @@ internal sealed class ExpanderHandler : ElementHandler<ExpanderElement, MuxContr
     {
         var expander = new MuxControls.Expander
         {
-            IsExpanded = element.IsExpanded,
+            IsExpanded = element.IsExpanded.GetValueOrDefault(),
         };
 
         ApplyHeader(reconciler, expander, element);
@@ -675,18 +675,21 @@ internal sealed class ExpanderHandler : ElementHandler<ExpanderElement, MuxContr
         ExpanderElement newElement,
         MuxControls.Expander control)
     {
+        // IsExpanded 现在是 Optional<bool>：先取出声明值（未声明落 false，与挂载期一致）。
+        var declared = newElement.IsExpanded.GetValueOrDefault();
+
         if (newElement.OnIsExpandedChanged is not null)
         {
             // 受控那一路：判据是「控件当前值 ≠ 声明值」，不是「声明值变了」。
             // 差别就是"代码强制合上"这条指令生不生效。
-            if (control.IsExpanded != newElement.IsExpanded)
+            if (control.IsExpanded != declared)
             {
                 ReactorLog.Info(
                     ReactorLogChannel.Patch,
-                    $"受控下发 Expander{CtlId.Tag(control)}: {control.IsExpanded} → {newElement.IsExpanded}");
+                    $"受控下发 Expander{CtlId.Tag(control)}: {control.IsExpanded} → {declared}");
 
-                ExpandEcho.Expect(control, newElement.IsExpanded);
-                control.IsExpanded = newElement.IsExpanded;
+                ExpandEcho.Expect(control, declared);
+                control.IsExpanded = declared;
 
                 // 这一发写入若没换来任何通知（比如回调刚才是空的，监视里的
                 // current?.Invoke 直接空转），登记就留在桌上——之后用户拨到
@@ -698,11 +701,11 @@ internal sealed class ExpanderHandler : ElementHandler<ExpanderElement, MuxContr
                 }
             }
         }
-        else if (oldElement.IsExpanded != newElement.IsExpanded)
+        else if (oldElement.IsExpanded.GetValueOrDefault() != declared)
         {
             // defaultValue 那一路：只在声明值真的变了时才写。无条件写会把用户
             // 手动展开的卡片在任何一次重渲染里拽回 state 值，界面上就是闪一下合上。
-            control.IsExpanded = newElement.IsExpanded;
+            control.IsExpanded = declared;
         }
 
         if (!Equals(oldElement.Header, newElement.Header) ||

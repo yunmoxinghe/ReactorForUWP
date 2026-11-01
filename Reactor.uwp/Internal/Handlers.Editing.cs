@@ -49,9 +49,10 @@ internal sealed class ColorPickerHandler : ElementHandler<ColorPickerElement, Mu
             IsMoreButtonVisible = element.IsMoreButtonVisible,
         };
 
-        if (element.Color is { } color)
+        // Optional<Color> 是 struct：`is { }` 会把整个 Optional 绑给模式变量，必须走 HasValue/Value。
+        if (element.Color.HasValue)
         {
-            control.Color = color;
+            control.Color = element.Color.Value;
         }
 
         Rebind(control, element.OnColorChanged);
@@ -102,11 +103,14 @@ internal sealed class ColorPickerHandler : ElementHandler<ColorPickerElement, Mu
             newElement.IsMoreButtonVisible,
             value => control.IsMoreButtonVisible = value);
 
-        if (newElement.Color is not { } target)
+        // 同上：Optional<Color> 是 struct，用 HasValue 判定、Value 取值。
+        if (!newElement.Color.HasValue)
         {
             Rebind(control, newElement.OnColorChanged);
             return;
         }
+
+        var target = newElement.Color.Value;
 
         if (Equals(control.Color, target))
         {
@@ -204,7 +208,7 @@ internal sealed class RichEditBoxHandler : ElementHandler<RichEditBoxElement, Ri
         {
             IsReadOnly = element.IsReadOnly,
             AcceptsReturn = element.AcceptsReturn,
-            IsSpellCheckEnabled = element.IsSpellCheckEnabled,
+            IsSpellCheckEnabled = element.IsSpellCheckEnabled ?? false,
         };
 
         if (element.Header is { } header)
@@ -247,7 +251,7 @@ internal sealed class RichEditBoxHandler : ElementHandler<RichEditBoxElement, Ri
         PropWriter.Set(
             oldElement.IsSpellCheckEnabled,
             newElement.IsSpellCheckEnabled,
-            value => control.IsSpellCheckEnabled = value);
+            value => control.IsSpellCheckEnabled = value ?? false);
 
         // 文本不写回（理由见类注释）：这里只把回调换成捕获了新 state 的闭包。
         Rebind(control, newElement.OnTextChanged);

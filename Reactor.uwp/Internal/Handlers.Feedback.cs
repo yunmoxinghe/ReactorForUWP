@@ -176,7 +176,7 @@ internal sealed class PersonPictureHandler
 
         if (oldElement.BadgeNumber != newElement.BadgeNumber)
         {
-            control.BadgeNumber = newElement.BadgeNumber ?? 0;
+            control.BadgeNumber = newElement.BadgeNumber;
         }
 
         if (oldElement.BadgeGlyph != newElement.BadgeGlyph)

@@ -183,10 +183,8 @@ internal sealed class TimePickerHandler : ElementHandler<TimePickerElement, Time
             control.MinuteIncrement = increment;
         }
 
-        if (element.ClockIdentifier is { } clock && clock.Length > 0)
-        {
-            control.ClockIdentifier = clock;
-        }
+        // 元素侧 ClockIdentifier 是 int（12 / 24），控件侧是字符串名（"12HourClock" / "24HourClock"）。
+        control.ClockIdentifier = ClockName(element.ClockIdentifier);
 
         if (element.Time.HasValue)
         {
@@ -196,6 +194,10 @@ internal sealed class TimePickerHandler : ElementHandler<TimePickerElement, Time
         Rebind(control, element.OnTimeChanged);
         return control;
     }
+
+    /// <summary>时制标识：元素侧是 int（12 / 24），控件侧是字符串名。</summary>
+    private static string ClockName(int identifier) =>
+        identifier == 24 ? "24HourClock" : "12HourClock";
 
     protected override void Update(
         Reconciler reconciler,
@@ -209,11 +211,11 @@ internal sealed class TimePickerHandler : ElementHandler<TimePickerElement, Time
             PropWriter.Set(
                 oldElement.MinuteIncrement,
                 newElement.MinuteIncrement,
-                value => control.MinuteIncrement = value ?? 1);
+                value => control.MinuteIncrement = value);
             PropWriter.Set(
                 oldElement.ClockIdentifier,
                 newElement.ClockIdentifier,
-                value => control.ClockIdentifier = value ?? string.Empty);
+                value => control.ClockIdentifier = ClockName(value));
         }
 
         if (!newElement.Time.HasValue)

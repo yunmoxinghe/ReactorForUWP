@@ -1,4 +1,4 @@
-using System.Diagnostics.CodeAnalysis;
+﻿using System.Diagnostics.CodeAnalysis;
 using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Reactor.Localization;
 using Windows.UI.Xaml;
@@ -1749,16 +1749,8 @@ public static partial class Factories
 
     // ── Additional navigation ───────────────────────────────────────
 
-    /// <summary>
-    /// Creates a <see cref="SelectorBarElement"/>. <paramref name="selectedIndex"/> defaults to
-    /// <see cref="Optional{T}.Unset"/> — omit it to let the control own its selection.
-    /// </summary>
-    public static SelectorBarElement SelectorBar(SelectorBarItemData[] items, Optional<int> selectedIndex = default, Action<int>? onSelectedIndexChanged = null)
-    {
-        return new(items) { SelectedIndex = selectedIndex, OnSelectedIndexChanged = onSelectedIndexChanged };
-    }
-
-    public static SelectorBarItemData SelectorBarItem(string text, string? icon = null) => new(text, icon);
+    // UWP 移植：SelectorBar / SelectorBarItem 工厂已摘除 —— SelectorBar
+    // 是 WinUI3 专属控件。
 
     /// <summary>
     /// Creates a <see cref="PipsPagerElement"/>. <paramref name="selectedPageIndex"/> defaults to
@@ -1769,10 +1761,8 @@ public static partial class Factories
         return new(numberOfPages) { SelectedPageIndex = selectedPageIndex, OnSelectedPageIndexChanged = onSelectedPageIndexChanged };
     }
 
-    public static AnnotatedScrollBarElement AnnotatedScrollBar()
-    {
-        return new();
-    }
+    // UWP 移植：AnnotatedScrollBar 工厂已摘除 —— AnnotatedScrollBar
+    // 是 WinUI3 专属控件。
 
     // ── Additional overlays / containers ────────────────────────────
 
@@ -1810,7 +1800,7 @@ public static partial class Factories
 
     // ── AnimatedIcon ────────────────────────────────────────────────
 
-    public static AnimatedIconElement AnimatedIcon(object? source = null, IconSource? fallbackIconSource = null)
+    public static AnimatedIconElement AnimatedIcon(object? source = null, global::Microsoft.UI.Xaml.Controls.IconSource? fallbackIconSource = null)
     {
         return new() { Source = source, FallbackIconSource = fallbackIconSource };
     }
@@ -1847,29 +1837,8 @@ public static partial class Factories
         return new() { SourcePageType = sourcePageType, NavigationParameter = navigationParameter };
     }
 
-    // ── ItemContainer ───────────────────────────────────────────────
-
-    /// <summary>
-    /// Wraps a child element in a WinUI <c>ItemContainer</c>. Required as
-    /// the root element returned from an <see cref="ItemsViewElement{T}"/>
-    /// view builder — ItemsView's selection / focus / animation
-    /// infrastructure depends on it.
-    /// </summary>
-    public static ItemContainerElement ItemContainer(Element? child)
-    {
-        return new(child);
-    }
-
-    // ── ItemsView ───────────────────────────────────────────────────
-
-    public static ItemsViewElement<T> ItemsView<T>(
-        IReadOnlyList<T> items,
-        Func<T, string> keySelector,
-        Func<T, int, Element> viewBuilder)
-    {
-        _ = Desc.ItemsViewDescriptor.Registration.Done;
-        return new(items, keySelector, viewBuilder);
-    }
+    // UWP 移植：ItemContainer / ItemsView 工厂已摘除 —— 两者均为
+    // WinUI3 专属控件。
 
     // ── Rich text helpers ───────────────────────────────────────────
 

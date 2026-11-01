@@ -1,4 +1,4 @@
-// Phase 1 (1.7) ships the per-control payload shape only. Slot assignments
+﻿// Phase 1 (1.7) ships the per-control payload shape only. Slot assignments
 // land with the corresponding control ports in 1.11–1.15; suppress the
 // unassigned-field warning for the placeholders.
 #pragma warning disable CS0649
@@ -206,11 +206,11 @@ internal sealed class ComboBoxEventPayload
 internal sealed class ExpanderEventPayload
 {
     public global::Windows.Foundation.TypedEventHandler<
-        CommunityToolkit.WinUI.Controls.Expander,
-        CommunityToolkit.WinUI.Controls.ExpanderExpandingEventArgs>? ExpandingTrampoline;
+        Microsoft.UI.Xaml.Controls.Expander,
+        Microsoft.UI.Xaml.Controls.ExpanderExpandingEventArgs>? ExpandingTrampoline;
     public global::Windows.Foundation.TypedEventHandler<
-        CommunityToolkit.WinUI.Controls.Expander,
-        CommunityToolkit.WinUI.Controls.ExpanderCollapsedEventArgs>? CollapsedTrampoline;
+        Microsoft.UI.Xaml.Controls.Expander,
+        Microsoft.UI.Xaml.Controls.ExpanderCollapsedEventArgs>? CollapsedTrampoline;
 }
 
 /// <summary>Issue #637 — ToggleSplitButton <c>IsChecked</c> round-trip payload.
@@ -318,29 +318,9 @@ internal sealed class GridViewEventPayload
     public Windows.UI.Xaml.Controls.ItemClickEventHandler? ItemClickTrampoline;
 }
 
-/// <summary>Spec 047 §14 Phase 3 completion — ItemsView item-invoked and
-/// selection-changed payload. Trampolines translate ReactorRow payloads back
-/// to the user's typed item indices through ItemsViewElementBase.</summary>
-internal sealed class ItemsViewEventPayload
-{
-    public global::Windows.Foundation.TypedEventHandler<
-        Microsoft.UI.Xaml.Controls.ItemsView,
-        Microsoft.UI.Xaml.Controls.ItemsViewItemInvokedEventArgs>? ItemInvokedTrampoline;
-    public global::Windows.Foundation.TypedEventHandler<
-        Microsoft.UI.Xaml.Controls.ItemsView,
-        Microsoft.UI.Xaml.Controls.ItemsViewSelectionChangedEventArgs>? SelectionChangedTrampoline;
-}
-
-/// <summary>Spec 047 §14 Phase 3 batch 11 — SelectorBar SelectedIndex
-/// round-trip payload. <c>SelectionChanged</c> trampoline reads the live
-/// SelectedItem reference and converts back to the index via
-/// <c>Items.IndexOf</c> to feed <c>OnSelectedIndexChanged</c>.</summary>
-internal sealed class SelectorBarEventPayload
-{
-    public global::Windows.Foundation.TypedEventHandler<
-        Microsoft.UI.Xaml.Controls.SelectorBar,
-        Microsoft.UI.Xaml.Controls.SelectorBarSelectionChangedEventArgs>? SelectionChangedTrampoline;
-}
+// UWP 移植：ItemsViewEventPayload / SelectorBarEventPayload 已摘除 ——
+// ItemsView / SelectorBar 是 WinUI3 专属控件，WinUI2/UWP 不存在，
+// 对应的 Element.cs 元素与 Customize 路径也一并摘除。
 
 /// <summary>Spec 047 §14 Phase 3 finish — Port (8). TreeView event
 /// trampoline payload. Both events are fire-only (no programmatic
@@ -349,11 +329,11 @@ internal sealed class SelectorBarEventPayload
 internal sealed class TreeViewEventPayload
 {
     public global::Windows.Foundation.TypedEventHandler<
-        Windows.UI.Xaml.Controls.TreeView,
-        Windows.UI.Xaml.Controls.TreeViewItemInvokedEventArgs>? ItemInvokedTrampoline;
+        Microsoft.UI.Xaml.Controls.TreeView,
+        Microsoft.UI.Xaml.Controls.TreeViewItemInvokedEventArgs>? ItemInvokedTrampoline;
     public global::Windows.Foundation.TypedEventHandler<
-        Windows.UI.Xaml.Controls.TreeView,
-        Windows.UI.Xaml.Controls.TreeViewExpandingEventArgs>? ExpandingTrampoline;
+        Microsoft.UI.Xaml.Controls.TreeView,
+        Microsoft.UI.Xaml.Controls.TreeViewExpandingEventArgs>? ExpandingTrampoline;
 }
 
 /// <summary>Spec 047 §14 Phase 3 finish — Port (9). FlipView
@@ -431,26 +411,27 @@ internal sealed class RefreshContainerEventPayload
 /// <summary>Spec 047 §14 Phase 3 deferred controls — WebView2 event payload.</summary>
 internal sealed class WebView2EventPayload
 {
-    public global::Windows.Foundation.TypedEventHandler<
-        Microsoft.UI.Xaml.Controls.WebView2,
-        Microsoft.Web.WebView2.Core.CoreWebView2NavigationStartingEventArgs>? NavigationStartingTrampoline;
-    public global::Windows.Foundation.TypedEventHandler<
-        Microsoft.UI.Xaml.Controls.WebView2,
-        Microsoft.Web.WebView2.Core.CoreWebView2NavigationCompletedEventArgs>? NavigationCompletedTrampoline;
-    public global::Windows.Foundation.TypedEventHandler<
-        Microsoft.UI.Xaml.Controls.WebView2,
-        Microsoft.Web.WebView2.Core.CoreWebView2WebMessageReceivedEventArgs>? WebMessageReceivedTrampoline;
+    // P4 降级：CoreWebView2*EventArgs 在 Microsoft.Web.WebView2.Core.Projection 程序集，
+    // 本工程未引用（旧 csproj 靠 Microsoft.UI.Xaml 2.8.7 传递 winmd，resync 后断供）。
+    // 三个 WebView2 事件（NavigationStarting/NavigationCompleted/WebMessageReceived）
+    // 的接线一并挂起——补齐 Microsoft.Web.WebView2.UWP 包引用后可原样恢复。
+    // public global::Windows.Foundation.TypedEventHandler<
+    //     Microsoft.UI.Xaml.Controls.WebView2,
+    //     Microsoft.Web.WebView2.Core.CoreWebView2NavigationStartingEventArgs>? NavigationStartingTrampoline;
+    // public global::Windows.Foundation.TypedEventHandler<
+    //     Microsoft.UI.Xaml.Controls.WebView2,
+    //     Microsoft.Web.WebView2.Core.CoreWebView2NavigationCompletedEventArgs>? NavigationCompletedTrampoline;
+    // public global::Windows.Foundation.TypedEventHandler<
+    //     Microsoft.UI.Xaml.Controls.WebView2,
+    //     Microsoft.Web.WebView2.Core.CoreWebView2WebMessageReceivedEventArgs>? WebMessageReceivedTrampoline;
     public global::Windows.Foundation.TypedEventHandler<
         Microsoft.UI.Xaml.Controls.WebView2,
         Microsoft.UI.Xaml.Controls.CoreWebView2InitializedEventArgs>? CoreInitializedTrampoline;
 }
 
-/// <summary>Spec 047 §14 Phase 3 deferred controls — TitleBar event payload.</summary>
-internal sealed class TitleBarEventPayload
-{
-    public global::Windows.Foundation.TypedEventHandler<Microsoft.UI.Xaml.Controls.TitleBar, object>? BackRequestedTrampoline;
-    public global::Windows.Foundation.TypedEventHandler<Microsoft.UI.Xaml.Controls.TitleBar, object>? PaneToggleRequestedTrampoline;
-}
+// UWP 移植：TitleBarEventPayload 已摘除 —— WinUI3 的 Microsoft.UI.Xaml.Controls.TitleBar
+// 控件（BackRequested / PaneToggleRequested 事件）在 WinUI2/UWP 不存在，对应的
+// Element.cs TitleBarElement V1 Customize 路径也一并摘除。
 
 /// <summary>Spec 047 §14 Phase 3 deferred controls — NavigationView event payload.
 /// <para>Issue #916 — <c>IsPaneOpenObserver</c> is the <c>.Immediate</c> entry's
@@ -462,23 +443,23 @@ internal sealed class TitleBarEventPayload
 internal sealed class NavigationViewEventPayload
 {
     public global::Windows.Foundation.TypedEventHandler<
-        Windows.UI.Xaml.Controls.NavigationView,
-        Windows.UI.Xaml.Controls.NavigationViewSelectionChangedEventArgs>? SelectionChangedTrampoline;
+        Microsoft.UI.Xaml.Controls.NavigationView,
+        Microsoft.UI.Xaml.Controls.NavigationViewSelectionChangedEventArgs>? SelectionChangedTrampoline;
     public global::Windows.Foundation.TypedEventHandler<
-        Windows.UI.Xaml.Controls.NavigationView,
-        Windows.UI.Xaml.Controls.NavigationViewBackRequestedEventArgs>? BackRequestedTrampoline;
+        Microsoft.UI.Xaml.Controls.NavigationView,
+        Microsoft.UI.Xaml.Controls.NavigationViewBackRequestedEventArgs>? BackRequestedTrampoline;
     public Windows.UI.Xaml.DependencyPropertyChangedCallback? IsPaneOpenObserver;
     public global::Windows.Foundation.TypedEventHandler<
-        Windows.UI.Xaml.Controls.NavigationView,
-        Windows.UI.Xaml.Controls.NavigationViewItemInvokedEventArgs>? ItemInvokedTrampoline;
+        Microsoft.UI.Xaml.Controls.NavigationView,
+        Microsoft.UI.Xaml.Controls.NavigationViewItemInvokedEventArgs>? ItemInvokedTrampoline;
     public global::Windows.Foundation.TypedEventHandler<
-        Windows.UI.Xaml.Controls.NavigationView,
-        Windows.UI.Xaml.Controls.NavigationViewDisplayModeChangedEventArgs>? DisplayModeChangedTrampoline;
+        Microsoft.UI.Xaml.Controls.NavigationView,
+        Microsoft.UI.Xaml.Controls.NavigationViewDisplayModeChangedEventArgs>? DisplayModeChangedTrampoline;
     public global::Windows.Foundation.TypedEventHandler<
-        Windows.UI.Xaml.Controls.NavigationView,
+        Microsoft.UI.Xaml.Controls.NavigationView,
         Microsoft.UI.Xaml.Controls.NavigationViewItemExpandingEventArgs>? ExpandingTrampoline;
     public global::Windows.Foundation.TypedEventHandler<
-        Windows.UI.Xaml.Controls.NavigationView,
+        Microsoft.UI.Xaml.Controls.NavigationView,
         Microsoft.UI.Xaml.Controls.NavigationViewItemCollapsedEventArgs>? CollapsedTrampoline;
 }
 

@@ -291,10 +291,8 @@ internal sealed class RelativePanelHandler : ElementHandler<RelativePanelElement
                 panel.Padding = padding;
             }
 
-            if (newElement.Background is not null)
-            {
-                panel.Background = newElement.Background;
-            }
+            // Background 不在这里写：RelativePanelElement 无实例 Background 属性，
+            // Background 走 Visual modifiers，由 Reconciler 泛型路径统一应用。
 
             return;
         }
@@ -307,13 +305,7 @@ internal sealed class RelativePanelHandler : ElementHandler<RelativePanelElement
             }
         });
 
-        PropWriter.SetRef(oldElement.Background, newElement.Background, value =>
-        {
-            if (value is not null)
-            {
-                panel.Background = value;
-            }
-        });
+        // Background 不在这里写：由 Reconciler 的 Visual modifiers 泛型路径统一应用。
     }
 
     /// <summary>把每个子元素上的 <see cref="RelativeAttached"/> 全量落一遍（null = 全落默认）。</summary>

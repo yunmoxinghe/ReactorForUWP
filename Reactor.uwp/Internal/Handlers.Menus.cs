@@ -3,6 +3,7 @@ using Microsoft.UI.Reactor.Core;
 using System;
 using System.Collections.Generic;
 using Reactor.Uwp.Hosting;
+using ReactorApplication = Reactor.Uwp.Hosting.ReactorApplication;
 using Windows.UI.Xaml.Controls.Primitives;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
@@ -45,12 +46,12 @@ internal static class MenuFlyouts
     {
         var flyout = new MenuFlyout();
 
+        // Items 已是数据记录数组（MenuFlyoutItemBase）：物化交给 V1 工厂。
+        // 下面的 Materialize(Element) 只剩 CreateSubMenu 递归在用。
         foreach (var item in element.Items)
         {
-            if (Materialize(item) is { } native)
-            {
-                flyout.Items.Add(native);
-            }
+            flyout.Items.Add(
+                global::Microsoft.UI.Reactor.Core.V1Protocol.MenuCommandFactory.CreateMenuFlyoutItem(item));
         }
 
         return flyout;

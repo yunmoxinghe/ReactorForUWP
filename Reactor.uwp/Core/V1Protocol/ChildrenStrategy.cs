@@ -1,7 +1,8 @@
-using System.Diagnostics.CodeAnalysis;
+﻿using System.Diagnostics.CodeAnalysis;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using WinUI = Windows.UI.Xaml.Controls;
+using MuxControls = Microsoft.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor.Core.V1Protocol;
 
@@ -332,10 +333,10 @@ public sealed record Imperative<TElement, TControl>(
 // per slot via CanUpdate.
 
 /// <summary>§14 Phase 3 finish — Port (8). Hierarchical children for
-/// <see cref="WinUI.TreeView"/>. The strategy declares only the data
+/// <see cref="MuxControls.TreeView"/>. The strategy declares only the data
 /// shape (a <see cref="TreeViewNodeData"/> tree); the engine builds a
-/// matching <see cref="WinUI.TreeViewNode"/> tree on
-/// <see cref="WinUI.TreeView.RootNodes"/>, mounting per-node
+/// matching <see cref="MuxControls.TreeViewNode"/> tree on
+/// <see cref="MuxControls.TreeView.RootNodes"/>, mounting per-node
 /// <c>ContentElement</c> through the reconciler when any node uses one.
 ///
 /// <para><b>MVP scope:</b> positional rebuild on Update — old
@@ -348,7 +349,7 @@ public sealed record TreeChildren<TElement, TControl>(
     Func<TElement, IReadOnlyList<TreeViewNodeData>> GetNodes)
     : ChildrenStrategy<TElement, TControl>, IItemsBinderStrategy
     where TElement : Element
-    where TControl : WinUI.TreeView
+    where TControl : MuxControls.TreeView
 {
     void IItemsBinderStrategy.Bind(FrameworkElement control, Element? oldElement, Element element, Reconciler reconciler, Action requestRerender, bool isMount)
     {
@@ -399,9 +400,9 @@ public sealed record TreeChildren<TElement, TControl>(
         return false;
     }
 
-    private static WinUI.TreeViewNode CreateTreeNode(TreeViewNodeData data, bool mountElements, Reconciler reconciler, Action requestRerender)
+    private static MuxControls.TreeViewNode CreateTreeNode(TreeViewNodeData data, bool mountElements, Reconciler reconciler, Action requestRerender)
     {
-        var node = new WinUI.TreeViewNode { IsExpanded = data.IsExpanded };
+        var node = new MuxControls.TreeViewNode { IsExpanded = data.IsExpanded };
         if (mountElements && data.ContentElement is not null)
             node.Content = reconciler.Mount(data.ContentElement, requestRerender);
         else
@@ -413,7 +414,7 @@ public sealed record TreeChildren<TElement, TControl>(
     }
 #pragma warning restore CS0618
 
-    private static void UnmountTreeContent(IList<WinUI.TreeViewNode> nodes, Reconciler reconciler)
+    private static void UnmountTreeContent(IList<MuxControls.TreeViewNode> nodes, Reconciler reconciler)
     {
         for (int i = 0; i < nodes.Count; i++)
         {

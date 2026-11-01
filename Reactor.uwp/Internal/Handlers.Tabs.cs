@@ -336,9 +336,9 @@ internal sealed class TabViewHandler : ElementHandler<TabViewElement, WuControls
     /// 同一个形状。
     /// </remarks>
     private static void ApplyTabs(
-        Reconciler reconciler, MuxControls.TabView strip, IReadOnlyList<TabElement>? tabs)
+        Reconciler reconciler, MuxControls.TabView strip, IReadOnlyList<TabViewItemData>? tabs)
     {
-        var list = tabs ?? Array.Empty<TabElement>();
+        var list = tabs ?? Array.Empty<TabViewItemData>();
 
         for (var i = 0; i < list.Count; i++)
         {
@@ -360,7 +360,7 @@ internal sealed class TabViewHandler : ElementHandler<TabViewElement, WuControls
     }
 
     private static void ApplyTab(
-        Reconciler reconciler, MuxControls.TabViewItem item, TabElement tab)
+        Reconciler reconciler, MuxControls.TabViewItem item, TabViewItemData tab)
     {
         if (!Equals(item.Header as string, tab.Header))
         {
@@ -372,7 +372,7 @@ internal sealed class TabViewHandler : ElementHandler<TabViewElement, WuControls
             item.IsClosable = tab.IsClosable;
         }
 
-        ApplyIconSource(item, tab.HeaderIcon);
+        ApplyIconSource(item, tab.Icon);
     }
 
     /// <summary>
@@ -383,52 +383,25 @@ internal sealed class TabViewHandler : ElementHandler<TabViewElement, WuControls
     /// 图标照 <c>SettingsCardHandlerBase</c> 的做法当<b>内容槽</b>处理（能复用实例就
     /// 复用）：每轮渲染都换一个新的 <c>IconSource</c> 会让页签条的视觉状态重算 → 闪。
     /// </remarks>
-    private static void ApplyIconSource(MuxControls.TabViewItem item, Element? icon)
+    private static void ApplyIconSource(MuxControls.TabViewItem item, string? icon)
     {
-        switch (icon)
+        var next = IconResolver.ResolveIconSourceString(icon);
+
+        // 同族同形就不动（换 IconSource 会让页签条重算视觉状态 → 闪）。
+        if (SameIconShape(item.IconSource, next))
         {
-            case FontIconElement font:
-                if (item.IconSource is MuxControls.FontIconSource existingFont)
-                {
-                    if (existingFont.Glyph != font.Glyph)
-                    {
-                        existingFont.Glyph = font.Glyph;
-                    }
-
-                    return;
-                }
-
-                item.IconSource = new MuxControls.FontIconSource { Glyph = font.Glyph };
-                return;
-
-            case BitmapIconElement bitmap:
-                if (PackUri.TryCreate(bitmap.UriSource) is not { } uri)
-                {
-                    item.IconSource = null;
-                    return;
-                }
-
-                if (item.IconSource is MuxControls.BitmapIconSource existingBitmap)
-                {
-                    existingBitmap.UriSource = uri;
-                    existingBitmap.ShowAsMonochrome = bitmap.ShowAsMonochrome;
-                    return;
-                }
-
-                item.IconSource = new MuxControls.BitmapIconSource
-                {
-                    UriSource = uri,
-                    ShowAsMonochrome = bitmap.ShowAsMonochrome,
-                };
-                return;
-
-            default:
-                if (item.IconSource is not null)
-                {
-                    item.IconSource = null;
-                }
-
-                return;
+            return;
         }
+
+        item.IconSource = next;
     }
+
+    private static bool SameIconShape(MuxControls.IconSource? a, MuxControls.IconSource? b) => (a, b) switch
+    {
+        (null, null) => true,
+        (MuxControls.FontIconSource x, MuxControls.FontIconSource y) => x.Glyph == y.Glyph,
+        (MuxControls.SymbolIconSource x, MuxControls.SymbolIconSource y) => x.Symbol == y.Symbol,
+        (MuxControls.BitmapIconSource x, MuxControls.BitmapIconSource y) => x.UriSource == y.UriSource,
+        _ => false,
+    };
 }

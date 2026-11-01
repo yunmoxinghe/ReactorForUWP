@@ -1,8 +1,9 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.Linq;
 using Windows.UI.Xaml;
 using Windows.Foundation;
-using WinUI = Windows.UI.Xaml.Controls;
+using WinUI = Microsoft.UI.Xaml.Controls;
+using UwpControls = Windows.UI.Xaml.Controls;
 using Desc = Microsoft.UI.Reactor.Core.V1Protocol.Descriptor;
 using V1 = Microsoft.UI.Reactor.Core.V1Protocol;
 
@@ -91,7 +92,7 @@ public partial record NavigationViewElement
                 GetChild: static e => e.AutoSuggestBox,
                 SetChild: static (c, ui) =>
                 {
-                    if (ui is WinUI.AutoSuggestBox box) c.AutoSuggestBox = box;
+                    if (ui is UwpControls.AutoSuggestBox box) c.AutoSuggestBox = box;
                     else if (ui is null) c.AutoSuggestBox = null;
                 })
             {

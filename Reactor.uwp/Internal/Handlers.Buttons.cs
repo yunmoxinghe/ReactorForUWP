@@ -32,20 +32,12 @@ internal sealed class ToggleButtonHandler : ElementHandler<ToggleButtonElement, 
     {
         var control = new ToggleButton();
 
-        if (element.IsEnabled is { } enabled)
-        {
-            control.IsEnabled = enabled;
-        }
-
         ApplyContent(reconciler, control, null, element);
 
         // 顺序同 CheckBoxHandler：先挂带闸的订阅，再写受控值。
         Rebind(control, element.OnIsCheckedChanged);
 
-        if (element.IsChecked.HasValue)
-        {
-            control.IsChecked = element.IsChecked.Value;
-        }
+        control.IsChecked = element.IsChecked;
 
         return control;
     }
@@ -59,14 +51,12 @@ internal sealed class ToggleButtonHandler : ElementHandler<ToggleButtonElement, 
         using (CheckEcho.Silence(control))
         {
             ApplyContent(reconciler, control, oldElement, newElement);
-            PropWriter.Set(
-                oldElement.IsEnabled, newElement.IsEnabled, value => control.IsEnabled = value ?? true);
         }
 
-        if (newElement.IsChecked.HasValue && control.IsChecked != newElement.IsChecked.Value)
+        if (control.IsChecked != newElement.IsChecked)
         {
-            CheckEcho.Expect(control, newElement.IsChecked.Value);
-            control.IsChecked = newElement.IsChecked.Value;
+            CheckEcho.Expect(control, newElement.IsChecked);
+            control.IsChecked = newElement.IsChecked;
 
             // 回调为空时 Checked / Unchecked 已被退订，没人领的登记要撤销。
             CheckEcho.CancelIfUnconsumed(control);
@@ -172,11 +162,6 @@ internal sealed class RepeatButtonHandler : ElementHandler<RepeatButtonElement, 
             control.Interval = interval;
         }
 
-        if (element.IsEnabled is { } enabled)
-        {
-            control.IsEnabled = enabled;
-        }
-
         ApplyContent(reconciler, control, null, element);
         RebindClick(control, element.OnClick);
         return control;
@@ -190,9 +175,8 @@ internal sealed class RepeatButtonHandler : ElementHandler<RepeatButtonElement, 
     {
         ApplyContent(reconciler, control, oldElement, newElement);
 
-        PropWriter.Set(oldElement.Delay, newElement.Delay, value => control.Delay = value ?? 0);
-        PropWriter.Set(oldElement.Interval, newElement.Interval, value => control.Interval = value ?? 0);
-        PropWriter.Set(oldElement.IsEnabled, newElement.IsEnabled, value => control.IsEnabled = value ?? true);
+        PropWriter.Set(oldElement.Delay, newElement.Delay, value => control.Delay = value);
+        PropWriter.Set(oldElement.Interval, newElement.Interval, value => control.Interval = value);
 
         RebindClick(control, newElement.OnClick);
     }

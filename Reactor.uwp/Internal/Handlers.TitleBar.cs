@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Microsoft.UI.Reactor;
 using Microsoft.UI.Reactor.Core;
 using Reactor.Uwp.Hosting;
+using ReactorApplication = Reactor.Uwp.Hosting.ReactorApplication;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Automation;
 using Windows.UI.Xaml.Controls;

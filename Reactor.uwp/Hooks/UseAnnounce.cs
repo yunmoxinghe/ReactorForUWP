@@ -43,7 +43,9 @@ public sealed class AnnounceHandle
         _textBlock = tb;
         // Captured on the UI thread (reconciler mount) so Announce can marshal
         // back here when called from a background thread.
-        _dispatcherQueue = tb.DispatcherQueue;
+        // 引用修正：UWP 的 TextBlock（UIElement）没有 DispatcherQueue 属性（winmd 实证，
+        // WinUI3 面），等价物取当前 UI 线程调度器（本方法在协调器 mount 期的 UI 线程执行）。
+        _dispatcherQueue = DispatcherQueue.GetForCurrentThread();
     }
 
     /// <summary>
@@ -133,7 +135,11 @@ internal partial record AnnounceRegionElement(AnnounceHandle Handle) : Element
                 tb.Height = 0;
                 tb.Opacity = 0;
                 tb.IsHitTestVisible = false;
-                tb.IsTabStop = false;
+                // P4(UWP): TextBlock.IsTabStop — UWP 的 IsTabStop 在 Control 上
+                // （winmd 实证），TextBlock 是 FrameworkElement 直接子类，没有该属性；
+                // 隐藏 live region 本就不在 tab 序列（IsHitTestVisible=false），此行无实害；
+                // 恢复条件：WinAppSDK（UIElement.IsTabStop）环境下原样恢复下一行。
+                // tb.IsTabStop = false;
                 global::Windows.UI.Xaml.Automation.AutomationProperties.SetLiveSetting(tb, global::Windows.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
                 global::Windows.UI.Xaml.Automation.AutomationProperties.SetAccessibilityView(tb, global::Windows.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
                 ann.Handle.SetTextBlock(tb);

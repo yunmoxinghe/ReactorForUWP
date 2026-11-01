@@ -20,7 +20,7 @@ internal static class LazyStackLifecycle
     {
         var repeater = new Microsoft.UI.Xaml.Controls.ItemsRepeater();
 
-        repeater.Layout = new WinUI.StackLayout
+        repeater.Layout = new Microsoft.UI.Xaml.Controls.StackLayout
         {
             Orientation = lazy.Orientation,
             Spacing = lazy.Spacing,
@@ -89,7 +89,7 @@ internal static class LazyStackLifecycle
                 n.AttachListStateToFactory(factory, fresh);
                 repeater.ItemTemplate = factory;
             }
-            if (repeater.Layout is WinUI.StackLayout layout)
+            if (repeater.Layout is Microsoft.UI.Xaml.Controls.StackLayout layout)
                 layout.Spacing = n.Spacing;
             Reconciler.SetElementTag(repeater, n);
             Reconciler.ApplySetters(n.RepeaterSetters, repeater);

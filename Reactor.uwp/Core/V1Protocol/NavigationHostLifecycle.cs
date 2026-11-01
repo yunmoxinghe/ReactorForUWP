@@ -49,7 +49,7 @@ internal static class NavigationHostLifecycle
         if (element.CacheMode != Navigation.NavigationCacheMode.Disabled)
         {
             node.Cache = new Navigation.NavigationCache(
-                element.CacheSize, evicted => reconciler.UnmountChild(evicted));
+                element.CacheSize, evicted => reconciler.UnmountChild(evicted.MountedControl));
         }
 
         // Subscribe to route changes so NavigationHost updates even if an intermediate
@@ -330,7 +330,7 @@ internal static class NavigationHostLifecycle
             }
             else if (newEl.CacheMode != Navigation.NavigationCacheMode.Disabled && node.Cache is null)
             {
-                node.Cache = new Navigation.NavigationCache(newEl.CacheSize, evicted => reconciler.UnmountChild(evicted));
+                node.Cache = new Navigation.NavigationCache(newEl.CacheSize, evicted => reconciler.UnmountChild(evicted.MountedControl));
             }
         }
         if (node.Cache is not null)

@@ -100,7 +100,7 @@ public static class CellRenderers
     public static Func<object, Element> ColorSwatch()
         => value =>
         {
-            var color = (WinUIColor)(value ?? global::Microsoft.UI.Colors.Transparent);
+            var color = (WinUIColor)(value ?? global::Windows.UI.Colors.Transparent);
             return HStack(6,
                 Border(Empty())
                     .Background($"#{color.A:X2}{color.R:X2}{color.G:X2}{color.B:X2}")

@@ -101,7 +101,10 @@ internal sealed class PopupHandler : ElementHandler<PopupElement, Popup>
 
         RebindIsOpen(control, newElement.OnIsOpenChanged);
 
-        if (newElement.IsOpen is not { } target || control.IsOpen == target)
+        // IsOpen 已是 plain bool（不再可空）。
+        var target = newElement.IsOpen;
+
+        if (control.IsOpen == target)
         {
             return;
         }
@@ -365,31 +368,21 @@ internal sealed class TeachingTipHandler : ElementHandler<TeachingTipElement, Mu
         reconciler.PatchSingleChild(control, oldElement.Child, newElement.Child);
         Slots.Set(control, (newElement.TargetIndex, newElement.Child));
 
-        if (newElement.IsOpen is not { } target)
+        // IsOpen 已是 plain bool（不再可空）。
+        var target = newElement.IsOpen;
+
+        if (control.IsOpen != target)
         {
-            RebindClosed(control, newElement.OnIsOpenChanged);
-            RebindAction(control, newElement.OnActionButtonClick);
-            RebindClose(control, newElement.OnCloseButtonClick);
-            return;
+            ReactorLog.Info(
+                ReactorLogChannel.Patch,
+                $"受控下发 TeachingTip{CtlId.Tag(control)}: {control.IsOpen} → {target}");
+
+            IsOpenEcho.Expect(control, target);
+            control.IsOpen = target;
+
+            // 回调为空时订阅不存在，这一发没人领 → 撤销登记。
+            IsOpenEcho.CancelIfUnconsumed(control);
         }
-
-        if (control.IsOpen == target)
-        {
-            RebindClosed(control, newElement.OnIsOpenChanged);
-            RebindAction(control, newElement.OnActionButtonClick);
-            RebindClose(control, newElement.OnCloseButtonClick);
-            return;
-        }
-
-        ReactorLog.Info(
-            ReactorLogChannel.Patch,
-            $"受控下发 TeachingTip{CtlId.Tag(control)}: {control.IsOpen} → {target}");
-
-        IsOpenEcho.Expect(control, target);
-        control.IsOpen = target;
-
-        // 回调为空时订阅不存在，这一发没人领 → 撤销登记。
-        IsOpenEcho.CancelIfUnconsumed(control);
 
         RebindClosed(control, newElement.OnIsOpenChanged);
         RebindAction(control, newElement.OnActionButtonClick);

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using Microsoft.UI.Reactor.Core;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
@@ -10,6 +10,13 @@ using Windows.UI.Text;
 using WinUI = Windows.UI.Xaml.Controls;
 using WinPrim = Windows.UI.Xaml.Controls.Primitives;
 using WinShapes = Windows.UI.Xaml.Shapes;
+using MuxControls = Microsoft.UI.Xaml.Controls;
+using RefreshPullDirection = Microsoft.UI.Xaml.Controls.RefreshPullDirection;
+using NavigationViewPaneDisplayMode = Microsoft.UI.Xaml.Controls.NavigationViewPaneDisplayMode;
+using NavigationViewBackButtonVisible = Microsoft.UI.Xaml.Controls.NavigationViewBackButtonVisible;
+using NavigationViewSelectionFollowsFocus = Microsoft.UI.Xaml.Controls.NavigationViewSelectionFollowsFocus;
+using NavigationViewOverflowLabelMode = Microsoft.UI.Xaml.Controls.NavigationViewOverflowLabelMode;
+using NavigationViewShoulderNavigationEnabled = Microsoft.UI.Xaml.Controls.NavigationViewShoulderNavigationEnabled;
 // Spec 048 §7 — aliases for the per-modifier `Reg<>` registration touch
 // (mirroring the Dsl.cs convention).
 using V1 = Microsoft.UI.Reactor.Core.V1Protocol;
@@ -1151,9 +1158,8 @@ public static partial class ElementExtensions
 
     // ── PipsPager extras (spec §12) ─────────────────────────────────
 
-    /// <summary>Whether the selected index wraps around the ends.</summary>
-    public static PipsPagerElement WrapMode(this PipsPagerElement el, Microsoft.UI.Xaml.Controls.PipsPagerWrapMode mode) =>
-        el with { WrapMode = mode };
+    // UWP 移植：PipsPager WrapMode modifier 已摘除 —— PipsPagerWrapMode
+    // 是 WinUI3 专属枚举（WinUI 2.8 的 PipsPager 无此属性）。
 
     /// <summary>Maximum number of visible pips.</summary>
     public static PipsPagerElement MaxVisiblePips(this PipsPagerElement el, int max) =>
@@ -2157,8 +2163,8 @@ public static partial class ElementExtensions
         OnBackRequested = () => nav.GoBack(),
     };
 
-    public static TitleBarElement Set(this TitleBarElement el, Action<WinUI.TitleBar> configure) =>
-        el with { Setters = [.. el.Setters, configure] };
+    // UWP 移植：TitleBarElement.Set(Action<WinUI.TitleBar>) 已摘除 —— WinUI3 的
+    // TitleBar 控件在 WinUI2/UWP 不存在，元素的 Setters 槽也已随之移除。
 
     /// <summary>
     /// Sets the system caption height for the hosting window. (issue #917)
@@ -2194,7 +2200,8 @@ public static partial class ElementExtensions
 
     // ── ExpanderElement sugar ───────────────────────────────────────
 
-    public static ExpanderElement Direction(this ExpanderElement el, ExpandDirection dir) =>
+    // UWP 移植：WinUI 2.8 的枚举名是 ExpandDirection（WinUI3 才叫 ExpanderDirection）。
+    public static ExpanderElement Direction(this ExpanderElement el, Microsoft.UI.Xaml.Controls.ExpandDirection dir) =>
         el with { ExpandDirection = dir };
 
     // ── Expander sugar ──────────────────────────────────────────────
@@ -2409,7 +2416,7 @@ public static partial class ElementExtensions
     public static ProgressElement Set(this ProgressElement el, Action<WinUI.ProgressBar> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
-    public static ProgressRingElement Set(this ProgressRingElement el, Action<WinUI.ProgressRing> configure) =>
+    public static ProgressRingElement Set(this ProgressRingElement el, Action<MuxControls.ProgressRing> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
     // Media
@@ -2444,7 +2451,7 @@ public static partial class ElementExtensions
     public static BorderElement Set(this BorderElement el, Action<WinUI.Border> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
-    public static ExpanderElement Set(this ExpanderElement el, Action<CommunityToolkit.WinUI.Controls.Expander> configure) =>
+    public static ExpanderElement Set(this ExpanderElement el, Action<Microsoft.UI.Xaml.Controls.Expander> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
     public static SplitViewElement Set(this SplitViewElement el, Action<WinUI.SplitView> configure) =>
@@ -2463,7 +2470,7 @@ public static partial class ElementExtensions
         el with { Setters = [.. el.Setters, configure] };
 
     // Navigation
-    public static NavigationViewElement Set(this NavigationViewElement el, Action<WinUI.NavigationView> configure) =>
+    public static NavigationViewElement Set(this NavigationViewElement el, Action<MuxControls.NavigationView> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
     public static TabViewElement Set(this TabViewElement el, Action<Microsoft.UI.Xaml.Controls.TabView> configure) =>
@@ -2482,7 +2489,7 @@ public static partial class ElementExtensions
     public static GridViewElement Set(this GridViewElement el, Action<WinUI.GridView> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
-    public static TreeViewElement Set(this TreeViewElement el, Action<WinUI.TreeView> configure) =>
+    public static TreeViewElement Set(this TreeViewElement el, Action<MuxControls.TreeView> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
     public static FlipViewElement Set(this FlipViewElement el, Action<WinUI.FlipView> configure) =>
@@ -2546,20 +2553,17 @@ public static partial class ElementExtensions
         el with { Setters = [.. el.Setters, configure] };
 
     // Additional navigation
-    public static SelectorBarElement Set(this SelectorBarElement el, Action<Microsoft.UI.Xaml.Controls.SelectorBar> configure) =>
-        el with { Setters = [.. el.Setters, configure] };
-
     public static PipsPagerElement Set(this PipsPagerElement el, Action<Microsoft.UI.Xaml.Controls.PipsPager> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
-    public static AnnotatedScrollBarElement Set(this AnnotatedScrollBarElement el, Action<Microsoft.UI.Xaml.Controls.AnnotatedScrollBar> configure) =>
-        el with { Setters = [.. el.Setters, configure] };
+    // UWP 移植：SelectorBarElement / AnnotatedScrollBarElement 的 Set 糖已摘除 ——
+    // 两者均为 WinUI3 专属控件。
 
     // Additional overlays / containers
     public static PopupElement Set(this PopupElement el, Action<WinPrim.Popup> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
-    public static RefreshContainerElement Set(this RefreshContainerElement el, Action<WinUI.RefreshContainer> configure) =>
+    public static RefreshContainerElement Set(this RefreshContainerElement el, Action<MuxControls.RefreshContainer> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
     public static CommandBarFlyoutElement Set(this CommandBarFlyoutElement el, Action<WinUI.CommandBarFlyout> configure) =>
@@ -2593,13 +2597,8 @@ public static partial class ElementExtensions
     public static FrameElement Set(this FrameElement el, Action<WinUI.Frame> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
-    // ItemsView
-    public static ItemsViewElement<T> Set<T>(this ItemsViewElement<T> el, Action<Microsoft.UI.Xaml.Controls.ItemsView> configure) =>
-        el with { Setters = [.. el.Setters, configure] };
-
-    // ItemContainer (required root of ItemsView's view builder)
-    public static ItemContainerElement Set(this ItemContainerElement el, Action<Microsoft.UI.Xaml.Controls.ItemContainer> configure) =>
-        el with { Setters = [.. el.Setters, configure] };
+    // UWP 移植：ItemsViewElement / ItemContainerElement 的 Set 糖已摘除 ——
+    // ItemsView 与 ItemContainer 均为 WinUI3 专属控件。
 
     // Typed templated collections
     public static TemplatedListViewElement<T> Set<T>(this TemplatedListViewElement<T> el, Action<WinUI.ListView> configure) =>

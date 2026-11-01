@@ -1,4 +1,4 @@
-// Fork-only element types extracted from the pre-resync Elements/ tree
+﻿// Fork-only element types extracted from the pre-resync Elements/ tree
 // during the namespace resync (Microsoft.UI.Xaml -> Windows.UI.Xaml).
 // These types are NOT produced by the wrapper generator and have no
 // counterpart in Core/Element.cs, so they live in their own file.
@@ -565,6 +565,10 @@ public sealed record TextCommandBarFlyoutElement(
     IReadOnlyList<Element?>? Primary = null,
     IReadOnlyList<Element?>? Secondary = null) : Element
 {
+    /// <summary>命令槽别名（对齐 <c>CommandBarFlyoutElement.PrimaryCommands</c> 命名）。</summary>
+    public IReadOnlyList<Element?>? PrimaryCommands { get => Primary; init => Primary = value; }
+    /// <summary>见 <see cref="PrimaryCommands"/>。</summary>
+    public IReadOnlyList<Element?>? SecondaryCommands { get => Secondary; init => Secondary = value; }
     /// <summary>
     /// 次要命令平铺展开、不收进溢出菜单（XAML 的 <c>AlwaysExpanded</c>）。
     /// 默认是 <c>false</c>。
@@ -964,3 +968,73 @@ public sealed record AppBarToggleButtonElement(string? Label = null) : Element
 
 /// <summary>命令条上的分隔线，对应 <c>Windows.UI.Xaml.Controls.AppBarSeparator</c>。</summary>
 public sealed record AppBarSeparatorElement() : Element;
+
+
+// ════════════════════════════════════════════════════════════════════
+//  提示气泡
+//  （fork 元素，从绿色版 3852202:Reactor.uwp/Elements/Elements.Overlays.cs
+//   迁入——上游官方没有 ToolTipElement，ToolTips.cs 依赖它。）
+// ════════════════════════════════════════════════════════════════════
+
+/// <summary>
+/// 提示气泡，对应 UWP 原生 <c>Windows.UI.Xaml.Controls.ToolTip</c>。
+/// </summary>
+/// <remarks>
+/// <para>
+/// <b>它不是控件树上的一个节点，是挂在别人身上的一个槽位。</b>用法是
+/// <c>Button("保存").ToolTip(Tip("把改动写进磁盘"))</c>——被修饰的那个元素才是
+/// 宿主，落点走官方的附加属性 <c>ToolTipService.ToolTip</c>（与
+/// <see cref="ContextMenu"/> 那一路同形：都不进可视树）。
+/// </para>
+/// <para>
+/// <b>两条内容入口不是"同一个旋钮的两个名字"，是官方 XAML 的两种写法。</b>
+/// <c>ToolTipService.ToolTip="文本"</c>（特性语法，只能给字符串）与
+/// <c>&lt;ToolTipService.ToolTip&gt;…子树…&lt;/ToolTipService.ToolTip&gt;</c>
+/// （属性元素语法，能给任意内容）。这里照抄这个分界：
+/// <c>.ToolTip(...)</c> 那两个重载一一对应，
+/// <see cref="Text"/> 收字符串、<see cref="Content"/> 收子树。
+/// </para>
+/// <para>
+/// <b><c>Placement</c> 只在这里给，不在宿主元素上再开一份。</b>官方同时有
+/// <c>ToolTip.Placement</c> 与附加属性 <c>ToolTipService.Placement</c>，二者等价；
+/// 这里选气泡自己那份——气泡的位置属于气泡，开两个入口会让"它该弹在哪儿"
+/// 有两个答案。
+/// </para>
+/// <para>
+/// <b>没有 <c>IsOpen</c>。</b>官方有这个属性，但气泡的开合<b>由指针与焦点驱动</b>：
+/// 声明式写一个 <c>true</c> 之后它会自己收起，下一轮渲染又把 <c>true</c> 写回去，
+/// 于是每帧都在"拉开—收起"。这与 <c>TeachingTip</c> 不同——那个是"程序控制为主"
+/// 才做成受控。需要手动开合时走 <c>Native()</c>。
+/// </para>
+/// </remarks>
+public sealed record ToolTipElement(Element? Content = null) : Element
+{
+    /// <summary>
+    /// 纯文本气泡（对应 <c>ToolTipService.ToolTip="…"</c>）。
+    /// 与 <see cref="Content"/> 二选一：都给了以 <see cref="Content"/> 为准。
+    /// </summary>
+    public string? Text { get; init; }
+
+    /// <summary>
+    /// 弹出方位（官方 <c>Placement</c>，默认值就是官方默认值 <c>Mouse</c>）。
+    /// </summary>
+    /// <remarks>
+    /// <c>Mouse</c> = 跟着指针、在指针上方居中；其余四个钉在宿主的<b>那一侧</b>
+    /// （<c>Top</c> / <c>Bottom</c> / <c>Left</c> / <c>Right</c>）。
+    /// 与 <see cref="FlyoutElement.Placement"/> 是<b>两个不同的枚举</b>——
+    /// 一个是 <c>PlacementMode</c>、一个是 <c>FlyoutPlacementMode</c>，别串。
+    /// </remarks>
+    public PlacementMode Placement { get; init; } = PlacementMode.Mouse;
+
+    /// <summary>与指针（或宿主）的水平距离（官方 <c>HorizontalOffset</c>）。</summary>
+    public double? HorizontalOffset { get; init; }
+
+    /// <summary>与指针（或宿主）的垂直距离（官方 <c>VerticalOffset</c>）。</summary>
+    public double? VerticalOffset { get; init; }
+
+    /// <summary>弹出来了（官方 <c>Opened</c>）。</summary>
+    public Action? OnOpened { get; init; }
+
+    /// <summary>收起了（官方 <c>Closed</c>）。</summary>
+    public Action? OnClosed { get; init; }
+}

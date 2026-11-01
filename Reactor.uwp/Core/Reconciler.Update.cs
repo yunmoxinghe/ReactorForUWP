@@ -1,4 +1,4 @@
-using Microsoft.UI.Reactor.Animation;
+﻿using Microsoft.UI.Reactor.Animation;
 using Microsoft.UI.Reactor.Controls.Validation;
 using Microsoft.UI.Reactor.Core.Internal;
 using Microsoft.UI.Reactor.Hosting;
@@ -8,6 +8,7 @@ using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Hosting;
 using Windows.UI.Xaml.Media.Imaging;
 using WinUI = Windows.UI.Xaml.Controls;
+using MuxControls = Microsoft.UI.Xaml.Controls;
 using WinPrim = Windows.UI.Xaml.Controls.Primitives;
 using WinShapes = Windows.UI.Xaml.Shapes;
 using WinDocs = Windows.UI.Xaml.Documents;
@@ -255,13 +256,8 @@ public sealed partial class Reconciler
             && _highlightModified is not null
             && (!Element.OwnPropsEqual(oldEl, newEl) || !Element.ModifiersEqual(oldModifiers, modifiers)))
             _highlightModified.Add(control);
-        if (target is WinUI.TitleBar preModCtl)
-        {
-            // Setters have already run (inside the descriptor handler) but modifiers have
-            // not, so a divergence observed here is a setter's by construction.
-            global::Microsoft.UI.Reactor.Core.V1Protocol.TitleBarIconDefault
-                .ObserveAfterSetters(preModCtl);
-        }
+        // UWP 移植：WinUI.TitleBar 控件（TitleBarIconDefault 观察器）在 WinUI2/UWP
+        // 不存在，pre-modifier 观察块已摘除。
 
         if ((modifiers is not null || oldModifiers is not null) && target is FrameworkElement fe)
             ApplyModifiers(fe, oldModifiers, modifiers ?? new ElementModifiers(), requestRerender);
@@ -278,21 +274,8 @@ public sealed partial class Reconciler
             && target is FrameworkElement valFe)
             V1Protocol.CompositeLifecycle.TrackElementValidation(valFe, newValidation);
 
-        // Re-apply the TitleBar's caption-derived height after modifiers so
-        // removing an explicit .Height(...) from a still-tall TitleBar falls
-        // back to the implied tall height rather than to auto. (issue #917)
-        // Height sync is element-specific; the icon observation is not — see the matching
-        // note in Reconciler.Mount.cs.
-        if (target is WinUI.TitleBar tbCtl)
-        {
-            if (newEl is TitleBarElement tbEl)
-                TitleBarElement.SyncControlHeightAfterModifiers(tbCtl, tbEl);
-
-            // Anything that changed since the pre-modifier observation came from a
-            // modifier; whether it recurs depends on the phase.
-            global::Microsoft.UI.Reactor.Core.V1Protocol.TitleBarIconDefault
-                .ObserveAfterModifiers(tbCtl, isMount: false);
-        }
+        // UWP 移植：post-modifier TitleBar 高度同步 + TitleBarIconDefault.ObserveAfterModifiers
+        // 块已摘除（依赖 WinUI3 TitleBar 控件，WinUI2/UWP 不存在）。
 
         // Re-apply the caption-derived default after modifiers have run so a
         // label change ("+ 1" → "+ 2") updates UIA Name when the author never
@@ -1157,7 +1140,7 @@ public sealed partial class Reconciler
         if (selectedTag is null) return null;
         foreach (var item in items)
         {
-            if (item is WinUI.NavigationViewItem nvi)
+            if (item is MuxControls.NavigationViewItem nvi)
             {
                 if ((nvi.Tag as string) == selectedTag) return nvi;
                 var child = FindNavItemByTag(nvi.MenuItems, selectedTag);
@@ -1268,23 +1251,7 @@ public sealed partial class Reconciler
     // ── ItemContainer ───────────────────────────────────────────────────
 
 
-    // ── ItemsView ───────────────────────────────────────────────────────
-
-
-
-    private readonly struct ItemsViewKeyAdapter : IReadOnlyList<ItemsViewKeyAdapter.KeyOnly>
-    {
-        private readonly ItemsViewElementBase _el;
-        public ItemsViewKeyAdapter(ItemsViewElementBase el) => _el = el;
-        public KeyOnly this[int index] => new(_el.GetKeyAt(index) ?? $"__null_{index}");
-        public int Count => _el.ItemCount;
-        public IEnumerator<KeyOnly> GetEnumerator()
-        {
-            for (int i = 0; i < _el.ItemCount; i++) yield return this[i];
-        }
-        global::System.Collections.IEnumerator global::System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
-        public readonly record struct KeyOnly(string Key);
-    }
+    // UWP 移植：ItemsViewKeyAdapter 已摘除 —— ItemsView 是 WinUI3 专属控件。
 
 
     /// <summary>
@@ -1389,14 +1356,14 @@ public sealed partial class Reconciler
     /// then rebuild it in new order — reusing matched nodes and creating fresh ones.
     /// </summary>
     private void DiffTreeViewNodes(
-        IList<WinUI.TreeViewNode> liveNodes,
+        IList<MuxControls.TreeViewNode> liveNodes,
         TreeViewNodeData[] oldData,
         TreeViewNodeData[] newData,
         Action requestRerender)
     {
         // Snapshot: map old Content → (live node, old data index).
         // Use the old data array for indexing since liveNodes mirrors it 1:1.
-        var liveByContent = new Dictionary<string, (WinUI.TreeViewNode Node, int OldIdx)>(oldData.Length);
+        var liveByContent = new Dictionary<string, (MuxControls.TreeViewNode Node, int OldIdx)>(oldData.Length);
         for (int i = 0; i < oldData.Length && i < liveNodes.Count; i++)
             liveByContent.TryAdd(oldData[i].Content, (liveNodes[i], i));
 
@@ -1452,7 +1419,7 @@ public sealed partial class Reconciler
     /// </summary>
 #pragma warning disable CS0618 // legacy TreeViewNodeData.ContentElement path (see issue #447)
     private void ReconcileTreeNodeContent(
-        WinUI.TreeViewNode liveNode,
+        MuxControls.TreeViewNode liveNode,
         TreeViewNodeData? oldData,
         TreeViewNodeData newData,
         Action requestRerender)

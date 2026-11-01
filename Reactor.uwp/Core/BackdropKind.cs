@@ -3,10 +3,11 @@ using Windows.UI.Xaml.Media;
 namespace Microsoft.UI.Reactor.Core;
 
 /// <summary>
-/// Declarative selector for the WinUI <see cref="SystemBackdrop"/> applied to a
+/// Declarative selector for the window backdrop applied to a
 /// Reactor-hosted <see cref="Windows.UI.Xaml.Window"/>. Set via the
 /// <see cref="Microsoft.UI.Reactor.BackdropExtensions.Backdrop{T}(T, BackdropKind)"/>
 /// modifier on a Reactor root tree.
+/// UWP 移植：UWP 无 WinUI3 的窗口级 SystemBackdrop，宿主侧降级为窗口内容根的 Brush 背景。
 /// </summary>
 /// <remarks>
 /// Spec 033 §6. Mica/Acrylic backdrops are a Windows 11 (build 22000+) feature.
@@ -40,11 +41,11 @@ public enum BackdropKind
 /// <summary>
 /// Tagged value stored in <see cref="ElementModifiers.Backdrop"/>. Holds either a
 /// <see cref="BackdropKind"/> selector (the common case, materialized by the host
-/// into a built-in WinUI backdrop) or a custom factory delegate (escape hatch for
-/// tinted Mica or third-party <see cref="SystemBackdrop"/> subclasses) — never
+/// into a built-in backdrop) or a custom factory delegate (escape hatch for
+/// tinted materials — UWP 侧返回 <see cref="Brush"/> 子类) — never
 /// both, never neither. The "exactly one set" invariant is enforced by the
 /// private constructor; construct via <see cref="Of(BackdropKind)"/> or
-/// <see cref="Of(global::System.Func{SystemBackdrop})"/>.
+/// <see cref="Of(global::System.Func{Brush})"/>.
 /// </summary>
 /// <remarks>
 /// Equality is value-based on <see cref="Kind"/> and reference-based on
@@ -60,9 +61,10 @@ public sealed record BackdropChoice
     public BackdropKind? Kind { get; }
 
     /// <summary>Custom factory; null when this choice carries a kind selector.</summary>
-    public global::System.Func<SystemBackdrop?>? Factory { get; }
+    // UWP 移植：工厂返回类型从 SystemBackdrop（WinUI3 专属）降级为 Brush。
+    public global::System.Func<Brush?>? Factory { get; }
 
-    private BackdropChoice(BackdropKind? kind, global::System.Func<SystemBackdrop?>? factory)
+    private BackdropChoice(BackdropKind? kind, global::System.Func<Brush?>? factory)
     {
         Kind = kind;
         Factory = factory;
@@ -72,7 +74,7 @@ public sealed record BackdropChoice
     public static BackdropChoice Of(BackdropKind kind) => new(kind, factory: null);
 
     /// <summary>Construct from a factory delegate.</summary>
-    public static BackdropChoice Of(global::System.Func<SystemBackdrop?> factory) =>
+    public static BackdropChoice Of(global::System.Func<Brush?> factory) =>
         new(kind: null, factory ?? throw new global::System.ArgumentNullException(nameof(factory)));
 
     /// <summary>

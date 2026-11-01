@@ -1,8 +1,9 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using Microsoft.UI.Reactor;
 using Microsoft.UI.Reactor.Core;
 using Reactor.Uwp.Hosting;
+using ReactorApplication = Reactor.Uwp.Hosting.ReactorApplication;
 using Windows.Foundation;
 using Windows.UI.Xaml;
 using WuControls = Windows.UI.Xaml.Controls;
@@ -285,9 +286,10 @@ internal sealed class PipsPagerHandler : ElementHandler<PipsPagerElement, MuxCon
             NextButtonVisibility = element.NextButtonVisibility,
         };
 
-        if (element.SelectedPageIndex is { } index)
+        // SelectedPageIndex 是 Optional<int>（struct）：用 HasValue/Value，`is { }` 会绑定整个 Optional。
+        if (element.SelectedPageIndex.HasValue)
         {
-            control.SelectedPageIndex = index;
+            control.SelectedPageIndex = element.SelectedPageIndex.Value;
         }
 
         Rebind(control, element.OnSelectedPageIndexChanged);
@@ -325,11 +327,14 @@ internal sealed class PipsPagerHandler : ElementHandler<PipsPagerElement, MuxCon
                 value => control.NextButtonVisibility = value);
         }
 
-        if (newElement.SelectedPageIndex is not { } target)
+        // 同上：Optional<int> 用 HasValue 判定、Value 取值。
+        if (!newElement.SelectedPageIndex.HasValue)
         {
             Rebind(control, newElement.OnSelectedPageIndexChanged);
             return;
         }
+
+        var target = newElement.SelectedPageIndex.Value;
 
         if (control.SelectedPageIndex == target)
         {
@@ -458,7 +463,8 @@ internal sealed class SwipeControlHandler : ElementHandler<SwipeControlElement, 
         var item = new MuxControls.SwipeItem
         {
             Text = data.Text ?? string.Empty,
-            BehaviorOnInvoked = data.BehaviorOnInvoked,
+            // UWP↔WinUI2 的 SwipeBehaviorOnInvoked 成员值一致（Auto/Cancel/Complete），数值显式转换。
+            BehaviorOnInvoked = (MuxControls.SwipeBehaviorOnInvoked)(int)data.BehaviorOnInvoked,
         };
 
         if (data.Icon is { } icon && IconSources.From(icon) is { } source)
@@ -595,14 +601,15 @@ internal sealed class ParallaxViewHandler : ElementHandler<ParallaxViewElement, 
             oldElement?.HorizontalShift ?? double.MinValue,
             newElement.HorizontalShift,
             value => control.HorizontalShift = value);
+        // 元素侧 UWP 版、控件侧 MUXC 版 ParallaxSourceOffsetKind，值域相同按 int 显式转换。
         PropWriter.Set(
             oldElement?.VerticalSourceOffsetKind ?? default,
             newElement.VerticalSourceOffsetKind,
-            value => control.VerticalSourceOffsetKind = value);
+            value => control.VerticalSourceOffsetKind = (MuxControls.ParallaxSourceOffsetKind)(int)value);
         PropWriter.Set(
             oldElement?.HorizontalSourceOffsetKind ?? default,
             newElement.HorizontalSourceOffsetKind,
-            value => control.HorizontalSourceOffsetKind = value);
+            value => control.HorizontalSourceOffsetKind = (MuxControls.ParallaxSourceOffsetKind)(int)value);
         PropWriter.Set(
             oldElement?.MaxVerticalShiftRatio ?? double.MinValue,
             newElement.MaxVerticalShiftRatio,

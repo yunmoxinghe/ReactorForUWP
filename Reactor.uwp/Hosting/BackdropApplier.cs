@@ -1,6 +1,7 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using Microsoft.UI.Reactor.Core;
 using Windows.UI.Xaml;
+using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Media;
 
 namespace Microsoft.UI.Reactor.Hosting;
@@ -54,7 +55,7 @@ internal sealed class BackdropApplier
     // on the materialized backdrop instance, because WinUI's setter triggers a
     // visual reflow even when the new value equals the old.
     private BackdropKind? _lastKind;
-    private global::System.Func<SystemBackdrop?>? _lastFactory;
+    private global::System.Func<Brush?>? _lastFactory;
     private bool _hasApplied;
 
     // Spec 036 §3.3 — a window-level default seeded by WindowSpec.Backdrop.
@@ -125,7 +126,8 @@ internal sealed class BackdropApplier
         if (_hasApplied && nextKind == _lastKind && ReferenceEquals(nextFactory, _lastFactory))
             return false;
 
-        SystemBackdrop? backdrop = null;
+        // UWP 移植：WinUI3 的 Window.SystemBackdrop 写入降级为窗口内容根的 Brush 背景。
+        Brush? backdrop = null;
         try
         {
             backdrop = nextFactory is not null
@@ -146,11 +148,11 @@ internal sealed class BackdropApplier
 
         try
         {
-            _window.SystemBackdrop = backdrop;
+            ApplyBackground(_window.Content as FrameworkElement, backdrop);
         }
         catch (global::System.Exception ex)
         {
-            Debug.WriteLine($"[Reactor] Window.SystemBackdrop setter threw: {ex.GetType().Name}: {ex.Message}");
+            Debug.WriteLine($"[Reactor] Backdrop background apply threw: {ex.GetType().Name}: {ex.Message}");
             return false;
         }
 
@@ -187,7 +189,7 @@ internal sealed class BackdropApplier
         }
         if (!windowClosed && !WindowSurfaceGone)
         {
-            try { _window.SystemBackdrop = null; }
+            try { ApplyBackground(_window.Content as FrameworkElement, null); }
             catch (global::System.Exception ex)
                 when (ex is global::System.ObjectDisposedException
                     or global::System.InvalidOperationException
@@ -208,25 +210,47 @@ internal sealed class BackdropApplier
     /// <remarks>
     /// Visible for tests in the same assembly so the materialization mapping can
     /// be exercised without standing up a full host.
+    /// UWP 移植：SystemBackdrop 家族（Mica/DesktopAcrylicBackdrop 等）是
+    /// Windows App SDK 专属，UWP 包内不存在；降级为：
+    ///   - Mica / MicaAlt → null（UWP 无窗口级 Mica，no-op，平台做不到）
+    ///   - DesktopAcrylic / AcrylicThin → AcrylicBrush（UWP 应用级亚克力；UWP 无 DesktopAcrylicBrush 名）
+    ///   - Transparent → null（不支持）
     /// </remarks>
-    internal static SystemBackdrop? Materialize(BackdropKind? kind) => kind switch
+    internal static Brush? Materialize(BackdropKind? kind) => kind switch
     {
         null or BackdropKind.None => null,
-        BackdropKind.Mica => new MicaBackdrop(),
-        BackdropKind.MicaAlt => new MicaBackdrop
-        {
-            Kind = global::Windows.UI.Composition.SystemBackdrops.MicaKind.BaseAlt,
-        },
-        BackdropKind.DesktopAcrylic => new DesktopAcrylicBackdrop(),
-        // AcrylicThin: WinAppSDK 2.0 preview's DesktopAcrylicBackdrop does not
-        // expose a Kind selector, so we materialize the same base type. When the
-        // SDK ships the variant we'll switch to it without an API change here.
-        BackdropKind.AcrylicThin => new DesktopAcrylicBackdrop(),
+        // UWP 移植：Mica/MicaAlt 是 WinUI3 专属窗口材料 —— 平台做不到，降级为无背景。
+        BackdropKind.Mica => null,
+        BackdropKind.MicaAlt => null,
+        BackdropKind.DesktopAcrylic => new AcrylicBrush(),
+        BackdropKind.AcrylicThin => new AcrylicBrush(),
         BackdropKind.Transparent => TransparentUnsupported(),
         _ => null,
     };
 
-    private static SystemBackdrop? TransparentUnsupported()
+    // UWP 移植：把 backdrop Brush 应用到窗口内容根的背景。
+    // UWP 的 Window 没有 SystemBackdrop 属性；背景只能落在内容控件上。
+    // Border/Panel/Control 覆盖绝大多数 Reactor 宿主根形状；其他类型 no-op。
+    private static void ApplyBackground(FrameworkElement? fe, Brush? brush)
+    {
+        switch (fe)
+        {
+            case Border border:
+                border.Background = brush;
+                break;
+            case Panel panel:
+                panel.Background = brush;
+                break;
+            case Control control:
+                control.Background = brush;
+                break;
+            default:
+                Debug.WriteLine("[Reactor] Backdrop background ignored: window content type does not expose a Background.");
+                break;
+        }
+    }
+
+    private static Brush? TransparentUnsupported()
     {
         Core.Diagnostics.DiagnosticLog.Warning(
             Core.Diagnostics.LogCategory.Hosting,

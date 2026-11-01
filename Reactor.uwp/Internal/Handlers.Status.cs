@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using Microsoft.UI.Reactor;
 using Microsoft.UI.Reactor.Core;
 using MuxControls = Microsoft.UI.Xaml.Controls;
@@ -76,7 +76,7 @@ internal sealed class RefreshContainerHandler
 
     /// <summary>先摘旧的、再挂新的。<paramref name="callback"/> 为 null 就是只摘不挂。</summary>
     private static void Rebind(
-        MuxControls.RefreshContainer control, Action<RefreshTicket>? callback)
+        MuxControls.RefreshContainer control, Action? callback)
     {
         if (Requests[control] is { } existing)
         {
@@ -89,9 +89,12 @@ internal sealed class RefreshContainerHandler
             return;
         }
 
+        // UWP 移植：上游元素 OnRefreshRequested 是无参 Action?（上游不透出 deferral）。
+        // 先按无参挂回调；待上游恢复 RefreshTicket/deferral 形状后再改回
+        // Action<RefreshTicket>? + callback(new RefreshTicket(args.GetDeferral()))（P4 降级项）。
         Windows.Foundation.TypedEventHandler<
             MuxControls.RefreshContainer, MuxControls.RefreshRequestedEventArgs> handler =
-            (_, args) => callback(new RefreshTicket(args.GetDeferral()));
+            (_, _) => callback();
 
         control.RefreshRequested += handler;
         Requests.Set(control, handler);

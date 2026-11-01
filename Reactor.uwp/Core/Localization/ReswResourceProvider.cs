@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Xml;
 using System.Xml.Linq;
+using Path = System.IO.Path;
 
 namespace Microsoft.UI.Reactor.Localization;
 

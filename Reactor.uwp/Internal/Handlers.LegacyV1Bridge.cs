@@ -1,4 +1,4 @@
-// V1-protocol bridges for legacy <see cref="ElementHandler{TElement,TControl}"/> handlers.
+﻿// V1-protocol bridges for legacy <see cref="ElementHandler{TElement,TControl}"/> handlers.
 //
 // These handlers are authored against the old non-generic <c>IElementHandler</c> contract
 // (Mount(Reconciler, Element, Action)), but the V1 reconciler resolves handlers only through
@@ -211,5 +211,25 @@ internal sealed class GroupV1Handler
         => _legacy.TryUpdate(ctx.Reconciler, oldEl, newEl, control, ctx.RequestRerender);
     public void Unmount(
         Microsoft.UI.Reactor.Core.V1Protocol.UnmountContext ctx, Windows.UI.Xaml.Controls.Grid control)
+        => _legacy.Unmount(ctx.Reconciler, control);
+}
+
+/// <summary>V1-protocol bridge for the legacy <see cref="VirtualizingListHandler"/>.</summary>
+internal sealed class VirtualizingListV1Handler
+    : Microsoft.UI.Reactor.Core.V1Protocol.IElementHandler<VirtualizingListElement, ScrollViewer>
+{
+    private readonly IElementHandler _legacy = new VirtualizingListHandler();
+
+    public ScrollViewer Mount(
+        Microsoft.UI.Reactor.Core.V1Protocol.MountContext ctx, VirtualizingListElement element)
+        => (ScrollViewer)_legacy.Mount(ctx.Reconciler, element, ctx.RequestRerender);
+
+    public void Update(
+        Microsoft.UI.Reactor.Core.V1Protocol.UpdateContext ctx,
+        VirtualizingListElement oldEl, VirtualizingListElement newEl, ScrollViewer control)
+        => _legacy.TryUpdate(ctx.Reconciler, oldEl, newEl, control, ctx.RequestRerender);
+
+    public void Unmount(
+        Microsoft.UI.Reactor.Core.V1Protocol.UnmountContext ctx, ScrollViewer control)
         => _legacy.Unmount(ctx.Reconciler, control);
 }

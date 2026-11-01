@@ -60,7 +60,9 @@ public sealed class ReactorHost : IDisposable
     /// mount. (spec 036 §3.3)
     /// </summary>
     internal BackdropApplier BackdropApplier => _backdropApplier;
-    private readonly global::Windows.Foundation.TypedEventHandler<object, WindowEventArgs> _closedHandler;
+    // UWP 移植：WinUI3 Window.Closed 的 args 是 WindowEventArgs；UWP 投影下
+    // Window.Closed 是 TypedEventHandler<object, object>，args 无类型。
+    private readonly global::Windows.UI.Xaml.WindowClosedEventHandler _closedHandler;
 
     // Accessibility: forced-colors and reduced-motion auto-propagation.
     // Allocation is deferred until the first chart element is created (see
@@ -231,7 +233,7 @@ public sealed class ReactorHost : IDisposable
                 _window.Activated += (_, args) =>
                 {
                     if (!ReactorFeatureFlags.FocusRevalidation) return;
-                    if (args.WindowActivationState != WindowActivationState.Deactivated)
+                    if (args.WindowActivationState != global::Windows.UI.Core.CoreWindowActivationState.Deactivated)
                         focusService.RevalidateNow();
                 };
             }

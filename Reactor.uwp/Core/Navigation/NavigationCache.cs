@@ -21,14 +21,17 @@ internal struct CachedPage
 internal sealed class NavigationCache
 {
     private readonly Dictionary<object, CachedPage> _cache = new();
-    private readonly Action<UIElement>? _onEvict;
+    // 本仓真实遗漏修正：EvictLocked/Clear 的调用点（NavigationHostLifecycle）本就按
+    // CachedPage 形参写（page.MountedControl / page.LastElement），回调类型对齐为
+    // Action<CachedPage>，传整个条目而非仅控件。
+    private readonly Action<CachedPage>? _onEvict;
     private readonly object _lock = new();
 
     public int MaxSize { get; set; }
 
     /// <param name="maxSize">Maximum number of entries before LRU eviction.</param>
     /// <param name="onEvict">Called when an entry is evicted so the reconciler can unmount it.</param>
-    public NavigationCache(int maxSize, Action<UIElement>? onEvict = null)
+    public NavigationCache(int maxSize, Action<CachedPage>? onEvict = null)
     {
         MaxSize = maxSize;
         _onEvict = onEvict;
@@ -99,7 +102,7 @@ internal sealed class NavigationCache
         {
             var evicted = _cache[lruKey];
             _cache.Remove(lruKey);
-            _onEvict?.Invoke(evicted.MountedControl);
+            _onEvict?.Invoke(evicted);
             return true;
         }
 
@@ -123,7 +126,7 @@ internal sealed class NavigationCache
         lock (_lock)
         {
             foreach (var entry in _cache.Values)
-                _onEvict?.Invoke(entry.MountedControl);
+                _onEvict?.Invoke(entry);
             _cache.Clear();
         }
     }
