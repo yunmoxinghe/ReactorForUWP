@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Media;
+using MuxControls = Microsoft.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor.Core;
 
@@ -10,7 +11,7 @@ namespace Microsoft.UI.Reactor.Core;
 // bounds and feeds them back into layout. Only realized rows are eligible.
 internal static class ItemsViewAnchoring
 {
-    private static readonly ConditionalWeakTable<ScrollView, object> RegisteredScrollViews = new();
+    private static readonly ConditionalWeakTable<MuxControls.ScrollView, object> RegisteredScrollViews = new();
 
     internal static void Ensure(ItemContainer container)
     {
@@ -31,7 +32,7 @@ internal static class ItemsViewAnchoring
         }
     }
 
-    private static void OnAnchorRequested(ScrollView sender, ScrollingAnchorRequestedEventArgs args)
+    private static void OnAnchorRequested(MuxControls.ScrollView sender, ScrollingAnchorRequestedEventArgs args)
     {
         if (args.AnchorElement is ItemContainer anchor
             && VisualTreeHelper.GetParent(anchor) is ItemsRepeater repeater

@@ -2,6 +2,7 @@ using System;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using WinUI = Windows.UI.Xaml.Controls;
+using MuxControls = Microsoft.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor.Core;
 
@@ -33,7 +34,7 @@ internal interface IItemsRepeaterFactorySource
     /// Mirrors the inline WinUI.StackLayout assignment in the legacy
     /// MountLazyStack body (Reconciler.Mount.cs ~:3148).
     /// </summary>
-    void ConfigureLayout(WinUI.ItemsRepeater repeater);
+    void ConfigureLayout(MuxControls.ItemsRepeater repeater);
 
     /// <summary>
     /// Produce a fresh <see cref="IElementFactory"/> closure that knows
@@ -65,5 +66,5 @@ internal interface IItemsRepeaterFactorySource
     /// realized container against the new viewBuilder so steady-state
     /// per-row content updates land without a structural change.
     /// </summary>
-    void RefreshRealizedItems(IElementFactory factory, WinUI.ItemsRepeater repeater);
+    void RefreshRealizedItems(IElementFactory factory, MuxControls.ItemsRepeater repeater);
 }

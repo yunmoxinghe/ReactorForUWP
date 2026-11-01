@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using Microsoft.UI.Reactor.Core.Internal;
 using Windows.Foundation;
 using WinUI = Windows.UI.Xaml.Controls;
+using MuxControls = Microsoft.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.Descriptors;
 
@@ -66,7 +67,7 @@ internal static class ItemsViewDescriptor
             slotIsNull:       static p => p.SelectionChangedTrampoline is null,
             setSlot:          static (p, h) => p.SelectionChangedTrampoline = h);
 
-    private static WinUI.Layout BuildItemsViewLayout(ItemsViewLayoutKind kind) => kind switch
+    private static MuxControls.Layout BuildItemsViewLayout(ItemsViewLayoutKind kind) => kind switch
     {
         ItemsViewLayoutKind.LinedFlowLayout => new WinUI.LinedFlowLayout
         {

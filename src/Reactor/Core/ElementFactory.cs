@@ -2,6 +2,7 @@ using Microsoft.UI.Reactor.Core.Internal;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using System.Diagnostics.CodeAnalysis;
+using MuxControls = Microsoft.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor.Core;
 
@@ -336,7 +337,7 @@ public sealed partial class ElementFactory<T> : IElementFactory
     internal Func<bool>? ShouldSkipRefresh;
 #pragma warning restore CS0649
 
-    internal void RefreshRealizedItems(Windows.UI.Xaml.Controls.ItemsRepeater repeater)
+    internal void RefreshRealizedItems(MuxControls.ItemsRepeater repeater)
     {
         // If scrolling restarted after the render was dispatched, skip reconciliation.
         // The next settle timer will pick it up when scrolling truly stops. A resource refresh

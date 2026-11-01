@@ -3,6 +3,7 @@ using Windows.Foundation;
 using WinUI = Windows.UI.Xaml.Controls;
 using Desc = Microsoft.UI.Reactor.Core.V1Protocol.Descriptor;
 using V1 = Microsoft.UI.Reactor.Core.V1Protocol;
+using MuxControls = Microsoft.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor.Core;
 
@@ -14,28 +15,28 @@ public partial record TabViewElement
 {
     private static readonly WinUI.SelectionChangedEventHandler __SelectionChangedTrampoline = (s, _) =>
     {
-        var t = (WinUI.TabView)s!;
+        var t = (MuxControls.TabView)s!;
         if (!Reconciler.TryGetReactorState(t, out var state)) return;
         if (ChangeEchoSuppressor.ShouldSuppressEcho(state, t.SelectedIndex)) return;
         (state.Element as TabViewElement)?.OnSelectedIndexChanged?.Invoke(t.SelectedIndex);
     };
 
-    private static readonly TypedEventHandler<WinUI.TabView, WinUI.TabViewTabCloseRequestedEventArgs>
+    private static readonly TypedEventHandler<MuxControls.TabView, MuxControls.TabViewTabCloseRequestedEventArgs>
         __TabCloseRequestedTrampoline = (s, args) =>
         {
-            var t = (WinUI.TabView)s!;
+            var t = (MuxControls.TabView)s!;
             var idx = t.TabItems.IndexOf(args.Tab);
             (Reconciler.GetElementTag(t) as TabViewElement)?.OnTabCloseRequested?.Invoke(idx);
         };
 
-    private static readonly TypedEventHandler<WinUI.TabView, object>
+    private static readonly TypedEventHandler<MuxControls.TabView, object>
         __AddTabButtonClickTrampoline = (s, _) =>
             (Reconciler.GetElementTag((UIElement)s!) as TabViewElement)?.OnAddTabButtonClick?.Invoke();
 
-    private static readonly TypedEventHandler<WinUI.TabView, WinUI.TabViewTabDragStartingEventArgs>
+    private static readonly TypedEventHandler<MuxControls.TabView, MuxControls.TabViewTabDragStartingEventArgs>
         __TabDragStartingTrampoline = (s, args) =>
         {
-            var t = (WinUI.TabView)s!;
+            var t = (MuxControls.TabView)s!;
             if (Reconciler.GetElementTag(t) is not TabViewElement el || el.OnTabDragStarting is null) return;
             var idx = t.TabItems.IndexOf(args.Tab);
             if (idx < 0) return;
@@ -44,10 +45,10 @@ public partial record TabViewElement
             el.OnTabDragStarting(idx);
         };
 
-    private static readonly TypedEventHandler<WinUI.TabView, WinUI.TabViewTabDragCompletedEventArgs>
+    private static readonly TypedEventHandler<MuxControls.TabView, MuxControls.TabViewTabDragCompletedEventArgs>
         __TabDragCompletedTrampoline = (s, args) =>
         {
-            var t = (WinUI.TabView)s!;
+            var t = (MuxControls.TabView)s!;
             if (Reconciler.GetElementTag(t) is not TabViewElement el || el.OnTabDragCompleted is null) return;
             var idx = t.TabItems.IndexOf(args.Tab);
             var wasOutside = args.DropResult == global::Windows.ApplicationModel.DataTransfer.DataPackageOperation.None;
@@ -84,16 +85,16 @@ public partial record TabViewElement
             ? VerticalAlignment.Stretch
             : Optional<VerticalAlignment>.Unset;
 
-    private static partial Desc.ControlDescriptor<TabViewElement, WinUI.TabView> Customize(
-        Desc.ControlDescriptor<TabViewElement, WinUI.TabView> d)
+    private static partial Desc.ControlDescriptor<TabViewElement, MuxControls.TabView> Customize(
+        Desc.ControlDescriptor<TabViewElement, MuxControls.TabView> d)
     {
-        d.Children = new V1.TabItemsHost<TabViewElement, WinUI.TabView, TabViewItemData>(
+        d.Children = new V1.TabItemsHost<TabViewElement, MuxControls.TabView, TabViewItemData>(
             GetItems:        static e => e.Tabs,
             GetCollection:   static c => c.TabItems,
             GetContent:      static item => item.Content,
             CreateContainer: static (item, mounted) =>
             {
-                var tvi = new WinUI.TabViewItem
+                var tvi = new MuxControls.TabViewItem
                 {
                     Header = Reconciler.BuildTabHeader(item),
                     IsClosable = item.IsClosable,
@@ -105,7 +106,7 @@ public partial record TabViewElement
             },
             UpdateContainer: static (oldItem, newItem, container) =>
             {
-                if (container is not WinUI.TabViewItem tvi) return;
+                if (container is not MuxControls.TabViewItem tvi) return;
 
                 if (newItem.IsPinnable && oldItem.IsPinnable
                     && tvi.Header is WinUI.StackPanel existingHeader
@@ -149,28 +150,28 @@ public partial record TabViewElement
                 setSlot:     static (p, h) => p.SelectionChangedTrampoline = h,
                 valueDiffEcho: true)
             .HandCodedEvent<V1.TabViewEventPayload,
-                TypedEventHandler<WinUI.TabView, WinUI.TabViewTabCloseRequestedEventArgs>>(
+                TypedEventHandler<MuxControls.TabView, MuxControls.TabViewTabCloseRequestedEventArgs>>(
                 subscribe:        static (c, h) => c.TabCloseRequested += h,
                 callbackPresent:  static e => e.OnTabCloseRequested,
                 trampoline:       __TabCloseRequestedTrampoline,
                 slotIsNull:       static p => p.TabCloseRequestedTrampoline is null,
                 setSlot:          static (p, h) => p.TabCloseRequestedTrampoline = h)
             .HandCodedEvent<V1.TabViewEventPayload,
-                TypedEventHandler<WinUI.TabView, object>>(
+                TypedEventHandler<MuxControls.TabView, object>>(
                 subscribe:        static (c, h) => c.AddTabButtonClick += h,
                 callbackPresent:  static e => e.OnAddTabButtonClick,
                 trampoline:       __AddTabButtonClickTrampoline,
                 slotIsNull:       static p => p.AddTabButtonClickTrampoline is null,
                 setSlot:          static (p, h) => p.AddTabButtonClickTrampoline = h)
             .HandCodedEvent<V1.TabViewEventPayload,
-                TypedEventHandler<WinUI.TabView, WinUI.TabViewTabDragStartingEventArgs>>(
+                TypedEventHandler<MuxControls.TabView, MuxControls.TabViewTabDragStartingEventArgs>>(
                 subscribe:        static (c, h) => c.TabDragStarting += h,
                 callbackPresent:  static e => e.OnTabDragStarting,
                 trampoline:       __TabDragStartingTrampoline,
                 slotIsNull:       static p => p.TabDragStartingTrampoline is null,
                 setSlot:          static (p, h) => p.TabDragStartingTrampoline = h)
             .HandCodedEvent<V1.TabViewEventPayload,
-                TypedEventHandler<WinUI.TabView, WinUI.TabViewTabDragCompletedEventArgs>>(
+                TypedEventHandler<MuxControls.TabView, MuxControls.TabViewTabDragCompletedEventArgs>>(
                 subscribe:        static (c, h) => c.TabDragCompleted += h,
                 callbackPresent:  static e => e.OnTabDragCompleted,
                 trampoline:       __TabDragCompletedTrampoline,

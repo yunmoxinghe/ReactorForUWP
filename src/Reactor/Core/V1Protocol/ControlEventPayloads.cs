@@ -3,6 +3,8 @@
 // unassigned-field warning for the placeholders.
 #pragma warning disable CS0649
 
+using MuxControls = Microsoft.UI.Xaml.Controls;
+
 namespace Microsoft.UI.Reactor.Core.V1Protocol;
 
 /// <summary>
@@ -69,14 +71,14 @@ internal sealed class ScrollViewerEventPayload
 
 internal sealed class ScrollViewEventPayload
 {
-    public global::Windows.Foundation.TypedEventHandler<Windows.UI.Xaml.Controls.ScrollView, object>? ViewChangedTrampoline;
+    public global::Windows.Foundation.TypedEventHandler<MuxControls.ScrollView, object>? ViewChangedTrampoline;
     public Action<Element, object>? CurrentViewChanged;
 }
 
 internal sealed class NumberBoxEventPayload
 {
-    public global::Windows.Foundation.TypedEventHandler<Windows.UI.Xaml.Controls.NumberBox, Windows.UI.Xaml.Controls.NumberBoxValueChangedEventArgs>? ValueChangedTrampoline;
-    public Action<Element, Windows.UI.Xaml.Controls.NumberBoxValueChangedEventArgs>? CurrentValueChanged;
+    public global::Windows.Foundation.TypedEventHandler<MuxControls.NumberBox, MuxControls.NumberBoxValueChangedEventArgs>? ValueChangedTrampoline;
+    public Action<Element, MuxControls.NumberBoxValueChangedEventArgs>? CurrentValueChanged;
 
     /// <summary>Spec 047 §14 Phase 3-final — <c>.Immediate</c> entry's
     /// per-keystroke trampoline against the NumberBox's <c>TextProperty</c>
@@ -206,11 +208,11 @@ internal sealed class ComboBoxEventPayload
 internal sealed class ExpanderEventPayload
 {
     public global::Windows.Foundation.TypedEventHandler<
-        Windows.UI.Xaml.Controls.Expander,
-        Windows.UI.Xaml.Controls.ExpanderExpandingEventArgs>? ExpandingTrampoline;
+        MuxControls.Expander,
+        MuxControls.ExpanderExpandingEventArgs>? ExpandingTrampoline;
     public global::Windows.Foundation.TypedEventHandler<
-        Windows.UI.Xaml.Controls.Expander,
-        Windows.UI.Xaml.Controls.ExpanderCollapsedEventArgs>? CollapsedTrampoline;
+        MuxControls.Expander,
+        MuxControls.ExpanderCollapsedEventArgs>? CollapsedTrampoline;
 }
 
 /// <summary>Issue #637 — ToggleSplitButton <c>IsChecked</c> round-trip payload.
@@ -249,8 +251,8 @@ internal sealed class SplitViewEventPayload
 internal sealed class InfoBarEventPayload
 {
     public global::Windows.Foundation.TypedEventHandler<
-        Windows.UI.Xaml.Controls.InfoBar,
-        Windows.UI.Xaml.Controls.InfoBarClosedEventArgs>? ClosedTrampoline;
+        MuxControls.InfoBar,
+        MuxControls.InfoBarClosedEventArgs>? ClosedTrampoline;
 }
 
 /// <summary>Spec 047 §14 Phase 3 batch 9 — TeachingTip named-slot container
@@ -263,10 +265,10 @@ internal sealed class InfoBarEventPayload
 internal sealed class TeachingTipEventPayload
 {
     public global::Windows.Foundation.TypedEventHandler<
-        Windows.UI.Xaml.Controls.TeachingTip,
-        Windows.UI.Xaml.Controls.TeachingTipClosedEventArgs>? ClosedTrampoline;
+        MuxControls.TeachingTip,
+        MuxControls.TeachingTipClosedEventArgs>? ClosedTrampoline;
     public global::Windows.Foundation.TypedEventHandler<
-        Windows.UI.Xaml.Controls.TeachingTip,
+        MuxControls.TeachingTip,
         object>? ActionButtonClickTrampoline;
 
     /// <summary>Issue #949 — a mount-time <c>IsOpen: true</c> is still wanted.
@@ -285,8 +287,8 @@ internal sealed class TeachingTipEventPayload
 internal sealed class PipsPagerEventPayload
 {
     public global::Windows.Foundation.TypedEventHandler<
-        Windows.UI.Xaml.Controls.PipsPager,
-        Windows.UI.Xaml.Controls.PipsPagerSelectedIndexChangedEventArgs>? SelectedIndexChangedTrampoline;
+        MuxControls.PipsPager,
+        MuxControls.PipsPagerSelectedIndexChangedEventArgs>? SelectedIndexChangedTrampoline;
 }
 
 /// <summary>Spec 047 §14 Phase 3 batch 11 — ListBox SelectedIndex round-trip
@@ -372,20 +374,20 @@ internal sealed class TabViewEventPayload
 {
     public Windows.UI.Xaml.Controls.SelectionChangedEventHandler? SelectionChangedTrampoline;
     public global::Windows.Foundation.TypedEventHandler<
-        Windows.UI.Xaml.Controls.TabView,
-        Windows.UI.Xaml.Controls.TabViewTabCloseRequestedEventArgs>? TabCloseRequestedTrampoline;
+        MuxControls.TabView,
+        MuxControls.TabViewTabCloseRequestedEventArgs>? TabCloseRequestedTrampoline;
     public global::Windows.Foundation.TypedEventHandler<
-        Windows.UI.Xaml.Controls.TabView,
+        MuxControls.TabView,
         object>? AddTabButtonClickTrampoline;
     // Spec 045 §2.4 docking drag pipeline — fire-only slots wired by the
     // §4.0.3 TabViewDescriptor port (replaces the always-subscribed legacy
     // MountTabView arms).
     public global::Windows.Foundation.TypedEventHandler<
-        Windows.UI.Xaml.Controls.TabView,
-        Windows.UI.Xaml.Controls.TabViewTabDragStartingEventArgs>? TabDragStartingTrampoline;
+        MuxControls.TabView,
+        MuxControls.TabViewTabDragStartingEventArgs>? TabDragStartingTrampoline;
     public global::Windows.Foundation.TypedEventHandler<
-        Windows.UI.Xaml.Controls.TabView,
-        Windows.UI.Xaml.Controls.TabViewTabDragCompletedEventArgs>? TabDragCompletedTrampoline;
+        MuxControls.TabView,
+        MuxControls.TabViewTabDragCompletedEventArgs>? TabDragCompletedTrampoline;
 }
 
 /// <summary>Spec 047 §14 Phase 3-final Batch B — Frame multi-event payload.
@@ -416,8 +418,8 @@ internal sealed class CalendarViewEventPayload
 internal sealed class BreadcrumbBarEventPayload
 {
     public global::Windows.Foundation.TypedEventHandler<
-        Windows.UI.Xaml.Controls.BreadcrumbBar,
-        Windows.UI.Xaml.Controls.BreadcrumbBarItemClickedEventArgs>? ItemClickedTrampoline;
+        MuxControls.BreadcrumbBar,
+        MuxControls.BreadcrumbBarItemClickedEventArgs>? ItemClickedTrampoline;
 }
 
 /// <summary>Spec 047 §14 Phase 3 deferred controls — RefreshContainer RefreshRequested payload.</summary>
@@ -432,17 +434,17 @@ internal sealed class RefreshContainerEventPayload
 internal sealed class WebView2EventPayload
 {
     public global::Windows.Foundation.TypedEventHandler<
-        Windows.UI.Xaml.Controls.WebView2,
+        MuxControls.WebView2,
         Microsoft.Web.WebView2.Core.CoreWebView2NavigationStartingEventArgs>? NavigationStartingTrampoline;
     public global::Windows.Foundation.TypedEventHandler<
-        Windows.UI.Xaml.Controls.WebView2,
+        MuxControls.WebView2,
         Microsoft.Web.WebView2.Core.CoreWebView2NavigationCompletedEventArgs>? NavigationCompletedTrampoline;
     public global::Windows.Foundation.TypedEventHandler<
-        Windows.UI.Xaml.Controls.WebView2,
+        MuxControls.WebView2,
         Microsoft.Web.WebView2.Core.CoreWebView2WebMessageReceivedEventArgs>? WebMessageReceivedTrampoline;
     public global::Windows.Foundation.TypedEventHandler<
-        Windows.UI.Xaml.Controls.WebView2,
-        Windows.UI.Xaml.Controls.CoreWebView2InitializedEventArgs>? CoreInitializedTrampoline;
+        MuxControls.WebView2,
+        MuxControls.CoreWebView2InitializedEventArgs>? CoreInitializedTrampoline;
 }
 
 /// <summary>Spec 047 §14 Phase 3 deferred controls — TitleBar event payload.</summary>
@@ -476,10 +478,10 @@ internal sealed class NavigationViewEventPayload
         Windows.UI.Xaml.Controls.NavigationViewDisplayModeChangedEventArgs>? DisplayModeChangedTrampoline;
     public global::Windows.Foundation.TypedEventHandler<
         Windows.UI.Xaml.Controls.NavigationView,
-        Windows.UI.Xaml.Controls.NavigationViewItemExpandingEventArgs>? ExpandingTrampoline;
+        MuxControls.NavigationViewItemExpandingEventArgs>? ExpandingTrampoline;
     public global::Windows.Foundation.TypedEventHandler<
         Windows.UI.Xaml.Controls.NavigationView,
-        Windows.UI.Xaml.Controls.NavigationViewItemCollapsedEventArgs>? CollapsedTrampoline;
+        MuxControls.NavigationViewItemCollapsedEventArgs>? CollapsedTrampoline;
 }
 
 /// <summary>

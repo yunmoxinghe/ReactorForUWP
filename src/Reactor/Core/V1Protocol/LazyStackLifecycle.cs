@@ -5,6 +5,7 @@ using Microsoft.UI.Reactor.Core.Internal;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using WinUI = Windows.UI.Xaml.Controls;
+using MuxControls = Microsoft.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor.Core.V1Protocol;
 
@@ -18,7 +19,7 @@ internal static class LazyStackLifecycle
 {
     internal static UIElement Mount(Reconciler reconciler, LazyStackElementBase lazy, Action requestRerender)
     {
-        var repeater = new WinUI.ItemsRepeater();
+        var repeater = new MuxControls.ItemsRepeater();
 
         repeater.Layout = new WinUI.StackLayout
         {
@@ -58,7 +59,7 @@ internal static class LazyStackLifecycle
 
     internal static UIElement? Update(Reconciler reconciler, LazyStackElementBase n, WinUI.ScrollViewer sv, Action requestRerender)
     {
-        if (sv.Content is WinUI.ItemsRepeater repeater)
+        if (sv.Content is MuxControls.ItemsRepeater repeater)
         {
             // Try to update the existing factory in place. This avoids
             // replacing ItemTemplate, which would cause ItemsRepeater to
@@ -99,7 +100,7 @@ internal static class LazyStackLifecycle
         return null;
     }
 
-    private static void ApplyLazyKeyedDiffOrFallback(Reconciler reconciler, WinUI.ItemsRepeater repeater, LazyStackElementBase n, IElementFactory factory)
+    private static void ApplyLazyKeyedDiffOrFallback(Reconciler reconciler, MuxControls.ItemsRepeater repeater, LazyStackElementBase n, IElementFactory factory)
     {
         var state = Reconciler.GetListState(repeater);
         if (state is null || !ReferenceEquals(repeater.ItemsSource, state.Source))
@@ -149,7 +150,7 @@ internal static class LazyStackLifecycle
         public readonly record struct KeyOnly(string? Key);
     }
 
-    private static ReactorListState BuildListState(Reconciler reconciler, WinUI.ItemsRepeater repeater, LazyStackElementBase lazy)
+    private static ReactorListState BuildListState(Reconciler reconciler, MuxControls.ItemsRepeater repeater, LazyStackElementBase lazy)
     {
         var state = new ReactorListState();
         state.Reset(KeyedListDiff.SeedKeys(

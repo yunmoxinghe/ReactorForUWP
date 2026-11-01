@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using Microsoft.UI.Reactor.Core.Internal;
 using Windows.UI.Xaml;
 using WinUI = Windows.UI.Xaml.Controls;
+using MuxControls = Microsoft.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.Descriptors;
 
@@ -13,7 +14,7 @@ namespace Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.Descriptors;
 ///
 /// <para><b>Coverage:</b> the entire control surface flows through
 /// <see cref="TemplatedItemsErased{TElement,TControl}"/> targeting
-/// <see cref="WinUI.ItemsRepeater"/> — the source object is the element
+/// <see cref="MuxControls.ItemsRepeater"/> — the source object is the element
 /// itself (it implements both <see cref="IKeyedItemSource"/> and the
 /// internal <see cref="IItemsRepeaterFactorySource"/>). Engine (1)'s
 /// ItemsRepeater arm in <see cref="Reconciler.BindErasedKeyedItemsSource"/>
@@ -32,10 +33,10 @@ namespace Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.Descriptors;
 /// </summary>
 internal static class ItemsRepeaterDescriptor
 {
-    public static readonly ControlDescriptor<ItemsRepeaterElementBase, WinUI.ItemsRepeater> Descriptor =
-        new ControlDescriptor<ItemsRepeaterElementBase, WinUI.ItemsRepeater>
+    public static readonly ControlDescriptor<ItemsRepeaterElementBase, MuxControls.ItemsRepeater> Descriptor =
+        new ControlDescriptor<ItemsRepeaterElementBase, MuxControls.ItemsRepeater>
         {
-            Children = new TemplatedItemsErased<ItemsRepeaterElementBase, WinUI.ItemsRepeater>(
+            Children = new TemplatedItemsErased<ItemsRepeaterElementBase, MuxControls.ItemsRepeater>(
                 static el => (IKeyedItemSource)el),
             GetSetters = static e => e.RepeaterSetters,
         };
@@ -59,8 +60,8 @@ internal static class ItemsRepeaterDescriptor
 
         private static byte Init()
         {
-            ControlRegistry.RegisterForDerivedTypes<ItemsRepeaterElementBase, WinUI.ItemsRepeater>(
-                static () => new DescriptorHandler<ItemsRepeaterElementBase, WinUI.ItemsRepeater>(Descriptor));
+            ControlRegistry.RegisterForDerivedTypes<ItemsRepeaterElementBase, MuxControls.ItemsRepeater>(
+                static () => new DescriptorHandler<ItemsRepeaterElementBase, MuxControls.ItemsRepeater>(Descriptor));
             return 1;
         }
     }

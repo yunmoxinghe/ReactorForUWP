@@ -17,6 +17,7 @@ using Windows.UI.Xaml.Media.Imaging;
 using WinUI = Windows.UI.Xaml.Controls;
 using WinPrim = Windows.UI.Xaml.Controls.Primitives;
 using WinShapes = Windows.UI.Xaml.Shapes;
+using MuxControls = Microsoft.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor.Core;
 
@@ -1030,7 +1031,7 @@ public sealed partial class Reconciler : IDisposable
                 foreach (var item in items.Items)
                     Push(item as UIElement);
             }
-            else if (ui is WinUI.TabView tabs)
+            else if (ui is MuxControls.TabView tabs)
             {
                 foreach (var tab in tabs.TabItems)
                     Push(tab as UIElement);
@@ -4114,7 +4115,7 @@ public sealed partial class Reconciler : IDisposable
             foreach (var child in panel.Children)
                 if (!visit(child)) return;
         }
-        else if (control is WinUI.ItemsRepeater repeater)
+        else if (control is MuxControls.ItemsRepeater repeater)
         {
             // ItemsRepeater does not expose a Children collection; realized and
             // recycled row hosts live in its visual subtree.

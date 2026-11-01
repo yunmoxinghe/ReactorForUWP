@@ -1,5 +1,6 @@
 using Windows.UI.Xaml;
 using WinUI = Windows.UI.Xaml.Controls;
+using MuxControls = Microsoft.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor.Core.V1Protocol.Handlers;
 
@@ -18,7 +19,7 @@ internal sealed class ExpanderHandler : IDecoratorElementHandler<ExpanderElement
     public UIElement Mount(MountContext ctx, ExpanderElement el)
     {
         var requestRerender = ctx.RequestRerender;
-        var expander = new WinUI.Expander
+        var expander = new MuxControls.Expander
         {
             ExpandDirection = el.ExpandDirection,
         };
@@ -46,7 +47,7 @@ internal sealed class ExpanderHandler : IDecoratorElementHandler<ExpanderElement
     {
         var reconciler = ctx.Reconciler;
         var requestRerender = ctx.RequestRerender;
-        var exp = (WinUI.Expander)control;
+        var exp = (MuxControls.Expander)control;
         if (newEl.IsExpanded.HasValue && exp.IsExpanded != newEl.IsExpanded.Value)
             ReactorBinding.WriteSuppressed(exp, () => exp.IsExpanded = newEl.IsExpanded.Value);
         exp.ExpandDirection = newEl.ExpandDirection;
@@ -96,7 +97,7 @@ internal sealed class ExpanderHandler : IDecoratorElementHandler<ExpanderElement
 
     public V1UnmountDisposition Unmount(UnmountContext ctx, ExpanderElement? element, UIElement control)
     {
-        var expander = (WinUI.Expander)control;
+        var expander = (MuxControls.Expander)control;
         // The default ContentControl traversal owns Content, but not Header.
         if (element?.HeaderTemplate is not null)
         {

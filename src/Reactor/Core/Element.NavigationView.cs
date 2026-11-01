@@ -5,6 +5,7 @@ using Windows.Foundation;
 using WinUI = Windows.UI.Xaml.Controls;
 using Desc = Microsoft.UI.Reactor.Core.V1Protocol.Descriptor;
 using V1 = Microsoft.UI.Reactor.Core.V1Protocol;
+using MuxControls = Microsoft.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor.Core;
 
@@ -64,12 +65,12 @@ public partial record NavigationViewElement
         __DisplayModeChangedTrampoline = (s, args) =>
             (Reconciler.GetElementTag(s) as NavigationViewElement)?.OnDisplayModeChanged?.Invoke(args.DisplayMode);
 
-    private static readonly TypedEventHandler<WinUI.NavigationView, WinUI.NavigationViewItemExpandingEventArgs>
+    private static readonly TypedEventHandler<WinUI.NavigationView, MuxControls.NavigationViewItemExpandingEventArgs>
         __ExpandingTrampoline = (s, args) =>
             (Reconciler.GetElementTag(s) as NavigationViewElement)?.OnItemExpanding?.Invoke(
                 args.ExpandingItemContainer?.Tag as string);
 
-    private static readonly TypedEventHandler<WinUI.NavigationView, WinUI.NavigationViewItemCollapsedEventArgs>
+    private static readonly TypedEventHandler<WinUI.NavigationView, MuxControls.NavigationViewItemCollapsedEventArgs>
         __CollapsedTrampoline = (s, args) =>
             (Reconciler.GetElementTag(s) as NavigationViewElement)?.OnItemCollapsed?.Invoke(
                 args.CollapsedItemContainer?.Tag as string);
@@ -185,14 +186,14 @@ public partial record NavigationViewElement
                 slotIsNull:       static p => p.DisplayModeChangedTrampoline is null,
                 setSlot:          static (p, h) => p.DisplayModeChangedTrampoline = h)
             .HandCodedEvent<V1.NavigationViewEventPayload,
-                TypedEventHandler<WinUI.NavigationView, WinUI.NavigationViewItemExpandingEventArgs>>(
+                TypedEventHandler<WinUI.NavigationView, MuxControls.NavigationViewItemExpandingEventArgs>>(
                 subscribe:        static (c, h) => c.Expanding += h,
                 callbackPresent:  static e => e.OnItemExpanding,
                 trampoline:       __ExpandingTrampoline,
                 slotIsNull:       static p => p.ExpandingTrampoline is null,
                 setSlot:          static (p, h) => p.ExpandingTrampoline = h)
             .HandCodedEvent<V1.NavigationViewEventPayload,
-                TypedEventHandler<WinUI.NavigationView, WinUI.NavigationViewItemCollapsedEventArgs>>(
+                TypedEventHandler<WinUI.NavigationView, MuxControls.NavigationViewItemCollapsedEventArgs>>(
                 subscribe:        static (c, h) => c.Collapsed += h,
                 callbackPresent:  static e => e.OnItemCollapsed,
                 trampoline:       __CollapsedTrampoline,

@@ -11,6 +11,7 @@ using Windows.UI.Xaml.Media.Imaging;
 using WinUI = Windows.UI.Xaml.Controls;
 using WinPrim = Windows.UI.Xaml.Controls.Primitives;
 using WinShapes = Windows.UI.Xaml.Shapes;
+using MuxControls = Microsoft.UI.Xaml.Controls;
 namespace Microsoft.UI.Reactor.Core;
 
 // AI-HINT: Reconciler.Mount.cs — creates real WinUI controls from Element descriptions.
@@ -414,18 +415,18 @@ public sealed partial class Reconciler
     internal static readonly Windows.UI.Xaml.DependencyPropertyChangedCallback NumberBoxImmediateTextChanged =
         (sender, _) =>
         {
-            if (sender is not WinUI.NumberBox box) return;
+            if (sender is not MuxControls.NumberBox box) return;
             HandleNumberBoxImmediateTextChanged(box, box.Text);
         };
 
     internal static void NumberBoxLoadedEnsureImmediateTextBox(object sender, RoutedEventArgs _)
     {
-        if (sender is not WinUI.NumberBox box) return;
+        if (sender is not MuxControls.NumberBox box) return;
         if (EnsureNumberBoxImmediateTextBoxWiring(box))
             box.Loaded -= NumberBoxLoadedEnsureImmediateTextBox;
     }
 
-    internal static bool EnsureNumberBoxImmediateTextBoxWiring(WinUI.NumberBox box)
+    internal static bool EnsureNumberBoxImmediateTextBoxWiring(MuxControls.NumberBox box)
     {
         var payload = GetOrCreateControlEventPayload<V1Protocol.NumberBoxEventPayload>(box);
         if (payload.ImmediateInnerWired) return true;
@@ -452,7 +453,7 @@ public sealed partial class Reconciler
         return null;
     }
 
-    internal static void HandleNumberBoxImmediateTextChanged(WinUI.NumberBox box, string text)
+    internal static void HandleNumberBoxImmediateTextChanged(MuxControls.NumberBox box, string text)
     {
         if (GetElementTag(box) is not NumberBoxElement el) return;
         if (el.OnValueChanged is null) return;
@@ -530,7 +531,7 @@ public sealed partial class Reconciler
     /// <paramref name="oldTab"/> as null for a freshly created container.
     /// </summary>
     internal static void SyncTabAutomationName(
-        WinUI.TabViewItem tabViewItem,
+        MuxControls.TabViewItem tabViewItem,
         TabViewItemData? oldTab,
         TabViewItemData newTab)
     {
@@ -1147,11 +1148,11 @@ public sealed partial class Reconciler
 
     /// <summary>
     /// Translate the user-facing layout-kind enum to a real WinUI
-    /// <see cref="WinUI.Layout"/>. All three layouts live under
+    /// <see cref="MuxControls.Layout"/>. All three layouts live under
     /// <c>Windows.UI.Xaml.Controls</c>; <c>StackLayout</c> here is the
     /// virtualizing layout (not the panel of the same name).
     /// </summary>
-    private static WinUI.Layout BuildItemsViewLayout(ItemsViewLayoutKind kind) => kind switch
+    private static MuxControls.Layout BuildItemsViewLayout(ItemsViewLayoutKind kind) => kind switch
     {
         ItemsViewLayoutKind.LinedFlowLayout => new WinUI.LinedFlowLayout
         {

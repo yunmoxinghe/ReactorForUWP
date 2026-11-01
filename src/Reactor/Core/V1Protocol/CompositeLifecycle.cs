@@ -4,6 +4,7 @@ using Microsoft.UI.Reactor.Controls.Validation;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using WinUI = Windows.UI.Xaml.Controls;
+using MuxControls = Microsoft.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor.Core.V1Protocol;
 
@@ -396,7 +397,7 @@ internal static class CompositeLifecycle
                     Severity.Warning => InfoBarSeverity.Warning,
                     _ => InfoBarSeverity.Informational,
                 };
-                var infoBar = new WinUI.InfoBar
+                var infoBar = new MuxControls.InfoBar
                 {
                     Title = vv.Title ?? (severity == Severity.Error ? "Errors" : "Warnings"),
                     Message = string.Join("\n", caught.Select(m => m.Text)),

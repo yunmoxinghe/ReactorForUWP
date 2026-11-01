@@ -4,6 +4,7 @@ using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Media;
 using WinUI = Windows.UI.Xaml.Controls;
+using MuxControls = Microsoft.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor.Core;
 
@@ -93,7 +94,7 @@ public sealed partial class Reconciler
     /// <summary>
     /// Issue #487 — invoked from <see cref="UpdateRichTextBlocks"/> immediately
     /// before the document is mutated. If the block hosts any inline UI and lives
-    /// inside a <see cref="WinUI.ScrollViewer"/>/<see cref="WinUI.ScrollView"/>,
+    /// inside a <see cref="WinUI.ScrollViewer"/>/<see cref="MuxControls.ScrollView"/>,
     /// arm a scroll anchor on that host so the silent offset clamp WinUI performs
     /// during the inline-UI re-measure is restored once layout settles.
     /// </summary>
@@ -107,7 +108,7 @@ public sealed partial class Reconciler
         switch (FindAncestorScrollHost(rtb))
         {
             case WinUI.ScrollViewer sv: ArmScrollViewer(sv); break;
-            case WinUI.ScrollView sv: ArmScrollView(sv); break;
+            case MuxControls.ScrollView sv: ArmScrollView(sv); break;
         }
     }
 
@@ -313,7 +314,7 @@ public sealed partial class Reconciler
         var cur = VisualTreeHelper.GetParent(start);
         while (cur is not null)
         {
-            if (cur is WinUI.ScrollViewer or WinUI.ScrollView)
+            if (cur is WinUI.ScrollViewer or MuxControls.ScrollView)
                 return (FrameworkElement)cur;
             cur = VisualTreeHelper.GetParent(cur);
         }
@@ -496,7 +497,7 @@ public sealed partial class Reconciler
 
     // ── ScrollView (modern, InteractionTracker-backed) ───────────────────────
 
-    private void ArmScrollView(WinUI.ScrollView sv)
+    private void ArmScrollView(MuxControls.ScrollView sv)
     {
         var st = GetAnchorState(sv);
         if (!st.Wired)
@@ -505,7 +506,7 @@ public sealed partial class Reconciler
             // clamp-signature filter still protects the recorded intent.
             sv.ViewChanged += (s, _) =>
             {
-                if (s is not WinUI.ScrollView host) return;
+                if (s is not MuxControls.ScrollView host) return;
                 RecordCommittedOffset(GetAnchorState(host), host.VerticalOffset, host.ScrollableHeight);
             };
             sv.LayoutUpdated += (_, _) =>

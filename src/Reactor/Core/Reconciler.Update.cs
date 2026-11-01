@@ -12,6 +12,7 @@ using WinPrim = Windows.UI.Xaml.Controls.Primitives;
 using WinShapes = Windows.UI.Xaml.Shapes;
 using WinDocs = Windows.UI.Xaml.Documents;
 using Windows.UI.WebUI;
+using MuxControls = Microsoft.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor.Core;
 
@@ -1551,13 +1552,13 @@ public sealed partial class Reconciler
 
     /// <summary>
     /// Spec 042 §6 — same as <see cref="ApplyMoveAnimations"/> but routed
-    /// through <see cref="WinUI.ItemsRepeater.TryGetElement"/> because
+    /// through <see cref="MuxControls.ItemsRepeater.TryGetElement"/> because
     /// ItemsRepeater doesn't expose <c>ContainerFromItem</c>. Row.Index is
     /// the post-move target position, which is what TryGetElement keys on.
     /// </summary>
     // Internal so V1-owned lifecycle classes (LazyStackLifecycle and the templated
     // families) can reuse the shared repeater move-animation helper.
-    internal void ApplyMoveAnimationsRepeater(WinUI.ItemsRepeater repeater, IReadOnlyList<ReactorRow> moved, AnimationKind kind)
+    internal void ApplyMoveAnimationsRepeater(MuxControls.ItemsRepeater repeater, IReadOnlyList<ReactorRow> moved, AnimationKind kind)
     {
         var curve = AnimationKindMap.ToCurve(kind);
         if (curve is null) return;

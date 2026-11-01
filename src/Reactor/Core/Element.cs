@@ -1,4 +1,4 @@
-﻿using System.Diagnostics.CodeAnalysis;
+using System.Diagnostics.CodeAnalysis;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Controls.Primitives;
@@ -7,6 +7,7 @@ using Windows.UI.Text;
 using WinUI = Windows.UI.Xaml.Controls;
 using WinPrim = Windows.UI.Xaml.Controls.Primitives;
 using WinShapes = Windows.UI.Xaml.Shapes;
+using MuxControls = Microsoft.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor.Core;
 
@@ -3679,7 +3680,7 @@ public partial record PasswordBoxElement(
 // other 9 props auto-map (incl. NumberFormatter — an INumberFormatter2 interface value).
 // ValueChanged is Excluded (handled bespokely, would otherwise auto-surface as a
 // fire-forget event and collide).
-[global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(WinUI.NumberBox), Exclude = new[] { "ValueChanged" })]
+[global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(MuxControls.NumberBox), Exclude = new[] { "ValueChanged" })]
 [global::Microsoft.UI.Reactor.Wrappers.WrapAlias("SpinButtonPlacement", "SpinButtonPlacementMode")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("Value")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("Minimum")]
@@ -3693,7 +3694,7 @@ public partial record NumberBoxElement(
     public double Minimum { get; init; } = double.MinValue;
     public double Maximum { get; init; } = double.MaxValue;
     public string? PlaceholderText { get; init; }
-    public NumberBoxSpinButtonPlacementMode SpinButtonPlacement { get; init; } = NumberBoxSpinButtonPlacementMode.Hidden;
+    public MuxControls.NumberBoxSpinButtonPlacementMode SpinButtonPlacement { get; init; } = MuxControls.NumberBoxSpinButtonPlacementMode.Hidden;
     public double SmallChange { get; init; } = 1;
     public double LargeChange { get; init; } = 10;
     /// <summary>Custom number formatter (e.g. currency, percent). Null uses WinUI's default DecimalFormatter.</summary>
@@ -3701,16 +3702,16 @@ public partial record NumberBoxElement(
     /// <summary>Whether the user can type arithmetic expressions (e.g. <c>2*3+1</c>) that resolve on commit.</summary>
     public bool AcceptsExpression { get; init; }
     /// <summary>How invalid input is treated. Defaults to <c>InvalidInputOverwritten</c> (matches WinUI default).</summary>
-    public NumberBoxValidationMode ValidationMode { get; init; } = NumberBoxValidationMode.InvalidInputOverwritten;
+    public MuxControls.NumberBoxValidationMode ValidationMode { get; init; } = MuxControls.NumberBoxValidationMode.InvalidInputOverwritten;
     /// <summary>Help text rendered below the box. WinUI 3 1.2+ feature.</summary>
     public string? Description { get; init; }
-    internal Action<WinUI.NumberBox>[] Setters { get; init; } = [];
+    internal Action<MuxControls.NumberBox>[] Setters { get; init; } = [];
     internal override bool HasCallbacks => OnValueChanged is not null;
 
-    private static readonly global::Windows.Foundation.TypedEventHandler<WinUI.NumberBox, WinUI.NumberBoxValueChangedEventArgs>
+    private static readonly global::Windows.Foundation.TypedEventHandler<MuxControls.NumberBox, MuxControls.NumberBoxValueChangedEventArgs>
         __ValueChangedTrampoline = (s, _) =>
         {
-            var box = (WinUI.NumberBox)s!;
+            var box = (MuxControls.NumberBox)s!;
             if (!global::Microsoft.UI.Reactor.Core.Reconciler.TryGetReactorState(box, out var state)) return;
             if (global::Microsoft.UI.Reactor.Core.ChangeEchoSuppressor.ShouldSuppress(state)) return;
             (state.Element as NumberBoxElement)?.OnValueChanged?.Invoke(box.Value);
@@ -3720,8 +3721,8 @@ public partial record NumberBoxElement(
     // coerced by a stale range — the hand-coded arm's ordering invariant. CoercingOneWay
     // drops coercion-driven ValueChanged echoes; HandCodedControlled is the deferred
     // suppress-counter Value channel; .Immediate adds per-keystroke observation.
-    private static partial global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<NumberBoxElement, WinUI.NumberBox> Customize(
-        global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<NumberBoxElement, WinUI.NumberBox> d)
+    private static partial global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<NumberBoxElement, MuxControls.NumberBox> Customize(
+        global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<NumberBoxElement, MuxControls.NumberBox> d)
         => d.CoercingOneWay(
                 get:               static e => e.Minimum,
                 set:               static (c, v) => c.Minimum = v,
@@ -3731,7 +3732,7 @@ public partial record NumberBoxElement(
                 set:               static (c, v) => c.Maximum = v,
                 coercesController: static (c, newMax) => c.Value > newMax)
             .HandCodedControlled<global::Microsoft.UI.Reactor.Core.V1Protocol.NumberBoxEventPayload, double,
-                global::Windows.Foundation.TypedEventHandler<WinUI.NumberBox, WinUI.NumberBoxValueChangedEventArgs>>(
+                global::Windows.Foundation.TypedEventHandler<MuxControls.NumberBox, MuxControls.NumberBoxValueChangedEventArgs>>(
                 get:         static e => e.Value,
                 set:         static (c, v) => c.Value = v,
                 readBack:    static c => c.Value,
@@ -3742,7 +3743,7 @@ public partial record NumberBoxElement(
                 setSlot:     static (p, h) => p.ValueChangedTrampoline = h)
             .Immediate<global::Microsoft.UI.Reactor.Core.V1Protocol.NumberBoxEventPayload>(
                 callbackGate:       static e => e.OnValueChanged,
-                observeProperty:    WinUI.NumberBox.TextProperty,
+                observeProperty:    MuxControls.NumberBox.TextProperty,
                 observeCallback:    global::Microsoft.UI.Reactor.Core.Reconciler.NumberBoxImmediateTextChanged,
                 observeSlotIsNull:  static p => p.ImmediateTextChangedCallback is null,
                 setObserveSlot:     static (p, h) => p.ImmediateTextChangedCallback = h,
@@ -3995,7 +3996,7 @@ public partial record RadioButtonElement(
 }
 
 /// <summary>RadioButtons element. <c>SelectedIndex</c> defaults to <see cref="Optional{T}.Unset"/>; use <c>Optional&lt;int&gt;.Of(-1)</c> to force no selection.</summary>
-[global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(WinUI.RadioButtons))]  // spec 058 §15 (P5.4)
+[global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(MuxControls.RadioButtons))]  // spec 058 §15 (P5.4)
 [global::Microsoft.UI.Reactor.Wrappers.WrapControlled("SelectedIndex", Events = new[] { "SelectionChanged" })]
 public partial record RadioButtonsElement(
     string[] Items,
@@ -4004,7 +4005,7 @@ public partial record RadioButtonsElement(
 ) : Element
 {
     public string? Header { get; init; }
-    internal Action<WinUI.RadioButtons>[] Setters { get; init; } = [];
+    internal Action<MuxControls.RadioButtons>[] Setters { get; init; } = [];
     internal override bool HasCallbacks => OnSelectedIndexChanged is not null;
 }
 
@@ -4390,7 +4391,7 @@ public partial record PersonPictureElement
 // control events are Excluded (would otherwise auto-surface as fire-forget and mismatch
 // the Action<Uri>/Action<string>/Action callback shapes). Source is [WrapManual] only to
 // trigger the Customize hook (it is the sole value prop).
-[global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(WinUI.WebView2), Exclude = new[] { "NavigationStarting", "NavigationCompleted", "WebMessageReceived", "CoreWebView2Initialized" })]
+[global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(MuxControls.WebView2), Exclude = new[] { "NavigationStarting", "NavigationCompleted", "WebMessageReceived", "CoreWebView2Initialized" })]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("Source")]
 public partial record WebView2Element(Uri? Source = null) : Element
 {
@@ -4415,25 +4416,25 @@ public partial record WebView2Element(Uri? Source = null) : Element
     /// </summary>
     public Action? OnCoreWebView2Initialized { get; init; }
 
-    internal Action<WinUI.WebView2>[] Setters { get; init; } = [];
+    internal Action<MuxControls.WebView2>[] Setters { get; init; } = [];
     internal override bool HasCallbacks =>
         OnNavigationStarting is not null
         || OnNavigationCompleted is not null
         || OnWebMessageReceived is not null
         || OnCoreWebView2Initialized is not null;
 
-    private static readonly global::Windows.Foundation.TypedEventHandler<WinUI.WebView2, global::Microsoft.Web.WebView2.Core.CoreWebView2NavigationStartingEventArgs>
+    private static readonly global::Windows.Foundation.TypedEventHandler<MuxControls.WebView2, global::Microsoft.Web.WebView2.Core.CoreWebView2NavigationStartingEventArgs>
         __NavigationStartingTrampoline = (s, args) =>
         {
             if (global::System.Uri.TryCreate(args.Uri, global::System.UriKind.RelativeOrAbsolute, out var uri))
                 (global::Microsoft.UI.Reactor.Core.Reconciler.GetElementTag(s) as WebView2Element)?.OnNavigationStarting?.Invoke(uri);
         };
 
-    private static readonly global::Windows.Foundation.TypedEventHandler<WinUI.WebView2, global::Microsoft.Web.WebView2.Core.CoreWebView2NavigationCompletedEventArgs>
+    private static readonly global::Windows.Foundation.TypedEventHandler<MuxControls.WebView2, global::Microsoft.Web.WebView2.Core.CoreWebView2NavigationCompletedEventArgs>
         __NavigationCompletedTrampoline = (s, _) =>
             (global::Microsoft.UI.Reactor.Core.Reconciler.GetElementTag(s) as WebView2Element)?.OnNavigationCompleted?.Invoke(s.Source);
 
-    private static readonly global::Windows.Foundation.TypedEventHandler<WinUI.WebView2, global::Microsoft.Web.WebView2.Core.CoreWebView2WebMessageReceivedEventArgs>
+    private static readonly global::Windows.Foundation.TypedEventHandler<MuxControls.WebView2, global::Microsoft.Web.WebView2.Core.CoreWebView2WebMessageReceivedEventArgs>
         __WebMessageReceivedTrampoline = (s, args) =>
         {
             if (global::Microsoft.UI.Reactor.Core.Reconciler.GetElementTag(s) is not WebView2Element { OnWebMessageReceived: { } handler }) return;
@@ -4443,35 +4444,35 @@ public partial record WebView2Element(Uri? Source = null) : Element
             handler(payload);
         };
 
-    private static readonly global::Windows.Foundation.TypedEventHandler<WinUI.WebView2, WinUI.CoreWebView2InitializedEventArgs>
+    private static readonly global::Windows.Foundation.TypedEventHandler<MuxControls.WebView2, MuxControls.CoreWebView2InitializedEventArgs>
         __CoreInitializedTrampoline = (s, _) =>
             (global::Microsoft.UI.Reactor.Core.Reconciler.GetElementTag(s) as WebView2Element)?.OnCoreWebView2Initialized?.Invoke();
 
-    private static partial global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<WebView2Element, WinUI.WebView2> Customize(
-        global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<WebView2Element, WinUI.WebView2> d)
+    private static partial global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<WebView2Element, MuxControls.WebView2> Customize(
+        global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<WebView2Element, MuxControls.WebView2> d)
         => d.HandCodedEvent<global::Microsoft.UI.Reactor.Core.V1Protocol.WebView2EventPayload,
-                global::Windows.Foundation.TypedEventHandler<WinUI.WebView2, global::Microsoft.Web.WebView2.Core.CoreWebView2NavigationStartingEventArgs>>(
+                global::Windows.Foundation.TypedEventHandler<MuxControls.WebView2, global::Microsoft.Web.WebView2.Core.CoreWebView2NavigationStartingEventArgs>>(
                 subscribe:        static (c, h) => c.NavigationStarting += h,
                 callbackPresent:  static e => e.OnNavigationStarting,
                 trampoline:       __NavigationStartingTrampoline,
                 slotIsNull:       static p => p.NavigationStartingTrampoline is null,
                 setSlot:          static (p, h) => p.NavigationStartingTrampoline = h)
             .HandCodedEvent<global::Microsoft.UI.Reactor.Core.V1Protocol.WebView2EventPayload,
-                global::Windows.Foundation.TypedEventHandler<WinUI.WebView2, global::Microsoft.Web.WebView2.Core.CoreWebView2NavigationCompletedEventArgs>>(
+                global::Windows.Foundation.TypedEventHandler<MuxControls.WebView2, global::Microsoft.Web.WebView2.Core.CoreWebView2NavigationCompletedEventArgs>>(
                 subscribe:        static (c, h) => c.NavigationCompleted += h,
                 callbackPresent:  static e => e.OnNavigationCompleted,
                 trampoline:       __NavigationCompletedTrampoline,
                 slotIsNull:       static p => p.NavigationCompletedTrampoline is null,
                 setSlot:          static (p, h) => p.NavigationCompletedTrampoline = h)
             .HandCodedEvent<global::Microsoft.UI.Reactor.Core.V1Protocol.WebView2EventPayload,
-                global::Windows.Foundation.TypedEventHandler<WinUI.WebView2, global::Microsoft.Web.WebView2.Core.CoreWebView2WebMessageReceivedEventArgs>>(
+                global::Windows.Foundation.TypedEventHandler<MuxControls.WebView2, global::Microsoft.Web.WebView2.Core.CoreWebView2WebMessageReceivedEventArgs>>(
                 subscribe:        static (c, h) => c.WebMessageReceived += h,
                 callbackPresent:  static e => e.OnWebMessageReceived,
                 trampoline:       __WebMessageReceivedTrampoline,
                 slotIsNull:       static p => p.WebMessageReceivedTrampoline is null,
                 setSlot:          static (p, h) => p.WebMessageReceivedTrampoline = h)
             .HandCodedEvent<global::Microsoft.UI.Reactor.Core.V1Protocol.WebView2EventPayload,
-                global::Windows.Foundation.TypedEventHandler<WinUI.WebView2, WinUI.CoreWebView2InitializedEventArgs>>(
+                global::Windows.Foundation.TypedEventHandler<MuxControls.WebView2, MuxControls.CoreWebView2InitializedEventArgs>>(
                 subscribe:        static (c, h) => c.CoreWebView2Initialized += h,
                 callbackPresent:  static e => e.OnCoreWebView2Initialized,
                 trampoline:       __CoreInitializedTrampoline,
@@ -4695,7 +4696,7 @@ public partial record ScrollViewerElement(Element Child) : Element
 }
 
 /// <summary>
-/// Maps to the modern <see cref="Windows.UI.Xaml.Controls.ScrollView"/>
+/// Maps to the modern <see cref="MuxControls.ScrollView"/>
 /// (InteractionTracker-backed, derives from <c>FrameworkElement</c>), as
 /// opposed to <see cref="ScrollViewerElement"/>, which targets the classic
 /// <c>ScrollViewer</c>. Issue #348.
@@ -4704,15 +4705,15 @@ public partial record ScrollViewerElement(Element Child) : Element
 /// <c>ContentOrientation</c>, <c>HorizontalAnchorRatio</c> /
 /// <c>VerticalAnchorRatio</c>, and the <c>Scrolling*</c> enum surface.
 /// </summary>
-[global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(WinUI.ScrollView))]  // spec 058 §15 (P5.4)
+[global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(MuxControls.ScrollView))]  // spec 058 §15 (P5.4)
 public partial record ScrollViewElement(Element Child) : Element
 {
-    public WinUI.ScrollingContentOrientation ContentOrientation { get; init; } = WinUI.ScrollingContentOrientation.Vertical;
-    public WinUI.ScrollingScrollBarVisibility HorizontalScrollBarVisibility { get; init; } = WinUI.ScrollingScrollBarVisibility.Auto;
-    public WinUI.ScrollingScrollBarVisibility VerticalScrollBarVisibility { get; init; } = WinUI.ScrollingScrollBarVisibility.Auto;
-    public WinUI.ScrollingScrollMode HorizontalScrollMode { get; init; } = WinUI.ScrollingScrollMode.Auto;
-    public WinUI.ScrollingScrollMode VerticalScrollMode { get; init; } = WinUI.ScrollingScrollMode.Auto;
-    public WinUI.ScrollingZoomMode ZoomMode { get; init; } = WinUI.ScrollingZoomMode.Disabled;
+    public MuxControls.ScrollingContentOrientation ContentOrientation { get; init; } = MuxControls.ScrollingContentOrientation.Vertical;
+    public MuxControls.ScrollingScrollBarVisibility HorizontalScrollBarVisibility { get; init; } = MuxControls.ScrollingScrollBarVisibility.Auto;
+    public MuxControls.ScrollingScrollBarVisibility VerticalScrollBarVisibility { get; init; } = MuxControls.ScrollingScrollBarVisibility.Auto;
+    public MuxControls.ScrollingScrollMode HorizontalScrollMode { get; init; } = MuxControls.ScrollingScrollMode.Auto;
+    public MuxControls.ScrollingScrollMode VerticalScrollMode { get; init; } = MuxControls.ScrollingScrollMode.Auto;
+    public MuxControls.ScrollingZoomMode ZoomMode { get; init; } = MuxControls.ScrollingZoomMode.Disabled;
     public double MinZoomFactor { get; init; } = 0.1;
     public double MaxZoomFactor { get; init; } = 10.0;
     public double HorizontalAnchorRatio { get; init; } = 0.0;
@@ -4725,7 +4726,7 @@ public partial record ScrollViewElement(Element Child) : Element
     /// </summary>
     public Action? OnViewChanged { get; init; }
 
-    internal Action<WinUI.ScrollView>[] Setters { get; init; } = [];
+    internal Action<MuxControls.ScrollView>[] Setters { get; init; } = [];
 
     internal override bool HasCallbacks => OnViewChanged is not null;
 }
@@ -4754,7 +4755,7 @@ public partial record BorderElement(Element? Child) : Element
 // Customize. HeaderTemplate (ImperativeBridged, Element header wins), gated string Header, IsExpanded
 // (counter-echo HandCodedControlled over Expanding + Collapsed event) are bespoke. ContentTransitions
 // (TransitionCollection) is Excluded (legacy gap — escape-hatched via setter). Replaces ExpanderDescriptor.
-[global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(WinUI.Expander), Exclude = new[] { "ContentTransitions" })]
+[global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(MuxControls.Expander), Exclude = new[] { "ContentTransitions" })]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("Content")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("Header")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("HeaderTemplate")]
@@ -4766,15 +4767,15 @@ public partial record ExpanderElement(
     Action<bool>? OnIsExpandedChanged = null
 ) : Element
 {
-    public ExpandDirection ExpandDirection { get; init; } = ExpandDirection.Down;
+    public MuxControls.ExpandDirection MuxControls.ExpandDirection { get; init; } = MuxControls.ExpandDirection.Down;
     /// <summary>Custom Element header (overrides the string <see cref="Header"/>).</summary>
     public Element? HeaderTemplate { get; init; }
     /// <summary>Custom <c>TransitionCollection</c> applied to the expanding content area.</summary>
     public Windows.UI.Xaml.Media.Animation.TransitionCollection? ContentTransitions { get; init; }
-    internal Action<WinUI.Expander>[] Setters { get; init; } = [];
+    internal Action<MuxControls.Expander>[] Setters { get; init; } = [];
     internal override bool HasCallbacks => OnIsExpandedChanged is not null;
 
-    private static readonly global::Windows.Foundation.TypedEventHandler<WinUI.Expander, WinUI.ExpanderExpandingEventArgs>
+    private static readonly global::Windows.Foundation.TypedEventHandler<MuxControls.Expander, MuxControls.ExpanderExpandingEventArgs>
         __ExpandingTrampoline = (s, _) =>
         {
             if (!global::Microsoft.UI.Reactor.Core.Reconciler.TryGetReactorState(s, out var state)) return;
@@ -4782,7 +4783,7 @@ public partial record ExpanderElement(
             (state.Element as ExpanderElement)?.OnIsExpandedChanged?.Invoke(true);
         };
 
-    private static readonly global::Windows.Foundation.TypedEventHandler<WinUI.Expander, WinUI.ExpanderCollapsedEventArgs>
+    private static readonly global::Windows.Foundation.TypedEventHandler<MuxControls.Expander, MuxControls.ExpanderCollapsedEventArgs>
         __CollapsedTrampoline = (s, _) =>
         {
             if (!global::Microsoft.UI.Reactor.Core.Reconciler.TryGetReactorState(s, out var state)) return;
@@ -4790,10 +4791,10 @@ public partial record ExpanderElement(
             (state.Element as ExpanderElement)?.OnIsExpandedChanged?.Invoke(false);
         };
 
-    private static partial global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<ExpanderElement, WinUI.Expander> Customize(
-        global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<ExpanderElement, WinUI.Expander> d)
+    private static partial global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<ExpanderElement, MuxControls.Expander> Customize(
+        global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<ExpanderElement, MuxControls.Expander> d)
     {
-        d.Children = new global::Microsoft.UI.Reactor.Core.V1Protocol.SingleContent<ExpanderElement, WinUI.Expander>(
+        d.Children = new global::Microsoft.UI.Reactor.Core.V1Protocol.SingleContent<ExpanderElement, MuxControls.Expander>(
             GetChild: static el => el.Content,
             SetChild: static (ctrl, ui) => ctrl.Content = ui)
         {
@@ -4828,7 +4829,7 @@ public partial record ExpanderElement(
                 set:         static (c, v) => c.Header = v,
                 shouldWrite: static e => e.HeaderTemplate is null)
             .HandCodedControlled<global::Microsoft.UI.Reactor.Core.V1Protocol.ExpanderEventPayload, bool,
-                global::Windows.Foundation.TypedEventHandler<WinUI.Expander, WinUI.ExpanderExpandingEventArgs>>(
+                global::Windows.Foundation.TypedEventHandler<MuxControls.Expander, MuxControls.ExpanderExpandingEventArgs>>(
                 get:         static e => e.IsExpanded,
                 set:         static (c, v) => c.IsExpanded = v,
                 readBack:    static c => c.IsExpanded,
@@ -4838,7 +4839,7 @@ public partial record ExpanderElement(
                 slotIsNull:  static p => p.ExpandingTrampoline is null,
                 setSlot:     static (p, h) => p.ExpandingTrampoline = h)
             .HandCodedEvent<global::Microsoft.UI.Reactor.Core.V1Protocol.ExpanderEventPayload,
-                global::Windows.Foundation.TypedEventHandler<WinUI.Expander, WinUI.ExpanderCollapsedEventArgs>>(
+                global::Windows.Foundation.TypedEventHandler<MuxControls.Expander, MuxControls.ExpanderCollapsedEventArgs>>(
                 subscribe:        static (c, h) => c.Collapsed += h,
                 callbackPresent:  static e => e.OnIsExpandedChanged,
                 trampoline:       __CollapsedTrampoline,
@@ -5498,7 +5499,7 @@ public partial record TitleBarElement(
 // TabStripHeader/Footer (ImperativeBridged), and the 4 drag/close/add events are bespoke — in
 // Element.TabView.cs. SelectionChanged does NOT auto-surface (callback OnSelectedIndexChanged).
 // Replaces TabViewDescriptor.
-[global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(WinUI.TabView), Exclude = new[] { "TabCloseRequested", "AddTabButtonClick", "TabDragStarting", "TabDragCompleted" })]
+[global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(MuxControls.TabView), Exclude = new[] { "TabCloseRequested", "AddTabButtonClick", "TabDragStarting", "TabDragCompleted" })]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("Tabs")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("SelectedIndex")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapElementSlot("TabStripHeader")]
@@ -5514,9 +5515,9 @@ public partial record TabViewElement(
     public Action? OnAddTabButtonClick { get; init; }
     public bool IsAddTabButtonVisible { get; init; }
     /// <summary>How tab widths are sized. Defaults to <c>Equal</c> (matches WinUI default).</summary>
-    public TabViewWidthMode TabWidthMode { get; init; } = TabViewWidthMode.Equal;
+    public MuxControls.TabViewWidthMode TabWidthMode { get; init; } = MuxControls.TabViewWidthMode.Equal;
     /// <summary>Controls when the per-tab close button is visible. Defaults to <c>Auto</c>.</summary>
-    public TabViewCloseButtonOverlayMode CloseButtonOverlayMode { get; init; } = TabViewCloseButtonOverlayMode.Auto;
+    public MuxControls.TabViewCloseButtonOverlayMode CloseButtonOverlayMode { get; init; } = MuxControls.TabViewCloseButtonOverlayMode.Auto;
     /// <summary>Whether tabs can be dragged out (to a window).</summary>
     public bool CanDragTabs { get; init; }
     /// <summary>Whether tabs can be reordered within the strip.</summary>
@@ -5555,7 +5556,7 @@ public partial record TabViewElement(
     /// (<c>wasOutside == true</c>, used by §2.4 to trigger tear-out).
     /// </summary>
     public Action<int, bool>? OnTabDragCompleted { get; init; }
-    internal Action<WinUI.TabView>[] Setters { get; init; } = [];
+    internal Action<MuxControls.TabView>[] Setters { get; init; } = [];
     internal override bool HasCallbacks => OnSelectedIndexChanged is not null
         || OnTabCloseRequested is not null
         || OnAddTabButtonClick is not null
@@ -5566,32 +5567,32 @@ public partial record TabViewElement(
 // Spec 058 §15 (P5.25) — BreadcrumbBar. Items (projected to ItemsSource as a label list) and the
 // ItemClicked event (reads el.Items[Index]) are bespoke → [WrapManual] + Customize. ItemClicked is
 // Excluded (auto-surfaces). Replaces BreadcrumbBarDescriptor.
-[global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(WinUI.BreadcrumbBar), Exclude = new[] { "ItemClicked" })]
+[global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(MuxControls.BreadcrumbBar), Exclude = new[] { "ItemClicked" })]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("Items")]
 public partial record BreadcrumbBarElement(
     BreadcrumbBarItemData[] Items,
     Action<BreadcrumbBarItemData>? OnItemClicked = null
 ) : Element
 {
-    internal Action<WinUI.BreadcrumbBar>[] Setters { get; init; } = [];
+    internal Action<MuxControls.BreadcrumbBar>[] Setters { get; init; } = [];
     internal override bool HasCallbacks => OnItemClicked is not null;
 
-    private static readonly global::Windows.Foundation.TypedEventHandler<WinUI.BreadcrumbBar, WinUI.BreadcrumbBarItemClickedEventArgs>
+    private static readonly global::Windows.Foundation.TypedEventHandler<MuxControls.BreadcrumbBar, MuxControls.BreadcrumbBarItemClickedEventArgs>
         __ItemClickedTrampoline = (s, args) =>
         {
-            var bar = (WinUI.BreadcrumbBar)s!;
+            var bar = (MuxControls.BreadcrumbBar)s!;
             if (global::Microsoft.UI.Reactor.Core.Reconciler.GetElementTag(bar) is not BreadcrumbBarElement el) return;
             if (args.Index >= 0 && args.Index < el.Items.Length)
                 el.OnItemClicked?.Invoke(el.Items[args.Index]);
         };
 
-    private static partial global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<BreadcrumbBarElement, WinUI.BreadcrumbBar> Customize(
-        global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<BreadcrumbBarElement, WinUI.BreadcrumbBar> d)
+    private static partial global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<BreadcrumbBarElement, MuxControls.BreadcrumbBar> Customize(
+        global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<BreadcrumbBarElement, MuxControls.BreadcrumbBar> d)
         => d.OneWay<BreadcrumbBarItemData[]>(
                 get: static e => e.Items,
                 set: static (c, items) => c.ItemsSource = global::System.Linq.Enumerable.ToList(global::System.Linq.Enumerable.Select(items, static i => i.Label)))
             .HandCodedEvent<global::Microsoft.UI.Reactor.Core.V1Protocol.BreadcrumbBarEventPayload,
-                global::Windows.Foundation.TypedEventHandler<WinUI.BreadcrumbBar, WinUI.BreadcrumbBarItemClickedEventArgs>>(
+                global::Windows.Foundation.TypedEventHandler<MuxControls.BreadcrumbBar, MuxControls.BreadcrumbBarItemClickedEventArgs>>(
                 subscribe:        static (c, h) => c.ItemClicked += h,
                 callbackPresent:  static e => e.OnItemClicked,
                 trampoline:       __ItemClickedTrampoline,
@@ -5903,7 +5904,7 @@ public record MenuFlyoutContentElement(MenuFlyoutItemBase[] Items) : Element
 // bespoke too — see MountOpenDeferral (issue #949): the auto-mapped one-way write lands while the
 // tip is still unparented and is then discarded by the next property write. The
 // ActionButtonClick + Closed events are Excluded. Replaces TeachingTipDescriptor.
-[global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(WinUI.TeachingTip), Exclude = new[] { "ActionButtonClick", "Closed" })]
+[global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(MuxControls.TeachingTip), Exclude = new[] { "ActionButtonClick", "Closed" })]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("Content")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("HeroContent")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("Subtitle")]
@@ -5950,31 +5951,31 @@ public partial record TeachingTipElement(
     /// <summary>Extra margin around the tip when placed relative to its target.</summary>
     public Thickness PlacementMargin { get; init; }
     /// <summary>Preferred placement edge. Defaults to <c>Auto</c>.</summary>
-    public TeachingTipPlacementMode PreferredPlacement { get; init; } = TeachingTipPlacementMode.Auto;
-    internal Action<WinUI.TeachingTip>[] Setters { get; init; } = [];
+    public MuxControls.TeachingTipPlacementMode PreferredPlacement { get; init; } = MuxControls.TeachingTipPlacementMode.Auto;
+    internal Action<MuxControls.TeachingTip>[] Setters { get; init; } = [];
     internal override bool HasCallbacks => OnActionButtonClick is not null || OnClosed is not null;
 
-    private static readonly global::Windows.Foundation.TypedEventHandler<WinUI.TeachingTip, object>
+    private static readonly global::Windows.Foundation.TypedEventHandler<MuxControls.TeachingTip, object>
         __ActionButtonClickTrampoline = (s, _) =>
             (global::Microsoft.UI.Reactor.Core.Reconciler.GetElementTag(s) as TeachingTipElement)?.OnActionButtonClick?.Invoke();
 
-    private static readonly global::Windows.Foundation.TypedEventHandler<WinUI.TeachingTip, WinUI.TeachingTipClosedEventArgs>
+    private static readonly global::Windows.Foundation.TypedEventHandler<MuxControls.TeachingTip, MuxControls.TeachingTipClosedEventArgs>
         __ClosedTrampoline = (s, _) =>
             (global::Microsoft.UI.Reactor.Core.Reconciler.GetElementTag(s) as TeachingTipElement)?.OnClosed?.Invoke();
 
-    private static partial global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<TeachingTipElement, WinUI.TeachingTip> Customize(
-        global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<TeachingTipElement, WinUI.TeachingTip> d)
+    private static partial global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<TeachingTipElement, MuxControls.TeachingTip> Customize(
+        global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<TeachingTipElement, MuxControls.TeachingTip> d)
     {
-        d.Children = new global::Microsoft.UI.Reactor.Core.V1Protocol.NamedSlots<TeachingTipElement, WinUI.TeachingTip>(new[]
+        d.Children = new global::Microsoft.UI.Reactor.Core.V1Protocol.NamedSlots<TeachingTipElement, MuxControls.TeachingTip>(new[]
         {
-            new global::Microsoft.UI.Reactor.Core.V1Protocol.NamedSlot<TeachingTipElement, WinUI.TeachingTip>(
+            new global::Microsoft.UI.Reactor.Core.V1Protocol.NamedSlot<TeachingTipElement, MuxControls.TeachingTip>(
                 Name: "Content",
                 GetChild: static e => e.Content,
                 SetChild: static (c, ui) => c.Content = ui)
             {
                 GetCurrentChild = static c => c.Content as global::Windows.UI.Xaml.UIElement,
             },
-            new global::Microsoft.UI.Reactor.Core.V1Protocol.NamedSlot<TeachingTipElement, WinUI.TeachingTip>(
+            new global::Microsoft.UI.Reactor.Core.V1Protocol.NamedSlot<TeachingTipElement, MuxControls.TeachingTip>(
                 Name: "HeroContent",
                 GetChild: static e => e.HeroContent,
                 SetChild: static (c, ui) => c.HeroContent = ui)
@@ -6013,14 +6014,14 @@ public partial record TeachingTipElement(
                         MountOpenDeferral.Write(c, newEl.IsOpen);
                 })
             .HandCodedEvent<global::Microsoft.UI.Reactor.Core.V1Protocol.TeachingTipEventPayload,
-                global::Windows.Foundation.TypedEventHandler<WinUI.TeachingTip, object>>(
+                global::Windows.Foundation.TypedEventHandler<MuxControls.TeachingTip, object>>(
                 subscribe:        static (c, h) => c.ActionButtonClick += h,
                 callbackPresent:  static e => e.OnActionButtonClick,
                 trampoline:       __ActionButtonClickTrampoline,
                 slotIsNull:       static p => p.ActionButtonClickTrampoline is null,
                 setSlot:          static (p, h) => p.ActionButtonClickTrampoline = h)
             .HandCodedEvent<global::Microsoft.UI.Reactor.Core.V1Protocol.TeachingTipEventPayload,
-                global::Windows.Foundation.TypedEventHandler<WinUI.TeachingTip, WinUI.TeachingTipClosedEventArgs>>(
+                global::Windows.Foundation.TypedEventHandler<MuxControls.TeachingTip, MuxControls.TeachingTipClosedEventArgs>>(
                 subscribe:        static (c, h) => c.Closed += h,
                 callbackPresent:  static e => e.OnClosed,
                 trampoline:       __ClosedTrampoline,
@@ -6028,7 +6029,7 @@ public partial record TeachingTipElement(
                 setSlot:          static (p, h) => p.ClosedTrampoline = h)
             // A tip can be unmounted before it ever loads, which would otherwise leave the
             // deferred open armed on a control Reactor no longer owns.
-            .WithUnmount(static (in global::Microsoft.UI.Reactor.Core.V1Protocol.UnmountContext _, WinUI.TeachingTip c)
+            .WithUnmount(static (in global::Microsoft.UI.Reactor.Core.V1Protocol.UnmountContext _, MuxControls.TeachingTip c)
                 => MountOpenDeferral.Cancel(c));
     }
 
@@ -6057,7 +6058,7 @@ public partial record TeachingTipElement(
     /// </summary>
     private static class MountOpenDeferral
     {
-        internal static void Write(WinUI.TeachingTip tip, bool isOpen)
+        internal static void Write(MuxControls.TeachingTip tip, bool isOpen)
         {
             if (!isOpen)
             {
@@ -6074,7 +6075,7 @@ public partial record TeachingTipElement(
 
         /// <summary>Writes <c>true</c> now when the tip is already in a live tree, otherwise
         /// defers to the next <c>Loaded</c>.</summary>
-        private static void Open(WinUI.TeachingTip tip)
+        private static void Open(MuxControls.TeachingTip tip)
         {
             if (tip.IsLoaded)
             {
@@ -6091,7 +6092,7 @@ public partial record TeachingTipElement(
             RoutedEventHandler handler = null!;
             handler = (sender, _) =>
             {
-                if (sender is not WinUI.TeachingTip loaded) return;
+                if (sender is not MuxControls.TeachingTip loaded) return;
                 loaded.Loaded -= handler;
 
                 // Re-read rather than trust the closure: a falling edge or an unmount may have
@@ -6114,7 +6115,7 @@ public partial record TeachingTipElement(
         /// every declared <c>false</c> and from the descriptor's unmount hook, so an arm can
         /// never outlive the intent — or the mount — that created it. Uses the non-allocating
         /// payload probe: a tip that never armed must not be forced to allocate state here.</summary>
-        internal static void Cancel(WinUI.TeachingTip tip)
+        internal static void Cancel(MuxControls.TeachingTip tip)
         {
             var payload = global::Microsoft.UI.Reactor.Core.Reconciler
                 .TryGetControlEventPayload<global::Microsoft.UI.Reactor.Core.V1Protocol.TeachingTipEventPayload>(tip);
@@ -6143,7 +6144,7 @@ public partial record TeachingTipElement(
 // stale title on pooled reuse); IconSource (IconResolver + reference comparer), ActionButtonContent
 // (dynamic Button + Click) and the Closed event are bespoke. Closed is Excluded (OnClosed would
 // otherwise auto-surface it). Replaces the hand-written InfoBarDescriptor.
-[global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(WinUI.InfoBar), Exclude = new[] { "Closed" })]
+[global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(MuxControls.InfoBar), Exclude = new[] { "Closed" })]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("Title")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("Message")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("IconSource")]
@@ -6153,7 +6154,7 @@ public partial record InfoBarElement(
     string? Message = null
 ) : Element
 {
-    public InfoBarSeverity Severity { get; init; } = InfoBarSeverity.Informational;
+    public MuxControls.InfoBarSeverity Severity { get; init; } = MuxControls.InfoBarSeverity.Informational;
     /// <summary>
     /// Whether the bar is shown. Defaults to <c>true</c>, so <c>InfoBar("Title", "Message")</c>
     /// is visible without ceremony.
@@ -6176,17 +6177,17 @@ public partial record InfoBarElement(
     /// <summary>Custom rich content rendered below the message (e.g. links, buttons, an embedded form).</summary>
     public Element? Content { get; init; }
     internal override bool HasCallbacks => OnActionButtonClick is not null || OnClosed is not null;
-    internal Action<WinUI.InfoBar>[] Setters { get; init; } = [];
+    internal Action<MuxControls.InfoBar>[] Setters { get; init; } = [];
 
-    private static readonly global::Windows.Foundation.TypedEventHandler<WinUI.InfoBar, WinUI.InfoBarClosedEventArgs>
+    private static readonly global::Windows.Foundation.TypedEventHandler<MuxControls.InfoBar, MuxControls.InfoBarClosedEventArgs>
         __ClosedTrampoline = (s, _) =>
             (global::Microsoft.UI.Reactor.Core.Reconciler.GetElementTag(s) as InfoBarElement)?.OnClosed?.Invoke();
 
     // Title/Message preserve the clear-on-null OneWay; IconSource resolves via IconResolver
     // (reference-compared); ActionButtonContent builds an inner Button wiring Click through the
     // live element tag; Closed is the dismissal event. Verbatim from the deleted descriptor.
-    private static partial global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<InfoBarElement, WinUI.InfoBar> Customize(
-        global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<InfoBarElement, WinUI.InfoBar> d)
+    private static partial global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<InfoBarElement, MuxControls.InfoBar> Customize(
+        global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<InfoBarElement, MuxControls.InfoBar> d)
         => d.OneWay(
                 get: static e => e.Title ?? string.Empty,
                 set: static (c, v) => c.Title = v)
@@ -6216,7 +6217,7 @@ public partial record InfoBarElement(
                 },
                 shouldWrite: static e => e.ActionButtonContent is not null)
             .HandCodedEvent<global::Microsoft.UI.Reactor.Core.V1Protocol.InfoBarEventPayload,
-                global::Windows.Foundation.TypedEventHandler<WinUI.InfoBar, WinUI.InfoBarClosedEventArgs>>(
+                global::Windows.Foundation.TypedEventHandler<MuxControls.InfoBar, MuxControls.InfoBarClosedEventArgs>>(
                 subscribe:        static (c, h) => c.Closed += h,
                 callbackPresent:  static e => e.OnClosed,
                 trampoline:       __ClosedTrampoline,
@@ -6232,12 +6233,12 @@ public partial record InfoBarElement(
     }
 }
 
-[global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(WinUI.InfoBadge), Exclude = new[] { "Icon" })]  // spec 058 §15 (P5.4); Icon is string on the record vs IconElement on the control — intentionally unmapped (legacy parity)
+[global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(MuxControls.InfoBadge), Exclude = new[] { "Icon" })]  // spec 058 §15 (P5.4); Icon is string on the record vs IconElement on the control — intentionally unmapped (legacy parity)
 public partial record InfoBadgeElement() : Element
 {
     public int? Value { get; init; }
     public string? Icon { get; init; }
-    internal Action<WinUI.InfoBadge>[] Setters { get; init; } = [];
+    internal Action<MuxControls.InfoBadge>[] Setters { get; init; } = [];
 }
 
 // ════════════════════════════════════════════════════════════════════════
@@ -6676,9 +6677,9 @@ public abstract record LazyStackElementBase : Element, Internal.IKeyedItemSource
     /// After updating the factory in place, reconcile all realized items
     /// with the new viewBuilder output (property diffs only, no collection changes).
     /// </summary>
-    public abstract void RefreshRealizedItems(IElementFactory factory, WinUI.ItemsRepeater repeater);
+    public abstract void RefreshRealizedItems(IElementFactory factory, MuxControls.ItemsRepeater repeater);
     /// <summary>
-    /// §14 Phase 3 finish — Port (6): set <see cref="WinUI.ItemsRepeater.Layout"/>
+    /// §14 Phase 3 finish — Port (6): set <see cref="MuxControls.ItemsRepeater.Layout"/>
     /// to a <see cref="WinUI.StackLayout"/> with this element's
     /// <see cref="Orientation"/> + <see cref="Spacing"/>. Mirrors the
     /// inline assignment in legacy <c>MountLazyStack</c>
@@ -6687,7 +6688,7 @@ public abstract record LazyStackElementBase : Element, Internal.IKeyedItemSource
     /// existing <c>StackLayout</c> when both orientation and spacing match
     /// — avoids re-allocating a Layout on every Update.
     /// </summary>
-    void IItemsRepeaterFactorySource.ConfigureLayout(WinUI.ItemsRepeater repeater)
+    void IItemsRepeaterFactorySource.ConfigureLayout(MuxControls.ItemsRepeater repeater)
     {
         if (repeater.Layout is WinUI.StackLayout existing && existing.Orientation == Orientation)
         {
@@ -6704,7 +6705,7 @@ public abstract record LazyStackElementBase : Element, Internal.IKeyedItemSource
         };
     }
     internal Action<WinUI.ScrollViewer>[] ScrollViewerSetters { get; init; } = [];
-    internal Action<WinUI.ItemsRepeater>[] RepeaterSetters { get; init; } = [];
+    internal Action<MuxControls.ItemsRepeater>[] RepeaterSetters { get; init; } = [];
 }
 
 public record LazyVStackElement<T>(
@@ -6732,7 +6733,7 @@ public record LazyVStackElement<T>(
         return false;
     }
 
-    public override void RefreshRealizedItems(IElementFactory factory, WinUI.ItemsRepeater repeater)
+    public override void RefreshRealizedItems(IElementFactory factory, MuxControls.ItemsRepeater repeater)
     {
         if (factory is ElementFactory<T> f) f.RefreshRealizedItems(repeater);
     }
@@ -6768,7 +6769,7 @@ public record LazyHStackElement<T>(
         return false;
     }
 
-    public override void RefreshRealizedItems(IElementFactory factory, WinUI.ItemsRepeater repeater)
+    public override void RefreshRealizedItems(IElementFactory factory, MuxControls.ItemsRepeater repeater)
     {
         if (factory is ElementFactory<T> f) f.RefreshRealizedItems(repeater);
     }
@@ -6800,7 +6801,7 @@ public record LazyHStackElement<T>(
 /// arm assigns it directly when non-null, otherwise leaves the
 /// ItemsRepeater on its default (Stack vertical). No
 /// <see cref="WinUI.ScrollViewer"/> wrapping either — the rendered
-/// <see cref="UIElement"/> is the bare <see cref="WinUI.ItemsRepeater"/>.
+/// <see cref="UIElement"/> is the bare <see cref="MuxControls.ItemsRepeater"/>.
 /// Authors who need scrolling host the element inside their own
 /// <c>ScrollViewer</c> / <c>ScrollView</c> / <c>RefreshContainer</c>.</para>
 /// </summary>
@@ -6816,20 +6817,20 @@ public abstract record ItemsRepeaterElementBase : Element, Internal.IKeyedItemSo
 
     string Internal.IKeyedItemSource.GetKeyAt(int index) => GetKeyAt(index);
 
-    /// <summary>Optional WinUI <see cref="WinUI.Layout"/>. Null = leave
+    /// <summary>Optional WinUI <see cref="MuxControls.Layout"/>. Null = leave
     /// the ItemsRepeater on its default layout (which itself defaults to
     /// vertical <see cref="WinUI.StackLayout"/>). Authors typically pass
     /// a <c>UniformGridLayout</c> or <c>LinedFlowLayout</c> instance
     /// configured up-front; the engine reuses it across renders by
     /// reference identity (no per-update Layout allocation).</summary>
-    public WinUI.Layout? Layout { get; init; }
+    public MuxControls.Layout? Layout { get; init; }
 
-    internal Action<WinUI.ItemsRepeater>[] RepeaterSetters { get; init; } = [];
+    internal Action<MuxControls.ItemsRepeater>[] RepeaterSetters { get; init; } = [];
 
     public abstract IElementFactory CreateFactory(Reconciler reconciler, Action requestRerender, ElementPool? pool);
     public abstract bool TryUpdateFactory(IElementFactory existingFactory);
     internal abstract void AttachListStateToFactory(IElementFactory factory, Internal.ReactorListState listState);
-    public abstract void RefreshRealizedItems(IElementFactory factory, WinUI.ItemsRepeater repeater);
+    public abstract void RefreshRealizedItems(IElementFactory factory, MuxControls.ItemsRepeater repeater);
 
     void IItemsRepeaterFactorySource.AttachListStateToFactory(IElementFactory factory, Internal.ReactorListState listState)
         => AttachListStateToFactory(factory, listState);
@@ -6839,7 +6840,7 @@ public abstract record ItemsRepeaterElementBase : Element, Internal.IKeyedItemSo
     /// ItemsRepeater on whatever default layout it constructed
     /// itself with (vertical StackLayout). Reference-equality reuse —
     /// passing the same Layout instance every render is a no-op.</summary>
-    void IItemsRepeaterFactorySource.ConfigureLayout(WinUI.ItemsRepeater repeater)
+    void IItemsRepeaterFactorySource.ConfigureLayout(MuxControls.ItemsRepeater repeater)
     {
         if (Layout is null) return;
         if (!ReferenceEquals(repeater.Layout, Layout))
@@ -6874,7 +6875,7 @@ public record ItemsRepeaterElement<T>(
         return false;
     }
 
-    public override void RefreshRealizedItems(IElementFactory factory, WinUI.ItemsRepeater repeater)
+    public override void RefreshRealizedItems(IElementFactory factory, MuxControls.ItemsRepeater repeater)
     {
         if (factory is ElementFactory<T> f) f.RefreshRealizedItems(repeater);
     }
@@ -7146,11 +7147,11 @@ public partial record MediaPlayerElementElement(string? Source = null) : Element
 public partial record AnimatedVisualPlayerElement() : Element
 {
     public bool AutoPlay { get; init; }
-    internal Action<WinUI.AnimatedVisualPlayer>[] Setters { get; init; } = [];
+    internal Action<MuxControls.AnimatedVisualPlayer>[] Setters { get; init; } = [];
 }
 
 // Spec 058 §15 (P5.4) — descriptor-only migration.
-[global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(WinUI.AnimatedVisualPlayer))]
+[global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(MuxControls.AnimatedVisualPlayer))]
 public partial record AnimatedVisualPlayerElement;
 
 // ════════════════════════════════════════════════════════════════════════
@@ -7338,7 +7339,7 @@ public partial record SelectorBarElement(SelectorBarItemData[] Items) : Element
 
 public record SelectorBarItemData(string Text, string? Icon = null);
 
-[global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(WinUI.PipsPager))]  // spec 058 §15 (P5.4)
+[global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(MuxControls.PipsPager))]  // spec 058 §15 (P5.4)
 [global::Microsoft.UI.Reactor.Wrappers.WrapControlled("SelectedPageIndex", ChangedEvent = "SelectedIndexChanged")]
 public partial record PipsPagerElement(int NumberOfPages) : Element
 {
@@ -7350,10 +7351,10 @@ public partial record PipsPagerElement(int NumberOfPages) : Element
     /// <summary>Maximum number of visible pips. Defaults to 5 (matches WinUI).</summary>
     public int MaxVisiblePips { get; init; } = 5;
     /// <summary>When the previous button shows. Defaults to <c>Collapsed</c>.</summary>
-    public PipsPagerButtonVisibility PreviousButtonVisibility { get; init; } = PipsPagerButtonVisibility.Collapsed;
+    public MuxControls.PipsPagerButtonVisibility PreviousButtonVisibility { get; init; } = MuxControls.PipsPagerButtonVisibility.Collapsed;
     /// <summary>When the next button shows. Defaults to <c>Collapsed</c>.</summary>
-    public PipsPagerButtonVisibility NextButtonVisibility { get; init; } = PipsPagerButtonVisibility.Collapsed;
-    internal Action<WinUI.PipsPager>[] Setters { get; init; } = [];
+    public MuxControls.PipsPagerButtonVisibility NextButtonVisibility { get; init; } = MuxControls.PipsPagerButtonVisibility.Collapsed;
+    internal Action<MuxControls.PipsPager>[] Setters { get; init; } = [];
     internal override bool HasCallbacks => OnSelectedPageIndexChanged is not null;
 }
 
@@ -7626,16 +7627,16 @@ public partial record SwipeControlElement(Element Content) : Element
 
 // Spec 058 §15 (P5.6) — Source is object on the record, cast to IAnimatedVisualSource2
 // (silent no-op otherwise) — bespoke set, handled via [WrapManual]. FallbackIconSource auto-maps.
-[global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(WinUI.AnimatedIcon))]
+[global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(MuxControls.AnimatedIcon))]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("Source")]
 public partial record AnimatedIconElement() : Element
 {
     public object? Source { get; init; }
     public IconSource? FallbackIconSource { get; init; }
-    internal Action<WinUI.AnimatedIcon>[] Setters { get; init; } = [];
+    internal Action<MuxControls.AnimatedIcon>[] Setters { get; init; } = [];
 
-    private static partial global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<AnimatedIconElement, WinUI.AnimatedIcon> Customize(
-        global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<AnimatedIconElement, WinUI.AnimatedIcon> d)
+    private static partial global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<AnimatedIconElement, MuxControls.AnimatedIcon> Customize(
+        global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<AnimatedIconElement, MuxControls.AnimatedIcon> d)
         => d.OneWayConditional(
             get:         static e => e.Source,
             set:         static (c, v) => { if (v is WinUI.IAnimatedVisualSource2 src) c.Source = src; },
@@ -7848,7 +7849,7 @@ public abstract record ItemsViewElementBase : Element, global::Microsoft.UI.Reac
     internal abstract string GetKeyAt(int index);
     public abstract IElementFactory CreateFactory(Reconciler reconciler, Action requestRerender, ElementPool? pool);
     public abstract bool TryUpdateFactory(IElementFactory existingFactory);
-    public abstract void RefreshRealizedItems(IElementFactory factory, WinUI.ItemsRepeater repeater);
+    public abstract void RefreshRealizedItems(IElementFactory factory, MuxControls.ItemsRepeater repeater);
     internal abstract void AttachListStateToFactory(IElementFactory factory, Internal.ReactorListState listState);
     internal abstract Element BuildItemViewAt(int index);
     /// <summary>Dispatch an <c>ItemInvoked</c> event to the typed callback.</summary>
@@ -7930,7 +7931,7 @@ public record ItemsViewElement<T>(
         return false;
     }
 
-    public override void RefreshRealizedItems(IElementFactory factory, WinUI.ItemsRepeater repeater)
+    public override void RefreshRealizedItems(IElementFactory factory, MuxControls.ItemsRepeater repeater)
     {
         if (factory is ElementFactory<T> f) f.RefreshRealizedItems(repeater);
     }

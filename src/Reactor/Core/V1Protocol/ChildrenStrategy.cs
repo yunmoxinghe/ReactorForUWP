@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using WinUI = Windows.UI.Xaml.Controls;
+using MuxControls = Microsoft.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor.Core.V1Protocol;
 
@@ -491,10 +492,10 @@ public sealed record TreeChildren<TElement, TControl>(
 }
 
 /// <summary>§14 Phase 3 finish — Ports (10) + (11). Heterogeneous
-/// items host for <see cref="WinUI.TabView"/> and <see cref="WinUI.Pivot"/>.
+/// items host for <see cref="MuxControls.TabView"/> and <see cref="WinUI.Pivot"/>.
 /// Each item declares a header + an Element content + (TabView-only)
 /// an optional IsClosable / icon hint; the strategy mounts the content,
-/// builds the per-control container (e.g. <c>WinUI.TabViewItem</c>),
+/// builds the per-control container (e.g. <c>MuxControls.TabViewItem</c>),
 /// and adds it to the host's items sink.
 ///
 /// <para><b>Update semantics:</b> in-place positional reconcile against the
