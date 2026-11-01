@@ -106,7 +106,7 @@ public sealed class UseThemeRefCodeFix : CodeFixProvider
 
     /// <summary>
     /// Confirms an inline <c>new SolidColorBrush(...)</c> resolves to WinUI's
-    /// <c>Microsoft.UI.Xaml.Media.SolidColorBrush</c> (not an unrelated same-named type), so the
+    /// <c>Windows.UI.Xaml.Media.SolidColorBrush</c> (not an unrelated same-named type), so the
     /// syntactic REACTOR_THEME_004 match is semantically sound before we rewrite it.
     /// </summary>
     private static bool IsWinUiSolidColorBrush(
@@ -116,7 +116,7 @@ public sealed class UseThemeRefCodeFix : CodeFixProvider
             return false;
 
         var solidColorBrush = semanticModel.Compilation
-            .GetTypeByMetadataName("Microsoft.UI.Xaml.Media.SolidColorBrush");
+            .GetTypeByMetadataName("Windows.UI.Xaml.Media.SolidColorBrush");
         if (solidColorBrush is null)
             return false;
 
@@ -125,7 +125,7 @@ public sealed class UseThemeRefCodeFix : CodeFixProvider
     }
 
     /// <summary>
-    /// Confirms the brush's constructor argument reads from WinUI's <c>Microsoft.UI.Colors</c> (or
+    /// Confirms the brush's constructor argument reads from WinUI's <c>Windows.UI.Colors</c> (or
     /// <c>Windows.UI.Colors</c>). <c>TryGetColorName</c> accepts a bare <c>Colors.X</c> syntactically,
     /// so a look-alike <c>Colors</c> type in scope (e.g. via <c>using MyCompany.UI;</c>) could
     /// otherwise be rewritten to a theme token even though the color came from a non-WinUI palette.
@@ -144,7 +144,7 @@ public sealed class UseThemeRefCodeFix : CodeFixProvider
         if (colorsType is null)
             return false;
 
-        var microsoftColors = semanticModel.Compilation.GetTypeByMetadataName("Microsoft.UI.Colors");
+        var microsoftColors = semanticModel.Compilation.GetTypeByMetadataName("Windows.UI.Colors");
         var windowsColors = semanticModel.Compilation.GetTypeByMetadataName("Windows.UI.Colors");
         return SymbolEqualityComparer.Default.Equals(colorsType, microsoftColors)
             || SymbolEqualityComparer.Default.Equals(colorsType, windowsColors);

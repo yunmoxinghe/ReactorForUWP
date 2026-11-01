@@ -198,7 +198,7 @@ internal static class SetLambdaHelpers
         value = null!;
 
         // Owner.SetPROP(target, value) — an unqualified SetPROP(...) has no owner to key on,
-        // and a deeper qualification (Microsoft.UI.Xaml.Automation.AutomationProperties) is
+        // and a deeper qualification (Windows.UI.Xaml.Automation.AutomationProperties) is
         // handled by taking the rightmost name.
         if (invocation.Expression is not MemberAccessExpressionSyntax access)
             return false;
@@ -538,7 +538,7 @@ internal static class SetLambdaHelpers
     /// <summary>
     /// Walks the base-type chain checking for a type with the given simple name in the
     /// given namespace (e.g. <c>UIElement</c> / <c>FrameworkElement</c> in
-    /// <c>Microsoft.UI.Xaml</c>).
+    /// <c>Windows.UI.Xaml</c>).
     /// </summary>
     internal static bool InheritsFrom(ITypeSymbol? type, string simpleName, string @namespace)
     {

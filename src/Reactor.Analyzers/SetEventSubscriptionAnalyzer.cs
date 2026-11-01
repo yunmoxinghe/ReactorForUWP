@@ -144,7 +144,7 @@ public sealed class SetEventSubscriptionAnalyzer : DiagnosticAnalyzer
             // Restrict to receivers deriving from FrameworkElement (the native control).
             var receiverType = context.SemanticModel
                 .GetTypeInfo(leftAccess.Expression, context.CancellationToken).Type;
-            if (!SetLambdaHelpers.InheritsFrom(receiverType, "FrameworkElement", "Microsoft.UI.Xaml"))
+            if (!SetLambdaHelpers.InheritsFrom(receiverType, "FrameworkElement", "Windows.UI.Xaml"))
                 continue;
 
             // Guard against an unrelated user-defined '.Set' helper with the same shape: the

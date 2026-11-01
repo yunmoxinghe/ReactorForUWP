@@ -41,7 +41,7 @@ public sealed class ColorStringLiteralAnalyzer : DiagnosticAnalyzer
     public const string BrushHelperMetadataName = "Microsoft.UI.Reactor.BrushHelper";
     public const string ResourceBuilderMetadataName = "Microsoft.UI.Reactor.Elements.ResourceBuilder";
     public const string ElementExtensionsMetadataName = "Microsoft.UI.Reactor.ElementExtensions";
-    public const string FontFamilyMetadataName = "Microsoft.UI.Xaml.Media.FontFamily";
+    public const string FontFamilyMetadataName = "Windows.UI.Xaml.Media.FontFamily";
 
     /// <summary>The modifier names whose <c>string color</c> overloads parse through BrushHelper.</summary>
     public static readonly ImmutableHashSet<string> ModifierNames =

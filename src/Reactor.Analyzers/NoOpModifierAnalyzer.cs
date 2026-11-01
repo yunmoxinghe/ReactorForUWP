@@ -18,7 +18,7 @@ namespace Microsoft.UI.Reactor.Analyzers;
 /// The motivating case is <c>Rectangle().Size(80, 80).Background("#FF6B6B")</c>, which renders an
 /// invisible shape: <c>ApplyModifiers</c> writes <c>Background</c> only to a <c>Panel</c>,
 /// <c>Control</c>, or <c>Border</c>, and a <c>Rectangle</c> is a
-/// <c>Microsoft.UI.Xaml.Shapes.Shape</c>. Shapes are painted with <c>Fill</c>/<c>Stroke</c>. The
+/// <c>Windows.UI.Xaml.Shapes.Shape</c>. Shapes are painted with <c>Fill</c>/<c>Stroke</c>. The
 /// <c>ThemeRef</c> overload drops through a second, independent copy of the same allow-list in
 /// <c>Reconciler.GetDependencyPropertyName</c>, so every <c>Background</c> overload is affected.
 /// </para>
@@ -93,10 +93,10 @@ public sealed class NoOpModifierAnalyzer : DiagnosticAnalyzer
 
     private const string ReactorNamespace = "Microsoft.UI.Reactor";
     private const string ReactorCoreNamespace = "Microsoft.UI.Reactor.Core";
-    private const string XamlNamespace = "Microsoft.UI.Xaml";
-    private const string XamlControlsNamespace = "Microsoft.UI.Xaml.Controls";
-    private const string XamlShapesNamespace = "Microsoft.UI.Xaml.Shapes";
-    private const string XamlMediaNamespace = "Microsoft.UI.Xaml.Media";
+    private const string XamlNamespace = "Windows.UI.Xaml";
+    private const string XamlControlsNamespace = "Windows.UI.Xaml.Controls";
+    private const string XamlShapesNamespace = "Windows.UI.Xaml.Shapes";
+    private const string XamlMediaNamespace = "Windows.UI.Xaml.Media";
 
     private const string ElementExtensionsTypeName = "ElementExtensions";
     private const string ElementTypeName = "Element";

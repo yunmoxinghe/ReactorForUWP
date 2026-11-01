@@ -28,7 +28,7 @@ namespace Microsoft.UI.Reactor.Analyzers;
 /// double-reporting. A cheap syntactic gate matches the invoked member name <c>ShowAsync</c>
 /// (member-access, conditional-access, or an implicit-receiver identifier), then one
 /// <c>GetSymbolInfo</c> confirms the invoked method belongs to the WinUI
-/// <c>Microsoft.UI.Xaml.Controls.ContentDialog</c> type <b>or a subclass of it</b>. Reactor's own
+/// <c>Windows.UI.Xaml.Controls.ContentDialog</c> type <b>or a subclass of it</b>. Reactor's own
 /// <c>ContentDialog(...)</c> DSL factory is an invocation named <c>ContentDialog</c>, not
 /// <c>ShowAsync</c>, so the correct controlled path is filtered out by the name gate and never
 /// reaches the semantic check.
@@ -41,7 +41,7 @@ public sealed class ImperativeContentDialogAnalyzer : DiagnosticAnalyzer
 
     private const string ShowAsyncName = "ShowAsync";
     private const string ContentDialogTypeName = "ContentDialog";
-    private const string WinUiControlsNamespace = "Microsoft.UI.Xaml.Controls";
+    private const string WinUiControlsNamespace = "Windows.UI.Xaml.Controls";
 
     private static readonly LocalizableString Title =
         "Imperative ContentDialog.ShowAsync escapes the Reactor render tree";

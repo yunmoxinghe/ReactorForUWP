@@ -50,7 +50,7 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
     private static readonly DiagnosticDescriptor UnsupportedTarget = new(
         id: "REACTORGEN001",
         title: "Unsupported wrapper target",
-        messageFormat: "GenerateReactorWrapper control '{0}' must be a non-static class deriving from Microsoft.UI.Xaml.FrameworkElement with a public parameterless constructor",
+        messageFormat: "GenerateReactorWrapper control '{0}' must be a non-static class deriving from Windows.UI.Xaml.FrameworkElement with a public parameterless constructor",
         category: "Reactor.Wrappers",
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true);
@@ -575,7 +575,7 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
     private static bool IsValidTarget(INamedTypeSymbol control, Compilation compilation)
     {
         if (control.TypeKind != TypeKind.Class || control.IsStatic || control.IsAbstract) return false;
-        var fe = compilation.GetTypeByMetadataName("Microsoft.UI.Xaml.FrameworkElement");
+        var fe = compilation.GetTypeByMetadataName("Windows.UI.Xaml.FrameworkElement");
         if (fe is null || !InheritsFrom(control, fe)) return false;
         return control.InstanceConstructors.Any(c =>
             c.DeclaredAccessibility == Accessibility.Public && c.Parameters.Length == 0);
@@ -589,7 +589,7 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
     }
 
     // Walk the control's chain from the most-derived type up to (but excluding)
-    // Microsoft.UI.Xaml.Controls.Control — captures control-specific members
+    // Windows.UI.Xaml.Controls.Control — captures control-specific members
     // (ButtonBase.Click, ContentControl.Content, SettingsCard.Header) while
     // skipping the Control/FrameworkElement layout plumbing Reactor models via
     // generic modifiers (spec 058 §7 Q7, default cutoff).
@@ -777,7 +777,7 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
             if (evt.Type is not INamedTypeSymbol del) continue;
 
             var delFqn = del.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-            var isRouted = delFqn == "global::Microsoft.UI.Xaml.RoutedEventHandler";
+            var isRouted = delFqn == "global::Windows.UI.Xaml.RoutedEventHandler";
             var delOpenFqn = del.OriginalDefinition.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
             var isTyped = delOpenFqn.StartsWith("global::Windows.Foundation.TypedEventHandler<");
             var isEventHandlerOfT = delOpenFqn.StartsWith("global::System.EventHandler<");
@@ -872,7 +872,7 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
         var fqn = argsType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
         return fqn is "global::System.Object"
             or "object"
-            or "global::Microsoft.UI.Xaml.RoutedEventArgs";
+            or "global::Windows.UI.Xaml.RoutedEventArgs";
     }
 
     // Only the interface-typed setter can accept the engine's observable list.
@@ -917,7 +917,7 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
     }
 
     // True when the control is a panel — exposes a public instance property
-    // named "Children" of type Microsoft.UI.Xaml.Controls.UIElementCollection
+    // named "Children" of type Windows.UI.Xaml.Controls.UIElementCollection
     // (StackPanel, Canvas, Grid, RelativePanel, VariableSizedWrapGrid, …).
     private static bool HasPanelChildren(INamedTypeSymbol control)
     {
@@ -926,7 +926,7 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
                 if (!p.IsStatic && !p.IsIndexer && p.DeclaredAccessibility == Accessibility.Public &&
                     p.GetMethod is { DeclaredAccessibility: Accessibility.Public } &&
                     p.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) ==
-                        "global::Microsoft.UI.Xaml.Controls.UIElementCollection")
+                        "global::Windows.UI.Xaml.Controls.UIElementCollection")
                     return true;
         return false;
     }
@@ -987,7 +987,7 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
         for (INamedTypeSymbol? t = control; t is not null; t = t.BaseType)
             foreach (var a in t.GetAttributes())
                 if (a.AttributeClass?.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)
-                        == "global::Microsoft.UI.Xaml.Markup.ContentPropertyAttribute")
+                        == "global::Windows.UI.Xaml.Markup.ContentPropertyAttribute")
                 {
                     var name = a.NamedArguments.FirstOrDefault(na => na.Key == "Name").Value.Value as string
                         ?? (a.ConstructorArguments.Length > 0 ? a.ConstructorArguments[0].Value as string : null);
@@ -1018,7 +1018,7 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
     {
         if (type.SpecialType == SpecialType.System_Object) return true;
         for (ITypeSymbol? t = type; t is not null; t = t.BaseType)
-            if (t.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) == "global::Microsoft.UI.Xaml.UIElement")
+            if (t.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) == "global::Windows.UI.Xaml.UIElement")
                 return true;
         return false;
     }
@@ -1029,7 +1029,7 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
     private static bool AcceptAutoContent(ITypeSymbol type, string name)
     {
         for (ITypeSymbol? t = type; t is not null; t = t.BaseType)
-            if (t.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) == "global::Microsoft.UI.Xaml.UIElement")
+            if (t.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) == "global::Windows.UI.Xaml.UIElement")
                 return true;
         return type.SpecialType == SpecialType.System_Object && name == "Content";
     }
@@ -1039,7 +1039,7 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
         for (INamedTypeSymbol? t = control; t is not null; t = t.BaseType)
         {
             var fq = t.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-            if (fq == "global::Microsoft.UI.Xaml.Controls.Control")
+            if (fq == "global::Windows.UI.Xaml.Controls.Control")
                 yield break;
             // Full-wrapper mode: also stop at the FrameworkElement-rooted bases that
             // are NOT Control — ContentPresenter (ConstrainedBox, SwitchPresenter),
@@ -1052,9 +1052,9 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
             // cutoff. (Descriptor-only mode keeps the full walk and filters by
             // record-declared members, so built-ins are unaffected.)
             if (trimFrameworkBase && fq is
-                    "global::Microsoft.UI.Xaml.FrameworkElement" or
-                    "global::Microsoft.UI.Xaml.Controls.ContentPresenter" or
-                    "global::Microsoft.UI.Xaml.Controls.Panel")
+                    "global::Windows.UI.Xaml.FrameworkElement" or
+                    "global::Windows.UI.Xaml.Controls.ContentPresenter" or
+                    "global::Windows.UI.Xaml.Controls.Panel")
                 yield break;
             yield return t;
         }
@@ -1088,7 +1088,7 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
                     _ => null,
                 };
                 if (mt is not null &&
-                    mt.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) == "global::Microsoft.UI.Xaml.DependencyProperty")
+                    mt.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) == "global::Windows.UI.Xaml.DependencyProperty")
                     return t.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + "." + prop + "Property";
             }
         }
@@ -1101,7 +1101,7 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
         {
             foreach (var f in t.GetMembers(prop + "Property").OfType<IFieldSymbol>())
                 if (f.IsStatic && f.DeclaredAccessibility == Accessibility.Public &&
-                    f.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) == "global::Microsoft.UI.Xaml.DependencyProperty")
+                    f.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) == "global::Windows.UI.Xaml.DependencyProperty")
                     return t.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + "." + prop + "Property";
         }
         return null;
@@ -1193,10 +1193,10 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
 
         switch (fq)
         {
-            case "global::Microsoft.UI.Xaml.DataTemplate":
-            case "global::Microsoft.UI.Xaml.Controls.ControlTemplate":
-            case "global::Microsoft.UI.Xaml.ResourceDictionary":
-            case "global::Microsoft.UI.Xaml.Controls.DataTemplateSelector":
+            case "global::Windows.UI.Xaml.DataTemplate":
+            case "global::Windows.UI.Xaml.Controls.ControlTemplate":
+            case "global::Windows.UI.Xaml.ResourceDictionary":
+            case "global::Windows.UI.Xaml.Controls.DataTemplateSelector":
                 return false;
         }
 
@@ -1213,7 +1213,7 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
         // UIElement-derived (Border.Child, IconElement, …) are content slots,
         // not one-way value props.
         for (var b = type; b is not null; b = b.BaseType)
-            if (b.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) == "global::Microsoft.UI.Xaml.UIElement")
+            if (b.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) == "global::Windows.UI.Xaml.UIElement")
                 return false;
 
         return true;
@@ -1232,7 +1232,7 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
         string? onUpdate,
         string? onUnmount)
     {
-        const string UIElement = "global::Microsoft.UI.Xaml.UIElement";
+        const string UIElement = "global::Windows.UI.Xaml.UIElement";
         const string Reconciler = "global::Microsoft.UI.Reactor.Core.Reconciler";
         const string V1 = "global::Microsoft.UI.Reactor.Core.V1Protocol";
         var decorator = $"{V1}.IDecoratorElementHandler<{elementName}>";
@@ -1304,10 +1304,10 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
         string? emptySentinel,
         bool hasSetters)
     {
-        const string UIElement = "global::Microsoft.UI.Xaml.UIElement";
+        const string UIElement = "global::Windows.UI.Xaml.UIElement";
         const string Reconciler = "global::Microsoft.UI.Reactor.Core.Reconciler";
         const string V1 = "global::Microsoft.UI.Reactor.Core.V1Protocol";
-        const string TextBlock = "global::Microsoft.UI.Xaml.Controls.TextBlock";
+        const string TextBlock = "global::Windows.UI.Xaml.Controls.TextBlock";
         var decorator = $"{V1}.IDecoratorElementHandler<{elementName}>";
         var empty = emptySentinel is not null
             ? $"{elementName}.{emptySentinel}()"
@@ -1399,8 +1399,8 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
     {
         const string Element = "global::Microsoft.UI.Reactor.Core.Element";
         const string Action = "global::System.Action";
-        const string FrameworkElement = "global::Microsoft.UI.Xaml.FrameworkElement";
-        const string UIElement = "global::Microsoft.UI.Xaml.UIElement";
+        const string FrameworkElement = "global::Windows.UI.Xaml.FrameworkElement";
+        const string UIElement = "global::Windows.UI.Xaml.UIElement";
         const string Reconciler = "global::Microsoft.UI.Reactor.Core.Reconciler";
         const string ControlRegistry = "global::Microsoft.UI.Reactor.Core.V1Protocol.ControlRegistry";
         const string ChildList = "global::System.Collections.Generic.IReadOnlyList<global::Microsoft.UI.Reactor.Core.Element>";

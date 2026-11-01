@@ -60,7 +60,7 @@ internal static class ColorStringClassifier
     public const string FontFamilyKeySuffix = "FontFamily";
 
     /// <summary>
-    /// Standard CSS / WinUI (<c>Microsoft.UI.Colors</c>) named colors that BrushHelper does <em>not</em>
+    /// Standard CSS / WinUI (<c>Windows.UI.Colors</c>) named colors that BrushHelper does <em>not</em>
     /// recognize, mapped to their exact <c>#RRGGBB</c>. The 8 names BrushHelper does support are excluded.
     /// </summary>
     public static readonly ImmutableDictionary<string, string> NamedColorHex =
@@ -311,13 +311,13 @@ internal static class ColorStringClassifier
     }
 
     /// <summary>
-    /// The C# source the FontFamily rewrite produces, e.g. <c>new Microsoft.UI.Xaml.Media.FontFamily("Consolas")</c>,
+    /// The C# source the FontFamily rewrite produces, e.g. <c>new Windows.UI.Xaml.Media.FontFamily("Consolas")</c>,
     /// prefixed with <c>name: </c> for a renamed argument. The type is namespace-qualified so the text compiles
-    /// without a <c>using Microsoft.UI.Xaml.Media;</c> (<c>mur check</c> shows it verbatim), and the value is escaped
+    /// without a <c>using Windows.UI.Xaml.Media;</c> (<c>mur check</c> shows it verbatim), and the value is escaped
     /// as a regular C# string literal.
     /// </summary>
     public static string FontFamilySuggestion(string value, string? argumentName) =>
-        (argumentName is null ? "" : argumentName + ": ") + "new Microsoft.UI.Xaml.Media.FontFamily(" + Literal(value) + ")";
+        (argumentName is null ? "" : argumentName + ": ") + "new Windows.UI.Xaml.Media.FontFamily(" + Literal(value) + ")";
 
     // A regular C# string literal for the value (quotes, backslashes and control characters escaped).
     private static string Literal(string value) =>

@@ -178,7 +178,7 @@ public sealed class ReferenceCurrentReadAnalyzer : DiagnosticAnalyzer
 
     /// <summary>
     /// CR-007: returns true when the assignment target is a member of a WinUI control
-    /// (a <c>Microsoft.UI.Xaml.FrameworkElement</c> subtype, which also covers third-party
+    /// (a <c>Windows.UI.Xaml.FrameworkElement</c> subtype, which also covers third-party
     /// controls like ArcGIS <c>GeoView</c>). When the symbol cannot be resolved we keep
     /// the looser behavior so incomplete builds still flag the anti-pattern.
     /// </summary>
@@ -206,7 +206,7 @@ public sealed class ReferenceCurrentReadAnalyzer : DiagnosticAnalyzer
         for (var current = type; current is not null; current = current.BaseType)
         {
             if (current.Name == "FrameworkElement" &&
-                current.ContainingNamespace?.ToDisplayString() == "Microsoft.UI.Xaml")
+                current.ContainingNamespace?.ToDisplayString() == "Windows.UI.Xaml")
             {
                 return true;
             }

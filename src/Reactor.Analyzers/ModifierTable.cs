@@ -685,8 +685,8 @@ internal static class ModifierTable
     //
     // Namespaces, named once. Pinned against the resolved method symbol so an unrelated
     // user type sharing the simple name cannot trigger the rule.
-    private const string AutomationNs = "Microsoft.UI.Xaml.Automation";
-    private const string ControlsNs = "Microsoft.UI.Xaml.Controls";
+    private const string AutomationNs = "Windows.UI.Xaml.Automation";
+    private const string ControlsNs = "Windows.UI.Xaml.Controls";
     private const string LayoutNs = "Microsoft.UI.Reactor.Layout";
 
     /// <summary>

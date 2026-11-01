@@ -127,7 +127,7 @@ public sealed class WrapElementSlotAnalyzer : DiagnosticAnalyzer
     {
         if (type.SpecialType == SpecialType.System_Object) return true;
         for (ITypeSymbol? t = type; t is not null; t = t.BaseType)
-            if (t.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) == "global::Microsoft.UI.Xaml.UIElement")
+            if (t.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) == "global::Windows.UI.Xaml.UIElement")
                 return true;
         return false;
     }

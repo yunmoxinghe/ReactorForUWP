@@ -207,7 +207,7 @@ public sealed class UseThemeRefAnalyzer : DiagnosticAnalyzer
     private static bool IsSolidColorBrushType(TypeSyntax type) => type switch
     {
         IdentifierNameSyntax id => id.Identifier.Text == "SolidColorBrush",
-        // `Microsoft.UI.Xaml.Media.SolidColorBrush` (and its `global::`-qualified form, whose top
+        // `Windows.UI.Xaml.Media.SolidColorBrush` (and its `global::`-qualified form, whose top
         // node is still a QualifiedName with `global::…` buried in the left).
         QualifiedNameSyntax qualified => qualified.Right.Identifier.Text == "SolidColorBrush",
         // Degenerate `global::SolidColorBrush` (alias-qualified at the top).
@@ -227,7 +227,7 @@ public sealed class UseThemeRefAnalyzer : DiagnosticAnalyzer
         if (ctorArgs is not { Count: >= 1 })
             return null;
 
-        // Restrict to `Colors.X` / `Microsoft.UI.Colors.X` so we never map an unrelated `Foo.White`.
+        // Restrict to `Colors.X` / `Windows.UI.Colors.X` so we never map an unrelated `Foo.White`.
         if (ctorArgs.Value[0].Expression is MemberAccessExpressionSyntax colorAccess &&
             IsColorsReceiver(colorAccess.Expression))
         {
@@ -238,7 +238,7 @@ public sealed class UseThemeRefAnalyzer : DiagnosticAnalyzer
     }
 
     // Accept only the WinUI static Colors class: bare `Colors` (with `using Microsoft.UI;`), or the
-    // qualified `Microsoft.UI.Colors` / `Windows.UI.Colors` (optionally `global::`-qualified). A
+    // qualified `Windows.UI.Colors` / `Windows.UI.Colors` (optionally `global::`-qualified). A
     // look-alike such as `MyCompany.UI.Colors` or an unrelated `Foo.White` is intentionally rejected
     // so the code fix never maps a non-WinUI palette. (The code fix additionally confirms the
     // SolidColorBrush type semantically before rewriting.)
@@ -253,8 +253,8 @@ public sealed class UseThemeRefAnalyzer : DiagnosticAnalyzer
         _ => false,
     };
 
-    // The `Microsoft` / `Windows` root of `Microsoft.UI.Colors` / `Windows.UI.Colors`, allowing a
-    // `global::` alias qualifier (e.g. `global::Microsoft.UI.Colors`, common in generated/qualified
+    // The `Microsoft` / `Windows` root of `Windows.UI.Colors` / `Windows.UI.Colors`, allowing a
+    // `global::` alias qualifier (e.g. `global::Windows.UI.Colors`, common in generated/qualified
     // code — the framework itself uses it).
     private static bool IsMicrosoftOrWindowsRoot(ExpressionSyntax root) => root switch
     {

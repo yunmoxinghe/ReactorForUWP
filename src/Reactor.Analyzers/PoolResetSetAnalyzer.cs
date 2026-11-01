@@ -436,7 +436,7 @@ public sealed class PoolResetSetAnalyzer : DiagnosticAnalyzer
         {
             var visibilityReceiver = context.SemanticModel
                 .GetTypeInfo(leftAccess.Expression, context.CancellationToken).Type;
-            if (SetLambdaHelpers.InheritsFrom(visibilityReceiver, "UIElement", "Microsoft.UI.Xaml"))
+            if (SetLambdaHelpers.InheritsFrom(visibilityReceiver, "UIElement", "Windows.UI.Xaml"))
             {
                 context.ReportDiagnostic(Diagnostic.Create(
                     VisibilityRule,
@@ -505,7 +505,7 @@ public sealed class PoolResetSetAnalyzer : DiagnosticAnalyzer
 
         return controlType is not null
             && ModifierTable.IsPoolableTypeName(controlType.Name)
-            && controlType.ContainingNamespace?.ToDisplayString() == "Microsoft.UI.Xaml.Controls";
+            && controlType.ContainingNamespace?.ToDisplayString() == "Windows.UI.Xaml.Controls";
     }
 
     /// <summary>
@@ -541,7 +541,7 @@ public sealed class PoolResetSetAnalyzer : DiagnosticAnalyzer
             .GetTypeInfo(leftAccess.Expression, context.CancellationToken).Type;
 
         return gate.Any(allowed =>
-            SetLambdaHelpers.InheritsFrom(controlType, allowed, "Microsoft.UI.Xaml.Controls"));
+            SetLambdaHelpers.InheritsFrom(controlType, allowed, "Windows.UI.Xaml.Controls"));
     }
 
     /// <summary>
@@ -563,7 +563,7 @@ public sealed class PoolResetSetAnalyzer : DiagnosticAnalyzer
             .GetTypeInfo(leftAccess.Expression, context.CancellationToken).Type;
 
         return gate.Any(allowed =>
-            SetLambdaHelpers.InheritsFrom(controlType, allowed, "Microsoft.UI.Xaml.Controls"));
+            SetLambdaHelpers.InheritsFrom(controlType, allowed, "Windows.UI.Xaml.Controls"));
     }
 
     /// <summary>
