@@ -5,8 +5,8 @@ using System.Diagnostics.CodeAnalysis;
 using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Reactor.Data;
 using Microsoft.UI.Reactor.Layout;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls.Primitives;
+using Windows.UI.Xaml;
+using Windows.UI.Xaml.Controls.Primitives;
 using static Microsoft.UI.Reactor.Factories;
 
 namespace Microsoft.UI.Reactor.Controls;
@@ -260,7 +260,7 @@ public class PropertyGridComponent : Component<PropertyGridElement>
                     .AutomationName($"Expand {descriptor.DisplayName ?? descriptor.Name}")
                     .WithFlyout(ContentFlyout(
                         fullEditorContent,
-                        placement: Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.Bottom))
+                        placement: Windows.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.Bottom))
             ) with { AlignItems = FlexAlign.Center, ColumnGap = 4 };
         }
 

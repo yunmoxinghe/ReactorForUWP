@@ -1,10 +1,10 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Microsoft.UI.Reactor.Hosting;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Input;
-using Microsoft.UI.Xaml.Media;
+using Windows.UI.Xaml;
+using Windows.UI.Xaml.Controls;
+using Windows.UI.Xaml.Input;
+using Windows.UI.Xaml.Media;
 
 namespace Microsoft.UI.Reactor.Docking.Native;
 
@@ -170,7 +170,7 @@ internal static class DockTabTearOff
             var src = e.OriginalSource as DependencyObject;
             // Ignore presses on the close button — its press shouldn't
             // start a drag (this also avoids fighting WinUI's close button).
-            if (src is Microsoft.UI.Xaml.Controls.Button btn
+            if (src is Windows.UI.Xaml.Controls.Button btn
                 && string.Equals(btn.Name, "CloseButton", StringComparison.Ordinal))
                 return;
             var item = FindAncestor<TabViewItem>(src);
@@ -469,7 +469,7 @@ internal static class DockTabTearOff
 /// drag. Owns the cursor-poll timer + mouse-up watch. One drag at a time.</summary>
 internal static class DockTabTearOffTracker
 {
-    private static Microsoft.UI.Xaml.DispatcherTimer? s_timer;
+    private static Windows.UI.Xaml.DispatcherTimer? s_timer;
     private static DockTabTearOff.TearOffActive? s_active;
     private static bool s_autoStartTimer = true;
 
@@ -482,7 +482,7 @@ internal static class DockTabTearOffTracker
         PositionFloating();
         DockTabTearOff.DiagnosticSink?.Invoke($"Tracker.Start pane='{active.Pane.Key}' offsetPhys=({active.OffsetPhys.X},{active.OffsetPhys.Y})");
         if (!s_autoStartTimer) return;
-        s_timer = new Microsoft.UI.Xaml.DispatcherTimer
+        s_timer = new Windows.UI.Xaml.DispatcherTimer
         {
             Interval = TimeSpan.FromMilliseconds(16),
         };

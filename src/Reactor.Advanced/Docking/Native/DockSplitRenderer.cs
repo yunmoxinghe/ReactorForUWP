@@ -66,7 +66,7 @@ internal static class DockSplitRenderer
                 $"Ratio count ({ratios.Count}) must match child count ({children.Count}).",
                 nameof(ratios));
 
-        var isRow = split.Orientation == Microsoft.UI.Xaml.Controls.Orientation.Horizontal;
+        var isRow = split.Orientation == Windows.UI.Xaml.Controls.Orientation.Horizontal;
         var direction = isRow ? FlexDirection.Row : FlexDirection.Column;
         var splitterDir = isRow ? DockSplitterDirection.Columns : DockSplitterDirection.Rows;
 

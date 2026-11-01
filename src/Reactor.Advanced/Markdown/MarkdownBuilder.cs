@@ -1,6 +1,6 @@
 using System.Text;
 using Microsoft.UI.Reactor.Core;
-using Microsoft.UI.Xaml;
+using Windows.UI.Xaml;
 using static Microsoft.UI.Reactor.Factories;
 
 namespace Microsoft.UI.Reactor.Markdown;
@@ -54,7 +54,7 @@ public record MarkdownOptions
     /// <see cref="UnifiedRichText"/>). Ignored when <see cref="Table"/> is
     /// overridden.
     /// </summary>
-    public Microsoft.UI.Xaml.Thickness TableCellPadding { get; init; } = new(12, 6, 12, 6);
+    public Windows.UI.Xaml.Thickness TableCellPadding { get; init; } = new(12, 6, 12, 6);
 
     /// <summary>
     /// Background brush applied to header-row cells (<c>th</c>) of the default
@@ -600,7 +600,7 @@ internal sealed class MarkdownBuilder
                         new RichTextRun(code) { FontFamily = _options.CodeFontFamily }
                     ])],
                     IsTextSelectionEnabled = true,
-                    TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap,
+                    TextWrapping = Windows.UI.Xaml.TextWrapping.Wrap,
                 }
             )
             .Background(Theme.CardBackground)
@@ -718,7 +718,7 @@ internal sealed class MarkdownBuilder
 
         // Apply padding directly on the cell — RichTextBlockDescriptor now
         // wires the standard Element.Padding modifier through to
-        // Microsoft.UI.Xaml.Controls.RichTextBlock.Padding, so no extra Border
+        // Windows.UI.Xaml.Controls.RichTextBlock.Padding, so no extra Border
         // layer is needed (which would change the layout-bounds shape).
         var pad = _options.TableCellPadding;
         cell = cell

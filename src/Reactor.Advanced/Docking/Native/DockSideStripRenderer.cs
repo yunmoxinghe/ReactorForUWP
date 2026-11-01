@@ -1,8 +1,8 @@
 using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Reactor.Layout;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
+using Windows.UI.Xaml;
+using Windows.UI.Xaml.Controls;
+using Windows.UI.Xaml.Media;
 using Windows.UI;
 using static Microsoft.UI.Reactor.Factories;
 
@@ -256,7 +256,7 @@ internal static class DockSideStripRenderer
                 static p =>
                 {
                     if (p.IsLoaded) { p.IsOpen = true; return; }
-                    Microsoft.UI.Xaml.RoutedEventHandler? handler = null;
+                    Windows.UI.Xaml.RoutedEventHandler? handler = null;
                     handler = (_, _) =>
                     {
                         if (handler is not null) p.Loaded -= handler;

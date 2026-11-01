@@ -1,5 +1,5 @@
 using Microsoft.UI.Reactor.Core;
-using Microsoft.UI.Xaml.Controls;
+using Windows.UI.Xaml.Controls;
 using static Microsoft.UI.Reactor.Factories;
 
 namespace Microsoft.UI.Reactor.Docking.Native;
@@ -252,7 +252,7 @@ internal static class DockTabGroupRenderer
 
     /// <summary>
     /// Apply <see cref="DockTabGroup.TabChrome"/>-driven chrome to the
-    /// rendered <see cref="Microsoft.UI.Xaml.Controls.TabView"/>. Each preset is implemented as a
+    /// rendered <see cref="Windows.UI.Xaml.Controls.TabView"/>. Each preset is implemented as a
     /// scoped resource-dictionary override on the <c>TabView</c> instance
     /// — the underlying control template / accessibility tree are
     /// unchanged across presets (spec 045 §4.6).
@@ -359,12 +359,12 @@ internal static class DockTabGroupRenderer
         // Zero corner radius on every header state — header rests, pointer-
         // over, selected, and pressed all share the resource. WinUI's
         // TabView template reads it through a single ThemeResource key.
-        res["TabViewItemHeaderCornerRadius"] = new global::Microsoft.UI.Xaml.CornerRadius(0);
+        res["TabViewItemHeaderCornerRadius"] = new global::Windows.UI.Xaml.CornerRadius(0);
         // Tighter padding squares up the IDE / VS Code feel; matches the
         // density of a true document-tab strip rather than the looser
         // Win11 default. Numbers chosen against the WinUI 2.0.1 default
         // (8,0,8,0 horizontal) — drop top/bottom and tighten horizontals.
-        res["TabViewItemHeaderPadding"] = new global::Microsoft.UI.Xaml.Thickness(6, 0, 6, 0);
+        res["TabViewItemHeaderPadding"] = new global::Windows.UI.Xaml.Thickness(6, 0, 6, 0);
     }
 
     private static void ApplyTitleBarChrome(TabView tabView)
@@ -374,9 +374,9 @@ internal static class DockTabGroupRenderer
         // render time; falls back silently when the brush isn't registered
         // (e.g. test host with no theme dictionary loaded).
         var res = tabView.Resources;
-        if (global::Microsoft.UI.Xaml.Application.Current?.Resources is { } appResources
+        if (global::Windows.UI.Xaml.Application.Current?.Resources is { } appResources
             && appResources.TryGetValue("TitleBarBackgroundFillBrush", out var brush)
-            && brush is global::Microsoft.UI.Xaml.Media.Brush)
+            && brush is global::Windows.UI.Xaml.Media.Brush)
         {
             res["TabViewBackground"] = brush;
         }
