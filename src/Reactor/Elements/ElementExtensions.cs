@@ -15,6 +15,7 @@ using WinShapes = Windows.UI.Xaml.Shapes;
 using V1 = Microsoft.UI.Reactor.Core.V1Protocol;
 using Desc = Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.Descriptors;
 using SemanticPanel = Microsoft.UI.Reactor.Accessibility.SemanticPanel;
+using MuxControls = Microsoft.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor;
 
@@ -1160,11 +1161,11 @@ public static partial class ElementExtensions
         el with { MaxVisiblePips = max };
 
     /// <summary>When the previous button shows.</summary>
-    public static PipsPagerElement PreviousButtonVisibility(this PipsPagerElement el, PipsPagerButtonVisibility visibility) =>
+    public static PipsPagerElement PreviousButtonVisibility(this PipsPagerElement el, MuxControls.PipsPagerButtonVisibility visibility) =>
         el with { PreviousButtonVisibility = visibility };
 
     /// <summary>When the next button shows.</summary>
-    public static PipsPagerElement NextButtonVisibility(this PipsPagerElement el, PipsPagerButtonVisibility visibility) =>
+    public static PipsPagerElement NextButtonVisibility(this PipsPagerElement el, MuxControls.PipsPagerButtonVisibility visibility) =>
         el with { NextButtonVisibility = visibility };
 
     // ── RefreshContainer extras (spec §12) ──────────────────────────
@@ -1508,7 +1509,7 @@ public static partial class ElementExtensions
     public static NumberBoxElement Range(this NumberBoxElement el, double min, double max) =>
         el with { Minimum = min, Maximum = max };
 
-    public static NumberBoxElement SpinButtons(this NumberBoxElement el, NumberBoxSpinButtonPlacementMode placement = NumberBoxSpinButtonPlacementMode.Inline) =>
+    public static NumberBoxElement SpinButtons(this NumberBoxElement el, MuxControls.NumberBoxSpinButtonPlacementMode placement = MuxControls.NumberBoxSpinButtonPlacementMode.Inline) =>
         el with { SpinButtonPlacement = placement };
 
     /// <summary>Sets a custom number formatter (currency, percent, scientific, etc.).</summary>
@@ -1520,7 +1521,7 @@ public static partial class ElementExtensions
         el with { AcceptsExpression = accepts };
 
     /// <summary>Controls how invalid input is handled on commit.</summary>
-    public static NumberBoxElement ValidationMode(this NumberBoxElement el, NumberBoxValidationMode mode) =>
+    public static NumberBoxElement ValidationMode(this NumberBoxElement el, MuxControls.NumberBoxValidationMode mode) =>
         el with { ValidationMode = mode };
 
     /// <summary>Sets the help/description text rendered below the box.</summary>
@@ -1741,7 +1742,7 @@ public static partial class ElementExtensions
         el.IsReadOnly(readOnly);
     // ── InfoBar sugar ───────────────────────────────────────────────
 
-    public static InfoBarElement Severity(this InfoBarElement el, InfoBarSeverity severity) =>
+    public static InfoBarElement Severity(this InfoBarElement el, MuxControls.InfoBarSeverity severity) =>
         el with { Severity = severity };
 
     /// <summary>Sets whether the InfoBar can be closed by the user.</summary>
@@ -1865,7 +1866,7 @@ public static partial class ElementExtensions
         el with { PlacementMargin = margin };
 
     /// <summary>Preferred placement edge.</summary>
-    public static TeachingTipElement PreferredPlacement(this TeachingTipElement el, TeachingTipPlacementMode placement) =>
+    public static TeachingTipElement PreferredPlacement(this TeachingTipElement el, MuxControls.TeachingTipPlacementMode placement) =>
         el with { PreferredPlacement = placement };
 
     // ── WrapGrid attached-prop fluents ──────────────────────────────
@@ -2194,7 +2195,7 @@ public static partial class ElementExtensions
 
     // ── ExpanderElement sugar ───────────────────────────────────────
 
-    public static ExpanderElement Direction(this ExpanderElement el, ExpandDirection dir) =>
+    public static ExpanderElement Direction(this ExpanderElement el, MuxControls.ExpandDirection dir) =>
         el with { ExpandDirection = dir };
 
     // ── Expander sugar ──────────────────────────────────────────────
@@ -2243,11 +2244,11 @@ public static partial class ElementExtensions
         el with { IsAddTabButtonVisible = visible };
 
     /// <summary>Controls how tab widths are sized (Equal, SizeToContent, Compact).</summary>
-    public static TabViewElement TabWidthMode(this TabViewElement el, TabViewWidthMode mode) =>
+    public static TabViewElement TabWidthMode(this TabViewElement el, MuxControls.TabViewWidthMode mode) =>
         el with { TabWidthMode = mode };
 
     /// <summary>Controls when the per-tab close button is visible (Auto, OnPointerOver, Always).</summary>
-    public static TabViewElement CloseButtonOverlayMode(this TabViewElement el, TabViewCloseButtonOverlayMode mode) =>
+    public static TabViewElement CloseButtonOverlayMode(this TabViewElement el, MuxControls.TabViewCloseButtonOverlayMode mode) =>
         el with { CloseButtonOverlayMode = mode };
 
     /// <summary>Whether tabs can be dragged out (e.g. to detach into a new window).</summary>
@@ -2365,7 +2366,7 @@ public static partial class ElementExtensions
     public static PasswordBoxElement Set(this PasswordBoxElement el, Action<WinUI.PasswordBox> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
-    public static NumberBoxElement Set(this NumberBoxElement el, Action<WinUI.NumberBox> configure) =>
+    public static NumberBoxElement Set(this NumberBoxElement el, Action<MuxControls.NumberBox> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
     public static AutoSuggestBoxElement Set(this AutoSuggestBoxElement el, Action<WinUI.AutoSuggestBox> configure) =>
@@ -2377,7 +2378,7 @@ public static partial class ElementExtensions
     public static RadioButtonElement Set(this RadioButtonElement el, Action<WinUI.RadioButton> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
-    public static RadioButtonsElement Set(this RadioButtonsElement el, Action<WinUI.RadioButtons> configure) =>
+    public static RadioButtonsElement Set(this RadioButtonsElement el, Action<MuxControls.RadioButtons> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
     public static ComboBoxElement Set(this ComboBoxElement el, Action<WinUI.ComboBox> configure) =>
@@ -2419,7 +2420,7 @@ public static partial class ElementExtensions
     public static PersonPictureElement Set(this PersonPictureElement el, Action<WinUI.PersonPicture> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
-    public static WebView2Element Set(this WebView2Element el, Action<WinUI.WebView2> configure) =>
+    public static WebView2Element Set(this WebView2Element el, Action<MuxControls.WebView2> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
     // Layout / Containers
@@ -2438,13 +2439,13 @@ public static partial class ElementExtensions
     public static ScrollViewerElement Set(this ScrollViewerElement el, Action<WinUI.ScrollViewer> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
-    public static ScrollViewElement Set(this ScrollViewElement el, Action<WinUI.ScrollView> configure) =>
+    public static ScrollViewElement Set(this ScrollViewElement el, Action<MuxControls.ScrollView> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
     public static BorderElement Set(this BorderElement el, Action<WinUI.Border> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
-    public static ExpanderElement Set(this ExpanderElement el, Action<WinUI.Expander> configure) =>
+    public static ExpanderElement Set(this ExpanderElement el, Action<MuxControls.Expander> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
     public static SplitViewElement Set(this SplitViewElement el, Action<WinUI.SplitView> configure) =>
@@ -2466,10 +2467,10 @@ public static partial class ElementExtensions
     public static NavigationViewElement Set(this NavigationViewElement el, Action<WinUI.NavigationView> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
-    public static TabViewElement Set(this TabViewElement el, Action<WinUI.TabView> configure) =>
+    public static TabViewElement Set(this TabViewElement el, Action<MuxControls.TabView> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
-    public static BreadcrumbBarElement Set(this BreadcrumbBarElement el, Action<WinUI.BreadcrumbBar> configure) =>
+    public static BreadcrumbBarElement Set(this BreadcrumbBarElement el, Action<MuxControls.BreadcrumbBar> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
     public static PivotElement Set(this PivotElement el, Action<WinUI.Pivot> configure) =>
@@ -2495,13 +2496,13 @@ public static partial class ElementExtensions
     public static FlyoutElement Set(this FlyoutElement el, Action<WinUI.Flyout> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
-    public static TeachingTipElement Set(this TeachingTipElement el, Action<WinUI.TeachingTip> configure) =>
+    public static TeachingTipElement Set(this TeachingTipElement el, Action<MuxControls.TeachingTip> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
-    public static InfoBarElement Set(this InfoBarElement el, Action<WinUI.InfoBar> configure) =>
+    public static InfoBarElement Set(this InfoBarElement el, Action<MuxControls.InfoBar> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
-    public static InfoBadgeElement Set(this InfoBadgeElement el, Action<WinUI.InfoBadge> configure) =>
+    public static InfoBadgeElement Set(this InfoBadgeElement el, Action<MuxControls.InfoBadge> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
     // Menus
@@ -2535,7 +2536,7 @@ public static partial class ElementExtensions
     public static MediaPlayerElementElement Set(this MediaPlayerElementElement el, Action<WinUI.MediaPlayerElement> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
-    public static AnimatedVisualPlayerElement Set(this AnimatedVisualPlayerElement el, Action<WinUI.AnimatedVisualPlayer> configure) =>
+    public static AnimatedVisualPlayerElement Set(this AnimatedVisualPlayerElement el, Action<MuxControls.AnimatedVisualPlayer> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
     // Additional collections
@@ -2549,7 +2550,7 @@ public static partial class ElementExtensions
     public static SelectorBarElement Set(this SelectorBarElement el, Action<WinUI.SelectorBar> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
-    public static PipsPagerElement Set(this PipsPagerElement el, Action<WinUI.PipsPager> configure) =>
+    public static PipsPagerElement Set(this PipsPagerElement el, Action<MuxControls.PipsPager> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
     public static AnnotatedScrollBarElement Set(this AnnotatedScrollBarElement el, Action<WinUI.AnnotatedScrollBar> configure) =>
@@ -2574,7 +2575,7 @@ public static partial class ElementExtensions
         el with { Setters = [.. el.Setters, configure] };
 
     // AnimatedIcon
-    public static AnimatedIconElement Set(this AnimatedIconElement el, Action<WinUI.AnimatedIcon> configure) =>
+    public static AnimatedIconElement Set(this AnimatedIconElement el, Action<MuxControls.AnimatedIcon> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
     // Icon
@@ -2653,13 +2654,13 @@ public static partial class ElementExtensions
     public static LazyVStackElement<T> Set<T>(this LazyVStackElement<T> el, Action<WinUI.ScrollViewer> configure) =>
         el with { ScrollViewerSetters = [.. el.ScrollViewerSetters, configure] };
 
-    public static LazyVStackElement<T> SetRepeater<T>(this LazyVStackElement<T> el, Action<WinUI.ItemsRepeater> configure) =>
+    public static LazyVStackElement<T> SetRepeater<T>(this LazyVStackElement<T> el, Action<MuxControls.ItemsRepeater> configure) =>
         el with { RepeaterSetters = [.. el.RepeaterSetters, configure] };
 
     public static LazyHStackElement<T> Set<T>(this LazyHStackElement<T> el, Action<WinUI.ScrollViewer> configure) =>
         el with { ScrollViewerSetters = [.. el.ScrollViewerSetters, configure] };
 
-    public static LazyHStackElement<T> SetRepeater<T>(this LazyHStackElement<T> el, Action<WinUI.ItemsRepeater> configure) =>
+    public static LazyHStackElement<T> SetRepeater<T>(this LazyHStackElement<T> el, Action<MuxControls.ItemsRepeater> configure) =>
         el with { RepeaterSetters = [.. el.RepeaterSetters, configure] };
 
     // ════════════════════════════════════════════════════════════════
@@ -2808,16 +2809,16 @@ public static partial class ElementExtensions
     //  ScrollView (modern) modifiers
     // ════════════════════════════════════════════════════════════════
 
-    public static ScrollViewElement ContentOrientation(this ScrollViewElement el, WinUI.ScrollingContentOrientation orientation) =>
+    public static ScrollViewElement ContentOrientation(this ScrollViewElement el, MuxControls.ScrollingContentOrientation orientation) =>
         el with { ContentOrientation = orientation };
 
-    public static ScrollViewElement ZoomMode(this ScrollViewElement el, WinUI.ScrollingZoomMode mode) =>
+    public static ScrollViewElement ZoomMode(this ScrollViewElement el, MuxControls.ScrollingZoomMode mode) =>
         el with { ZoomMode = mode };
 
-    public static ScrollViewElement HorizontalScrollMode(this ScrollViewElement el, WinUI.ScrollingScrollMode mode) =>
+    public static ScrollViewElement HorizontalScrollMode(this ScrollViewElement el, MuxControls.ScrollingScrollMode mode) =>
         el with { HorizontalScrollMode = mode };
 
-    public static ScrollViewElement VerticalScrollMode(this ScrollViewElement el, WinUI.ScrollingScrollMode mode) =>
+    public static ScrollViewElement VerticalScrollMode(this ScrollViewElement el, MuxControls.ScrollingScrollMode mode) =>
         el with { VerticalScrollMode = mode };
 
     public static ScrollViewElement ZoomRange(this ScrollViewElement el, double min, double max) =>

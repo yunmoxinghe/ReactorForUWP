@@ -13,6 +13,7 @@ using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Microsoft.UI.Reactor.Layout;
 using Windows.Foundation;
+using MuxControls = Microsoft.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor.Layout;
 
@@ -949,7 +950,7 @@ public partial class FlexPanel : Panel
         // their viewport; their CSS-equivalent overflow is scroll, which per
         // §4.5 makes the automatic minimum size 0.
         return el is ScrollViewer
-            || el is Windows.UI.Xaml.Controls.ScrollView;
+            || el is MuxControls.ScrollView;
     }
 
     private double ComputeMinContent(UIElement el, bool isWidth)

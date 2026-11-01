@@ -1,6 +1,7 @@
 using Microsoft.UI.Reactor.Core;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
+using MuxControls = Microsoft.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor.Hooks;
 
@@ -202,7 +203,7 @@ public static class FocusExtensions
             // handler does not accumulate across reconciles (REACTOR_EVENT_001).
             .OnMountAdd(fe =>
             {
-                if (autoFocus && fe is Windows.UI.Xaml.Controls.NumberBox loaded)
+                if (autoFocus && fe is MuxControls.NumberBox loaded)
                     FocusWhenLoaded(loaded);
             });
     }

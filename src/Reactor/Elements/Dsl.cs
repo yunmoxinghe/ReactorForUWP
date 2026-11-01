@@ -13,6 +13,7 @@ using Desc = Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.Descriptors;
 using WinUI = Windows.UI.Xaml.Controls;
 using WinPrim = Windows.UI.Xaml.Controls.Primitives;
 using WinShapes = Windows.UI.Xaml.Shapes;
+using MuxControls = Microsoft.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor;
 
@@ -559,7 +560,7 @@ public static partial class Factories
     /// </summary>
     /// <remarks>
     /// For the newer InteractionTracker-backed
-    /// <see cref="Windows.UI.Xaml.Controls.ScrollView"/> (different enum
+    /// <see cref="MuxControls.ScrollView"/> (different enum
     /// surface, different events, additive features like
     /// <c>ContentOrientation</c> and anchor ratios), use
     /// <see cref="ScrollView(Element)"/>. Issue #348.
@@ -582,7 +583,7 @@ public static partial class Factories
 
     /// <summary>
     /// Creates a <see cref="ScrollViewElement"/> wrapping <paramref name="child"/>
-    /// in the modern <see cref="Windows.UI.Xaml.Controls.ScrollView"/>
+    /// in the modern <see cref="MuxControls.ScrollView"/>
     /// (InteractionTracker-backed, derives from <c>FrameworkElement</c>).
     /// </summary>
     /// <remarks>
@@ -1743,10 +1744,10 @@ public static partial class Factories
 
     /// <summary>
     /// Creates a virtualized <see cref="ItemsRepeaterElement{T}"/> — a bare
-    /// <c>WinUI.ItemsRepeater</c> driven through the spec-042 keyed
+    /// <c>MuxControls.ItemsRepeater</c> driven through the spec-042 keyed
     /// realization pipeline (same machinery LazyVStack/LazyHStack use, but
     /// without the implicit <c>ScrollViewer</c> wrap and with no hard-coded
-    /// <c>StackLayout</c>). Author supplies a <see cref="Windows.UI.Xaml.Controls.Layout"/>
+    /// <c>StackLayout</c>). Author supplies a <see cref="MuxControls.Layout"/>
     /// instance via the <c>Layout</c> init-property (typically
     /// <c>UniformGridLayout</c> or <c>LinedFlowLayout</c>); host the result
     /// in a <c>ScrollViewer</c> / <c>ScrollView</c> / <c>RefreshContainer</c>
