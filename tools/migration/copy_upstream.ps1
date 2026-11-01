@@ -108,19 +108,19 @@ $rows | Set-Content $csvPath -Encoding UTF8
 "── 复制 $copied 个，跳过（内容相同）$skipped 个；映射表 $($rows.Count - 1) 行"
 
 # ── 4. 分批提交（每批 <=BatchSize 个文件，永不 add 其他路径） ─────────────
-$allLocal = @('docs/Migration/FILE-MAPPING.csv') + ($items | ForEach-Object { $it.Local })
+$allLocal = @('docs/Migration/FILE-MAPPING.csv') + ($items | ForEach-Object { $_.Local })
 $batchNo = 0
 $totalBatches = [math]::Ceiling($allLocal.Count / $BatchSize)
 for ($i = 0; $i -lt $allLocal.Count; $i += $BatchSize) {
   $batchNo++
-  $chunk = $allLocal[$i..([math]::Min($i + $BatchSize - 1, $allLocal.Count - 1))]
-  $listFile = Join-Path $env:TEMP "reactor-copy-batch.txt"
-  $chunk | Set-Content $listFile -Encoding ascii
-  git -C $Repo add --pathspec-from-file=$listFile
-  git -C $Repo diff --cached --quiet
-  if ($LASTEXITCODE -eq 0) { "── 批次 $batchNo/$totalBatches：无变化，跳过"; continue }
+  $chunk = @($allLocal[$i..([math]::Min($i + $BatchSize - 1, $allLocal.Count - 1))])
+  git -C $Repo add -- $chunk
+  $staged = (git -C $Repo diff --cached --name-only | Measure-Object -Line).Lines
+  if ($staged -eq 0) { "── 批次 ${batchNo}/${totalBatches}：无变化，跳过"; continue }
   git -C $Repo commit -m "migration(copy): 阶段1批量复制 批次$batchNo/$totalBatches (pin $Pin)" | Out-Null
-  "── 批次 $batchNo/$totalBatches 已提交（$($chunk.Count) 个路径）"
+  "── 批次 ${batchNo}/${totalBatches} 已提交（暂存 $staged 个路径）"
 }
+$left = git -C $Repo status --porcelain -- src/ docs/Migration/FILE-MAPPING.csv
+if ($left) { Write-Error "提交后仍有未落盘项：`n$left" }
 "── 完成。git status 中 src/ 应无残留未提交项："
 git -C $Repo status --porcelain -- src/ docs/Migration/
