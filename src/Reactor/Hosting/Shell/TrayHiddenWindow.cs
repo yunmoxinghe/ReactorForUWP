@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-using Microsoft.UI.Dispatching;
+using Windows.System;
 
 namespace Microsoft.UI.Reactor.Hosting.Shell;
 

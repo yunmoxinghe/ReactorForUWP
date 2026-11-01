@@ -135,11 +135,11 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
             var blockSize = Math.Max(50, (int)Math.Ceiling(2160.0 / rowH));
             var s = new DataGridState<T>(source, columns, el.SelectionMode, blockSize);
 
-            var dq = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
+            var dq = Windows.System.DispatcherQueue.GetForCurrentThread();
 
             // Settle timer: fires once after scrolling pauses for 2 frames (~32ms).
             // When it fires, check if scrolling truly stopped before rendering.
-            Microsoft.UI.Dispatching.DispatcherQueueTimer? settleTimer = null;
+            Windows.System.DispatcherQueueTimer? settleTimer = null;
             var hasDeferredRender = false;
             if (dq is not null)
             {
@@ -361,7 +361,7 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
             // its control on the reconciler's skip path instead of re-running Update.
             onSearchRef.Current ??= q =>
             {
-                Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()?.TryEnqueue(() =>
+                Windows.System.DispatcherQueue.GetForCurrentThread()?.TryEnqueue(() =>
                 {
                     state.SetSearchQuery(q);
                     _ = state.LoadDataAsync();
@@ -507,7 +507,7 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
                         // (e.g., cell switching from TextBlock to TextBox), the old element
                         // fires LostFocus before the new element receives GotFocus. Checking
                         // synchronously would falsely conclude that focus left the grid.
-                        Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()?.TryEnqueue(() =>
+                        Windows.System.DispatcherQueue.GetForCurrentThread()?.TryEnqueue(() =>
                         {
                             if (!state.IsEditing && !state.IsRowEditing) return;
                             if (IsFocusInside(g)) return;
@@ -617,7 +617,7 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
                     // editor and therefore settle the claim.
                     if (ShouldClaimNextLostFocus(state, chord))
                         state.SuppressNextLostFocusCommit = true;
-                    Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()?.TryEnqueue(() =>
+                    Windows.System.DispatcherQueue.GetForCurrentThread()?.TryEnqueue(() =>
                     {
                         HandleKeyDown(state, currentEl, chord);
                     });
@@ -878,7 +878,7 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
                 cells[actionsCol] = FlexRow(
                     Button("Save", () =>
                     {
-                        Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()?.TryEnqueue(() =>
+                        Windows.System.DispatcherQueue.GetForCurrentThread()?.TryEnqueue(() =>
                         {
                             var editKey = state.EditingRowKey;
                             var origItem = editKey is not null ? GetOriginalItem(state, editKey.Value) : default;
@@ -889,7 +889,7 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
                     }).Padding(2),
                     Button("Cancel", () =>
                     {
-                        Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()?.TryEnqueue(() =>
+                        Windows.System.DispatcherQueue.GetForCurrentThread()?.TryEnqueue(() =>
                         {
                             state.CancelRowEdit();
                         });
@@ -901,7 +901,7 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
                 var capturedIdx = index;
                 cells[actionsCol] = Button("Edit", () =>
                 {
-                    Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()?.TryEnqueue(() =>
+                    Windows.System.DispatcherQueue.GetForCurrentThread()?.TryEnqueue(() =>
                     {
                         state.BeginRowEdit(capturedIdx);
                     });
@@ -960,7 +960,7 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
                 TextBlock(commitError).Foreground(SystemCritical).FontSize(11).Flex(grow: 1),
                 Button("Dismiss", () =>
                 {
-                    Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()?.TryEnqueue(() =>
+                    Windows.System.DispatcherQueue.GetForCurrentThread()?.TryEnqueue(() =>
                     {
                         state.DismissCommitError(capturedKey);
                     });
@@ -1321,7 +1321,7 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
             // control may not be parented yet, so Focus can fail) but it is strictly better than
             // not asking at all, and IsFocusRequestStillCurrent still gates it. Mirrors
             // ElementFactory.ScheduleReRealize, which handles both arms the same way.
-            var queue = fe.DispatcherQueue ?? Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
+            var queue = fe.DispatcherQueue ?? Windows.System.DispatcherQueue.GetForCurrentThread();
             if (queue is null || !queue.TryEnqueue(Apply))
                 Apply();
         }
@@ -2111,7 +2111,7 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
         // pattern so headless / non-hook consumers keep working: OnRowChanged runs on a
         // thread-pool thread, not on this one. This is the fallback path described in the
         // <remarks> above — change the two together.
-        var dq = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
+        var dq = Windows.System.DispatcherQueue.GetForCurrentThread();
         state.BeginAsyncCommit(key, originalItem);
         _ = Task.Run(async () =>
         {

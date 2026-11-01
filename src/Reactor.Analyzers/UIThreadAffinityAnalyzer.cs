@@ -303,7 +303,7 @@ public sealed class UIThreadAffinityAnalyzer : DiagnosticAnalyzer
 
     /// <summary>
     /// The <c>else</c> branch marshals through <c><paramref name="dispatcherName"/>.TryEnqueue(...)</c>
-    /// on an actual <see cref="Microsoft.UI.Dispatching.DispatcherQueue"/>.
+    /// on an actual <see cref="Windows.System.DispatcherQueue"/>.
     /// </summary>
     private static bool ElseMarshalsThrough(SyntaxNode elseClause, string dispatcherName, SemanticModel semanticModel, CancellationToken cancellationToken) =>
         elseClause.DescendantNodes().OfType<InvocationExpressionSyntax>().Any(invocation =>
@@ -357,7 +357,7 @@ public sealed class UIThreadAffinityAnalyzer : DiagnosticAnalyzer
         };
     }
 
-    private const string DispatcherQueueTypeName = "Microsoft.UI.Dispatching.DispatcherQueue";
+    private const string DispatcherQueueTypeName = "Windows.System.DispatcherQueue";
     private const string TaskTypeName = "System.Threading.Tasks.Task";
     private const string TaskFactoryTypeName = "System.Threading.Tasks.TaskFactory";
     private const string ThreadPoolTypeName = "System.Threading.ThreadPool";

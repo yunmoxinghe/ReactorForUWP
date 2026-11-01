@@ -440,7 +440,7 @@ public static class DockFloatingWindow
     internal static void StashReasonAndClose(ReactorWindow window, DockableContent pane, DockFloatingCloseReason reason)
     {
         DockFloatingTracker.SetPendingClose(window, reason, pane);
-        var dq = global::Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
+        var dq = global::Windows.System.DispatcherQueue.GetForCurrentThread();
         bool enqueued = dq is not null && dq.TryEnqueue(window.Close);
         if (!enqueued) window.Close();
     }
@@ -529,7 +529,7 @@ internal sealed class DockFloatingWindowComponent : Component<DockFloatingWindow
         {
             bool alive = true;
             ReactorWindow? registered = null;
-            var dispatcher = global::Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
+            var dispatcher = global::Windows.System.DispatcherQueue.GetForCurrentThread();
             void TryRegister()
             {
                 if (!alive) return;

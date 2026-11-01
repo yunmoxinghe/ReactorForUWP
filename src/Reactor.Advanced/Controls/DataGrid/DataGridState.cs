@@ -1243,7 +1243,7 @@ public class DataGridState<T>
             var mods = e.KeyModifiers;
             var ctrl = mods.HasFlag(global::Windows.System.VirtualKeyModifiers.Control);
             var shift = mods.HasFlag(global::Windows.System.VirtualKeyModifiers.Shift);
-            Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()?.TryEnqueue(() =>
+            Windows.System.DispatcherQueue.GetForCurrentThread()?.TryEnqueue(() =>
             {
                 InvokeRowPointerClick(capturedKey, ctrl, shift);
             });
@@ -1303,7 +1303,7 @@ public class DataGridState<T>
         var capturedKey = key;
         Action<object, Windows.UI.Xaml.Input.TappedRoutedEventArgs> handler = (_, _) =>
         {
-            Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()?.TryEnqueue(() =>
+            Windows.System.DispatcherQueue.GetForCurrentThread()?.TryEnqueue(() =>
             {
                 ToggleRowExpansion(capturedKey);
             });
@@ -1331,7 +1331,7 @@ public class DataGridState<T>
         var capturedColumn = columnName;
         Action<object, Windows.UI.Xaml.Input.TappedRoutedEventArgs> handler = (sender, e) =>
         {
-            Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()?.TryEnqueue(() =>
+            Windows.System.DispatcherQueue.GetForCurrentThread()?.TryEnqueue(() =>
             {
                 InvokeCellEditClick(capturedKey, capturedColumn);
             });

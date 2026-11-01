@@ -1347,7 +1347,7 @@ internal sealed class DockHostNativeComponent : Component<DockHostNativeProps>
     /// </summary>
     private static void QueueMicrotaskClearDrag(Action<bool> setDragActive)
     {
-        var dq = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
+        var dq = Windows.System.DispatcherQueue.GetForCurrentThread();
         if (dq is null) { setDragActive(false); return; }
         dq.TryEnqueue(() => setDragActive(false));
     }
