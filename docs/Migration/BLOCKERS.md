@@ -5,7 +5,7 @@
 
 | 编号 | 文件/位置 | 官方用法 | 阻塞点 | 已尝试 | 解锁条件 |
 |---|---|---|---|---|---|
-| （暂无——阶段 1 为纯复制，不产生阻塞条目） |
+| B-001 | `src/Reactor/Reactor.csproj`（原 `Microsoft.Windows.SDK.BuildTools.MSIX` 引用） | 官方注释：给消费者兜底的 MSIX 打包工具链版本下限（修 WinAppSDK#6795/#6394 的 PRI 展开与 .pri 丢失问题） | 该包是 WinAppSDK 打包管线组件，UWP（AppX/.NET 9+ UWP 工具链）无对应物 | 阶段2① 最小处理：整体移除引用并在 csproj 就地保留官方注释原文 | 阶段 3 评估 UWP 侧 PRI/资源打包链路后确认是否需要替代物；若确认无需求，改为正式关闭 |
 
 ## 历史参考
 

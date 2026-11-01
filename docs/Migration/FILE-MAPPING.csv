@@ -1,6 +1,6 @@
 OfficialPath,LocalPath,Status,OriginalHash,AdaptationReason
 src/Reactor/.editorconfig,src/Reactor/.editorconfig,COPIED,23bc4042a2ba0bd0f1d3f83bb776d351c1360935bce06ba80f2bbc95fa8f3b4f,
-src/Reactor/Reactor.csproj,src/Reactor/Reactor.csproj,COPIED,a99049bc0277a1f0d9cbf0db859b86249811baaeaae2d229b782b33f91e3d561,
+src/Reactor/Reactor.csproj,src/Reactor/Reactor.csproj,MODIFIED,a99049bc0277a1f0d9cbf0db859b86249811baaeaae2d229b782b33f91e3d561,阶段2①② TFM→net10.0-windows10.0.26100.0+UseUwp；+Microsoft.UI.Xaml 2.8.7；-BuildTools.MSIX(登记B-001)
 src/Reactor/README.md,src/Reactor/README.md,COPIED,3794058f1586257b2a9a10cd78cc0e719b939b268bb2f6a73a84ebb018d05095,
 src/Reactor/Accessibility/SemanticPanel.cs,src/Reactor/Accessibility/SemanticPanel.cs,COPIED,fe09fb5aa4d6ddc33fca6117627bd5805281318455ea990318792569a1ade058,
 src/Reactor/Animation/AnimateProperty.cs,src/Reactor/Animation/AnimateProperty.cs,COPIED,1aa719a17446af8f141119cff1f24e06f58db30aaac3e58d32d21bbab3dd2506,
@@ -344,7 +344,7 @@ src/Reactor/Yoga/YogaStyle.cs,src/Reactor/Yoga/YogaStyle.cs,COPIED,bcc960cc7f278
 src/Reactor/Yoga/YogaValue.cs,src/Reactor/Yoga/YogaValue.cs,COPIED,45759e2f09b874a8152684a6b0b0cfd8a965cee221c25f296031f9594f89669e,
 src/Reactor.Advanced/Factories.cs,src/Reactor.Advanced/Factories.cs,COPIED,72350d5599f55073d0aa0df8b1396a2bff77c82df7b56afc5099c9a566005409,
 src/Reactor.Advanced/Factories.Markdown.cs,src/Reactor.Advanced/Factories.Markdown.cs,COPIED,0378246262d5a2c6e2473925c95809a1c4da185d301f8ea4132f37abe1cc82ed,
-src/Reactor.Advanced/Reactor.Advanced.csproj,src/Reactor.Advanced/Reactor.Advanced.csproj,COPIED,d6dd4df221acfa795b9df247f6044b80a0a9a2dc0eb1d6b860200798be343d36,
+src/Reactor.Advanced/Reactor.Advanced.csproj,src/Reactor.Advanced/Reactor.Advanced.csproj,MODIFIED,d6dd4df221acfa795b9df247f6044b80a0a9a2dc0eb1d6b860200798be343d36,阶段2①② TFM→net10.0-windows10.0.26100.0+UseUwp；Win2D→Win2D.uwp 1.28.3
 src/Reactor.Advanced/ReactorAdvancedAssemblyInfo.cs,src/Reactor.Advanced/ReactorAdvancedAssemblyInfo.cs,COPIED,9d59f4e8ceb2b34702460d1881eac5882269e5b54555c0655c83e9036ce72a97,
 src/Reactor.Advanced/README.md,src/Reactor.Advanced/README.md,COPIED,f7fc51f44375865f846aa3d45e76e1ea269f8eedb9da30db2ce0266849141a77,
 src/Reactor.Advanced/Charting/ChartingRuntime.cs,src/Reactor.Advanced/Charting/ChartingRuntime.cs,COPIED,676138bb696ec0c4cf3a2aae007921874d071806dc5c12f93121e82d5f8344f6,
@@ -608,7 +608,7 @@ src/Reactor.Compile.Analyzer/Reactor.Compile.Analyzer.csproj,src/Reactor.Compile
 src/Reactor.Compile.Analyzer/ReactorCompileDiagnostics.cs,src/Reactor.Compile.Analyzer/ReactorCompileDiagnostics.cs,COPIED,b9ccf1d18a88295fa206ef7b8fa4d7f38a3adeba96597b3e1365b5623f345958,
 Directory.Build.props,src/Directory.Build.props,COPIED,c130ee99554d50f21620bf0a7cdff931fee010d2ca637fe8d48f4cd2d3c495af,落点位移 D-001/D-002，内容逐字节相同
 Directory.Build.targets,src/Directory.Build.targets,COPIED,7d2a3c4985dae8279fdce43be1919b14096466300fc1bfad8067d1f450d9fc2f,落点位移 D-001/D-002，内容逐字节相同
-Directory.Packages.props,src/Directory.Packages.props,COPIED,342f30a521a4af0d2f0ab32ad916fba00e546a8fe1f79b9638d9dc1702825338,落点位移 D-001/D-002，内容逐字节相同
+Directory.Packages.props,src/Directory.Packages.props,MODIFIED,342f30a521a4af0d2f0ab32ad916fba00e546a8fe1f79b9638d9dc1702825338,落点位移 D-001；阶段2① 追加 Microsoft.UI.Xaml 2.8.7 / Win2D.uwp 1.28.3 两条 CPM 版本
 nuget.config,src/nuget.config,COPIED,06f9dc09aa9db7a43cfe5b61cb9d7fabadd599b738b78c723c389dffeb67026f,落点位移 D-001/D-002，内容逐字节相同
 global.json,src/global.json,COPIED,96970f6dea3dc62eb1b38dad17f237d2e2b257cd3e19c084ae9c91f878ae973d,落点位移 D-001/D-002，内容逐字节相同
 LICENSE,src/LICENSE.microsoft-ui-reactor.txt,COPIED,9906940f61b1f0b533fa7d99baf55178b2808fbe113ea51dfbfad8572ccd5f2b,落点位移 D-001/D-002，内容逐字节相同

@@ -1,7 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk" TreatAsLocalProperty="PublishTrimmed">
 
   <PropertyGroup>
-    <TargetFramework>net10.0-windows10.0.22621.0</TargetFramework>
+    <!-- [UWP-ADAPT 阶段2②] 同 Reactor.csproj：WinUI3/WinAppSDK → UWP/WinUI2 投影，
+         见 docs/Migration/ADAPTATION-LOG.md。WindowsPackageType=None 为 WinAppSDK 打包属性，
+         UseUwp 下无对应物，一并移除；SupportedOSPlatformVersion 同上移除。 -->
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
     <RootNamespace>Microsoft.UI.Reactor.Advanced</RootNamespace>
     <AssemblyName>Reactor.Advanced</AssemblyName>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -12,10 +15,8 @@
          AOT/trim-safe marshalling (CsWinRT1030). Core's Reactor.csproj already
          sets this; mirror it here so the NativeAOT publish stays clean. -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <UseWinUI>true</UseWinUI>
-    <WindowsPackageType>None</WindowsPackageType>
-    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
-    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
+    <UseUwp>true</UseUwp>
+    <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
     <Platforms>AnyCPU;x64;ARM64</Platforms>
 
     <PublishTrimmed>false</PublishTrimmed>
@@ -44,7 +45,9 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.Graphics.Win2D" />
+    <!-- [UWP-ADAPT 阶段2①] Microsoft.Graphics.Win2D 1.4.0（仅 net6+/WinAppSDK）→
+         Win2D.uwp 1.28.3（UWP 对应实现，提供 net8.0-windows10.0.19041.0 资产）。 -->
+    <PackageReference Include="Win2D.uwp" />
   </ItemGroup>
 
   <!-- Spec 062 §7 Track B (B1): the charting and docking subsystems now live in

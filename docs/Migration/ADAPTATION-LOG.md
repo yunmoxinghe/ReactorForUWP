@@ -8,6 +8,9 @@
 | 2026-11-01 | D-001（见 BASELINE） | 布局 | 避免覆盖本仓根部 UWP 用 `Directory.Build.targets` | 上游根部 5 个构建文件 → `src/` 下同内容文件 | 无（内容逐字节相同，仅作用域收窄到 src 子树） |
 | 2026-11-01 | D-002（见 BASELINE） | 布局 | 许可合规 + 避免与本仓 LICENSE 混淆 | `LICENSE`/`ThirdPartyNoticeText.txt` → `src/*.microsoft-ui-reactor.txt` | 无 |
 | 2026-11-02 | D-003（见 BASELINE） | 布局/补复制 | 阶段 2 `dotnet restore` 报 NU1301：`nuget.config` 引用的本地源 `local-nupkgs` 不存在（阶段 1 复制清单漏了该目录） | 上游 `local-nupkgs/.gitignore` → `src/local-nupkgs/.gitignore`（逐字节相同，SHA256 `c4ec477b…`） | 无 |
+| 2026-11-02 | `src/Reactor/Reactor.csproj` | 阶段2② TFM/SDK + ① 依赖 | 生成 UWP 错误清单的前置：WinUI3/WinAppSDK 形态在 UWP 不可用；用户拍板走"现代 .NET 系列"，对齐本仓 `Reactor.uwp` 已验证形态 | TFM `net10.0-windows10.0.22621.0`→`net10.0-windows10.0.26100.0`；`UseWinUI`→`UseUwp`；MinVersion 17763→19041；删 `SupportedOSPlatformVersion`；删 `Microsoft.Windows.SDK.BuildTools.MSIX` 引用（官方注释原文已就地保留，登记 B-001）；新增 `Microsoft.UI.Xaml`（2.8.7，经 nuget.org 核实最新稳定） | 编译目标平台变化（预期内）；包内容/业务逻辑未动 |
+| 2026-11-02 | `src/Reactor.Advanced/Reactor.Advanced.csproj` | 阶段2② TFM/SDK + ① 依赖 | 同上 | TFM/UseUwp/MinVersion 同上；删 `WindowsPackageType=None`（WinAppSDK 打包属性）与 `SupportedOSPlatformVersion`；`Microsoft.Graphics.Win2D` 1.4.0→`Win2D.uwp`（1.28.3，经 nuget.org 核实最新稳定，提供 net8.0-windows10.0.19041.0 资产） | 编译目标平台变化（预期内） |
+| 2026-11-02 | `src/Directory.Packages.props` | 阶段2① 依赖 | 上两条新增的包需要 CPM 版本钉版 | 追加 `Microsoft.UI.Xaml` 2.8.7、`Win2D.uwp` 1.28.3 两条 `PackageVersion`；原有 WinAppSDK/Win2D 钉版保留未动 | 无（纯新增） |
 
 ## 执行备注
 

@@ -1,16 +1,19 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net10.0-windows10.0.22621.0</TargetFramework>
+    <!-- [UWP-ADAPT 阶段2②] TFM/投影模式切换（原因与语义见 docs/Migration/ADAPTATION-LOG.md）：
+         net10.0-windows10.0.22621.0+UseWinUI(WinUI3/WinAppSDK) → net10.0-windows10.0.26100.0+UseUwp(UWP/WinUI2 投影)，
+         对齐本仓 Reactor.uwp 既有形态；MinVersion 17763→19041 与仓内 UwpApp/示例一致；
+         SupportedOSPlatformVersion 随 UseWinUI 一并移除（UWP 投影下由 UseUwp 管理）。 -->
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
     <RootNamespace>Microsoft.UI.Reactor</RootNamespace>
     <AssemblyName>Reactor</AssemblyName>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <UseWinUI>true</UseWinUI>
+    <UseUwp>true</UseUwp>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <DisableEmbeddedXbf>false</DisableEmbeddedXbf>
-    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
-    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
+    <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
     <!-- Explicit platforms so external consumers (Pix, samples, etc.) that
          drive ProjectReference handshakes with Release|ARM64 or Debug|x64
          configurations can resolve a matching Reactor build. AnyCPU stays
@@ -101,16 +104,18 @@
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
     <PackageReference Include="System.Drawing.Common" />
     <PackageReference Include="MessageFormat" />
+    <!-- [UWP-ADAPT 阶段2①] WinUI 2 控件库（UWP 侧对应 WinAppSDK.WinUI 的投影，2.8.7 起提供
+         net8.0-windows 投影程序集，与 UseUwp 的 net10.0-windows TFM 兼容）。 -->
+    <PackageReference Include="Microsoft.UI.Xaml" />
   </ItemGroup>
 
-  <!-- Dependency floor for consumers: 1.7.260930100 fixes PRI expansion past MAX_PATH
+  <!-- [UWP-ADAPT 阶段2①] 官方原引用 Microsoft.Windows.SDK.BuildTools.MSIX（WinAppSDK 的 MSIX
+       打包工具链，UWP 无对应物）整体移除，登记 docs/Migration/BLOCKERS.md B-001 待复核。
+       官方注释原文：Dependency floor for consumers: 1.7.260930100 fixes PRI expansion past MAX_PATH
        (issue #1271, WindowsAppSDK#6795) and the app .pri missing from publish output
        (WindowsAppSDK#6394). Apps otherwise get 1.7.251221100 through
        Microsoft.WindowsAppSDK.Base. Delete once the pinned Windows App SDK resolves a
        fixed version by itself. -->
-  <ItemGroup>
-    <PackageReference Include="Microsoft.Windows.SDK.BuildTools.MSIX" />
-  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Reactor.Localization.Generator\Reactor.Localization.Generator.csproj"

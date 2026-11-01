@@ -31,6 +31,9 @@
     <!-- Raised above what the Windows App SDK resolves; see src/Reactor/Reactor.csproj. -->
     <PackageVersion Include="Microsoft.Windows.SDK.BuildTools.MSIX" Version="1.7.260930100" />
     <PackageVersion Include="Microsoft.Graphics.Win2D" Version="$(Win2DVersion)" />
+    <!-- [UWP-ADAPT 阶段2①] UWP 侧对应包（版本经 nuget.org 核实为当前最新稳定版，2026-11-02）。 -->
+    <PackageVersion Include="Microsoft.UI.Xaml" Version="2.8.7" />
+    <PackageVersion Include="Win2D.uwp" Version="1.28.3" />
   </ItemGroup>
 
   <ItemGroup>
