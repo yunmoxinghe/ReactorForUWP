@@ -13,6 +13,7 @@
 | 2026-11-02 | `src/Directory.Packages.props` | 阶段2① 依赖 | 上两条新增的包需要 CPM 版本钉版 | 追加 `Microsoft.UI.Xaml` 2.8.7、`Win2D.uwp` 1.28.3 两条 `PackageVersion`；原有 WinAppSDK/Win2D 钉版保留未动 | 无（纯新增） |
 | 2026-11-02 | `src/Reactor/Reactor.csproj`（探针B） | 阶段2④ 命名空间桥接探针 | 用户拍板"先探针再定"：验证纯全局 using 的错误削减量 | csproj 追加 18 条全局 `Using Include="Windows.UI.Xaml.*"`（清单对齐本仓 Reactor.uwp）；不改任何 .cs | 无（仅编译解析范围变化）。效果：2247→959 |
 | 2026-11-02 | `src/Reactor/Core/Element.cs`、`src/Reactor/Core/Reconciler.cs`（探针A） | 阶段2④ 命名空间桥接探针 | 同上：验证源码改名路线的削减量 | 两文件内 `Microsoft.UI.Xaml`→`Windows.UI.Xaml`、`Microsoft.UI.Text`→`Windows.UI.Text`（正则整体替换，含 using 指令与 `global::` 限定；`Microsoft.UI.Reactor.*` 不受影响） | 命名空间指向变化（探针目的即此）；已知误伤：WinUI 2 控件被改到不存在的命名空间，需例外清单（见 PHASE2-ERROR-LIST 探针节）。效果：两文件 804→165 |
+| 2026-11-02 | `src/Reactor` + `src/Reactor.Advanced` 共 178 个 .cs（探针两文件之外的全量） | 阶段2④ WinUI3→2 命名空间改名（全量） | 探针 A/B 已证明显式 `using Microsoft.UI.Xaml.*` 是热点文件错误大头，只有源码改名能消；用户拍板"都接 WinUI 2 / 或者抄 WinUI 3" | 5 条纯字符串机械替换：`Microsoft.UI.Xaml`→`Windows.UI.Xaml`、`Microsoft.UI.Text`→`Windows.UI.Text`、`Microsoft.UI.Composition`→`Windows.UI.Composition`、`Microsoft.UI.ColorHelper`→`Windows.UI.ColorHelper`、`Microsoft.UI.Colors`→`Windows.UI.Colors`（共 890 处命中；均不匹配 `Microsoft.UI.Reactor`，自身命名空间不受影响）。**刻意不动** `Microsoft.UI.Dispatching/Input/Windowing/WindowId/Win32`（UWP 无 1:1 对应，留待逐点处理）。已知误伤：WinUI 2 控件（NumberBox/TeachingTip 等）被改到不存在的 `Windows.UI.Xaml.Controls` 类型，下一轮按 `mux-2.8.7-types.txt` 例外清单用 `MuxControls` 别名回指 | 命名空间指向变化（预期内）；业务逻辑零改动。分 9 批提交（每批 ≤20 文件），逐批同步 FILE-MAPPING |
 
 ## 执行备注
 

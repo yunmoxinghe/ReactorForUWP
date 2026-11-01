@@ -4,7 +4,7 @@ using Microsoft.UI.Reactor.Charting.D3;
 // Usage: using static Microsoft.UI.Reactor.Charting.Charts;
 
 using Microsoft.UI.Reactor.Core;
-using Microsoft.UI.Xaml.Media;
+using Windows.UI.Xaml.Media;
 using static Microsoft.UI.Reactor.Charting.D3Charts;
 
 namespace Microsoft.UI.Reactor.Charting;
@@ -368,7 +368,7 @@ public sealed class ChartElement<T> : IChartAccessibilityData
 
         return canvas
             .AutomationName(chartName)
-            .LiveRegion(Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite)
+            .LiveRegion(Windows.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite)
             .ItemStatus(itemStatus);
     }
 
@@ -497,11 +497,11 @@ public sealed class ChartElement<T> : IChartAccessibilityData
 /// </summary>
 public sealed class ChartHandle<T>
 {
-    private readonly Microsoft.UI.Xaml.Controls.Canvas _canvas;
+    private readonly Windows.UI.Xaml.Controls.Canvas _canvas;
 
-    internal ChartHandle(Microsoft.UI.Xaml.Controls.Canvas canvas) { _canvas = canvas; }
+    internal ChartHandle(Windows.UI.Xaml.Controls.Canvas canvas) { _canvas = canvas; }
 
-    public Microsoft.UI.Xaml.Controls.Canvas Canvas => _canvas;
+    public Windows.UI.Xaml.Controls.Canvas Canvas => _canvas;
 
     /// <summary>Re-renders the chart with new data. Prefer state-driven re-renders instead.</summary>
     [Obsolete("Use state-driven re-renders (e.g. setData(newData)) instead of ChartHandle.Redraw. " +
@@ -747,7 +747,7 @@ public sealed class PieChartElement<T> : IChartAccessibilityData
             return AttachChartData(D3Canvas(w, h))
                 .AutomationName(chartName);
 
-        var whiteBrush = new SolidColorBrush(Microsoft.UI.Colors.White);
+        var whiteBrush = new SolidColorBrush(Windows.UI.Colors.White);
 
         var labels =
             _labelView != null ? RenderLabelViews(data, palette, cx, cy, outerRadius)
@@ -770,7 +770,7 @@ public sealed class PieChartElement<T> : IChartAccessibilityData
         var itemStatus = $"1 series, {data.Count} slices";
         return canvas
             .AutomationName(chartName)
-            .LiveRegion(Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite)
+            .LiveRegion(Windows.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite)
             .ItemStatus(itemStatus);
     }
 
@@ -800,7 +800,7 @@ public sealed class PieChartElement<T> : IChartAccessibilityData
         var pieGen = PieGenerator.Create<T>(ValueAccessor).SetPadAngle(_padAngle);
         var arcs = pieGen.Generate(data);
         var arcGen = new ArcGenerator().SetInnerRadius(_innerRadius).SetOuterRadius(outerRadius);
-        var whiteBrush = new SolidColorBrush(Microsoft.UI.Colors.White);
+        var whiteBrush = new SolidColorBrush(Windows.UI.Colors.White);
         double offset = SafeLabelRadiusOffset;
 
         return arcs.Select(arc =>
@@ -879,7 +879,7 @@ public sealed class PieChartElement<T> : IChartAccessibilityData
                 .OnMountAdd(Accessibility.ChartLabelA11y.HideSubtreeOnMount)
                 .OnUpdateAdd(Accessibility.ChartLabelA11y.HideSubtreeOnUpdate)
                 .OnUnmountAdd(Accessibility.ChartLabelA11y.ClearPendingHide)
-                .AccessibilityView(Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
+                .AccessibilityView(Windows.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
         }).ToArray();
     }
 
@@ -918,9 +918,9 @@ public sealed class PieChartElement<T> : IChartAccessibilityData
 /// </summary>
 public sealed class PieChartHandle<T>
 {
-    private readonly Microsoft.UI.Xaml.Controls.Canvas _canvas;
-    internal PieChartHandle(Microsoft.UI.Xaml.Controls.Canvas canvas) { _canvas = canvas; }
-    public Microsoft.UI.Xaml.Controls.Canvas Canvas => _canvas;
+    private readonly Windows.UI.Xaml.Controls.Canvas _canvas;
+    internal PieChartHandle(Windows.UI.Xaml.Controls.Canvas canvas) { _canvas = canvas; }
+    public Windows.UI.Xaml.Controls.Canvas Canvas => _canvas;
 
     /// <summary>Re-renders the chart with new data. Prefer state-driven re-renders instead.</summary>
     [Obsolete("Use state-driven re-renders (e.g. setData(newData)) instead of PieChartHandle.Redraw. " +

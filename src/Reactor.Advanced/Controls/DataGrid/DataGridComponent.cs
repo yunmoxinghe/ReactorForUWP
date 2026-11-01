@@ -6,7 +6,7 @@ using Microsoft.UI.Reactor.Hooks;
 using Microsoft.UI.Reactor.Layout;
 using Microsoft.UI.Reactor.Controls;
 using Advanced = global::Microsoft.UI.Reactor.Advanced;
-using Microsoft.UI.Xaml;
+using Windows.UI.Xaml;
 using Windows.System;
 using static Microsoft.UI.Reactor.Factories;
 using static Microsoft.UI.Reactor.Core.Theme;
@@ -40,8 +40,8 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
     // row key, so it gets these shared stable delegates instead of a per-row cached handler — the
     // original inline closures early-returned for placeholders anyway. Sharing one ref keeps
     // placeholder cells/rows on the reconciler skip path too (and avoids a per-placeholder closure).
-    private static readonly Action<object, Microsoft.UI.Xaml.Input.TappedRoutedEventArgs> StableNoopTap = (_, _) => { };
-    private static readonly Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs> StableNoopPointer = (_, _) => { };
+    private static readonly Action<object, Windows.UI.Xaml.Input.TappedRoutedEventArgs> StableNoopTap = (_, _) => { };
+    private static readonly Action<object, Windows.UI.Xaml.Input.PointerRoutedEventArgs> StableNoopPointer = (_, _) => { };
 
     /// <summary>
     /// The grid root's <c>PointerReleased</c> handler: while keyboard focus is on the root itself,
@@ -72,7 +72,7 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
     /// the grid receives such a release as handled, just as it already does while an editor has
     /// focus. Which releases count is <see cref="IsPrimaryActionRelease"/>'s call.</para>
     /// </remarks>
-    private static readonly Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs> HoldRootFocusThroughRelease =
+    private static readonly Action<object, Windows.UI.Xaml.Input.PointerRoutedEventArgs> HoldRootFocusThroughRelease =
         (sender, e) =>
         {
             if (!e.Handled
@@ -452,7 +452,7 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
         // declared outside the el.Editable branch (Editable can toggle between renders, which
         // would otherwise change the hook call sequence and throw HookOrderException).
         var lostFocusWired = UseRef(false);
-        var lostFocusSetter = UseRef<Action<global::Microsoft.UI.Xaml.Controls.Grid>?>(null);
+        var lostFocusSetter = UseRef<Action<global::Windows.UI.Xaml.Controls.Grid>?>(null);
 
         // The live root control, captured by the setter below on every mount/update (a pooled
         // root can change across mounts), and the reference-stable park hook that reads it. Both
@@ -586,7 +586,7 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
         if (wiring.Handler is not null)
             fe.RemoveHandler(UIElement.KeyDownEvent, wiring.Handler);
 
-        var handler = new Microsoft.UI.Xaml.Input.KeyEventHandler((sender, e) =>
+        var handler = new Windows.UI.Xaml.Input.KeyEventHandler((sender, e) =>
             {
                 var currentEl = elRef.Current;
                 // Settle the claim FIRST, from a chord with no modifiers. ShouldHandleKey is
@@ -1341,7 +1341,7 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
 
         // A composite editor (a Grid wrapping a TextBox + a glyph) has a non-focusable ROOT,
         // so reach for the first focusable thing inside it — again without narrowing to Control.
-        if (Microsoft.UI.Xaml.Input.FocusManager.FindFirstFocusableElement(fe) is Microsoft.UI.Xaml.UIElement inner)
+        if (Windows.UI.Xaml.Input.FocusManager.FindFirstFocusableElement(fe) is Windows.UI.Xaml.UIElement inner)
             return inner.Focus(FocusState.Programmatic);
 
         return false;
@@ -1371,11 +1371,11 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
     {
         if (root.XamlRoot is null) return false;
 
-        if (Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(root.XamlRoot) is not DependencyObject focused)
+        if (Windows.UI.Xaml.Input.FocusManager.GetFocusedElement(root.XamlRoot) is not DependencyObject focused)
             return false;
 
         for (DependencyObject? parent = focused; parent is not null;
-             parent = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(parent))
+             parent = Windows.UI.Xaml.Media.VisualTreeHelper.GetParent(parent))
         {
             if (ReferenceEquals(parent, root)) return true;
         }
@@ -1413,12 +1413,12 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
     {
         if (root?.XamlRoot is not { } xamlRoot) return false;
 
-        if (Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(xamlRoot) is not DependencyObject focused
+        if (Windows.UI.Xaml.Input.FocusManager.GetFocusedElement(xamlRoot) is not DependencyObject focused
             || ReferenceEquals(focused, root))
             return false;
 
-        for (var parent = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(focused); parent is not null;
-             parent = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(parent))
+        for (var parent = Windows.UI.Xaml.Media.VisualTreeHelper.GetParent(focused); parent is not null;
+             parent = Windows.UI.Xaml.Media.VisualTreeHelper.GetParent(parent))
         {
             if (ReferenceEquals(parent, root))
                 return root.Focus(FocusState.Programmatic);
@@ -1435,7 +1435,7 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
     /// </summary>
     internal static bool IsFocusOnRoot(FrameworkElement root)
         => root.XamlRoot is { } xamlRoot
-           && ReferenceEquals(Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(xamlRoot), root);
+           && ReferenceEquals(Windows.UI.Xaml.Input.FocusManager.GetFocusedElement(xamlRoot), root);
 
     // ── Header rendering ────────────────────────────────────────────
 
@@ -1615,10 +1615,10 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
         return result.ToArray();
     }
 
-    private static readonly Microsoft.UI.Xaml.Media.SolidColorBrush TransparentBrush =
-        new(Microsoft.UI.Colors.Transparent);
-    private static readonly Microsoft.UI.Xaml.Media.SolidColorBrush ResizeHoverBrush =
-        new(Microsoft.UI.ColorHelper.FromArgb(0x40, 0x00, 0x78, 0xD4));
+    private static readonly Windows.UI.Xaml.Media.SolidColorBrush TransparentBrush =
+        new(Windows.UI.Colors.Transparent);
+    private static readonly Windows.UI.Xaml.Media.SolidColorBrush ResizeHoverBrush =
+        new(Windows.UI.ColorHelper.FromArgb(0x40, 0x00, 0x78, 0xD4));
 
     /// <summary>
     /// Attaches pointer event handlers to a resize grip control for column drag resizing.
@@ -2141,7 +2141,7 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
 /// <remarks>
 /// Deliberately <b>non-generic</b>. <see cref="DataGridComponent{T}"/> is generic, so a static
 /// field declared on it would give every closed instantiation its own table. <c>ElementPool</c>
-/// recycles by CLR type (<c>Microsoft.UI.Xaml.Controls.Grid</c> is on its poolable list), so the
+/// recycles by CLR type (<c>Windows.UI.Xaml.Controls.Grid</c> is on its poolable list), so the
 /// same pooled grid root can be remounted under a <i>different</i> <c>DataGridComponent&lt;TOther&gt;</c>.
 /// A per-instantiation table would not see the handler the previous instantiation attached, so
 /// handlers would keep accumulating and a stale closure would keep driving the previous grid's
@@ -2151,7 +2151,7 @@ internal static class DataGridKeyDownWiring
 {
     internal sealed class Entry
     {
-        public Microsoft.UI.Xaml.Input.KeyEventHandler? Handler;
+        public Windows.UI.Xaml.Input.KeyEventHandler? Handler;
     }
 
     private static readonly global::System.Runtime.CompilerServices.ConditionalWeakTable<FrameworkElement, Entry> s_entries = new();

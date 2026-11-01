@@ -331,9 +331,9 @@ public class DataGridState<T>
     // — a one-render skip reset, then steady-state stable again. ClearStabilizedHandlerCaches()
     // also drops them explicitly.
     private const int StabilizedHandlerCacheCap = 50_000;
-    private Dictionary<RowKey, Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs>>? _rowPointerHandlerCache;
-    private Dictionary<RowKey, Action<object, Microsoft.UI.Xaml.Input.TappedRoutedEventArgs>>? _expandHandlerCache;
-    private Dictionary<(RowKey Key, string Column), Action<object, Microsoft.UI.Xaml.Input.TappedRoutedEventArgs>>? _cellEditHandlerCache;
+    private Dictionary<RowKey, Action<object, Windows.UI.Xaml.Input.PointerRoutedEventArgs>>? _rowPointerHandlerCache;
+    private Dictionary<RowKey, Action<object, Windows.UI.Xaml.Input.TappedRoutedEventArgs>>? _expandHandlerCache;
+    private Dictionary<(RowKey Key, string Column), Action<object, Windows.UI.Xaml.Input.TappedRoutedEventArgs>>? _cellEditHandlerCache;
 
     /// <summary>Monotonically increasing version, bumped whenever column order/size/visibility changes.</summary>
     internal int ColumnVersion => _columnVersion;
@@ -1228,14 +1228,14 @@ public class DataGridState<T>
     /// index via <see cref="GetRowIndex"/> at click time; commits any in-flight edit on a
     /// DIFFERENT row first. Returns the same delegate instance across renders so the row can skip.
     /// </summary>
-    internal Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs> GetRowPointerHandler(RowKey key)
+    internal Action<object, Windows.UI.Xaml.Input.PointerRoutedEventArgs> GetRowPointerHandler(RowKey key)
     {
         _rowPointerHandlerCache ??= new();
         if (_rowPointerHandlerCache.TryGetValue(key, out var cached)) return cached;
         if (_rowPointerHandlerCache.Count >= StabilizedHandlerCacheCap) _rowPointerHandlerCache.Clear();
 
         var capturedKey = key;
-        Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs> handler = (sender, e) =>
+        Action<object, Windows.UI.Xaml.Input.PointerRoutedEventArgs> handler = (sender, e) =>
         {
             var props = e.GetCurrentPoint(null).Properties;
             if (!props.IsLeftButtonPressed) return;
@@ -1294,14 +1294,14 @@ public class DataGridState<T>
     /// <paramref name="key"/>. Index-free (<see cref="ToggleRowExpansion"/> keys on the row key),
     /// so it is inherently stable; cached so the toggle cell can skip across renders.
     /// </summary>
-    internal Action<object, Microsoft.UI.Xaml.Input.TappedRoutedEventArgs> GetExpandHandler(RowKey key)
+    internal Action<object, Windows.UI.Xaml.Input.TappedRoutedEventArgs> GetExpandHandler(RowKey key)
     {
         _expandHandlerCache ??= new();
         if (_expandHandlerCache.TryGetValue(key, out var cached)) return cached;
         if (_expandHandlerCache.Count >= StabilizedHandlerCacheCap) _expandHandlerCache.Clear();
 
         var capturedKey = key;
-        Action<object, Microsoft.UI.Xaml.Input.TappedRoutedEventArgs> handler = (_, _) =>
+        Action<object, Windows.UI.Xaml.Input.TappedRoutedEventArgs> handler = (_, _) =>
         {
             Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()?.TryEnqueue(() =>
             {
@@ -1320,7 +1320,7 @@ public class DataGridState<T>
     /// commits any in-flight edit first, then begins editing the resolved cell. Returns the same
     /// delegate instance across renders so the cell can skip.
     /// </summary>
-    internal Action<object, Microsoft.UI.Xaml.Input.TappedRoutedEventArgs> GetCellEditHandler(RowKey key, string columnName)
+    internal Action<object, Windows.UI.Xaml.Input.TappedRoutedEventArgs> GetCellEditHandler(RowKey key, string columnName)
     {
         _cellEditHandlerCache ??= new();
         var cacheKey = (key, columnName);
@@ -1329,7 +1329,7 @@ public class DataGridState<T>
 
         var capturedKey = key;
         var capturedColumn = columnName;
-        Action<object, Microsoft.UI.Xaml.Input.TappedRoutedEventArgs> handler = (sender, e) =>
+        Action<object, Windows.UI.Xaml.Input.TappedRoutedEventArgs> handler = (sender, e) =>
         {
             Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()?.TryEnqueue(() =>
             {

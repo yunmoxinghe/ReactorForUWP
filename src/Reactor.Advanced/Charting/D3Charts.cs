@@ -6,16 +6,16 @@ using Microsoft.UI.Reactor.Charting.D3;
 // Usage: using static Microsoft.UI.Reactor.Charting.D3Charts;
 
 using Microsoft.UI.Reactor.Core;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
+using Windows.UI.Xaml;
+using Windows.UI.Xaml.Controls;
+using Windows.UI.Xaml.Media;
 using static Microsoft.UI.Reactor.Factories;
 // Spec 048 §7 — direct `Reg<>` touch alias for chart hot-path factories
 // that build element records by hand (avoids the extra clone-via-`with`
 // that routing through Factories.Line()/Path2D() would incur).
 using V1 = Microsoft.UI.Reactor.Core.V1Protocol;
 using Desc = Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.Descriptors;
-using WinShapes = Microsoft.UI.Xaml.Shapes;
+using WinShapes = Windows.UI.Xaml.Shapes;
 
 namespace Microsoft.UI.Reactor.Charting;
 
@@ -199,7 +199,7 @@ public static class D3Charts
     /// <summary>Selection text — HighlightText in forced-colors, white otherwise.</summary>
     public static SolidColorBrush ChartSelectionText =>
         _isForcedColors ? new SolidColorBrush((_forcedColorsTheme ?? ForcedColorsTheme.Default).HighlightText)
-        : new SolidColorBrush(Microsoft.UI.Colors.White);
+        : new SolidColorBrush(Windows.UI.Colors.White);
 
     /// <summary>Disabled element brush — GrayText in forced-colors, gray otherwise.</summary>
     public static SolidColorBrush ChartDisabled =>
@@ -219,7 +219,7 @@ public static class D3Charts
         {
             Width = width,
             Height = height,
-            Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
+            Background = new SolidColorBrush(Windows.UI.Colors.Transparent),
         };
 
     // ── Primitive shapes ────────────────────────────────────────────────
@@ -432,9 +432,9 @@ public static class D3Charts
         var elements = new List<Element>
         {
             (D3Line(left, bot, left + width, bot) with { Stroke = ab, StrokeThickness = 1 })
-                .AccessibilityView(Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw),
+                .AccessibilityView(Windows.UI.Xaml.Automation.Peers.AccessibilityView.Raw),
             (D3Line(left, top, left, bot) with { Stroke = ab, StrokeThickness = 1 })
-                .AccessibilityView(Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw),
+                .AccessibilityView(Windows.UI.Xaml.Automation.Peers.AccessibilityView.Raw),
         };
 
         int xi = 0;
@@ -443,7 +443,7 @@ public static class D3Charts
             if (xTickLabel is null)
             {
                 elements.Add(Text(xs.Map(t) - 12, bot + 4, Fmt(t), 10, ab)
-                    .AccessibilityView(Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw));
+                    .AccessibilityView(Windows.UI.Xaml.Automation.Peers.AccessibilityView.Raw));
             }
             else
             {
@@ -462,7 +462,7 @@ public static class D3Charts
                         .OnMountAdd(Accessibility.ChartLabelA11y.HideSubtreeOnMount)
                         .OnUpdateAdd(Accessibility.ChartLabelA11y.HideSubtreeOnUpdate)
                         .OnUnmountAdd(Accessibility.ChartLabelA11y.ClearPendingHide)
-                        .AccessibilityView(Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw));
+                        .AccessibilityView(Windows.UI.Xaml.Automation.Peers.AccessibilityView.Raw));
             }
             xi++;
         }
@@ -473,7 +473,7 @@ public static class D3Charts
             if (yTickLabel is null)
             {
                 elements.Add(TextRight(0, ys.Map(t) - 7, Fmt(t), left - 6, 10, ab)
-                    .AccessibilityView(Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw));
+                    .AccessibilityView(Windows.UI.Xaml.Automation.Peers.AccessibilityView.Raw));
             }
             else
             {
@@ -491,7 +491,7 @@ public static class D3Charts
                         .OnMountAdd(Accessibility.ChartLabelA11y.HideSubtreeOnMount)
                         .OnUpdateAdd(Accessibility.ChartLabelA11y.HideSubtreeOnUpdate)
                         .OnUnmountAdd(Accessibility.ChartLabelA11y.ClearPendingHide)
-                        .AccessibilityView(Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw));
+                        .AccessibilityView(Windows.UI.Xaml.Automation.Peers.AccessibilityView.Raw));
             }
             yi++;
         }
@@ -505,7 +505,7 @@ public static class D3Charts
         var gb = ChartGrid;
         return ys.Ticks(ticks)
             .Select(t => (Element)(D3Line(left, ys.Map(t), left + width, ys.Map(t)) with { Stroke = gb, StrokeThickness = 1 })
-                .AccessibilityView(Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw))
+                .AccessibilityView(Windows.UI.Xaml.Automation.Peers.AccessibilityView.Raw))
             .ToArray();
     }
 }

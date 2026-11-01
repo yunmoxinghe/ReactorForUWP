@@ -1,8 +1,8 @@
 using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Reactor.Core.V1Protocol;
 using Microsoft.UI.Input;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
+using Windows.UI.Xaml;
+using Windows.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor.Controls;
 
@@ -49,8 +49,8 @@ internal sealed class ResizeGripHandler : IElementHandler<ResizeGripElement, Res
         var panel = new ResizeGripControl();
         // Transparent background enables hit-testing. Set once at mount;
         // event handlers (hover/drag) mutate it directly without reconciler interference.
-        panel.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(
-            Microsoft.UI.Colors.Transparent);
+        panel.Background = new Windows.UI.Xaml.Media.SolidColorBrush(
+            Windows.UI.Colors.Transparent);
         if (el.Child is not null)
         {
             var child = ctx.MountChild(el.Child);

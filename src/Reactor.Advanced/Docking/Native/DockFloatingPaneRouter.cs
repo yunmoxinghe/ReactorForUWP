@@ -83,7 +83,7 @@ internal static class DockFloatingPaneRouter
         for (int i = 0; i < snapshot.Length; i++)
         {
             var win = snapshot[i].Key;
-            global::Microsoft.UI.Xaml.Window? native;
+            global::Windows.UI.Xaml.Window? native;
             // Typed catches for the recoverable cases we expect when a
             // floating window is mid-close / disposed / WinRT proxy is
             // torn down. Anything else propagates so unknown failures

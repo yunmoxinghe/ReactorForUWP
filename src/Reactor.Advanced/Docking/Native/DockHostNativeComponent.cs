@@ -1,9 +1,9 @@
 using System.Runtime.CompilerServices;
 using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Reactor.Hosting;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
+using Windows.UI.Xaml;
+using Windows.UI.Xaml.Controls;
+using Windows.UI.Xaml.Media;
 using static Microsoft.UI.Reactor.Factories;
 
 namespace Microsoft.UI.Reactor.Docking.Native;
@@ -2019,7 +2019,7 @@ internal sealed class DockHostNativeComponent : Component<DockHostNativeProps>
         int hintedCount = 0;
         for (int i = 0; i < n; i++)
         {
-            double? hint = split.Orientation == Microsoft.UI.Xaml.Controls.Orientation.Horizontal
+            double? hint = split.Orientation == Windows.UI.Xaml.Controls.Orientation.Horizontal
                 ? (split.Children[i] as DockSplit)?.Width
                     ?? (split.Children[i] as DockTabGroup)?.Width
                     ?? (split.Children[i] as DockableContent)?.Width

@@ -5,10 +5,10 @@ using Microsoft.UI.Reactor.Charting.D3;
 using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Reactor.Hosting;
 using Microsoft.UI;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
-using WinShapes = Microsoft.UI.Xaml.Shapes;
+using Windows.UI.Xaml;
+using Windows.UI.Xaml.Controls;
+using Windows.UI.Xaml.Media;
+using WinShapes = Windows.UI.Xaml.Shapes;
 using static Microsoft.UI.Reactor.Charting.D3Charts;
 
 namespace Microsoft.UI.Reactor.Charting;
@@ -100,7 +100,7 @@ public sealed class TreeChartElement<T> : IChartAccessibilityData
 
         var linkBrush = Brush(_linkColor);
         var nodeBrush = Brush(_nodeColor);
-        var whiteBrush = new SolidColorBrush(Microsoft.UI.Colors.White);
+        var whiteBrush = new SolidColorBrush(Windows.UI.Colors.White);
         var textBrush = Gray(60, 200);
 
         var allNodes = root.Descendants().ToList();
@@ -261,7 +261,7 @@ public sealed class ForceGraphElement : IChartAccessibilityData
         {
             Width = _width,
             Height = _height,
-            Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
+            Background = new SolidColorBrush(Windows.UI.Colors.Transparent),
         };
         RenderForceGraph(canvas);
         return canvas;
@@ -335,7 +335,7 @@ public sealed class ForceGraphElement : IChartAccessibilityData
                 Width = node.Radius * 2,
                 Height = node.Radius * 2,
                 Fill = brush,
-                Stroke = new SolidColorBrush(Microsoft.UI.Colors.White),
+                Stroke = new SolidColorBrush(Windows.UI.Colors.White),
                 StrokeThickness = 1.5,
             };
             Canvas.SetLeft(ellipse, node.X - node.Radius);

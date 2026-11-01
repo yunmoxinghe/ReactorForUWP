@@ -50,7 +50,7 @@ internal static class ChartKeyboardNavigator
             int si = Math.Clamp(focusState.SeriesIndex, 0, seriesCount - 1);
             int pi = Math.Clamp(focusState.PointIndex, 0, series[si].Points.Count - 1);
 
-            void HandleKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+            void HandleKeyDown(object sender, Windows.UI.Xaml.Input.KeyRoutedEventArgs e)
             {
                 var key = e.Key;
                 bool ctrl = IsModifierPressed(global::Windows.System.VirtualKey.Control);
@@ -323,11 +323,11 @@ internal static class ChartKeyboardNavigator
 
         // Double-ring for 3:1 contrast on any background
         var fc = D3Charts.ForcedColors ?? ForcedColorsTheme.Default;
-        var darkBrush = new Microsoft.UI.Xaml.Media.SolidColorBrush(
+        var darkBrush = new Windows.UI.Xaml.Media.SolidColorBrush(
             D3Charts.IsForcedColors
                 ? fc.Foreground
                 : global::Windows.UI.Color.FromArgb(255, 0, 0, 0));
-        var lightBrush = new Microsoft.UI.Xaml.Media.SolidColorBrush(
+        var lightBrush = new Windows.UI.Xaml.Media.SolidColorBrush(
             D3Charts.IsForcedColors
                 ? fc.Highlight
                 : global::Windows.UI.Color.FromArgb(255, 255, 255, 255));
@@ -345,7 +345,7 @@ internal static class ChartKeyboardNavigator
         };
 
         return D3Charts.D3Canvas(chartWidth, chartHeight, outerRing, innerRing)
-            .AccessibilityView(Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
+            .AccessibilityView(Windows.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
     }
 
     private static bool IsModifierPressed(global::Windows.System.VirtualKey key)

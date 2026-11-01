@@ -1,5 +1,5 @@
 using Microsoft.UI.Reactor.Core;
-using Microsoft.UI.Xaml.Automation.Peers;
+using Windows.UI.Xaml.Automation.Peers;
 
 namespace Microsoft.UI.Reactor.Charting.Accessibility;
 
@@ -20,7 +20,7 @@ internal static class ChartAlternateViewWrapper
         {
             var (isShowingAlternate, setIsShowingAlternate) = ctx.UseState(false);
 
-            void HandleKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+            void HandleKeyDown(object sender, Windows.UI.Xaml.Input.KeyRoutedEventArgs e)
             {
                 // T key toggles (when not a modifier key combination other than Alt+Shift+F11)
                 bool isToggle = e.Key == global::Windows.System.VirtualKey.T &&
@@ -68,7 +68,7 @@ internal static class ChartAlternateViewWrapper
                 // Uses 1×1 size at far offscreen position instead of zero-size,
                 // because some screen readers skip zero-dimension elements.
                 Factories.TextBlock(announcement)
-                    .LiveRegion(Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite)
+                    .LiveRegion(Windows.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite)
                     .AccessibilityView(AccessibilityView.Content)
                     .Width(1).Height(1)
                     .Margin(-10000, 0, 0, 0)

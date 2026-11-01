@@ -1,10 +1,10 @@
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Automation;
-using Microsoft.UI.Xaml.Automation.Peers;
-using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Input;
-using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Shapes;
+using Windows.UI.Xaml;
+using Windows.UI.Xaml.Automation;
+using Windows.UI.Xaml.Automation.Peers;
+using Windows.UI.Xaml.Controls;
+using Windows.UI.Xaml.Input;
+using Windows.UI.Xaml.Media;
+using Windows.UI.Xaml.Shapes;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Foundation;
 using Windows.System;
@@ -613,28 +613,28 @@ internal sealed partial class DockDropTargetOverlayControl : Grid
                 visual.Stroke = ThemedBrush(
                     "SystemControlHighlightAccentBrush",
                     Color.FromArgb(0xFF, 0x33, 0x99, 0xFF));
-                visual.StrokeDashArray = new Microsoft.UI.Xaml.Media.DoubleCollection { 3, 1 };
+                visual.StrokeDashArray = new Windows.UI.Xaml.Media.DoubleCollection { 3, 1 };
                 break;
             case DockTarget.SplitRight:
             case DockTarget.DockRight:
                 visual.Stroke = ThemedBrush(
                     "SystemControlHighlightAccentBrush",
                     Color.FromArgb(0xFF, 0x33, 0x99, 0xFF));
-                visual.StrokeDashArray = new Microsoft.UI.Xaml.Media.DoubleCollection { 3, 1 };
+                visual.StrokeDashArray = new Windows.UI.Xaml.Media.DoubleCollection { 3, 1 };
                 break;
             case DockTarget.SplitTop:
             case DockTarget.DockTop:
                 visual.Stroke = ThemedBrush(
                     "SystemControlHighlightAccentBrush",
                     Color.FromArgb(0xFF, 0x33, 0x99, 0xFF));
-                visual.StrokeDashArray = new Microsoft.UI.Xaml.Media.DoubleCollection { 3, 1 };
+                visual.StrokeDashArray = new Windows.UI.Xaml.Media.DoubleCollection { 3, 1 };
                 break;
             case DockTarget.SplitBottom:
             case DockTarget.DockBottom:
                 visual.Stroke = ThemedBrush(
                     "SystemControlHighlightAccentBrush",
                     Color.FromArgb(0xFF, 0x33, 0x99, 0xFF));
-                visual.StrokeDashArray = new Microsoft.UI.Xaml.Media.DoubleCollection { 3, 1 };
+                visual.StrokeDashArray = new Windows.UI.Xaml.Media.DoubleCollection { 3, 1 };
                 break;
         }
     }

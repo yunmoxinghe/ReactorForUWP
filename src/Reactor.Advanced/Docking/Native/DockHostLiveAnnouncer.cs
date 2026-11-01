@@ -1,7 +1,7 @@
 using System.Runtime.CompilerServices;
 using Microsoft.UI.Reactor.Core.Diagnostics;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Automation.Peers;
+using Windows.UI.Xaml;
+using Windows.UI.Xaml.Automation.Peers;
 namespace Microsoft.UI.Reactor.Docking.Native;
 
 // ════════════════════════════════════════════════════════════════════════
@@ -108,9 +108,9 @@ internal static class DockHostLiveAnnouncer
     {
         try
         {
-            if (host is Microsoft.UI.Xaml.Controls.Control control)
+            if (host is Windows.UI.Xaml.Controls.Control control)
             {
-                control.Focus(Microsoft.UI.Xaml.FocusState.Programmatic);
+                control.Focus(Windows.UI.Xaml.FocusState.Programmatic);
                 return;
             }
 
@@ -130,11 +130,11 @@ internal static class DockHostLiveAnnouncer
             // tab order from wherever focus happens to be, which can land
             // outside the dock host entirely; FindFirstFocusableElement keeps
             // the subtree scoping this fallback needs and takes no direction.
-            var target = Microsoft.UI.Xaml.Input.FocusManager.FindFirstFocusableElement(host);
+            var target = Windows.UI.Xaml.Input.FocusManager.FindFirstFocusableElement(host);
             if (target is null) return;
             ObserveFocusMove(
-                Microsoft.UI.Xaml.Input.FocusManager.TryFocusAsync(
-                    target, Microsoft.UI.Xaml.FocusState.Programmatic));
+                Windows.UI.Xaml.Input.FocusManager.TryFocusAsync(
+                    target, Windows.UI.Xaml.FocusState.Programmatic));
         }
         catch (global::System.ArgumentException ex)
         {
@@ -169,7 +169,7 @@ internal static class DockHostLiveAnnouncer
     /// the same swallowed-error trace the synchronous path uses.
     /// </summary>
     private static void ObserveFocusMove(
-        global::Windows.Foundation.IAsyncOperation<Microsoft.UI.Xaml.Input.FocusMovementResult> operation)
+        global::Windows.Foundation.IAsyncOperation<Windows.UI.Xaml.Input.FocusMovementResult> operation)
     {
         operation.AsTask().ContinueWith(
             static t => ReportFocusFailure(t.Exception?.GetBaseException()),

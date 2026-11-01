@@ -2,7 +2,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Reactor.Hosting;
-using Microsoft.UI.Xaml;
+using Windows.UI.Xaml;
 using static Microsoft.UI.Reactor.Factories;
 
 namespace Microsoft.UI.Reactor.Docking.Native;
@@ -121,7 +121,7 @@ public static class DockFloatingWindow
             // TabStripFooter; its OnMount calls Window.SetTitleBar so
             // the OS reserves the caption-button inset and treats the
             // footer area as a window drag-move surface (§4.4).
-            // We do NOT use Microsoft.UI.Xaml.Controls.TitleBar /
+            // We do NOT use Windows.UI.Xaml.Controls.TitleBar /
             // TitleBarElement here — its Content slot is an in-row
             // chrome slot (Edge address-bar style) and cannot host a
             // full TabView with bodies.
@@ -248,7 +248,7 @@ public static class DockFloatingWindow
     // zone at y=0 (flush against caption buttons) and the tab
     // body fills the client area below.
     //
-    // Why not the WinUI 3 `Microsoft.UI.Xaml.Controls.TitleBar`
+    // Why not the WinUI 3 `Windows.UI.Xaml.Controls.TitleBar`
     // control? Its `Content` slot is a small in-row chrome slot
     // (intended for things like Edge's address bar) and cannot
     // host a TabView with bodies — putting a TabView there
@@ -342,7 +342,7 @@ public static class DockFloatingWindow
             .MinWidth(180)
             .OnMount(fe =>
             {
-                if (fe is global::Microsoft.UI.Xaml.Controls.Border border)
+                if (fe is global::Windows.UI.Xaml.Controls.Border border)
                 {
                     border.Background = BrushHelper.Parse("Transparent");
                 }
@@ -357,7 +357,7 @@ public static class DockFloatingWindow
                 }
                 else
                 {
-                    global::Microsoft.UI.Xaml.RoutedEventHandler? handler = null;
+                    global::Windows.UI.Xaml.RoutedEventHandler? handler = null;
                     handler = (_, _) =>
                     {
                         // One-shot: SetTitleBar only needs to be wired
