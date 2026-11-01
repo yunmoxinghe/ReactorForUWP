@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk" TreatAsLocalProperty="PublishTrimmed">
+
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <!-- Match the Reactor.Analyzers + Reactor.Analyzers.Internal projects:
+         force AnyCPU output regardless of the consuming project's $(Platform)
+         so Roslyn can load the generator into csc and the
+         _ReactorAnalyzerBinDir computation in Reactor.csproj points at a
+         single deterministic location. -->
+    <AppendPlatformToOutputPath>false</AppendPlatformToOutputPath>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <PublishTrimmed>false</PublishTrimmed>
+    <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
+    <IsRoslynComponent>true</IsRoslynComponent>
+    <RootNamespace>Microsoft.UI.Reactor.Localization.Generator</RootNamespace>
+    <AssemblyName>Reactor.Localization.Generator</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Reactor.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.CodeAnalysis.Analyzers" PrivateAssets="all" />
+  </ItemGroup>
+
+</Project>
