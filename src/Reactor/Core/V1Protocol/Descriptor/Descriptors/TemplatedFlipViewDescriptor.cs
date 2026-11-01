@@ -1,7 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using Microsoft.UI.Reactor.Core.Internal;
-using Microsoft.UI.Xaml.Controls;
-using WinUI = Microsoft.UI.Xaml.Controls;
+using Windows.UI.Xaml.Controls;
+using WinUI = Windows.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.Descriptors;
 
@@ -34,7 +34,7 @@ namespace Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.Descriptors;
 /// (gated on <c>HasCallbacks</c>) so the engine subscribes the
 /// trampoline exactly when the closed-T leaf has a callback. The
 /// trampoline re-reads the live element via
-/// <see cref="Reconciler.GetElementTag(Microsoft.UI.Xaml.UIElement)"/> and dispatches through the
+/// <see cref="Reconciler.GetElementTag(Windows.UI.Xaml.UIElement)"/> and dispatches through the
 /// base virtual — the closed-T leaf invokes its own <c>OnSelectedIndexChanged</c>.
 /// <see cref="ChangeEchoSuppressor"/> drains the programmatic-write
 /// echo, same as the simple <see cref="FlipViewElement"/>.</para>
