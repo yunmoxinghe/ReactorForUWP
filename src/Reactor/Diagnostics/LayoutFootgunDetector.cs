@@ -3,8 +3,8 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using Microsoft.UI.Reactor.Core;
-using Microsoft.UI.Xaml;
-using WinUI = Microsoft.UI.Xaml.Controls;
+using Windows.UI.Xaml;
+using WinUI = Windows.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor.Diagnostics;
 

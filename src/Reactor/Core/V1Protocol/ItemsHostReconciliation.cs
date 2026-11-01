@@ -1,6 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
-using Microsoft.UI.Xaml;
+using Windows.UI.Xaml;
 
 // A third-party managed control may forward this list to a native ItemsRepeater.
 // CsWinRT cannot see that indirect call site in the consuming application.

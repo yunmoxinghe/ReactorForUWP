@@ -105,7 +105,7 @@ public static class ReactorTrace
     /// <para>Call on the UI thread; the returned control is a live WinUI object.</para>
     /// </summary>
     /// <param name="componentId">The event's <c>componentId</c> payload field.</param>
-    public static Microsoft.UI.Xaml.UIElement? GetComponentControl(long componentId)
+    public static Windows.UI.Xaml.UIElement? GetComponentControl(long componentId)
         => ComponentRenderControls.Registry.Resolve(componentId);
 
     /// <summary>
@@ -122,7 +122,7 @@ public static class ReactorTrace
     /// <para>Call on the UI thread: the id is read from the control's Reactor state.</para>
     /// </summary>
     /// <exception cref="ArgumentNullException">If <paramref name="control"/> is <c>null</c>.</exception>
-    public static bool TryGetComponentId(Microsoft.UI.Xaml.UIElement control, out long componentId)
+    public static bool TryGetComponentId(Windows.UI.Xaml.UIElement control, out long componentId)
     {
         ArgumentNullException.ThrowIfNull(control);
         return ComponentRenderControls.Registry.TryGetId(control, out componentId);

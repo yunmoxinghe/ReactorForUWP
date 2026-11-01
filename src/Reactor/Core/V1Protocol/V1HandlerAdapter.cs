@@ -1,6 +1,6 @@
 using Microsoft.Extensions.Logging;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
+using Windows.UI.Xaml;
+using Windows.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor.Core.V1Protocol;
 
@@ -35,7 +35,7 @@ internal sealed class V1HandlerAdapter<TElement, TControl> : IV1HandlerEntry, IV
     /// already forces its tag at mount. Only consulted in the Native AOT diagnostics mode that
     /// skips call-site-only tags, where it keeps the tag unmount dispatch goes through.
     /// <para>The only strategy the walk is proven to cover is a panel strategy whose collection
-    /// is the control's own <see cref="Microsoft.UI.Xaml.Controls.Panel.Children"/>, the
+    /// is the control's own <see cref="Windows.UI.Xaml.Controls.Panel.Children"/>, the
     /// collection the walk visits. A single-content strategy writes through an opaque setter,
     /// and this runs before its child is mounted, so it always keeps the tag.</para>
     /// </summary>
@@ -45,7 +45,7 @@ internal sealed class V1HandlerAdapter<TElement, TControl> : IV1HandlerEntry, IV
                 || (_handler.ChildrenForUnmount is { } strategy
                     && strategy is not None<TElement, TControl>
                     && !(strategy is Panel<TElement, TControl> panel
-                        && control is Microsoft.UI.Xaml.Controls.Panel host and TControl typed
+                        && control is Windows.UI.Xaml.Controls.Panel host and TControl typed
                         && ReferenceEquals(panel.GetCollection(typed), host.Children))));
 
     /// <summary>

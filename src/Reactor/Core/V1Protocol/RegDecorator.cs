@@ -18,7 +18,7 @@ namespace Microsoft.UI.Reactor.Core.V1Protocol;
 /// (Button, CheckBox, the keyed-reconcile panels, the overlay family,
 /// XamlHost/XamlPage, polymorphic IconElement, etc.) don't carry a
 /// statically-known <c>TControl</c> in the registration frame — the
-/// returned <see cref="Microsoft.UI.Xaml.UIElement"/> identity may change
+/// returned <see cref="Windows.UI.Xaml.UIElement"/> identity may change
 /// on update, or the control type only becomes known once the handler
 /// runs. So this shim has just two type parameters (<typeparamref name="TElement"/>,
 /// <typeparamref name="THandler"/>); the WinUI control type is rooted
