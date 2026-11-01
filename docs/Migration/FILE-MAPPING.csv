@@ -613,3 +613,4 @@ nuget.config,src/nuget.config,COPIED,06f9dc09aa9db7a43cfe5b61cb9d7fabadd599b738b
 global.json,src/global.json,COPIED,96970f6dea3dc62eb1b38dad17f237d2e2b257cd3e19c084ae9c91f878ae973d,落点位移 D-001/D-002，内容逐字节相同
 LICENSE,src/LICENSE.microsoft-ui-reactor.txt,COPIED,9906940f61b1f0b533fa7d99baf55178b2808fbe113ea51dfbfad8572ccd5f2b,落点位移 D-001/D-002，内容逐字节相同
 ThirdPartyNoticeText.txt,src/ThirdPartyNotices.microsoft-ui-reactor.txt,COPIED,3d2e0f5467fbd37ad22f258cd3141d5019a902a9c3cb28f554bd35cd50a6b6a5,落点位移 D-001/D-002，内容逐字节相同
+local-nupkgs/.gitignore,src/local-nupkgs/.gitignore,COPIED,c4ec477bda28b8c6b6dddd2b074b991b0a545786b872399de3ff384ccf3608d1,落点位移 D-003，内容逐字节相同

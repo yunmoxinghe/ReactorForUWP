@@ -13,7 +13,7 @@
 | 冻结日期 | 2026-11-01 |
 | 漂移检查命令 | `git -C 'D:\fluentapps\repos\参考仓库\microsoft-ui-reactor' log -1 --format=%H` 必须等于上面 commit |
 
-## 阶段 1 复制范围（9 个项目，607 个文件）
+## 阶段 1 复制范围（9 个项目，607 个项目文件 + 8 个根部文件 = 615 个文件）
 
 | 项目 | TFM | 文件数 | 纳入理由 |
 |---|---|---|---|
@@ -44,6 +44,7 @@
 |---|---|---|---|
 | D-001 | 根部 `Directory.Build.props`、`Directory.Build.targets`、`Directory.Packages.props`、`nuget.config`、`global.json` | `src/` 下 | 本仓根部已有 UWP 用 `Directory.Build.targets`，放根部会冲突；放 `src/` 可限定作用域 |
 | D-002 | 根部 `LICENSE`、`ThirdPartyNoticeText.txt` | `src/LICENSE.microsoft-ui-reactor.txt`、`src/ThirdPartyNotices.microsoft-ui-reactor.txt` | 许可合规保留，改名避免与本仓根部 LICENSE 混淆 |
+| D-003 | 根部 `local-nupkgs/.gitignore` | `src/local-nupkgs/.gitignore` | `nuget.config` 引用的本地包源目录必须存在，否则 restore 报 NU1301；阶段 1 漏复制，阶段 2 restore 时补齐（内容逐字节相同） |
 
 ## TFM 现实（阶段 2/3 的工作内容，阶段 1 不处理）
 
