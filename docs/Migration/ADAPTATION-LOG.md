@@ -11,6 +11,8 @@
 | 2026-11-02 | `src/Reactor/Reactor.csproj` | 阶段2② TFM/SDK + ① 依赖 | 生成 UWP 错误清单的前置：WinUI3/WinAppSDK 形态在 UWP 不可用；用户拍板走"现代 .NET 系列"，对齐本仓 `Reactor.uwp` 已验证形态 | TFM `net10.0-windows10.0.22621.0`→`net10.0-windows10.0.26100.0`；`UseWinUI`→`UseUwp`；MinVersion 17763→19041；删 `SupportedOSPlatformVersion`；删 `Microsoft.Windows.SDK.BuildTools.MSIX` 引用（官方注释原文已就地保留，登记 B-001）；新增 `Microsoft.UI.Xaml`（2.8.7，经 nuget.org 核实最新稳定） | 编译目标平台变化（预期内）；包内容/业务逻辑未动 |
 | 2026-11-02 | `src/Reactor.Advanced/Reactor.Advanced.csproj` | 阶段2② TFM/SDK + ① 依赖 | 同上 | TFM/UseUwp/MinVersion 同上；删 `WindowsPackageType=None`（WinAppSDK 打包属性）与 `SupportedOSPlatformVersion`；`Microsoft.Graphics.Win2D` 1.4.0→`Win2D.uwp`（1.28.3，经 nuget.org 核实最新稳定，提供 net8.0-windows10.0.19041.0 资产） | 编译目标平台变化（预期内） |
 | 2026-11-02 | `src/Directory.Packages.props` | 阶段2① 依赖 | 上两条新增的包需要 CPM 版本钉版 | 追加 `Microsoft.UI.Xaml` 2.8.7、`Win2D.uwp` 1.28.3 两条 `PackageVersion`；原有 WinAppSDK/Win2D 钉版保留未动 | 无（纯新增） |
+| 2026-11-02 | `src/Reactor/Reactor.csproj`（探针B） | 阶段2④ 命名空间桥接探针 | 用户拍板"先探针再定"：验证纯全局 using 的错误削减量 | csproj 追加 18 条全局 `Using Include="Windows.UI.Xaml.*"`（清单对齐本仓 Reactor.uwp）；不改任何 .cs | 无（仅编译解析范围变化）。效果：2247→959 |
+| 2026-11-02 | `src/Reactor/Core/Element.cs`、`src/Reactor/Core/Reconciler.cs`（探针A） | 阶段2④ 命名空间桥接探针 | 同上：验证源码改名路线的削减量 | 两文件内 `Microsoft.UI.Xaml`→`Windows.UI.Xaml`、`Microsoft.UI.Text`→`Windows.UI.Text`（正则整体替换，含 using 指令与 `global::` 限定；`Microsoft.UI.Reactor.*` 不受影响） | 命名空间指向变化（探针目的即此）；已知误伤：WinUI 2 控件被改到不存在的命名空间，需例外清单（见 PHASE2-ERROR-LIST 探针节）。效果：两文件 804→165 |
 
 ## 执行备注
 

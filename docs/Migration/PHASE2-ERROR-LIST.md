@@ -51,7 +51,27 @@
 - BLOCKERS 新增 B-001（Microsoft.Windows.SDK.BuildTools.MSIX 移除待复核）。
 - 版本核实（2026-11-02，nuget.org flatcontainer）：Microsoft.UI.Xaml 最新稳定 2.8.7；Win2D.uwp 最新 1.28.3；Microsoft.Extensions.Logging.Abstractions 最新稳定 10.0.14（CPM 现钉 10.0.13，支持 netstandard2.0，暂不 bump）。
 
+## 探针对照（2026-11-02，用户拍板"先探针再定"）
+
+探针文件：`Core/Element.cs`（基线 447 条）、`Core/Reconciler.cs`（基线 357 条）。
+
+| 方案 | 全项目去重错误 | Element.cs | Reconciler.cs | 说明 |
+|---|---|---|---|---|
+| 基线 | 2247 | 447 | 357 | 仅 TFM 切换 |
+| B：纯全局 using（csproj +18 条 `Windows.UI.Xaml.*`） | 959（-57%） | 294 | 95 | 不动任何官方 .cs；`using Microsoft.UI.Xaml.*` 显式指令仍全部 CS0234 |
+| A：B + 两文件源码改名（`Microsoft.UI.Xaml`→`Windows.UI.Xaml`） | 735 | 156（-65% vs B） | 9（-91% vs B） | 改动即旧仓"改名"路线 |
+
+**结论证据**：全局 using 解决无显式 using 文件的基准盘；热点文件的错误大头在显式 `using Microsoft.UI.Xaml.*` 指令本身，只有源码改名能消。两案不互斥，组合最优。
+
+**改名后剩余错误的性质（探针文件抽样）**——全部是真实的 WinUI 3→2 API 差异，分三小类：
+
+1. **WinUI 2 控件被误改名**（ItemsRepeater、TeachingTip、Expander、NumberBox、InfoBar、BreadcrumbBar、AnimatedIcon、AnimatedVisualPlayer 等）：它们在 UWP 侧仍属 `Microsoft.UI.Xaml.Controls`（2.8.7 投影），一刀切改名改过了头 → 需要例外清单或 `MuxControls` 别名（旧仓方案）。
+2. **WinUI 3 独有 API**（TitleBar、SelectorBar、`Microsoft.UI.Dispatching`）：UWP 无对应或路径不同（Dispatching → `Windows.System.DispatcherQueue`/CoreDispatcher）→ 阶段 2 ④/阶段 3 逐点处理。
+3. **Composition 命名空间**（Compositor、Visual）：WinUI3 `Microsoft.UI.Composition` → UWP `Windows.UI.Composition`，补充全局 using 可解。
+
+日志：`compile/probeB-build-Reactor.log`、`compile/probeA-build-Reactor.log`。
+
 ## 下一步（等用户指令）
 
-1. 逐条修复从 ④ 开始：命名空间桥接策略（全局 using vs 源码改写）需要用户拍板——旧仓用的是"源码转换改名 + 全局 using 兜底"，与"最小修改官方代码"原则有张力。
+1. 逐条修复从 ④ 开始：按探针证据，推荐"全局 using（已落地）+ 全项目改名 + WinUI 2 控件例外清单"。例外清单的维护形式（别名 vs 全限定保留）待拍板。
 2. Reactor 编过后采集 Reactor.Advanced 的错误清单（含 Win2D 差异）。

@@ -100,6 +100,30 @@
          assembly into Reactor.Advanced (src/Reactor.Advanced/Docking/). -->
   </ItemGroup>
 
+  <!-- [UWP-ADAPT 探针B] 全局 using Windows.UI.Xaml.*（对齐本仓 Reactor.uwp 既有清单），
+       让未显式 using 的文件里的非限定类型名（UIElement 等）解析到 UWP 系统 XAML。
+       探针性质：对比错误削减量后决定全局策略，见 docs/Migration/PHASE2-ERROR-LIST.md。 -->
+  <ItemGroup>
+    <Using Include="Windows.UI.Xaml" />
+    <Using Include="Windows.UI.Xaml.Controls" />
+    <Using Include="Windows.UI.Xaml.Controls.Primitives" />
+    <Using Include="Windows.UI.Xaml.Documents" />
+    <Using Include="Windows.UI.Xaml.Media" />
+    <Using Include="Windows.UI.Xaml.Media.Imaging" />
+    <Using Include="Windows.UI.Xaml.Media.Animation" />
+    <Using Include="Windows.UI.Xaml.Markup" />
+    <Using Include="Windows.UI.Xaml.Navigation" />
+    <Using Include="Windows.UI.Xaml.Input" />
+    <Using Include="Windows.UI.Xaml.Shapes" />
+    <Using Include="Windows.UI.Xaml.Automation" />
+    <Using Include="Windows.UI.Xaml.Automation.Peers" />
+    <Using Include="Windows.UI.Xaml.Automation.Provider" />
+    <Using Include="Windows.UI.Xaml.Hosting" />
+    <Using Include="Windows.UI.Input" />
+    <Using Include="Windows.UI.Text" />
+    <Using Include="Windows.Foundation" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
     <PackageReference Include="System.Drawing.Common" />
