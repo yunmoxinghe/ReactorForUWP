@@ -1,8 +1,8 @@
 using Microsoft.UI.Reactor.Animation;
 using Microsoft.UI.Reactor.Core.Internal;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
-using WinUI = Microsoft.UI.Xaml.Controls;
+using Windows.UI.Xaml;
+using Windows.UI.Xaml.Controls;
+using WinUI = Windows.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor.Core;
 

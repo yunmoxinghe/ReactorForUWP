@@ -1129,11 +1129,11 @@ public sealed class RenderContext
     /// </summary>
     public void UseSystemBackButton<TRoute>(
         Navigation.NavigationHandle<TRoute> nav,
-        Microsoft.UI.Xaml.Window window) where TRoute : notnull
+        Windows.UI.Xaml.Window window) where TRoute : notnull
     {
         UseEffect(() =>
         {
-            void handler(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+            void handler(object sender, Windows.UI.Xaml.Input.KeyRoutedEventArgs e)
             {
                 if (e.Key == global::Windows.System.VirtualKey.GoBack ||
                     (e.Key == global::Windows.System.VirtualKey.Left &&
@@ -1148,7 +1148,7 @@ public sealed class RenderContext
                 }
             }
 
-            if (window.Content is Microsoft.UI.Xaml.UIElement rootElement)
+            if (window.Content is Windows.UI.Xaml.UIElement rootElement)
             {
                 rootElement.KeyDown += handler;
                 return () => rootElement.KeyDown -= handler;
@@ -1350,12 +1350,12 @@ public sealed class RenderContext
         // never reports HighContrast) unless Application.Current is null. Reading the
         // calling component's FrameworkElement.ActualTheme instead would make this
         // subtree-aware, but RenderContext has no element reference at hook time.
-        var theme = Microsoft.UI.Xaml.Application.Current?.RequestedTheme;
+        var theme = Windows.UI.Xaml.Application.Current?.RequestedTheme;
         var elementTheme = theme switch
         {
-            Microsoft.UI.Xaml.ApplicationTheme.Dark => Microsoft.UI.Xaml.ElementTheme.Dark,
-            Microsoft.UI.Xaml.ApplicationTheme.Light => Microsoft.UI.Xaml.ElementTheme.Light,
-            _ => Microsoft.UI.Xaml.ElementTheme.Default,
+            Windows.UI.Xaml.ApplicationTheme.Dark => Windows.UI.Xaml.ElementTheme.Dark,
+            Windows.UI.Xaml.ApplicationTheme.Light => Windows.UI.Xaml.ElementTheme.Light,
+            _ => Windows.UI.Xaml.ElementTheme.Default,
         };
         return ColorSchemeContext.FromActualTheme(elementTheme);
     }
@@ -1916,13 +1916,13 @@ public sealed class RenderContext
     /// <summary>
     /// Returns (width, height) of the given window and re-renders when the window resizes.
     /// </summary>
-    public (double Width, double Height) UseWindowSize(Microsoft.UI.Xaml.Window window)
+    public (double Width, double Height) UseWindowSize(Windows.UI.Xaml.Window window)
     {
         var (size, setSize) = UseState((window.Bounds.Width, window.Bounds.Height));
 
         UseEffect(() =>
         {
-            void handler(object sender, Microsoft.UI.Xaml.WindowSizeChangedEventArgs args)
+            void handler(object sender, Windows.UI.Xaml.WindowSizeChangedEventArgs args)
             {
                 setSize((args.Size.Width, args.Size.Height));
             }
@@ -2459,7 +2459,7 @@ public sealed class RenderContext
     /// Returns true when the given window's width is >= minWidth.
     /// Re-renders when the window resizes across the breakpoint.
     /// </summary>
-    public bool UseBreakpoint(Microsoft.UI.Xaml.Window window, double minWidth)
+    public bool UseBreakpoint(Windows.UI.Xaml.Window window, double minWidth)
     {
         var (width, _) = UseWindowSize(window);
         return width >= minWidth;

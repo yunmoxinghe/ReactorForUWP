@@ -1,7 +1,7 @@
 using global::Windows.Foundation;
 using Microsoft.UI.Reactor.Input;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Input;
+using Windows.UI.Xaml;
+using Windows.UI.Xaml.Input;
 
 namespace Microsoft.UI.Reactor.Core;
 
@@ -48,7 +48,7 @@ public sealed partial class Reconciler
         public PointerEventHandler? LongPressPointerCaptureLostTrampoline;
 
         // LongPress mouse-emulation cursor.
-        public Microsoft.UI.Xaml.DispatcherTimer? LongPressMouseTimer;
+        public Windows.UI.Xaml.DispatcherTimer? LongPressMouseTimer;
         public Point LongPressPressedPosition;
         public DateTime LongPressPressedTime;
         public uint LongPressActivePointerId;

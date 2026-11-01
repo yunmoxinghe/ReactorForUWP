@@ -1,5 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
-using Microsoft.UI.Xaml;
+using Windows.UI.Xaml;
 
 namespace Microsoft.UI.Reactor.Core.V1Protocol.Descriptor;
 
@@ -495,11 +495,11 @@ public sealed class ControlDescriptor<TElement, TControl>
     /// the whole subscription and there is no template part to walk.</summary>
     public ControlDescriptor<TElement, TControl> Immediate<TPayload>(
         Func<TElement, Delegate?> callbackGate,
-        Microsoft.UI.Xaml.DependencyProperty observeProperty,
-        Microsoft.UI.Xaml.DependencyPropertyChangedCallback observeCallback,
+        Windows.UI.Xaml.DependencyProperty observeProperty,
+        Windows.UI.Xaml.DependencyPropertyChangedCallback observeCallback,
         Func<TPayload, bool> observeSlotIsNull,
-        Action<TPayload, Microsoft.UI.Xaml.DependencyPropertyChangedCallback> setObserveSlot,
-        Microsoft.UI.Xaml.RoutedEventHandler? loadedHook)
+        Action<TPayload, Windows.UI.Xaml.DependencyPropertyChangedCallback> setObserveSlot,
+        Windows.UI.Xaml.RoutedEventHandler? loadedHook)
         where TPayload : class, new()
     {
         _properties.Add(new ImmediatePropEntry<TElement, TControl, TPayload>(
