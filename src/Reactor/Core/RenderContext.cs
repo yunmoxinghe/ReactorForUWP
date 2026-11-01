@@ -1922,7 +1922,7 @@ public sealed class RenderContext
 
         UseEffect(() =>
         {
-            void handler(object sender, Windows.UI.Xaml.WindowSizeChangedEventArgs args)
+            void handler(object sender, Windows.UI.Core.WindowSizeChangedEventArgs args)
             {
                 setSize((args.Size.Width, args.Size.Height));
             }

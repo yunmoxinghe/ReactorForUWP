@@ -5,6 +5,7 @@ using Microsoft.UI.Reactor.Hosting;
 using Microsoft.UI.Reactor.Hosting.Devtools;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Windows.ApplicationModel.Activation;
 using Windows.System;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;

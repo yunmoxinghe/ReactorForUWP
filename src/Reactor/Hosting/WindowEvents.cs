@@ -1,3 +1,4 @@
+using Windows.UI.Core;
 using Windows.UI.Xaml;
 
 namespace Microsoft.UI.Reactor;

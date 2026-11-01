@@ -5,6 +5,7 @@ using Microsoft.UI.Reactor.Hosting;
 using Microsoft.UI.Reactor.Hosting.Messaging;
 using Microsoft.UI.Reactor.Hosting.Persistence;
 using Microsoft.UI.Windowing;
+using Windows.UI.Core;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Controls.Primitives;
@@ -1809,7 +1810,7 @@ public sealed partial class ReactorWindow : IDisposable
         }
     }
 
-    private void OnNativeSizeChanged(object sender, Windows.UI.Xaml.WindowSizeChangedEventArgs args)
+    private void OnNativeSizeChanged(object sender, Windows.UI.Core.WindowSizeChangedEventArgs args)
     {
         // Pure advisory dispatch. A throwing handler propagates to the
         // dispatcher's UnhandledException pipeline — the developer's bug

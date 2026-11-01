@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Reactor.Core.Diagnostics;
 using Microsoft.UI.Windowing;
+using Windows.UI.Core;
 using Windows.UI.Xaml;
 
 namespace Microsoft.UI.Reactor.Hosting.Shell;

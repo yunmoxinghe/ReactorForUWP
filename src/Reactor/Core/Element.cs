@@ -7674,12 +7674,12 @@ public partial record ParallaxViewElement(Element Child) : Element
 //  MapControl
 // ════════════════════════════════════════════════════════════════════════
 
-[global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(WinUI.MapControl))]  // spec 058 §15 (P5.4)
+[global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(global::Windows.UI.Xaml.Controls.Maps.MapControl))]  // spec 058 §15 (P5.4)
 public partial record MapControlElement() : Element
 {
     public string? MapServiceToken { get; init; }
     public double ZoomLevel { get; init; } = 1;
-    internal Action<WinUI.MapControl>[] Setters { get; init; } = [];
+    internal Action<global::Windows.UI.Xaml.Controls.Maps.MapControl>[] Setters { get; init; } = [];
 }
 
 // ════════════════════════════════════════════════════════════════════════

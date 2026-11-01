@@ -90,7 +90,21 @@
 | ②d 搬家类型 | 少量 | MapControl(3)→`Windows.UI.Xaml.Controls.Maps`；WindowSizeChangedEventArgs→`Windows.UI.Core`；WindowEventArgs/WindowActivatedEventArgs→`Windows.UI.Core`；LaunchActivatedEventArgs→`Windows.ApplicationModel.Activation`；PickerLocationId/PickerViewMode→`Windows.Storage.Pickers` | 逐点重指向 |
 | ③ CS0759×45 | 45 | partial 方法缺实现（基线就有，疑源生成器输出差异） | 独立排查，疑似 Wrappers.Generator 静默失配（①b）所致，先修 ①b 再复测 |
 
+## 分类处置执行进度（2026-11-02）
+
+轨迹：2247 → 959（全局using）→ 735（探针改名）→ 408（全量改名）→ 16（①MuxControls，表象）→ **368（①b 生成器修复后真实错误面浮出，REACTORGEN001→10）** → **256（②a Dispatching + ②d 搬家类型，证据 compile/d-fix-build-Reactor.log / d-fix-errors-Reactor.csv）**。
+
+- ① MuxControls 回指：✅ 完成（26 文件，提交 780278a/feab7c0）。
+- ①b 生成器/分析器硬编码改名：✅ 完成（14 文件 60 处，提交 093ce2d）。剩余 REACTORGEN001×10 待查（疑似 mux 控件基类判定）。
+- ②a Dispatching→Windows.System：✅ 完成（26 文件 55 处，提交 f81446a/d7ee593）。
+- ②d 搬家类型：✅ 完成（8 文件；`WindowEventArgs` 与 PickFileResult 等 WinAppSDK 形状差异项移交 ②b）。
+- ②b WinAppSDK 窗口/激活/Pickers：⬜ 未动（CS0234 Microsoft.Windows×22、Windowing×10、WindowId×2；CS0246 SystemBackdrop×14、AppWindow×12、PickFileResult×12、TitleBarTheme×8、PickFolderResult×8、WindowId×6、WindowEventArgs×4、DisplayArea×4、LaunchActivatedEventArgs 残余、FolderPicker/FileSavePicker/FileOpenPicker×2、OverlappedPresenter×2）。
+- ②c WinUI3 独有控件：⬜ 未动（TitleBar×64+TitleBarTheme、ItemsView×14+ItemContainer×6/12+EventArgs×8+ItemsViewSelectionMode×2、SelectorBar×12+4、AnnotatedScrollBar×6、PipsPagerWrapMode×4、ScrollingAnchorRequestedEventArgs×2）。按用户"抄 WinUI 3"决策移植，独立轮次。
+- ③ CS0759：45→4（①b 后大部分消除），余 4 条随 ②b/②c 复测。
+- 其他残余：CS0104×4、CS0106×2、CS0118×2、CS0538×2（见 d-fix-errors-Reactor.csv）。
+- 事故记录：②d 执行中 PS 数组展平事故致 5 文件字符级损坏，已从 HEAD 恢复并重做（详见 ADAPTATION-LOG 执行备注）。
+
 ## 下一步（原指令，已部分执行）
 
-1. ~~逐条修复从 ④ 开始~~：全局 using + 全项目改名已落地（9 批提交）。例外清单维护形式已按证据定为 **MuxControls 别名**（对齐旧仓）。
+1. ~~逐条修复从 ④ 开始~~：全局 using + 全量改名已落地（9 批提交）。例外清单维护形式已按证据定为 **MuxControls 别名**（对齐旧仓）。
 2. Reactor 编过后采集 Reactor.Advanced 的错误清单（含 Win2D 差异）。

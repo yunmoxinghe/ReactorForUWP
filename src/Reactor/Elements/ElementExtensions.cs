@@ -2587,7 +2587,7 @@ public static partial class ElementExtensions
         el with { Setters = [.. el.Setters, configure] };
 
     // MapControl
-    public static MapControlElement Set(this MapControlElement el, Action<WinUI.MapControl> configure) =>
+    public static MapControlElement Set(this MapControlElement el, Action<global::Windows.UI.Xaml.Controls.Maps.MapControl> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
     // Frame
