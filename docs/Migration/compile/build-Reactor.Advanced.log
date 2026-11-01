@@ -1,0 +1,17 @@
+C:\Users\gold\.nuget\packages\microsoft.graphics.win2d\1.4.0\buildTransitive\net6.0-windows10.0.19041.0\Microsoft.Graphics.Win2D.targets(32,5): warning WIN2D0001: 'Microsoft.Graphics.Canvas.dll' cannot be referenced correctly, because the project is being built as 'AnyCPU'. Please specify a specific platform (eg. 'x64'), publish with a RID (runtime identifier, eg. 'win-x64'), or set 'Win2DWarnNoPlatform' to suppress this error (note: you'll need to manually handle referencing the Win2D .dll in that case). [D:\fluentapps\repos\ReactorForUWP\src\Reactor.Advanced\Reactor.Advanced.csproj]
+  Reactor.Localization.Generator -> D:\fluentapps\repos\ReactorForUWP\src\Reactor.Localization.Generator\bin\Debug\netstandard2.0\Reactor.Localization.Generator.dll
+  Reactor.Wrappers.Generator -> D:\fluentapps\repos\ReactorForUWP\src\Reactor.Wrappers.Generator\bin\Debug\netstandard2.0\Reactor.Wrappers.Generator.dll
+  Reactor.Analyzers.Internal -> D:\fluentapps\repos\ReactorForUWP\src\Reactor.Analyzers.Internal\bin\Debug\netstandard2.0\Reactor.Analyzers.Internal.dll
+  Reactor.SourceMap.Generator -> D:\fluentapps\repos\ReactorForUWP\src\Reactor.SourceMap.Generator\bin\Debug\netstandard2.0\Reactor.SourceMap.Generator.dll
+  Reactor.Analyzers -> D:\fluentapps\repos\ReactorForUWP\src\Reactor.Analyzers\bin\Debug\netstandard2.0\Reactor.Analyzers.dll
+  Reactor.Wrappers.Abstractions -> D:\fluentapps\repos\ReactorForUWP\src\Reactor.Wrappers.Abstractions\bin\Debug\net10.0\Reactor.Wrappers.Abstractions.dll
+  Reactor -> D:\fluentapps\repos\ReactorForUWP\src\Reactor\bin\Debug\net10.0-windows10.0.22621.0\Reactor.dll
+  Reactor.Advanced -> D:\fluentapps\repos\ReactorForUWP\src\Reactor.Advanced\bin\Debug\net10.0-windows10.0.22621.0\Reactor.Advanced.dll
+
+已成功生成。
+
+C:\Users\gold\.nuget\packages\microsoft.graphics.win2d\1.4.0\buildTransitive\net6.0-windows10.0.19041.0\Microsoft.Graphics.Win2D.targets(32,5): warning WIN2D0001: 'Microsoft.Graphics.Canvas.dll' cannot be referenced correctly, because the project is being built as 'AnyCPU'. Please specify a specific platform (eg. 'x64'), publish with a RID (runtime identifier, eg. 'win-x64'), or set 'Win2DWarnNoPlatform' to suppress this error (note: you'll need to manually handle referencing the Win2D .dll in that case). [D:\fluentapps\repos\ReactorForUWP\src\Reactor.Advanced\Reactor.Advanced.csproj]
+    1 个警告
+    0 个错误
+
+已用时间 00:00:10.65

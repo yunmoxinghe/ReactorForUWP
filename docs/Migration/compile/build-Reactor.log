@@ -1,0 +1,13 @@
+  Reactor.Localization.Generator -> D:\fluentapps\repos\ReactorForUWP\src\Reactor.Localization.Generator\bin\Debug\netstandard2.0\Reactor.Localization.Generator.dll
+  Reactor.Analyzers.Internal -> D:\fluentapps\repos\ReactorForUWP\src\Reactor.Analyzers.Internal\bin\Debug\netstandard2.0\Reactor.Analyzers.Internal.dll
+  Reactor.Wrappers.Generator -> D:\fluentapps\repos\ReactorForUWP\src\Reactor.Wrappers.Generator\bin\Debug\netstandard2.0\Reactor.Wrappers.Generator.dll
+  Reactor.SourceMap.Generator -> D:\fluentapps\repos\ReactorForUWP\src\Reactor.SourceMap.Generator\bin\Debug\netstandard2.0\Reactor.SourceMap.Generator.dll
+  Reactor.Analyzers -> D:\fluentapps\repos\ReactorForUWP\src\Reactor.Analyzers\bin\Debug\netstandard2.0\Reactor.Analyzers.dll
+  Reactor.Wrappers.Abstractions -> D:\fluentapps\repos\ReactorForUWP\src\Reactor.Wrappers.Abstractions\bin\Debug\net10.0\Reactor.Wrappers.Abstractions.dll
+  Reactor -> D:\fluentapps\repos\ReactorForUWP\src\Reactor\bin\Debug\net10.0-windows10.0.22621.0\Reactor.dll
+
+已成功生成。
+    0 个警告
+    0 个错误
+
+已用时间 00:00:08.95
