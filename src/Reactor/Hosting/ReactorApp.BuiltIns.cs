@@ -37,7 +37,7 @@ using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Reactor.Hooks;
 using V1 = Microsoft.UI.Reactor.Core.V1Protocol;
 using Desc = Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.Descriptors;
-using WinUI = Microsoft.UI.Xaml.Controls;
+using WinUI = Windows.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor;
 

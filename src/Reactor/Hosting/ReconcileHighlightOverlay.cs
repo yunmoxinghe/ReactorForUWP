@@ -1,8 +1,8 @@
 using System.Numerics;
-using Microsoft.UI.Composition;
+using Windows.UI.Composition;
 using Microsoft.UI.Dispatching;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
+using Windows.UI.Xaml;
+using Windows.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor.Hosting;
 
@@ -238,7 +238,7 @@ internal sealed class ReconcileHighlightOverlay : IDisposable
                 if (!double.IsNaN(left) && Math.Abs(left) > canvasEpsilon) return false;
                 if (!double.IsNaN(top) && Math.Abs(top) > canvasEpsilon) return false;
             }
-            node = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(node);
+            node = Windows.UI.Xaml.Media.VisualTreeHelper.GetParent(node);
         }
         return ReferenceEquals(node, host);
     }

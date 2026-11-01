@@ -2,8 +2,8 @@ using System;
 using System.ComponentModel;
 using System.Diagnostics;
 using Microsoft.UI.Reactor.Core;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
+using Windows.UI.Xaml;
+using Windows.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor.Input;
 
@@ -251,7 +251,7 @@ public static class TypedElementRef
 /// Imperative focus helpers (spec 027 Tier 5). These operate on <see cref="ElementRef"/>
 /// refs obtained via the <c>UseElementFocus</c> hook or an explicit <c>.Ref(...)</c>
 /// modifier; use them when declarative focus (<c>.Focus(...)</c> form helpers,
-/// <see cref="Microsoft.UI.Xaml.UIElement.IsTabStop"/>) is not enough.
+/// <see cref="Windows.UI.Xaml.UIElement.IsTabStop"/>) is not enough.
 /// </summary>
 public static class FocusManager
 {
@@ -275,7 +275,7 @@ public static class FocusManager
     public static async global::System.Threading.Tasks.Task<bool> FocusAsync(ElementRef target, FocusState state = FocusState.Programmatic)
     {
         if (target?._current is not { } fe) return false;
-        var result = await Microsoft.UI.Xaml.Input.FocusManager.TryFocusAsync(fe, state);
+        var result = await Windows.UI.Xaml.Input.FocusManager.TryFocusAsync(fe, state);
         return result.Succeeded;
     }
 }

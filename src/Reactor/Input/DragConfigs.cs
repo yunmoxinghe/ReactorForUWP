@@ -2,9 +2,9 @@ namespace Microsoft.UI.Reactor.Input;
 
 /// <summary>
 /// Immutable source-side drag configuration. Stored on <c>ElementModifiers.DragSource</c>;
-/// the reconciler attaches <see cref="Microsoft.UI.Xaml.UIElement.DragStarting"/> and
-/// <see cref="Microsoft.UI.Xaml.UIElement.DropCompleted"/> trampolines and auto-sets
-/// <see cref="Microsoft.UI.Xaml.UIElement.CanDrag"/>.
+/// the reconciler attaches <see cref="Windows.UI.Xaml.UIElement.DragStarting"/> and
+/// <see cref="Windows.UI.Xaml.UIElement.DropCompleted"/> trampolines and auto-sets
+/// <see cref="Windows.UI.Xaml.UIElement.CanDrag"/>.
 /// </summary>
 public sealed record DragSourceConfig(
     Func<DragData> GetData)
@@ -21,10 +21,10 @@ public sealed record DragSourceConfig(
 
 /// <summary>
 /// Immutable target-side drag configuration. Stored on <c>ElementModifiers.DropTarget</c>;
-/// the reconciler attaches <see cref="Microsoft.UI.Xaml.UIElement.DragEnter"/>,
-/// <see cref="Microsoft.UI.Xaml.UIElement.DragOver"/>, <see cref="Microsoft.UI.Xaml.UIElement.DragLeave"/>
-/// and <see cref="Microsoft.UI.Xaml.UIElement.Drop"/> trampolines and auto-sets
-/// <see cref="Microsoft.UI.Xaml.UIElement.AllowDrop"/>.
+/// the reconciler attaches <see cref="Windows.UI.Xaml.UIElement.DragEnter"/>,
+/// <see cref="Windows.UI.Xaml.UIElement.DragOver"/>, <see cref="Windows.UI.Xaml.UIElement.DragLeave"/>
+/// and <see cref="Windows.UI.Xaml.UIElement.Drop"/> trampolines and auto-sets
+/// <see cref="Windows.UI.Xaml.UIElement.AllowDrop"/>.
 /// </summary>
 public sealed record DropTargetConfig
 {
@@ -36,13 +36,13 @@ public sealed record DropTargetConfig
     /// when it's present, falling back to <see cref="OnDrop"/> otherwise.</summary>
     public Action<DragTargetArgs>? TypedDrop { get; init; }
 
-    /// <summary>Invoked on <see cref="Microsoft.UI.Xaml.UIElement.DragEnter"/>.</summary>
+    /// <summary>Invoked on <see cref="Windows.UI.Xaml.UIElement.DragEnter"/>.</summary>
     public Action<DragTargetArgs>? OnDragEnter { get; init; }
 
-    /// <summary>Invoked on <see cref="Microsoft.UI.Xaml.UIElement.DragOver"/>.</summary>
+    /// <summary>Invoked on <see cref="Windows.UI.Xaml.UIElement.DragOver"/>.</summary>
     public Action<DragTargetArgs>? OnDragOver { get; init; }
 
-    /// <summary>Invoked on <see cref="Microsoft.UI.Xaml.UIElement.DragLeave"/>.</summary>
+    /// <summary>Invoked on <see cref="Windows.UI.Xaml.UIElement.DragLeave"/>.</summary>
     public Action<DragTargetArgs>? OnDragLeave { get; init; }
 
     /// <summary>Default accepted operation applied when <see cref="DragTargetArgs.AcceptedOperation"/>

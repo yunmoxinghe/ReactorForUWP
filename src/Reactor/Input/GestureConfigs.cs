@@ -3,9 +3,9 @@ namespace Microsoft.UI.Reactor.Input;
 /// <summary>
 /// Immutable configuration for a <c>.OnPan</c> gesture recognizer attached to an element.
 /// Stored on <see cref="Core.ElementModifiers.Pan"/>; the reconciler wires
-/// <see cref="Microsoft.UI.Xaml.UIElement.ManipulationStarted"/> /
-/// <see cref="Microsoft.UI.Xaml.UIElement.ManipulationDelta"/> /
-/// <see cref="Microsoft.UI.Xaml.UIElement.ManipulationCompleted"/> trampolines
+/// <see cref="Windows.UI.Xaml.UIElement.ManipulationStarted"/> /
+/// <see cref="Windows.UI.Xaml.UIElement.ManipulationDelta"/> /
+/// <see cref="Windows.UI.Xaml.UIElement.ManipulationCompleted"/> trampolines
 /// and enforces <see cref="MinimumDistance"/> gating before dispatching callbacks.
 /// </summary>
 public sealed record PanGestureConfig(
@@ -59,9 +59,9 @@ public sealed record RotateGestureConfig(
 
 /// <summary>
 /// Immutable configuration for a <c>.OnLongPress</c> gesture recognizer.
-/// Touch/pen input routes through <see cref="Microsoft.UI.Xaml.UIElement.Holding"/>.
+/// Touch/pen input routes through <see cref="Windows.UI.Xaml.UIElement.Holding"/>.
 /// Mouse input is opt-in via <see cref="EnableMouseEmulation"/>; when enabled,
-/// the reconciler arms a dispatcher timer on <see cref="Microsoft.UI.Xaml.UIElement.PointerPressed"/>
+/// the reconciler arms a dispatcher timer on <see cref="Windows.UI.Xaml.UIElement.PointerPressed"/>
 /// and cancels it on release, capture loss, or pointer motion beyond <see cref="CancelDistance"/>.
 /// </summary>
 public sealed record LongPressGestureConfig(

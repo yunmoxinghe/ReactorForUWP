@@ -210,11 +210,11 @@ internal static class ReactorHotReloadCopier
         {
             string? name = t.FullName;
             if (name is null) continue;
-            if (name == "Microsoft.UI.Composition.Compositor" ||
-                name == "Microsoft.UI.Composition.Visual" ||
-                name == "Microsoft.UI.Composition.CompositionObject" ||
-                name == "Microsoft.UI.Xaml.UIElement" ||
-                name == "Microsoft.UI.Xaml.DependencyObject")
+            if (name == "Windows.UI.Composition.Compositor" ||
+                name == "Windows.UI.Composition.Visual" ||
+                name == "Windows.UI.Composition.CompositionObject" ||
+                name == "Windows.UI.Xaml.UIElement" ||
+                name == "Windows.UI.Xaml.DependencyObject")
                 return true;
         }
         return false;

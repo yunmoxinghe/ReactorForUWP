@@ -5,9 +5,9 @@ using Microsoft.UI.Reactor.Core;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.UI.Dispatching;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
-using WinUI = Microsoft.UI.Xaml.Controls;
+using Windows.UI.Xaml;
+using Windows.UI.Xaml.Controls;
+using WinUI = Windows.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor.Hosting;
 
@@ -161,7 +161,7 @@ public sealed partial class ReactorHostControl : ContentControl, IDisposable, Co
     /// </summary>
     /// <remarks>
     /// <para>The instance is created through the app's XAML type information
-    /// (<c>Application.Current</c> as <see cref="Microsoft.UI.Xaml.Markup.IXamlMetadataProvider"/>),
+    /// (<c>Application.Current</c> as <see cref="Windows.UI.Xaml.Markup.IXamlMetadataProvider"/>),
     /// not reflection: naming a type in markup makes the XAML compiler generate an activator
     /// for its public parameterless constructor, so this stays trim- and AOT-safe. A type
     /// that is only ever assigned from code has no such entry, and the host shows an
@@ -647,7 +647,7 @@ public sealed partial class ReactorHostControl : ContentControl, IDisposable, Co
         using var propagationScope = RenderErrorDispatch.EnterPropagationScope();
         var component = TryCreateLoadedRoot(
             ComponentFactory, ComponentType, Props,
-            Application.Current as Microsoft.UI.Xaml.Markup.IXamlMetadataProvider,
+            Application.Current as Windows.UI.Xaml.Markup.IXamlMetadataProvider,
             out var error);
         if (error is not null)
         {
@@ -678,7 +678,7 @@ public sealed partial class ReactorHostControl : ContentControl, IDisposable, Co
         Func<Component>? factory,
         Type? componentType,
         object? props,
-        Microsoft.UI.Xaml.Markup.IXamlMetadataProvider? provider,
+        Windows.UI.Xaml.Markup.IXamlMetadataProvider? provider,
         out Exception? error)
     {
         error = null;
@@ -732,7 +732,7 @@ public sealed partial class ReactorHostControl : ContentControl, IDisposable, Co
     /// <c>"local:StatsCard"</c> into a <see cref="Type"/>, so a markup-declared type is
     /// always resolvable and no reflection activation is involved.
     /// </summary>
-    internal static Component CreateComponent(Type type, Microsoft.UI.Xaml.Markup.IXamlMetadataProvider? provider)
+    internal static Component CreateComponent(Type type, Windows.UI.Xaml.Markup.IXamlMetadataProvider? provider)
     {
         ValidateComponentType(type);
 

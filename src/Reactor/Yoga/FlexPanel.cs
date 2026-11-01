@@ -9,8 +9,8 @@
 // back into WinUI Measure for leaf children that need intrinsic sizing.
 
 using System.Runtime.CompilerServices;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
+using Windows.UI.Xaml;
+using Windows.UI.Xaml.Controls;
 using Microsoft.UI.Reactor.Layout;
 using Windows.Foundation;
 
@@ -289,7 +289,7 @@ public partial class FlexPanel : Panel
         if (d is not UIElement el)
             return;
 
-        if (Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(el) is FlexPanel panel)
+        if (Windows.UI.Xaml.Media.VisualTreeHelper.GetParent(el) is FlexPanel panel)
         {
             // Invalidate the cached attached-property snapshot for this child so
             // the next sync re-reads the changed value (#147).
@@ -949,7 +949,7 @@ public partial class FlexPanel : Panel
         // their viewport; their CSS-equivalent overflow is scroll, which per
         // §4.5 makes the automatic minimum size 0.
         return el is ScrollViewer
-            || el is Microsoft.UI.Xaml.Controls.ScrollView;
+            || el is Windows.UI.Xaml.Controls.ScrollView;
     }
 
     private double ComputeMinContent(UIElement el, bool isWidth)
