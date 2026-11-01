@@ -1,15 +1,15 @@
 using System;
 using Microsoft.UI.Reactor.Core;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Controls.Primitives;
-using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Media.Animation;
-using Microsoft.UI.Text;
+using Windows.UI.Xaml;
+using Windows.UI.Xaml.Controls;
+using Windows.UI.Xaml.Controls.Primitives;
+using Windows.UI.Xaml.Media;
+using Windows.UI.Xaml.Media.Animation;
 using Windows.UI.Text;
-using WinUI = Microsoft.UI.Xaml.Controls;
-using WinPrim = Microsoft.UI.Xaml.Controls.Primitives;
-using WinShapes = Microsoft.UI.Xaml.Shapes;
+using Windows.UI.Text;
+using WinUI = Windows.UI.Xaml.Controls;
+using WinPrim = Windows.UI.Xaml.Controls.Primitives;
+using WinShapes = Windows.UI.Xaml.Shapes;
 // Spec 048 §7 — aliases for the per-modifier `Reg<>` registration touch
 // (mirroring the Dsl.cs convention).
 using V1 = Microsoft.UI.Reactor.Core.V1Protocol;
@@ -137,23 +137,23 @@ public static partial class ElementExtensions
     // that compile saves a fix-loop without forcing a rename of the short forms.
     // Parameter types are fully qualified because the method names shadow the
     // enum names in this scope.
-    public static T HorizontalAlignment<T>(this T el, Microsoft.UI.Xaml.HorizontalAlignment alignment) where T : Element =>
+    public static T HorizontalAlignment<T>(this T el, Windows.UI.Xaml.HorizontalAlignment alignment) where T : Element =>
         ModifyLayout(el, new LayoutModifiers { HorizontalAlignment = alignment });
 
-    public static T VerticalAlignment<T>(this T el, Microsoft.UI.Xaml.VerticalAlignment alignment) where T : Element =>
+    public static T VerticalAlignment<T>(this T el, Windows.UI.Xaml.VerticalAlignment alignment) where T : Element =>
         ModifyLayout(el, new LayoutModifiers { VerticalAlignment = alignment });
 
-    public static T HorizontalContentAlignment<T>(this T el, Microsoft.UI.Xaml.HorizontalAlignment alignment) where T : Element =>
+    public static T HorizontalContentAlignment<T>(this T el, Windows.UI.Xaml.HorizontalAlignment alignment) where T : Element =>
         ModifyLayout(el, new LayoutModifiers { HorizontalContentAlignment = alignment });
 
-    public static T VerticalContentAlignment<T>(this T el, Microsoft.UI.Xaml.VerticalAlignment alignment) where T : Element =>
+    public static T VerticalContentAlignment<T>(this T el, Windows.UI.Xaml.VerticalAlignment alignment) where T : Element =>
         ModifyLayout(el, new LayoutModifiers { VerticalContentAlignment = alignment });
 
     public static T Center<T>(this T el) where T : Element =>
         ModifyLayout(el, new LayoutModifiers
         {
-            HorizontalAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Center,
-            VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Center,
+            HorizontalAlignment = Windows.UI.Xaml.HorizontalAlignment.Center,
+            VerticalAlignment = Windows.UI.Xaml.VerticalAlignment.Center,
         });
 
     // ── Theme override ───────────────────────────────────────────────
@@ -209,7 +209,7 @@ public static partial class ElementExtensions
     public static T FontFamily<T>(this T el, string family) where T : Element =>
         Modify(el, new ElementModifiers { FontFamily = WinRTCache.GetFontFamily(family) });
 
-    public static T FontFamily<T>(this T el, Microsoft.UI.Xaml.Media.FontFamily family) where T : Element =>
+    public static T FontFamily<T>(this T el, Windows.UI.Xaml.Media.FontFamily family) where T : Element =>
         Modify(el, new ElementModifiers { FontFamily = family });
 
     /// <summary>
@@ -233,55 +233,55 @@ public static partial class ElementExtensions
     public static T OnSizeChanged<T>(this T el, Action<object, SizeChangedEventArgs> handler) where T : Element =>
         Modify(el, new ElementModifiers { OnSizeChanged = handler });
 
-    public static T OnPointerPressed<T>(this T el, Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs> handler) where T : Element =>
+    public static T OnPointerPressed<T>(this T el, Action<object, Windows.UI.Xaml.Input.PointerRoutedEventArgs> handler) where T : Element =>
         Modify(el, new ElementModifiers { OnPointerPressed = handler });
 
-    public static T OnPointerMoved<T>(this T el, Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs> handler) where T : Element =>
+    public static T OnPointerMoved<T>(this T el, Action<object, Windows.UI.Xaml.Input.PointerRoutedEventArgs> handler) where T : Element =>
         Modify(el, new ElementModifiers { OnPointerMoved = handler });
 
-    public static T OnPointerReleased<T>(this T el, Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs> handler) where T : Element =>
+    public static T OnPointerReleased<T>(this T el, Action<object, Windows.UI.Xaml.Input.PointerRoutedEventArgs> handler) where T : Element =>
         Modify(el, new ElementModifiers { OnPointerReleased = handler });
 
-    public static T OnTapped<T>(this T el, Action<object, Microsoft.UI.Xaml.Input.TappedRoutedEventArgs> handler) where T : Element =>
+    public static T OnTapped<T>(this T el, Action<object, Windows.UI.Xaml.Input.TappedRoutedEventArgs> handler) where T : Element =>
         Modify(el, new ElementModifiers { OnTapped = handler });
 
-    public static T OnKeyDown<T>(this T el, Action<object, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs> handler) where T : Element =>
+    public static T OnKeyDown<T>(this T el, Action<object, Windows.UI.Xaml.Input.KeyRoutedEventArgs> handler) where T : Element =>
         Modify(el, new ElementModifiers { OnKeyDown = handler });
 
-    public static T OnPointerEntered<T>(this T el, Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs> handler) where T : Element =>
+    public static T OnPointerEntered<T>(this T el, Action<object, Windows.UI.Xaml.Input.PointerRoutedEventArgs> handler) where T : Element =>
         Modify(el, new ElementModifiers { OnPointerEntered = handler });
 
-    public static T OnPointerExited<T>(this T el, Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs> handler) where T : Element =>
+    public static T OnPointerExited<T>(this T el, Action<object, Windows.UI.Xaml.Input.PointerRoutedEventArgs> handler) where T : Element =>
         Modify(el, new ElementModifiers { OnPointerExited = handler });
 
-    public static T OnPointerCanceled<T>(this T el, Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs> handler) where T : Element =>
+    public static T OnPointerCanceled<T>(this T el, Action<object, Windows.UI.Xaml.Input.PointerRoutedEventArgs> handler) where T : Element =>
         Modify(el, new ElementModifiers { OnPointerCanceled = handler });
 
-    public static T OnPointerCaptureLost<T>(this T el, Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs> handler) where T : Element =>
+    public static T OnPointerCaptureLost<T>(this T el, Action<object, Windows.UI.Xaml.Input.PointerRoutedEventArgs> handler) where T : Element =>
         Modify(el, new ElementModifiers { OnPointerCaptureLost = handler });
 
-    public static T OnPointerWheelChanged<T>(this T el, Action<object, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs> handler) where T : Element =>
+    public static T OnPointerWheelChanged<T>(this T el, Action<object, Windows.UI.Xaml.Input.PointerRoutedEventArgs> handler) where T : Element =>
         Modify(el, new ElementModifiers { OnPointerWheelChanged = handler });
 
-    public static T OnDoubleTapped<T>(this T el, Action<object, Microsoft.UI.Xaml.Input.DoubleTappedRoutedEventArgs> handler) where T : Element =>
+    public static T OnDoubleTapped<T>(this T el, Action<object, Windows.UI.Xaml.Input.DoubleTappedRoutedEventArgs> handler) where T : Element =>
         Modify(el, new ElementModifiers { OnDoubleTapped = handler });
 
-    public static T OnRightTapped<T>(this T el, Action<object, Microsoft.UI.Xaml.Input.RightTappedRoutedEventArgs> handler) where T : Element =>
+    public static T OnRightTapped<T>(this T el, Action<object, Windows.UI.Xaml.Input.RightTappedRoutedEventArgs> handler) where T : Element =>
         Modify(el, new ElementModifiers { OnRightTapped = handler });
 
-    public static T OnHolding<T>(this T el, Action<object, Microsoft.UI.Xaml.Input.HoldingRoutedEventArgs> handler) where T : Element =>
+    public static T OnHolding<T>(this T el, Action<object, Windows.UI.Xaml.Input.HoldingRoutedEventArgs> handler) where T : Element =>
         Modify(el, new ElementModifiers { OnHolding = handler });
 
-    public static T OnKeyUp<T>(this T el, Action<object, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs> handler) where T : Element =>
+    public static T OnKeyUp<T>(this T el, Action<object, Windows.UI.Xaml.Input.KeyRoutedEventArgs> handler) where T : Element =>
         Modify(el, new ElementModifiers { OnKeyUp = handler });
 
-    public static T OnPreviewKeyDown<T>(this T el, Action<object, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs> handler) where T : Element =>
+    public static T OnPreviewKeyDown<T>(this T el, Action<object, Windows.UI.Xaml.Input.KeyRoutedEventArgs> handler) where T : Element =>
         Modify(el, new ElementModifiers { OnPreviewKeyDown = handler });
 
-    public static T OnPreviewKeyUp<T>(this T el, Action<object, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs> handler) where T : Element =>
+    public static T OnPreviewKeyUp<T>(this T el, Action<object, Windows.UI.Xaml.Input.KeyRoutedEventArgs> handler) where T : Element =>
         Modify(el, new ElementModifiers { OnPreviewKeyUp = handler });
 
-    public static T OnCharacterReceived<T>(this T el, Action<UIElement, Microsoft.UI.Xaml.Input.CharacterReceivedRoutedEventArgs> handler) where T : Element =>
+    public static T OnCharacterReceived<T>(this T el, Action<UIElement, Windows.UI.Xaml.Input.CharacterReceivedRoutedEventArgs> handler) where T : Element =>
         Modify(el, new ElementModifiers { OnCharacterReceived = handler });
 
     public static T OnGotFocus<T>(this T el, Action<object, RoutedEventArgs> handler) where T : Element =>
@@ -555,7 +555,7 @@ public static partial class ElementExtensions
     /// Text tooltip with an explicit <c>ToolTipService.Placement</c>.
     /// Usage: <c>Button("Save", onSave).ToolTip("Save (Ctrl+S)", PlacementMode.Right)</c>
     /// </summary>
-    public static T ToolTip<T>(this T el, string tip, Microsoft.UI.Xaml.Controls.Primitives.PlacementMode placement) where T : Element =>
+    public static T ToolTip<T>(this T el, string tip, Windows.UI.Xaml.Controls.Primitives.PlacementMode placement) where T : Element =>
         Modify(el, new ElementModifiers { ToolTip = tip, ToolTipPlacement = placement });
 
     /// <summary>
@@ -570,7 +570,7 @@ public static partial class ElementExtensions
     /// use a flyout if you need them.
     /// </para>
     /// </summary>
-    public static T ToolTipPlacement<T>(this T el, Microsoft.UI.Xaml.Controls.Primitives.PlacementMode placement) where T : Element =>
+    public static T ToolTipPlacement<T>(this T el, Windows.UI.Xaml.Controls.Primitives.PlacementMode placement) where T : Element =>
         Modify(el, new ElementModifiers { ToolTipPlacement = placement });
 
     /// <summary>
@@ -594,7 +594,7 @@ public static partial class ElementExtensions
     /// <summary>
     /// Rich (Element content) tooltip with an explicit <c>ToolTipService.Placement</c>.
     /// </summary>
-    public static T WithToolTip<T>(this T el, Element tooltip, Microsoft.UI.Xaml.Controls.Primitives.PlacementMode placement) where T : Element =>
+    public static T WithToolTip<T>(this T el, Element tooltip, Windows.UI.Xaml.Controls.Primitives.PlacementMode placement) where T : Element =>
         Modify(el, new ElementModifiers { RichToolTip = tooltip, ToolTipPlacement = placement });
 
     // ── Theme / Style ───────────────────────────────────────────────
@@ -771,10 +771,10 @@ public static partial class ElementExtensions
     // ── Text sugar ──────────────────────────────────────────────────
 
     public static TextBlockElement Bold(this TextBlockElement el) =>
-        el with { Weight = Microsoft.UI.Text.FontWeights.Bold };
+        el with { Weight = Windows.UI.Text.FontWeights.Bold };
 
     public static TextBlockElement SemiBold(this TextBlockElement el) =>
-        el with { Weight = Microsoft.UI.Text.FontWeights.SemiBold };
+        el with { Weight = Windows.UI.Text.FontWeights.SemiBold };
 
     public static TextBlockElement FontSize(this TextBlockElement el, double size) =>
         el with { FontSize = size };
@@ -782,7 +782,7 @@ public static partial class ElementExtensions
     public static TextBlockElement FontStyle(this TextBlockElement el, global::Windows.UI.Text.FontStyle style) =>
         el with { FontStyle = style };
 
-    public static TextBlockElement TextWrapping(this TextBlockElement el, TextWrapping wrapping = Microsoft.UI.Xaml.TextWrapping.Wrap) =>
+    public static TextBlockElement TextWrapping(this TextBlockElement el, TextWrapping wrapping = Windows.UI.Xaml.TextWrapping.Wrap) =>
         el with { TextWrapping = wrapping };
 
     public static TextBlockElement TextAlignment(this TextBlockElement el, TextAlignment alignment) =>
@@ -803,7 +803,7 @@ public static partial class ElementExtensions
     public static TextBlockElement FontFamily(this TextBlockElement el, string family) =>
         el with { FontFamily = WinRTCache.GetFontFamily(family) };
 
-    public static TextBlockElement FontFamily(this TextBlockElement el, Microsoft.UI.Xaml.Media.FontFamily family) =>
+    public static TextBlockElement FontFamily(this TextBlockElement el, Windows.UI.Xaml.Media.FontFamily family) =>
         el with { FontFamily = family };
 
     /// <summary>Sets the line height in pixels (overrides the proportional WinUI default).</summary>
@@ -847,7 +847,7 @@ public static partial class ElementExtensions
     public static RichTextBlockElement FontFamily(this RichTextBlockElement el, string family) =>
         el with { FontFamily = WinRTCache.GetFontFamily(family) };
 
-    public static RichTextBlockElement FontFamily(this RichTextBlockElement el, Microsoft.UI.Xaml.Media.FontFamily family) =>
+    public static RichTextBlockElement FontFamily(this RichTextBlockElement el, Windows.UI.Xaml.Media.FontFamily family) =>
         el with { FontFamily = family };
 
     /// <summary>
@@ -907,7 +907,7 @@ public static partial class ElementExtensions
     public static RichTextBlockElement OpticalMarginAlignment(this RichTextBlockElement el, OpticalMarginAlignment alignment) =>
         el with { OpticalMarginAlignment = alignment };
 
-    public static RichTextBlockElement SelectionHighlightColor(this RichTextBlockElement el, Microsoft.UI.Xaml.Media.SolidColorBrush brush) =>
+    public static RichTextBlockElement SelectionHighlightColor(this RichTextBlockElement el, Windows.UI.Xaml.Media.SolidColorBrush brush) =>
         el with { SelectionHighlightColor = brush };
 
     // ── Rich text paragraph / inline sugar ────────────────────────────────
@@ -1038,7 +1038,7 @@ public static partial class ElementExtensions
     public static RichTextRun FlowDirection(this RichTextRun run, FlowDirection direction) =>
         run with { FlowDirection = direction };
 
-    public static RichTextHyperlink UnderlineStyle(this RichTextHyperlink link, Microsoft.UI.Xaml.Documents.UnderlineStyle style) =>
+    public static RichTextHyperlink UnderlineStyle(this RichTextHyperlink link, Windows.UI.Xaml.Documents.UnderlineStyle style) =>
         link with { UnderlineStyle = style };
 
     public static RichTextHyperlink IsTabStop(this RichTextHyperlink link, bool isTabStop = true) =>
@@ -1058,7 +1058,7 @@ public static partial class ElementExtensions
         el with { MaxLength = maxLength };
 
     /// <summary>How text wraps within the editor.</summary>
-    public static RichEditBoxElement TextWrapping(this RichEditBoxElement el, TextWrapping wrapping = Microsoft.UI.Xaml.TextWrapping.Wrap) =>
+    public static RichEditBoxElement TextWrapping(this RichEditBoxElement el, TextWrapping wrapping = Windows.UI.Xaml.TextWrapping.Wrap) =>
         el with { TextWrapping = wrapping };
 
     /// <summary>Whether Enter inserts a newline (vs committing input).</summary>
@@ -1066,7 +1066,7 @@ public static partial class ElementExtensions
         el with { AcceptsReturn = accepts };
 
     /// <summary>Brush used to render the selection highlight.</summary>
-    public static RichEditBoxElement SelectionHighlightColor(this RichEditBoxElement el, Microsoft.UI.Xaml.Media.SolidColorBrush brush) =>
+    public static RichEditBoxElement SelectionHighlightColor(this RichEditBoxElement el, Windows.UI.Xaml.Media.SolidColorBrush brush) =>
         el with { SelectionHighlightColor = brush };
 
     // ── TextBox sugar ────────────────────────────────────────────────
@@ -1083,7 +1083,7 @@ public static partial class ElementExtensions
     public static TextBoxElement AcceptsReturn(this TextBoxElement el, bool accepts = true) =>
         el with { AcceptsReturn = accepts };
 
-    public static TextBoxElement TextWrapping(this TextBoxElement el, TextWrapping wrapping = Microsoft.UI.Xaml.TextWrapping.Wrap) =>
+    public static TextBoxElement TextWrapping(this TextBoxElement el, TextWrapping wrapping = Windows.UI.Xaml.TextWrapping.Wrap) =>
         el with { TextWrapping = wrapping };
 
     /// <summary>Maximum number of characters allowed in the box. Use <c>0</c> for no limit.</summary>
@@ -1110,7 +1110,7 @@ public static partial class ElementExtensions
 
     public static PathElement StrokeDashArray(this PathElement el, params double[] dashes)
     {
-        var dc = new Microsoft.UI.Xaml.Media.DoubleCollection();
+        var dc = new Windows.UI.Xaml.Media.DoubleCollection();
         foreach (var d in dashes) dc.Add(d);
         return el with { StrokeDashArray = dc };
     }
@@ -1344,16 +1344,16 @@ public static partial class ElementExtensions
     // ── CornerRadius (on Control, Border, Grid, StackPanel, and RelativePanel) ──
 
     public static T CornerRadius<T>(this T el, double radius) where T : Element =>
-        ModifyVisual(el, new VisualModifiers { CornerRadius = new Microsoft.UI.Xaml.CornerRadius(radius) });
+        ModifyVisual(el, new VisualModifiers { CornerRadius = new Windows.UI.Xaml.CornerRadius(radius) });
 
     public static T CornerRadius<T>(this T el, double topLeft, double topRight, double bottomRight, double bottomLeft) where T : Element =>
-        ModifyVisual(el, new VisualModifiers { CornerRadius = new Microsoft.UI.Xaml.CornerRadius(topLeft, topRight, bottomRight, bottomLeft) });
+        ModifyVisual(el, new VisualModifiers { CornerRadius = new Windows.UI.Xaml.CornerRadius(topLeft, topRight, bottomRight, bottomLeft) });
 
     // Same lift-and-shift story as Margin(Thickness) / Padding(Thickness) above.
     // The parameter type is spelled out in full for symmetry with the two calls
     // above it, which qualify to keep the method name and the type name distinct
     // at a glance.
-    public static T CornerRadius<T>(this T el, Microsoft.UI.Xaml.CornerRadius radius) where T : Element =>
+    public static T CornerRadius<T>(this T el, Windows.UI.Xaml.CornerRadius radius) where T : Element =>
         ModifyVisual(el, new VisualModifiers { CornerRadius = radius });
 
     // ── Border brush/thickness (on Control and Border) ─────────────
@@ -1408,7 +1408,7 @@ public static partial class ElementExtensions
     /// <summary>
     /// Configures per-control resource overrides via WinUI's lightweight styling
     /// mechanism. Overrides are injected into <see cref="FrameworkElement.Resources"/>
-    /// so the control's <see cref="Microsoft.UI.Xaml.VisualStateManager"/> picks them
+    /// so the control's <see cref="Windows.UI.Xaml.VisualStateManager"/> picks them
     /// up automatically — hover, pressed, and disabled states all respect the overrides
     /// without requiring a custom template.
     /// <para>
@@ -1766,7 +1766,7 @@ public static partial class ElementExtensions
         el with { HeaderTemplate = header };
 
     /// <summary>Custom <c>TransitionCollection</c> applied to the expanding content area.</summary>
-    public static ExpanderElement ContentTransitions(this ExpanderElement el, Microsoft.UI.Xaml.Media.Animation.TransitionCollection transitions) =>
+    public static ExpanderElement ContentTransitions(this ExpanderElement el, Windows.UI.Xaml.Media.Animation.TransitionCollection transitions) =>
         el with { ContentTransitions = transitions };
 
     // ── SplitView extra sugar (PaneBackground, LightDismissOverlayMode) ──
@@ -2935,7 +2935,7 @@ public static partial class ElementExtensions
     /// Screen reader users navigate by headings, like HTML h1–h6.
     /// </summary>
     /// <example>TextBlock("Settings").HeadingLevel(AutomationHeadingLevel.Level1)</example>
-    public static T HeadingLevel<T>(this T el, Microsoft.UI.Xaml.Automation.Peers.AutomationHeadingLevel level) where T : Element =>
+    public static T HeadingLevel<T>(this T el, Windows.UI.Xaml.Automation.Peers.AutomationHeadingLevel level) where T : Element =>
         Modify(el, new ElementModifiers { HeadingLevel = level });
 
     /// <summary>
@@ -2958,7 +2958,7 @@ public static partial class ElementExtensions
 
     /// <summary>
     /// Marks how this element participates in a window title bar's drag region
-    /// (<c>Microsoft.UI.Xaml.Controls.TitleBar.IsDragRegion</c>, WinApp SDK ≥ 2.1.3):
+    /// (<c>Windows.UI.Xaml.Controls.TitleBar.IsDragRegion</c>, WinApp SDK ≥ 2.1.3):
     /// <c>true</c> = draggable, <c>false</c> = clickable, <c>null</c> = defer to the
     /// title bar (interactive controls are auto-excluded from the drag region). Only
     /// meaningful for an element inside a <c>TitleBar</c>'s content; inert elsewhere.
@@ -2992,7 +2992,7 @@ public static partial class ElementExtensions
     /// focus navigation with arrow keys or gamepad DPad.
     /// </summary>
     /// <example>Grid(tiles).XYFocusKeyboardNavigation(XYFocusKeyboardNavigationMode.Enabled)</example>
-    public static T XYFocusKeyboardNavigation<T>(this T el, Microsoft.UI.Xaml.Input.XYFocusKeyboardNavigationMode mode) where T : Element =>
+    public static T XYFocusKeyboardNavigation<T>(this T el, Windows.UI.Xaml.Input.XYFocusKeyboardNavigationMode mode) where T : Element =>
         Modify(el, new ElementModifiers { XYFocusKeyboardNavigation = mode });
 
     public static T XYFocusUp<T>(
@@ -3025,7 +3025,7 @@ public static partial class ElementExtensions
     /// <summary>
     /// Handler for UIElement.AccessKeyDisplayRequested with full event args.
     /// </summary>
-    public static T OnAccessKeyDisplayRequested<T>(this T el, Action<UIElement, Microsoft.UI.Xaml.Input.AccessKeyDisplayRequestedEventArgs> handler) where T : Element =>
+    public static T OnAccessKeyDisplayRequested<T>(this T el, Action<UIElement, Windows.UI.Xaml.Input.AccessKeyDisplayRequestedEventArgs> handler) where T : Element =>
         Modify(el, new ElementModifiers { OnAccessKeyDisplayRequested = handler });
 
     /// <inheritdoc cref="OnAccessKeyDisplayRequested{T}(T, Action)"/>
@@ -3033,9 +3033,9 @@ public static partial class ElementExtensions
     public static T AccessKeyDisplayRequested<T>(this T el, Action handler) where T : Element =>
         OnAccessKeyDisplayRequested(el, handler);
 
-    /// <inheritdoc cref="OnAccessKeyDisplayRequested{T}(T, Action{UIElement, Microsoft.UI.Xaml.Input.AccessKeyDisplayRequestedEventArgs})"/>
+    /// <inheritdoc cref="OnAccessKeyDisplayRequested{T}(T, Action{UIElement, Windows.UI.Xaml.Input.AccessKeyDisplayRequestedEventArgs})"/>
     [Obsolete("Use OnAccessKeyDisplayRequested. See #260.")]
-    public static T AccessKeyDisplayRequested<T>(this T el, Action<UIElement, Microsoft.UI.Xaml.Input.AccessKeyDisplayRequestedEventArgs> handler) where T : Element =>
+    public static T AccessKeyDisplayRequested<T>(this T el, Action<UIElement, Windows.UI.Xaml.Input.AccessKeyDisplayRequestedEventArgs> handler) where T : Element =>
         OnAccessKeyDisplayRequested(el, handler);
 
     /// <summary>
@@ -3063,7 +3063,7 @@ public static partial class ElementExtensions
     /// </remarks>
     public static T Ref<T, TElement>(this T el, Microsoft.UI.Reactor.Input.ElementRef<TElement> target)
         where T : Element
-        where TElement : Microsoft.UI.Xaml.FrameworkElement =>
+        where TElement : Windows.UI.Xaml.FrameworkElement =>
         Modify(el, new ElementModifiers { Ref = target });
 
     // ════════════════════════════════════════════════════════════════
@@ -3090,7 +3090,7 @@ public static partial class ElementExtensions
     /// Screen readers announce landmarks and let users jump between them.
     /// </summary>
     /// <example>VStack(children).Landmark(AutomationLandmarkType.Main)</example>
-    public static T Landmark<T>(this T el, Microsoft.UI.Xaml.Automation.Peers.AutomationLandmarkType type) where T : Element =>
+    public static T Landmark<T>(this T el, Windows.UI.Xaml.Automation.Peers.AutomationLandmarkType type) where T : Element =>
         ModifyA11y(el, new AccessibilityModifiers { LandmarkType = type });
 
     /// <summary>
@@ -3098,7 +3098,7 @@ public static partial class ElementExtensions
     /// Use Raw to hide decorative elements from screen readers.
     /// </summary>
     /// <example>Image(decorativeUri).AccessibilityView(AccessibilityView.Raw)</example>
-    public static T AccessibilityView<T>(this T el, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView view) where T : Element =>
+    public static T AccessibilityView<T>(this T el, Windows.UI.Xaml.Automation.Peers.AccessibilityView view) where T : Element =>
         ModifyA11y(el, new AccessibilityModifiers { AccessibilityView = view });
 
     /// <summary>
@@ -3107,7 +3107,7 @@ public static partial class ElementExtensions
     /// </summary>
     /// <example>Icon(decorativeGlyph).AccessibilityHidden()</example>
     public static T AccessibilityHidden<T>(this T el) where T : Element =>
-        ModifyA11y(el, new AccessibilityModifiers { AccessibilityView = Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw });
+        ModifyA11y(el, new AccessibilityModifiers { AccessibilityView = Windows.UI.Xaml.Automation.Peers.AccessibilityView.Raw });
 
     /// <summary>
     /// Sets AutomationProperties.IsRequiredForForm. Screen readers announce "required".
@@ -3121,7 +3121,7 @@ public static partial class ElementExtensions
     /// Polite = queued after current speech. Assertive = interrupts immediately.
     /// </summary>
     /// <example>TextBlock(statusMessage).LiveRegion(AutomationLiveSetting.Polite)</example>
-    public static T LiveRegion<T>(this T el, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting mode = Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite) where T : Element =>
+    public static T LiveRegion<T>(this T el, Windows.UI.Xaml.Automation.Peers.AutomationLiveSetting mode = Windows.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite) where T : Element =>
         ModifyA11y(el, new AccessibilityModifiers { LiveSetting = mode });
 
     /// <summary>
@@ -3181,7 +3181,7 @@ public static partial class ElementExtensions
     /// Local = cycle within container. Once = enter once then leave. Cycle = loop forever.
     /// </summary>
     /// <example>ToolBar(buttons).TabNavigation(KeyboardNavigationMode.Once)</example>
-    public static T TabNavigation<T>(this T el, Microsoft.UI.Xaml.Input.KeyboardNavigationMode mode) where T : Element =>
+    public static T TabNavigation<T>(this T el, Windows.UI.Xaml.Input.KeyboardNavigationMode mode) where T : Element =>
         ModifyA11y(el, new AccessibilityModifiers { TabFocusNavigation = mode });
 
     // ════════════════════════════════════════════════════════════════
@@ -3314,7 +3314,7 @@ public static partial class ElementExtensions
     /// Expressions run on the compositor at display refresh rate with zero managed code.
     /// </summary>
     public static T ScrollLinked<T>(this T el,
-        Microsoft.UI.Xaml.Controls.ScrollViewer scrollViewer,
+        Windows.UI.Xaml.Controls.ScrollViewer scrollViewer,
         Func<Microsoft.UI.Reactor.Animation.ScrollAnimationBuilder, Microsoft.UI.Reactor.Animation.ScrollAnimationBuilder> configure) where T : Element
     {
         var builder = configure(new Microsoft.UI.Reactor.Animation.ScrollAnimationBuilder());

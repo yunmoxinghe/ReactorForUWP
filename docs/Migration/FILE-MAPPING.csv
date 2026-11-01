@@ -231,45 +231,45 @@ src/Reactor/Diagnostics/ReactorSourceMap.RootMount.cs,src/Reactor/Diagnostics/Re
 src/Reactor/Diagnostics/ReactorSourceMap.StaticInfo.cs,src/Reactor/Diagnostics/ReactorSourceMap.StaticInfo.cs,COPIED,166242cb8a2ab597ba36da30dac336079d55f56b65826989a01c2005b237a7ae,
 src/Reactor/Diagnostics/ReactorSourceTransparentAttribute.cs,src/Reactor/Diagnostics/ReactorSourceTransparentAttribute.cs,COPIED,b5dbd1d19ab4ba81ab02465440d0516984685a218575a30574eabbe9cb409b0e,
 src/Reactor/Diagnostics/ReactorTrace.cs,src/Reactor/Diagnostics/ReactorTrace.cs,MODIFIED,4482e14b451ee201f626e51615e5c8b93425a4264f851f0423bfdaa59aaf59cd,阶段2④批量改名 Microsoft.UI.Xaml/Text/Composition/Colors→Windows.UI.*（机械替换，对齐探针A路线）
-src/Reactor/Elements/BackdropExtensions.cs,src/Reactor/Elements/BackdropExtensions.cs,COPIED,24a70d9d73bb22282d521d4f717d04f8c3beb6c03216856bfad2caca840a5ad7,
-src/Reactor/Elements/BrushHelper.cs,src/Reactor/Elements/BrushHelper.cs,COPIED,d52fc6dc04a722e621865293f6b3128acfb079c40d80f7a7c95b22350c797f56,
+src/Reactor/Elements/BackdropExtensions.cs,src/Reactor/Elements/BackdropExtensions.cs,MODIFIED,24a70d9d73bb22282d521d4f717d04f8c3beb6c03216856bfad2caca840a5ad7,阶段2④批量改名 Microsoft.UI.Xaml/Text/Composition/Colors→Windows.UI.*（机械替换，对齐探针A路线）
+src/Reactor/Elements/BrushHelper.cs,src/Reactor/Elements/BrushHelper.cs,MODIFIED,d52fc6dc04a722e621865293f6b3128acfb079c40d80f7a7c95b22350c797f56,阶段2④批量改名 Microsoft.UI.Xaml/Text/Composition/Colors→Windows.UI.*（机械替换，对齐探针A路线）
 src/Reactor/Elements/CanvasExtensions.cs,src/Reactor/Elements/CanvasExtensions.cs,COPIED,401844f6c57b3dc83511bced7bec95adbb297682aa420490b20166fe7741af7e,
 src/Reactor/Elements/DevtoolsMenuShim.cs,src/Reactor/Elements/DevtoolsMenuShim.cs,COPIED,4cd3717bae71e6ec77c8671ef1b3bcf759f69828a6b81ab0d2e9762ff64c9dca,
-src/Reactor/Elements/Dsl.cs,src/Reactor/Elements/Dsl.cs,COPIED,d86959c24d867e752613e18ec08092a17c5a58fcbed418efc506c4dbd6ac2a3c,
-src/Reactor/Elements/ElementExtensions.cs,src/Reactor/Elements/ElementExtensions.cs,COPIED,8ee5bc993e4b18eff155e2e68c51b480cbe0f08aa13b38cd34ab75390c9f6af1,
-src/Reactor/Elements/ElementExtensions.Events.cs,src/Reactor/Elements/ElementExtensions.Events.cs,COPIED,2f0ef8477e51c33c85afae1765815f5b0be456850666fe35ad94cde5e4a6149b,
-src/Reactor/Elements/ElementExtensions.NamedStyles.cs,src/Reactor/Elements/ElementExtensions.NamedStyles.cs,COPIED,d670a9b3fb2dc4e61295c3f17a2126907733318bf787838645424aae3981ad55,
-src/Reactor/Elements/Factories.NamedStyles.cs,src/Reactor/Elements/Factories.NamedStyles.cs,COPIED,c5b5f14e29153ee610f1e0acc86713fc0ac459540593f023d09b31089452f00e,
+src/Reactor/Elements/Dsl.cs,src/Reactor/Elements/Dsl.cs,MODIFIED,d86959c24d867e752613e18ec08092a17c5a58fcbed418efc506c4dbd6ac2a3c,阶段2④批量改名 Microsoft.UI.Xaml/Text/Composition/Colors→Windows.UI.*（机械替换，对齐探针A路线）
+src/Reactor/Elements/ElementExtensions.cs,src/Reactor/Elements/ElementExtensions.cs,MODIFIED,8ee5bc993e4b18eff155e2e68c51b480cbe0f08aa13b38cd34ab75390c9f6af1,阶段2④批量改名 Microsoft.UI.Xaml/Text/Composition/Colors→Windows.UI.*（机械替换，对齐探针A路线）
+src/Reactor/Elements/ElementExtensions.Events.cs,src/Reactor/Elements/ElementExtensions.Events.cs,MODIFIED,2f0ef8477e51c33c85afae1765815f5b0be456850666fe35ad94cde5e4a6149b,阶段2④批量改名 Microsoft.UI.Xaml/Text/Composition/Colors→Windows.UI.*（机械替换，对齐探针A路线）
+src/Reactor/Elements/ElementExtensions.NamedStyles.cs,src/Reactor/Elements/ElementExtensions.NamedStyles.cs,MODIFIED,d670a9b3fb2dc4e61295c3f17a2126907733318bf787838645424aae3981ad55,阶段2④批量改名 Microsoft.UI.Xaml/Text/Composition/Colors→Windows.UI.*（机械替换，对齐探针A路线）
+src/Reactor/Elements/Factories.NamedStyles.cs,src/Reactor/Elements/Factories.NamedStyles.cs,MODIFIED,c5b5f14e29153ee610f1e0acc86713fc0ac459540593f023d09b31089452f00e,阶段2④批量改名 Microsoft.UI.Xaml/Text/Composition/Colors→Windows.UI.*（机械替换，对齐探针A路线）
 src/Reactor/Elements/FlexExtensions.cs,src/Reactor/Elements/FlexExtensions.cs,COPIED,3e5433944f0c8714c59ba999e87a4cdbb7655b46c4e3df0268bf8ba3924ec2b1,
 src/Reactor/Elements/GridExtensions.cs,src/Reactor/Elements/GridExtensions.cs,COPIED,77ae83a676c8c9ece97271e3de477f3470f84451c459a8ef35dfafb6d8f7cebf,
-src/Reactor/Elements/GridSize.cs,src/Reactor/Elements/GridSize.cs,COPIED,815b7d5986ac92c31dd13be7c8d58c100a64374d4007dc53de999567e9365e0b,
+src/Reactor/Elements/GridSize.cs,src/Reactor/Elements/GridSize.cs,MODIFIED,815b7d5986ac92c31dd13be7c8d58c100a64374d4007dc53de999567e9365e0b,阶段2④批量改名 Microsoft.UI.Xaml/Text/Composition/Colors→Windows.UI.*（机械替换，对齐探针A路线）
 src/Reactor/Elements/GridSizeExtensions.cs,src/Reactor/Elements/GridSizeExtensions.cs,COPIED,51bd11eb6dd7a5ec56fff3d5b725dfcc7946d4cf8cd6331974b57000b2abf215,
 src/Reactor/Elements/RelativePanelExtensions.cs,src/Reactor/Elements/RelativePanelExtensions.cs,COPIED,411a1fa4801f7f8755c3edf28b91b4e3c72437a373888c38099ecd5a7949b600,
-src/Reactor/Elements/ResourceBuilder.cs,src/Reactor/Elements/ResourceBuilder.cs,COPIED,1ebb0aad894adcf596d9782530cd85af7108f606d685a3fb15911bb840441edb,
-src/Reactor/Elements/ThemeResource.cs,src/Reactor/Elements/ThemeResource.cs,COPIED,43eb3c2e960e9f46db8ec13e972da3a02bd5cd10d8fe29e8acc383ff1f52a6ce,
-src/Reactor/Elements/WinRTCache.cs,src/Reactor/Elements/WinRTCache.cs,COPIED,24456e6b0046a72511bcaeb2dd164f2b080bd88d70c1053affc7a7afdb9bbf44,
+src/Reactor/Elements/ResourceBuilder.cs,src/Reactor/Elements/ResourceBuilder.cs,MODIFIED,1ebb0aad894adcf596d9782530cd85af7108f606d685a3fb15911bb840441edb,阶段2④批量改名 Microsoft.UI.Xaml/Text/Composition/Colors→Windows.UI.*（机械替换，对齐探针A路线）
+src/Reactor/Elements/ThemeResource.cs,src/Reactor/Elements/ThemeResource.cs,MODIFIED,43eb3c2e960e9f46db8ec13e972da3a02bd5cd10d8fe29e8acc383ff1f52a6ce,阶段2④批量改名 Microsoft.UI.Xaml/Text/Composition/Colors→Windows.UI.*（机械替换，对齐探针A路线）
+src/Reactor/Elements/WinRTCache.cs,src/Reactor/Elements/WinRTCache.cs,MODIFIED,24456e6b0046a72511bcaeb2dd164f2b080bd88d70c1053affc7a7afdb9bbf44,阶段2④批量改名 Microsoft.UI.Xaml/Text/Composition/Colors→Windows.UI.*（机械替换，对齐探针A路线）
 src/Reactor/Hooks/Pending.cs,src/Reactor/Hooks/Pending.cs,COPIED,3ce383c052e6e45e1d6edc74ed43af15dd917663ba3a5af51f6a0bed4dafab18,
 src/Reactor/Hooks/PendingScope.cs,src/Reactor/Hooks/PendingScope.cs,COPIED,60414299877530abf232b9ea14562189727780afb2b684abeabb57442568b8fb,
-src/Reactor/Hooks/UseAnnounce.cs,src/Reactor/Hooks/UseAnnounce.cs,COPIED,3177c4d537fbac33ca641d9e68af8f3d57cc7d109972ed1285a3e2f5c146a78c,
+src/Reactor/Hooks/UseAnnounce.cs,src/Reactor/Hooks/UseAnnounce.cs,MODIFIED,3177c4d537fbac33ca641d9e68af8f3d57cc7d109972ed1285a3e2f5c146a78c,阶段2④批量改名 Microsoft.UI.Xaml/Text/Composition/Colors→Windows.UI.*（机械替换，对齐探针A路线）
 src/Reactor/Hooks/UseDevtools.cs,src/Reactor/Hooks/UseDevtools.cs,COPIED,8905eeddb600634abe4829c61a8d0c6d3a47fd2711caa1eb36d086ffc7d6a513,
-src/Reactor/Hooks/UseElementFocus.cs,src/Reactor/Hooks/UseElementFocus.cs,COPIED,c5ad2d7b45cfd396d8e691245488e13f4855211e0e6fa1fa1164b01afa99c69d,
-src/Reactor/Hooks/UseElementRef.cs,src/Reactor/Hooks/UseElementRef.cs,COPIED,a079986302f92b8b79a2f6ab75366ab083318aac8c82485470e69b524555e892,
-src/Reactor/Hooks/UseFocus.cs,src/Reactor/Hooks/UseFocus.cs,COPIED,84ad2a70b24134a71607190c62f07a4a7fbf2db84d834e5633b53490a8b46103,
-src/Reactor/Hooks/UseFocusTrap.cs,src/Reactor/Hooks/UseFocusTrap.cs,COPIED,179f2382f4f18e4d694a2e3845ce28e1eb3aea07bff43fa3646a19fb92143988,
+src/Reactor/Hooks/UseElementFocus.cs,src/Reactor/Hooks/UseElementFocus.cs,MODIFIED,c5ad2d7b45cfd396d8e691245488e13f4855211e0e6fa1fa1164b01afa99c69d,阶段2④批量改名 Microsoft.UI.Xaml/Text/Composition/Colors→Windows.UI.*（机械替换，对齐探针A路线）
+src/Reactor/Hooks/UseElementRef.cs,src/Reactor/Hooks/UseElementRef.cs,MODIFIED,a079986302f92b8b79a2f6ab75366ab083318aac8c82485470e69b524555e892,阶段2④批量改名 Microsoft.UI.Xaml/Text/Composition/Colors→Windows.UI.*（机械替换，对齐探针A路线）
+src/Reactor/Hooks/UseFocus.cs,src/Reactor/Hooks/UseFocus.cs,MODIFIED,84ad2a70b24134a71607190c62f07a4a7fbf2db84d834e5633b53490a8b46103,阶段2④批量改名 Microsoft.UI.Xaml/Text/Composition/Colors→Windows.UI.*（机械替换，对齐探针A路线）
+src/Reactor/Hooks/UseFocusTrap.cs,src/Reactor/Hooks/UseFocusTrap.cs,MODIFIED,179f2382f4f18e4d694a2e3845ce28e1eb3aea07bff43fa3646a19fb92143988,阶段2④批量改名 Microsoft.UI.Xaml/Text/Composition/Colors→Windows.UI.*（机械替换，对齐探针A路线）
 src/Reactor/Hooks/UseInfiniteResource.cs,src/Reactor/Hooks/UseInfiniteResource.cs,COPIED,fefd229ef5ed2f962475a2cb4474c55f75eed089805392f0364aba04735e3025,
 src/Reactor/Hooks/UseMemoCells.cs,src/Reactor/Hooks/UseMemoCells.cs,COPIED,5f7cbf49b128adc3a20a5a4c04345a315dab8a05acf5a679e87cd21c2881f5f7,
 src/Reactor/Hooks/UseMutation.cs,src/Reactor/Hooks/UseMutation.cs,COPIED,2d61934b7ec47e82319fe765fe7724a628d3b861042af5a10e33731959f61f5c,
 src/Reactor/Hooks/UseResource.cs,src/Reactor/Hooks/UseResource.cs,COPIED,c70e54eff04536a96f3cbf4bb9e57cb138214a31bc6adc6bb0e3d411c22c658a,
 src/Reactor/Hosting/AppIconConvention.cs,src/Reactor/Hosting/AppIconConvention.cs,COPIED,d8e6d80532d4bbc450074e25020d66a654273aa2010d419db3bff0862164f7fb,
-src/Reactor/Hosting/BackdropApplier.cs,src/Reactor/Hosting/BackdropApplier.cs,COPIED,49a4b65136c89b9cfaa6457e3d9338c309ac5b55a9af0b61fca4bb0b88f1a3b6,
+src/Reactor/Hosting/BackdropApplier.cs,src/Reactor/Hosting/BackdropApplier.cs,MODIFIED,49a4b65136c89b9cfaa6457e3d9338c309ac5b55a9af0b61fca4bb0b88f1a3b6,阶段2④批量改名 Microsoft.UI.Xaml/Text/Composition/Colors→Windows.UI.*（机械替换，对齐探针A路线）
 src/Reactor/Hosting/ChartingActivation.cs,src/Reactor/Hosting/ChartingActivation.cs,COPIED,5ba62ff7f878573b19b1053327bd79defa1fe5674f1b07c1377b42b2a502eab4,
 src/Reactor/Hosting/DwmInterop.cs,src/Reactor/Hosting/DwmInterop.cs,COPIED,60ede7fb7a649bfb4a7b4de43666361872f737869df9d9c65fba34bfd1d514b1,
 src/Reactor/Hosting/EmbedHostWatchdog.cs,src/Reactor/Hosting/EmbedHostWatchdog.cs,COPIED,af8d18c8d31dc988799c1ef1eb467315e01c822585aa4616b20bfe1833bb3d7c,
-src/Reactor/Hosting/FrameNavigation.cs,src/Reactor/Hosting/FrameNavigation.cs,COPIED,f114238106f63d0c8b09e6d9aa7e0efeae793990407b204f1b752a30e41a213a,
+src/Reactor/Hosting/FrameNavigation.cs,src/Reactor/Hosting/FrameNavigation.cs,MODIFIED,f114238106f63d0c8b09e6d9aa7e0efeae793990407b204f1b752a30e41a213a,阶段2④批量改名 Microsoft.UI.Xaml/Text/Composition/Colors→Windows.UI.*（机械替换，对齐探针A路线）
 src/Reactor/Hosting/HotReloadService.cs,src/Reactor/Hosting/HotReloadService.cs,COPIED,9061a8777aa86453c34e9639a9f4351b30e202bd837dc516946ecfbb15021b3d,
 src/Reactor/Hosting/IChartingHostBridge.cs,src/Reactor/Hosting/IChartingHostBridge.cs,COPIED,4dcbeec5f364eb9d34febfa6fa9bbda51bd973673f531fb2e7e0cbba312c17ff,
 src/Reactor/Hosting/NativeWindowLong.cs,src/Reactor/Hosting/NativeWindowLong.cs,COPIED,5c541acc76a135806192c8a43fcaf03b5ec27ec0989e712d4ecdf6ea4a56da98,
-src/Reactor/Hosting/OverlayHostWiring.cs,src/Reactor/Hosting/OverlayHostWiring.cs,COPIED,901254a99950b8dc1f68e0ae89807e7512d96823cb926d5956815e1e0d8b7a46,
+src/Reactor/Hosting/OverlayHostWiring.cs,src/Reactor/Hosting/OverlayHostWiring.cs,MODIFIED,901254a99950b8dc1f68e0ae89807e7512d96823cb926d5956815e1e0d8b7a46,阶段2④批量改名 Microsoft.UI.Xaml/Text/Composition/Colors→Windows.UI.*（机械替换，对齐探针A路线）
 src/Reactor/Hosting/PageHelper.cs,src/Reactor/Hosting/PageHelper.cs,COPIED,bf9a785d54418f88db3677ab0d7efd3699c80b08ab07616fe6decb10a19bf755,
 src/Reactor/Hosting/ReactorApp.BuiltIns.cs,src/Reactor/Hosting/ReactorApp.BuiltIns.cs,COPIED,14a044fa42b4752169ef13e42b5c378587d41e7d293ff1a03e0cc26a620b7bf1,
 src/Reactor/Hosting/ReactorApp.cs,src/Reactor/Hosting/ReactorApp.cs,COPIED,c501b0579b74e7a4d32539a95e6f424ccab403d4dcf7c0ce368b65041e1d7bf7,
@@ -300,7 +300,7 @@ src/Reactor/Hosting/Devtools/DevtoolsCliParser.cs,src/Reactor/Hosting/Devtools/D
 src/Reactor/Hosting/Devtools/Contract/IReactorDevtoolsHost.cs,src/Reactor/Hosting/Devtools/Contract/IReactorDevtoolsHost.cs,COPIED,ac5ad204005705c2bfe11e4d9a094cb53e7ce2fb9057a908b3c2ce3c9959e492,
 src/Reactor/Hosting/Devtools/Contract/ReactorDevtoolsBootRequest.cs,src/Reactor/Hosting/Devtools/Contract/ReactorDevtoolsBootRequest.cs,COPIED,8f427bb561b97fd161ae31849350870e690332f1cd5c400dea7847a15ddef5db,
 src/Reactor/Hosting/Devtools/Contract/ReactorDevtoolsBootstrap.cs,src/Reactor/Hosting/Devtools/Contract/ReactorDevtoolsBootstrap.cs,COPIED,0583a1f42ce107467fe71527bc0a0d0ee35221afbe96bcc23184a5d47f29bcdc,
-src/Reactor/Hosting/Messaging/WindowMessageMonitor.cs,src/Reactor/Hosting/Messaging/WindowMessageMonitor.cs,COPIED,fbe7a0f99e364157a7fa740bb8259c04aff6d74f44630328caabc1d0dbc7c04d,
+src/Reactor/Hosting/Messaging/WindowMessageMonitor.cs,src/Reactor/Hosting/Messaging/WindowMessageMonitor.cs,MODIFIED,fbe7a0f99e364157a7fa740bb8259c04aff6d74f44630328caabc1d0dbc7c04d,阶段2④批量改名 Microsoft.UI.Xaml/Text/Composition/Colors→Windows.UI.*（机械替换，对齐探针A路线）
 src/Reactor/Hosting/Persistence/CrossProcessWriteGuard.cs,src/Reactor/Hosting/Persistence/CrossProcessWriteGuard.cs,COPIED,8643ca2b4b082c59c3fb27344611ac528d83406b4fa777cb9f442f54d17ee131,
 src/Reactor/Hosting/Persistence/IWindowPersistenceStore.cs,src/Reactor/Hosting/Persistence/IWindowPersistenceStore.cs,COPIED,a8da7c15e350167cc4c5384a7e63b4195545e597c6607fe5ff950c10dfa9a33d,
 src/Reactor/Hosting/Persistence/JsonFileStore.cs,src/Reactor/Hosting/Persistence/JsonFileStore.cs,COPIED,4e01b268d89f0f48ffdb8103244ad8713a8b43252cb5b964bc7f5a2bcd8457e6,

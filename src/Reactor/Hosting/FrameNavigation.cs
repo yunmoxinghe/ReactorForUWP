@@ -1,6 +1,6 @@
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Markup;
+using Windows.UI.Xaml;
+using Windows.UI.Xaml.Controls;
+using Windows.UI.Xaml.Markup;
 
 namespace Microsoft.UI.Reactor.Hosting;
 
@@ -32,7 +32,7 @@ internal static class FrameNavigation
     /// stays exercisable from headless tests, which cannot construct WinUI objects.
     ///
     /// <para>Two ways a type is resolvable, and the first is easy to miss. A
-    /// <b>WinRT-projected</b> type (<c>Microsoft.UI.Xaml.Controls.Page</c> and anything else
+    /// <b>WinRT-projected</b> type (<c>Windows.UI.Xaml.Controls.Page</c> and anything else
     /// carrying <c>WindowsRuntimeTypeAttribute</c>) lives in the native WinRT type system, so
     /// <c>MetadataAPI</c> finds it without consulting any managed provider — asking
     /// <c>Application.Current</c> about it returns null even though navigation would have

@@ -4,7 +4,7 @@ using System.Diagnostics.CodeAnalysis;
 using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Reactor.Controls;
 using Microsoft.UI.Reactor.Data;
-using Microsoft.UI.Xaml.Controls;
+using Windows.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor;
 
@@ -194,7 +194,7 @@ public static partial class ElementExtensions
         el with { OnPaneOpenChanged = handler };
 
     /// <summary>Wires the view-changed handler. Inspect <c>args.IsIntermediate</c> to debounce until the scroll settles. Passing <c>null</c> clears.</summary>
-    public static ScrollViewerElement ViewChanged(this ScrollViewerElement el, Action<Microsoft.UI.Xaml.Controls.ScrollViewerViewChangedEventArgs>? handler) =>
+    public static ScrollViewerElement ViewChanged(this ScrollViewerElement el, Action<Windows.UI.Xaml.Controls.ScrollViewerViewChangedEventArgs>? handler) =>
         el with { OnViewChanged = handler };
 
     /// <summary>Wires the view-changed handler on the modern <see cref="ScrollViewElement"/>. The modern control reports only settled values. Passing <c>null</c> clears.</summary>

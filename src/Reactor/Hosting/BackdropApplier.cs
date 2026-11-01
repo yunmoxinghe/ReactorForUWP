@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using Microsoft.UI.Reactor.Core;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Media;
+using Windows.UI.Xaml;
+using Windows.UI.Xaml.Media;
 
 namespace Microsoft.UI.Reactor.Hosting;
 
@@ -215,7 +215,7 @@ internal sealed class BackdropApplier
         BackdropKind.Mica => new MicaBackdrop(),
         BackdropKind.MicaAlt => new MicaBackdrop
         {
-            Kind = global::Microsoft.UI.Composition.SystemBackdrops.MicaKind.BaseAlt,
+            Kind = global::Windows.UI.Composition.SystemBackdrops.MicaKind.BaseAlt,
         },
         BackdropKind.DesktopAcrylic => new DesktopAcrylicBackdrop(),
         // AcrylicThin: WinAppSDK 2.0 preview's DesktopAcrylicBackdrop does not

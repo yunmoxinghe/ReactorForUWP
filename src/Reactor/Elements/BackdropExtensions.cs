@@ -1,12 +1,12 @@
 using Microsoft.UI.Reactor.Core;
-using Microsoft.UI.Xaml.Media;
+using Windows.UI.Xaml.Media;
 
 namespace Microsoft.UI.Reactor;
 
 /// <summary>
 /// Declarative <see cref="SystemBackdrop"/> modifier (spec 033 §6). Applied to a
 /// Reactor root element, the modifier instructs the hosting Reactor host to set
-/// the corresponding <see cref="Microsoft.UI.Xaml.Window.SystemBackdrop"/> on its
+/// the corresponding <see cref="Windows.UI.Xaml.Window.SystemBackdrop"/> on its
 /// owning window.
 /// </summary>
 /// <remarks>

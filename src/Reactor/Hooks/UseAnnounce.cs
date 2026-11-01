@@ -1,11 +1,11 @@
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Reactor.Core;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Automation.Peers;
-using Microsoft.UI.Xaml.Controls;
+using Windows.UI.Xaml;
+using Windows.UI.Xaml.Automation.Peers;
+using Windows.UI.Xaml.Controls;
 using V1 = Microsoft.UI.Reactor.Core.V1Protocol;
 using Desc = Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.Descriptors;
-using WinUI = Microsoft.UI.Xaml.Controls;
+using WinUI = Windows.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor.Hooks;
 
@@ -134,8 +134,8 @@ internal partial record AnnounceRegionElement(AnnounceHandle Handle) : Element
                 tb.Opacity = 0;
                 tb.IsHitTestVisible = false;
                 tb.IsTabStop = false;
-                global::Microsoft.UI.Xaml.Automation.AutomationProperties.SetLiveSetting(tb, global::Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
-                global::Microsoft.UI.Xaml.Automation.AutomationProperties.SetAccessibilityView(tb, global::Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
+                global::Windows.UI.Xaml.Automation.AutomationProperties.SetLiveSetting(tb, global::Windows.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
+                global::Windows.UI.Xaml.Automation.AutomationProperties.SetAccessibilityView(tb, global::Windows.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
                 ann.Handle.SetTextBlock(tb);
             },
             update: static (tb, oldAnn, newAnn) => { });

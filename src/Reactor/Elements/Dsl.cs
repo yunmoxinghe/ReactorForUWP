@@ -1,18 +1,18 @@
 using System.Diagnostics.CodeAnalysis;
 using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Reactor.Localization;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Controls.Primitives;
-using Microsoft.UI.Text;
+using Windows.UI.Xaml;
+using Windows.UI.Xaml.Controls;
+using Windows.UI.Xaml.Controls.Primitives;
+using Windows.UI.Text;
 using Windows.UI.Text;
 using MenuFlyoutItemBase = Microsoft.UI.Reactor.Core.MenuFlyoutItemBase;
 // Spec 048 §7 — aliases for the per-factory `Reg<>` registration touch.
 using V1 = Microsoft.UI.Reactor.Core.V1Protocol;
 using Desc = Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.Descriptors;
-using WinUI = Microsoft.UI.Xaml.Controls;
-using WinPrim = Microsoft.UI.Xaml.Controls.Primitives;
-using WinShapes = Microsoft.UI.Xaml.Shapes;
+using WinUI = Windows.UI.Xaml.Controls;
+using WinPrim = Windows.UI.Xaml.Controls.Primitives;
+using WinShapes = Windows.UI.Xaml.Shapes;
 
 namespace Microsoft.UI.Reactor;
 
@@ -81,7 +81,7 @@ public static partial class Factories
         return new(content) { FontSize = 28, Weight = new global::Windows.UI.Text.FontWeight(700),
             Modifiers = new Core.ElementModifiers
             {
-                HeadingLevel = Microsoft.UI.Xaml.Automation.Peers.AutomationHeadingLevel.Level1
+                HeadingLevel = Windows.UI.Xaml.Automation.Peers.AutomationHeadingLevel.Level1
             } };
     }
 
@@ -100,7 +100,7 @@ public static partial class Factories
         return new(content) { FontSize = 20, Weight = new global::Windows.UI.Text.FontWeight(600),
             Modifiers = new Core.ElementModifiers
             {
-                HeadingLevel = Microsoft.UI.Xaml.Automation.Peers.AutomationHeadingLevel.Level2
+                HeadingLevel = Windows.UI.Xaml.Automation.Peers.AutomationHeadingLevel.Level2
             } };
     }
 
@@ -124,7 +124,7 @@ public static partial class Factories
     /// overload to compose runs, hyperlinks, and inline formatting.
     /// </summary>
     /// <remarks>
-    /// Named for parity with WinUI's <c>Microsoft.UI.Xaml.Controls.RichTextBlock</c>.
+    /// Named for parity with WinUI's <c>Windows.UI.Xaml.Controls.RichTextBlock</c>.
     /// (spec 039 §1.3 / §14 #8)
     /// </remarks>
     public static RichTextBlockElement RichTextBlock(string text)
@@ -262,7 +262,7 @@ public static partial class Factories
 
     /// <summary>
     /// Creates a <see cref="TextBoxElement"/> wrapping WinUI's
-    /// <c>Microsoft.UI.Xaml.Controls.TextBox</c>.
+    /// <c>Windows.UI.Xaml.Controls.TextBox</c>.
     /// </summary>
     /// <summary>
     /// Creates a <see cref="TextBoxElement"/>. <paramref name="value"/> defaults to
@@ -554,12 +554,12 @@ public static partial class Factories
 
     /// <summary>
     /// Creates a <see cref="ScrollViewerElement"/> wrapping <paramref name="child"/>
-    /// in the classic <see cref="Microsoft.UI.Xaml.Controls.ScrollViewer"/>
+    /// in the classic <see cref="Windows.UI.Xaml.Controls.ScrollViewer"/>
     /// container (derives from <c>Control</c>; pan + zoom).
     /// </summary>
     /// <remarks>
     /// For the newer InteractionTracker-backed
-    /// <see cref="Microsoft.UI.Xaml.Controls.ScrollView"/> (different enum
+    /// <see cref="Windows.UI.Xaml.Controls.ScrollView"/> (different enum
     /// surface, different events, additive features like
     /// <c>ContentOrientation</c> and anchor ratios), use
     /// <see cref="ScrollView(Element)"/>. Issue #348.
@@ -567,12 +567,12 @@ public static partial class Factories
     /// <remarks>
     /// <b>Naming collision with the WinUI attached-property host.</b> When
     /// a caller imports both <c>using static Microsoft.UI.Reactor.Factories;</c>
-    /// and <c>using Microsoft.UI.Xaml.Controls;</c>, the simple name
+    /// and <c>using Windows.UI.Xaml.Controls;</c>, the simple name
     /// <c>ScrollViewer</c> resolves to this factory method, and a
     /// member-access expression like
     /// <c>ScrollViewer.SetVerticalScrollMode(child, ScrollMode.Disabled)</c>
     /// fails with <c>CS0119</c>. Fully-qualify the attached-property call as
-    /// <c>global::Microsoft.UI.Xaml.Controls.ScrollViewer.SetVerticalScrollMode(...)</c>
+    /// <c>global::Windows.UI.Xaml.Controls.ScrollViewer.SetVerticalScrollMode(...)</c>
     /// (or introduce a type alias) to disambiguate.
     /// </remarks>
     public static ScrollViewerElement ScrollViewer(Element child)
@@ -582,7 +582,7 @@ public static partial class Factories
 
     /// <summary>
     /// Creates a <see cref="ScrollViewElement"/> wrapping <paramref name="child"/>
-    /// in the modern <see cref="Microsoft.UI.Xaml.Controls.ScrollView"/>
+    /// in the modern <see cref="Windows.UI.Xaml.Controls.ScrollView"/>
     /// (InteractionTracker-backed, derives from <c>FrameworkElement</c>).
     /// </summary>
     /// <remarks>
@@ -1746,7 +1746,7 @@ public static partial class Factories
     /// <c>WinUI.ItemsRepeater</c> driven through the spec-042 keyed
     /// realization pipeline (same machinery LazyVStack/LazyHStack use, but
     /// without the implicit <c>ScrollViewer</c> wrap and with no hard-coded
-    /// <c>StackLayout</c>). Author supplies a <see cref="Microsoft.UI.Xaml.Controls.Layout"/>
+    /// <c>StackLayout</c>). Author supplies a <see cref="Windows.UI.Xaml.Controls.Layout"/>
     /// instance via the <c>Layout</c> init-property (typically
     /// <c>UniformGridLayout</c> or <c>LinedFlowLayout</c>); host the result
     /// in a <c>ScrollViewer</c> / <c>ScrollView</c> / <c>RefreshContainer</c>
@@ -1968,7 +1968,7 @@ public static partial class Factories
     /// <see cref="Run(string)"/>, and <see cref="Hyperlink(string, Uri)"/>.
     /// </summary>
     /// <remarks>
-    /// Named for parity with WinUI's <c>Microsoft.UI.Xaml.Controls.RichTextBlock</c>.
+    /// Named for parity with WinUI's <c>Windows.UI.Xaml.Controls.RichTextBlock</c>.
     /// (spec 039 §1.3 / §14 #8)
     /// </remarks>
     public static RichTextBlockElement RichTextBlock(RichTextParagraph[] paragraphs)
@@ -2061,13 +2061,13 @@ public static partial class Factories
     /// On hot paths (e.g., inside Render methods), cache the result with <c>UseMemo</c>:
     /// <code>var brush = ctx.UseMemo(() => AcrylicBrush(color, 0.8), color);</code>
     /// </summary>
-    public static Microsoft.UI.Xaml.Media.AcrylicBrush AcrylicBrush(
+    public static Windows.UI.Xaml.Media.AcrylicBrush AcrylicBrush(
         global::Windows.UI.Color tintColor,
         double tintOpacity = 0.8,
         global::Windows.UI.Color? fallbackColor = null,
         double? tintLuminosityOpacity = null)
     {
-        var brush = new Microsoft.UI.Xaml.Media.AcrylicBrush
+        var brush = new Windows.UI.Xaml.Media.AcrylicBrush
         {
             TintColor = tintColor,
             TintOpacity = tintOpacity,
