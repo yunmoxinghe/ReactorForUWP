@@ -1,0 +1,341 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows10.0.22621.0</TargetFramework>
+    <RootNamespace>Microsoft.UI.Reactor</RootNamespace>
+    <AssemblyName>Reactor</AssemblyName>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <UseWinUI>true</UseWinUI>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <DisableEmbeddedXbf>false</DisableEmbeddedXbf>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
+    <!-- Explicit platforms so external consumers (Pix, samples, etc.) that
+         drive ProjectReference handshakes with Release|ARM64 or Debug|x64
+         configurations can resolve a matching Reactor build. AnyCPU stays
+         the default for `dotnet pack`. Without this, VS's solution-level
+         project-ref mapping falls back to AnyCPU on ARM64 hosts and the
+         expected `bin/ARM64/Release/.../Reactor.dll` never appears,
+         leaving downstream projects unable to bind the assembly. Mirrors
+         the same declaration in Reactor.Tests.csproj. -->
+    <Platforms>AnyCPU;x64;ARM64</Platforms>
+  </PropertyGroup>
+
+  <!-- ═══════════════════════════════════════════════════════════════════
+       NuGet packaging — see docs/specs/022-packaging-and-distribution.md.
+       Version is supplied by the release workflow (-p:Version=...) from
+       the git tag; the default below is for local `dotnet pack` smoke runs.
+       ═══════════════════════════════════════════════════════════════════ -->
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <PackageId>Microsoft.UI.Reactor</PackageId>
+    <Version Condition="'$(Version)' == ''">0.0.0-local</Version>
+    <Authors>Microsoft</Authors>
+    <Company>Microsoft</Company>
+    <Description>Functional, declarative UI framework for WinUI 3.</Description>
+    <PackageTags>WinUI;WinUI3;Windows App SDK;WinAppSDK;XAML;Windows;desktop;UI;declarative;functional;reactive;MVU;components;hooks;Reactor</PackageTags>
+    <Copyright>© Microsoft Corporation. All rights reserved.</Copyright>
+    <PackageIcon>Icon.png</PackageIcon>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageRequireLicenseAcceptance>true</PackageRequireLicenseAcceptance>
+    <PackageProjectUrl>https://github.com/microsoft/microsoft-ui-reactor</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/microsoft/microsoft-ui-reactor</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageLicenseFile>LICENSE</PackageLicenseFile>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!-- Suppress missing-XML-doc warnings on public API. The .xml doc file
+         still ships whatever comments do exist; we just don't gate the
+         build on documenting every public member. REACTOR_DOC_001 is the
+         Reactor-specific equivalent (spec 041 §10.4) — same policy applies.
+         The analyzer is still wired in via the Reactor.Analyzers.Internal
+         ProjectReference below so any project that wants stricter doc
+         enforcement can re-enable per-rule. Unresolved crefs are covered by
+         the built-in CS1574 (severity configured in src/Reactor/.editorconfig). -->
+    <NoWarn>$(NoWarn);CS1591;REACTOR_DOC_001</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Reactor.Tests" />
+    <InternalsVisibleTo Include="Reactor.AppTests.Host" />
+    <InternalsVisibleTo Include="Reactor.PackagedTests.Host" />
+    <InternalsVisibleTo Include="Reactor.Fuzz" />
+    <!-- The source-map suite reads the generator's static tables (declared names, hook
+         names) and observes root mount scopes (Run / OpenWindow / Mount) through
+         internal ReactorSourceMap seams, since a headless test cannot reach a host. -->
+    <InternalsVisibleTo Include="Reactor.SourceMap.Tests" />
+    <!-- Spec 062 §7 Track B (B1/B2): the charting, docking, and markdown
+         subsystems moved from this assembly into Reactor.Advanced. Each reaches
+         the REST of core only through small, cleanly expressible seams:
+           • charting — the #627 decoupling seams Hosting.IChartingHostBridge,
+             ReactorHost.RegisterChartingBridge, ChartingActivation.RequestActivation,
+             Core.IScanExtension, Core.IScanContext, AccessibilityScanner.RegisterScanExtension
+             (the A11yDiagnostic/A11yContext records it exchanges are public);
+           • docking — the #627 Element.OwnPropsEqualOverride equality seam plus
+             otherwise-public core surface (reconciler.RegisterType/Reconcile,
+             the ReactorEventSource.Docking* ETW methods);
+           • markdown — the public core DSL surface only (Factories + Element),
+             so no extra internal seam beyond this IVT.
+         This IVT publishes exactly those seams to the relocated code; the
+         direction stays one-way (Advanced → core). -->
+    <InternalsVisibleTo Include="Reactor.Advanced" />
+    <InternalsVisibleTo Include="Microsoft.UI.Reactor.Devtools" />
+    <!-- Spec 047 — PerfBench.ControlModel benches the V1 control model
+         against the Direct/Bound baselines; it references internal descriptor
+         and handler types to construct representative element trees. -->
+    <InternalsVisibleTo Include="PerfBench.ControlModel" />
+    <!-- Issue #327 / PR #753 — PerfBench.RowMemo measures the opt-in keyed
+         row-memoization win; it drives the internal ElementFactory{T}.BuildOrCache
+         realize path and Element.CanSkipUpdate skip decision directly. -->
+    <InternalsVisibleTo Include="PerfBench.RowMemo" />
+    <!-- Spec 045 §2.19: the Phase-1 WinUI.Dock XAML wrapper
+         (src/Reactor.Docking.Xaml/) and its vendored WinUI.Dock
+         dependency were removed at the §2.29 review gate. Spec 062 §7
+         Track B (B1) then relocated the docking subsystem out of this
+         assembly into Reactor.Advanced (src/Reactor.Advanced/Docking/). -->
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+    <PackageReference Include="System.Drawing.Common" />
+    <PackageReference Include="MessageFormat" />
+  </ItemGroup>
+
+  <!-- Dependency floor for consumers: 1.7.260930100 fixes PRI expansion past MAX_PATH
+       (issue #1271, WindowsAppSDK#6795) and the app .pri missing from publish output
+       (WindowsAppSDK#6394). Apps otherwise get 1.7.251221100 through
+       Microsoft.WindowsAppSDK.Base. Delete once the pinned Windows App SDK resolves a
+       fixed version by itself. -->
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools.MSIX" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Reactor.Localization.Generator\Reactor.Localization.Generator.csproj"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false" />
+    <!-- Spec 058 §15 (P5.3): the wrapper generator is wired in so built-in
+         element descriptors can be generated from [GenerateReactorDescriptor]
+         annotations (e.g. ViewboxElement). It is ALSO packed into the nupkg
+         (analyzers/dotnet/cs, in the <None> block below) so consumers can run it
+         against their own [GenerateReactorWrapper] annotations — spec 058 §6's
+         per-consumer generation model. The bundled Reactor.Wrappers.Abstractions.dll
+         (lib/, above) carries the authoring attributes; without the generator
+         shipping beside it those attributes would resolve but be inert. -->
+    <ProjectReference Include="..\Reactor.Wrappers.Generator\Reactor.Wrappers.Generator.csproj"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false" />
+    <!-- Spec 010 Route B — the source-map interceptor generator. Deliberately NOT
+         registered as an analyzer on this project: it must run in the CONSUMER's
+         compilation (that is where the DSL call sites are), and running it here
+         would try to intercept Reactor's own internal factory calls. It is only
+         referenced so its build output exists for the <None Pack="true"> block
+         below, which is the same "build it, don't run it, ship it" arrangement
+         Reactor.Analyzers uses. -->
+    <ProjectReference Include="..\Reactor.SourceMap.Generator\Reactor.SourceMap.Generator.csproj"
+                      ReferenceOutputAssembly="false" />
+    <!-- The wrapper generator's authoring attributes ([GenerateReactorWrapper],
+         [WrapControlled], …). Hosting them in their own assembly rather than
+         generating them into every compilation avoids the CS0436 collision that
+         occurred when the generated internal copy leaked via InternalsVisibleTo
+         (see the project's WrapperAttributes.cs and spec 058 §15.7).
+
+         PrivateAssets="all" stops NuGet from emitting a package *dependency* on
+         this IsPackable=false project (a normal reference does — verified: pack
+         otherwise writes a phantom <dependency id="Reactor.Wrappers.Abstractions">
+         that never ships). Instead _BundleWrappersAbstractions below copies the
+         DLL straight into this package's lib/ (the same "bundle the helper DLL
+         into the Reactor package" pattern used for the analyzers further down).
+         Because PrivateAssets blocks transitive flow, the in-repo consumers that
+         author/run the generator (AppTests.Host, WctControls, Reactor.Tests)
+         reference this project directly. -->
+    <ProjectReference Include="..\Reactor.Wrappers.Abstractions\Reactor.Wrappers.Abstractions.csproj"
+                      PrivateAssets="all" />
+    <ProjectReference Include="..\Reactor.Analyzers\Reactor.Analyzers.csproj"
+                      ReferenceOutputAssembly="false" />
+    <!-- Reactor.Analyzers (the customer-facing analyzer bundle) is NOT
+         registered as an analyzer here: its rules target consumer code
+         patterns (hook usage, accessibility, missing list keys, etc.)
+         and would fire spuriously on framework internals. We only depend
+         on it so its build output is available for the <None Pack="true">
+         block below that ships the DLL inside the nupkg. -->
+    <ProjectReference Include="..\Reactor.Analyzers.Internal\Reactor.Analyzers.Internal.csproj"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false" />
+    <!-- Reactor.Analyzers.Internal IS registered as an analyzer: it carries
+         the REACTOR_DOC_001 rule that polices public-API XML doc on
+         this assembly (spec 041 §10.4). It must never be packed into the
+         nupkg — this rule has no purpose on consumer code and used to
+         leak there when bundled into Reactor.Analyzers.dll. -->
+  </ItemGroup>
+
+  <!-- Bundle Reactor.Wrappers.Abstractions.dll into this package's lib/ folder.
+       The ProjectReference above carries PrivateAssets="all" so NuGet adds no
+       package dependency for it; this target instead copies the built DLL next
+       to Reactor.dll so the package is self-contained (the wrapper-authoring
+       attributes resolve for any consumer). The DLL is a runtime reference, so
+       the build already copied it into $(TargetDir) — we read it from there
+       rather than resolving references, so this works under a NoBuild pack
+       (the CI `dotnet pack` step passes NoBuild) without invoking the Build
+       target on the analyzer project-references (which would error NETSDK1085). -->
+  <PropertyGroup>
+    <TargetsForTfmSpecificBuildOutput>$(TargetsForTfmSpecificBuildOutput);_BundleWrappersAbstractions</TargetsForTfmSpecificBuildOutput>
+  </PropertyGroup>
+  <Target Name="_BundleWrappersAbstractions">
+    <ItemGroup>
+      <BuildOutputInPackage Include="$(TargetDir)Reactor.Wrappers.Abstractions.dll"
+                            Condition="Exists('$(TargetDir)Reactor.Wrappers.Abstractions.dll')" />
+    </ItemGroup>
+  </Target>
+
+  <!-- Pack ReactorApplication.xbf, which WinUI's LoadComponent needs at runtime. A pack-time
+       target, because a <None> guarded by Exists() is evaluated before the build creates the
+       file. Packed as build output so it lands in the same lib/ folder as Reactor.dll; a
+       literal lib\$(TargetFramework)\ path created a second lib/ folder. -->
+  <PropertyGroup>
+    <TargetsForTfmSpecificBuildOutput>$(TargetsForTfmSpecificBuildOutput);_PackReactorApplicationXbf</TargetsForTfmSpecificBuildOutput>
+    <AllowedOutputExtensionsInPackageBuildOutputFolder>$(AllowedOutputExtensionsInPackageBuildOutputFolder);.xbf</AllowedOutputExtensionsInPackageBuildOutputFolder>
+  </PropertyGroup>
+  <Target Name="_PackReactorApplicationXbf">
+    <Error Condition="!Exists('$(TargetDir)Reactor\Hosting\ReactorApplication.xbf')"
+           Text="ReactorApplication.xbf was not found at '$(TargetDir)Reactor\Hosting\ReactorApplication.xbf'. Build src/Reactor before packing." />
+    <ItemGroup>
+      <BuildOutputInPackage Include="$(TargetDir)Reactor\Hosting\ReactorApplication.xbf"
+                            TargetPath="Reactor\Hosting\ReactorApplication.xbf" />
+    </ItemGroup>
+  </Target>
+
+  <!-- Bundle the analyzer + source-generator DLLs into the framework package
+       so consumers get them automatically. See spec 022 §5. The analyzer
+       projects are not ProjectReferences (we don't want their rules running
+       against the framework itself), so their build outputs must already
+       exist before pack — verified by the AssertAnalyzerDllsExist target
+       below. -->
+  <!-- Analyzer ProjectReferences pin themselves to AnyCPU
+       (AppendPlatformToOutputPath=false), so their output always lands at
+       bin\$(Configuration)\netstandard2.0\ regardless of the consuming
+       project's $(Platform). This keeps the DLL architecture-neutral so
+       Roslyn can load it into csc — without it, consumers see CS8034. -->
+  <PropertyGroup>
+    <_ReactorAnalyzerBinDir>bin\$(Configuration)\netstandard2.0</_ReactorAnalyzerBinDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="..\Reactor.Analyzers\$(_ReactorAnalyzerBinDir)\Reactor.Analyzers.dll"
+          Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
+    <None Include="..\Reactor.Localization.Generator\$(_ReactorAnalyzerBinDir)\Reactor.Localization.Generator.dll"
+          Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
+    <!-- The wrapper source generator (spec 058). Shipped so consumers' own
+         [GenerateReactorWrapper] / [GenerateReactorDescriptor] annotations are
+         processed; the authoring attributes ship in lib/ via
+         Reactor.Wrappers.Abstractions.dll. -->
+    <None Include="..\Reactor.Wrappers.Generator\$(_ReactorAnalyzerBinDir)\Reactor.Wrappers.Generator.dll"
+          Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
+    <!-- Spec 010 Route B — source-map interceptor generator. Packed OUTSIDE
+         analyzers/dotnet/cs on purpose: everything in that folder is loaded into
+         every consumer compilation, and this generator classifies every
+         invocation semantically. The targets add it as an <Analyzer> only when
+         ReactorSourceMap is true, which by default is Debug-only — so a Release
+         consumer does not load it and pays nothing. Setting the property true
+         explicitly does load it in Release, and then source paths are baked into
+         the binary.
+
+         One copy, under buildTransitive\, because that is where the targets BODY
+         lives; build\Microsoft.UI.Reactor.targets is only a forwarder, and the
+         body's Exists() probe and <Analyzer Include> resolve relative to its own
+         folder. -->
+    <None Include="..\Reactor.SourceMap.Generator\$(_ReactorAnalyzerBinDir)\Reactor.SourceMap.Generator.dll"
+          Pack="true" PackagePath="buildTransitive/sourcemap" Visible="false" />
+    <None Include="..\..\LICENSE" Pack="true" PackagePath="" Visible="false" />
+    <None Include="..\..\assets\Icon.png" Pack="true" PackagePath="" Visible="false" />
+    <None Include="README.md" Pack="true" PackagePath="" Visible="false" />
+    <!-- Packed under the PackageId-matching name so NuGet auto-imports it into
+         consuming projects (build/<PackageId>.targets). The source file keeps
+         the short name for the repo's own Directory.Build.props import. -->
+    <None Include="build\Reactor.Forwarder.targets" Pack="true" PackagePath="build\Microsoft.UI.Reactor.targets" Visible="false" />
+    <!-- Same file again under buildTransitive\, which is the only folder NuGet flows
+         to a project that references Reactor INDIRECTLY. Without it such a project
+         compiles against the DSL with no generator and no REACTOR_SOURCEMAP, so every
+         CallSite is silently null. The file carries an idempotence guard so being
+         imported from both folders in one evaluation is harmless. -->
+    <None Include="build\Reactor.targets" Pack="true" PackagePath="buildTransitive\Microsoft.UI.Reactor.targets" Visible="false" />
+    <!-- Agent kit packed into the NuGet at `agentkit/`: SKILL.md, every
+         skills/*.md sub-skill, the recipes folder, and the generated
+         signatures index. Mirrors the source-tree layout. Discoverable from
+         a consumer machine via the `mur` CLI commands or directly at
+         %USERPROFILE%\.nuget\packages\microsoft.ui.reactor\$version$\agentkit\.
+         See SKILL.md for the layout description. -->
+    <None Include="..\..\SKILL.md"
+          Pack="true" PackagePath="agentkit/" Visible="false"
+          Condition="Exists('..\..\SKILL.md')" />
+    <None Include="..\..\skills\reactor.api.txt"
+          Pack="true" PackagePath="agentkit/" Visible="false"
+          Condition="Exists('..\..\skills\reactor.api.txt')" />
+    <None Include="..\..\skills\*.md"
+          Pack="true" PackagePath="agentkit/skills/" Visible="false" />
+    <None Include="..\..\skills\design-docs\*.md"
+          Pack="true" PackagePath="agentkit/skills/design-docs/" Visible="false" />
+    <None Include="..\..\skills\recipes\*.md;..\..\skills\recipes\*.cs"
+          Pack="true" PackagePath="agentkit/skills/recipes/" Visible="false" />
+    <!-- Plugin format (Copilot CLI / Claude). Preferred path for agent loading.
+         Mirrors the source layout under agentkit/plugins/reactor/. -->
+    <None Include="..\..\plugins\reactor\.claude-plugin\plugin.json"
+          Pack="true" PackagePath="agentkit/plugins/reactor/.claude-plugin/" Visible="false" />
+    <None Include="..\..\plugins\reactor\plugin.json"
+          Pack="true" PackagePath="agentkit/plugins/reactor/" Visible="false" />
+    <None Include="..\..\plugins\reactor\agents\*.md"
+          Pack="true" PackagePath="agentkit/plugins/reactor/agents/" Visible="false" />
+    <None Include="..\..\plugins\reactor\skills\reactor-getting-started\*.md"
+          Pack="true" PackagePath="agentkit/plugins/reactor/skills/reactor-getting-started/" Visible="false" />
+    <None Include="..\..\plugins\reactor\skills\reactor-dsl\*.md"
+          Pack="true" PackagePath="agentkit/plugins/reactor/skills/reactor-dsl/" Visible="false" />
+    <None Include="..\..\plugins\reactor\skills\reactor-dsl\references\*"
+          Pack="true" PackagePath="agentkit/plugins/reactor/skills/reactor-dsl/references/" Visible="false" />
+    <None Include="..\..\plugins\reactor\skills\reactor-build-and-check\*.md"
+          Pack="true" PackagePath="agentkit/plugins/reactor/skills/reactor-build-and-check/" Visible="false" />
+    <None Include="..\..\plugins\reactor\skills\reactor-async\*.md"
+          Pack="true" PackagePath="agentkit/plugins/reactor/skills/reactor-async/" Visible="false" />
+    <None Include="..\..\plugins\reactor\skills\reactor-design\*.md"
+          Pack="true" PackagePath="agentkit/plugins/reactor/skills/reactor-design/" Visible="false" />
+    <None Include="..\..\plugins\reactor\skills\reactor-forms\*.md"
+          Pack="true" PackagePath="agentkit/plugins/reactor/skills/reactor-forms/" Visible="false" />
+    <None Include="..\..\plugins\reactor\skills\reactor-navigation\*.md"
+          Pack="true" PackagePath="agentkit/plugins/reactor/skills/reactor-navigation/" Visible="false" />
+    <None Include="..\..\plugins\reactor\skills\reactor-input\*.md"
+          Pack="true" PackagePath="agentkit/plugins/reactor/skills/reactor-input/" Visible="false" />
+    <None Include="..\..\plugins\reactor\skills\reactor-charts\*.md"
+          Pack="true" PackagePath="agentkit/plugins/reactor/skills/reactor-charts/" Visible="false" />
+    <None Include="..\..\plugins\reactor\skills\reactor-commanding\*.md"
+          Pack="true" PackagePath="agentkit/plugins/reactor/skills/reactor-commanding/" Visible="false" />
+    <None Include="..\..\plugins\reactor\skills\reactor-devtools\*.md"
+          Pack="true" PackagePath="agentkit/plugins/reactor/skills/reactor-devtools/" Visible="false" />
+    <None Include="..\..\plugins\reactor\skills\reactor-recipes\*.md"
+          Pack="true" PackagePath="agentkit/plugins/reactor/skills/reactor-recipes/" Visible="false" />
+    <None Include="..\..\plugins\reactor\skills\reactor-recipes\references\*"
+          Pack="true" PackagePath="agentkit/plugins/reactor/skills/reactor-recipes/references/" Visible="false" />
+    <None Include="..\..\plugins\reactor\skills\reactor-wrapping\*.md"
+          Pack="true" PackagePath="agentkit/plugins/reactor/skills/reactor-wrapping/" Visible="false" />
+    <None Include="..\..\plugins\reactor\skills\reactor-windowing\*.md"
+          Pack="true" PackagePath="agentkit/plugins/reactor/skills/reactor-windowing/" Visible="false" />
+    <None Include="..\..\plugins\reactor\skills\reactor-advanced\*.md"
+          Pack="true" PackagePath="agentkit/plugins/reactor/skills/reactor-advanced/" Visible="false" />
+    <None Include="..\..\plugins\reactor\skills\reactor-docking\*.md"
+          Pack="true" PackagePath="agentkit/plugins/reactor/skills/reactor-docking/" Visible="false" />
+  </ItemGroup>
+
+  <!-- ═══════════════════════════════════════════════════════════════════
+       Localization — .resw files fed to the source generator
+       ═══════════════════════════════════════════════════════════════════ -->
+  <PropertyGroup>
+    <ReactorLocDefaultLocale Condition="'$(ReactorLocDefaultLocale)' == ''">en-US</ReactorLocDefaultLocale>
+    <ReactorLocStringsPath Condition="'$(ReactorLocStringsPath)' == ''">Strings/</ReactorLocStringsPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <AdditionalFiles Include="$(ReactorLocStringsPath)**/*.resw" Condition="Exists('$(ReactorLocStringsPath)')" />
+  </ItemGroup>
+
+</Project>
+
