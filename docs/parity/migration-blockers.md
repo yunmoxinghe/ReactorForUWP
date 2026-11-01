@@ -3,8 +3,10 @@
 > 生成方式：`bash tools/migration/run_probe.sh`（默认小语料；`--full` 全量）。
 > 语料清单在 `tests/Reactor.Migration/probe.manifest.txt`，探针工程是
 > `tests/Reactor.Migration/Reactor.Migration.csproj`——**Library、不打包、不运行、只编译**，
-> 文件从官方克隆的 `samples/` 直接 `Compile Include`，不拷进本仓库
-> （所以它永远跟着官方 HEAD，也不引入第三方源码的许可负担）。本文是脚本产物，别手改。
+> 文件取自官方克隆的 `samples/`；批 1 之后先经**改写副本层**
+> （`tools/migration/rewrite-samples.sh` + `writestyle-map.tsv`，官方克隆只读、副本只在临时目录）
+> 再 `Compile Include`，不拷进本仓库（不引入第三方源码的许可负担）。
+> `PROBE_NOREWRITE=1` 可旁路改写层读历史口径。本文是脚本产物，别手改。
 
 **为什么用官方示例而不是我们写样例**：自己写只会写「我们已经会的那部分」，
 探针永远绿、缺口永远看不见。`api_gap.sh` 那 471 个名义缺口回答的是"名字差集"，
@@ -14,14 +16,14 @@
 
 - 口径：**分组编译**（分组 = 每个官方 sample 项目单独一次编译，见边界 6）。本次编译 **34** 次。
 - 语料文件：**354** 个（入口文件按 CS8802 规则移出 2 个；分母用的是真编进去的集合）
-- 编译零错误的文件：**214** 个（其余 140 个至少有一处搬不过来）
-- 只卡**形状码**的文件：**10** 个（错误全是 CS8802/CS8805/CS0227/CS0260 —— 探针工程
-  是 Library、没开 unsafe，不是我们缺 API）。**搬得动 + 零错误 = 224 个**（口径见边界 7）
-- 去重后的错误：**414** 条，落在 **414** 个独立卡点上
-- 吞报审计：声明级错误 **351** 条 ｜ body 级错误 **5** 条 ｜ 
-  自身带声明级错误、因此**自己的方法体读不到**的文件 **126** 个（这 126 个文件的 body 层缺口是下界，
+- 编译零错误的文件：**243** 个（其余 111 个至少有一处搬不过来）
+- 只卡**形状码**的文件：**14** 个（错误全是 CS8802/CS8805/CS0227/CS0260 —— 探针工程
+  是 Library、没开 unsafe，不是我们缺 API）。**搬得动 + 零错误 = 257 个**（口径见边界 7）
+- 去重后的错误：**354** 条，落在 **354** 个独立卡点上
+- 吞报审计：声明级错误 **285** 条 ｜ body 级错误 **4** 条 ｜ 
+  自身带声明级错误、因此**自己的方法体读不到**的文件 **91** 个（这 91 个文件的 body 层缺口是下界，
   要等它们缺的类型补上以后下一轮才读得出）
-- 分桶覆盖 **352** 个「名字 × 位置」对（与 414 不相等是预期的：一个卡点可以缺两个名字，
+- 分桶覆盖 **286** 个「名字 × 位置」对（与 354 不相等是预期的：一个卡点可以缺两个名字，
   而没有名字可抽的诊断（CS0227 / CS0538 / CS8802 那一族）不进桶）
 - 判据可用性：UWP 元数据面 已加载（写法层判得动）
 
@@ -29,13 +31,13 @@
 
 | 错误码 | 条数 | 这一档是什么 |
 |---|---|---|
-| CS0234 | 267 | 命名空间下没有该子命名空间（**公开面的分法不同**：官方把类型分到 .Hooks/.Data/.Layout/.Controls，我们集中在 .Core） |
-| CS0246 | 81 | 类型或命名空间整段没有（缺元素类型 / 缺值类型 / 缺包装） |
-| CS0104 | 47 | （未归类，看原始 build 日志） |
-| CS8805 | 11 | 顶层语句要求工程是可执行程序（探针刻意是 Library：不打包不运行。**不是缺口**） |
+| CS0234 | 222 | 命名空间下没有该子命名空间（**公开面的分法不同**：官方把类型分到 .Hooks/.Data/.Layout/.Controls，我们集中在 .Core） |
+| CS0246 | 60 | 类型或命名空间整段没有（缺元素类型 / 缺值类型 / 缺包装） |
+| CS0104 | 48 | （未归类，看原始 build 日志） |
+| CS8805 | 14 | 顶层语句要求工程是可执行程序（探针刻意是 Library：不打包不运行。**不是缺口**） |
 | CS0103 | 4 | 这个名字在当前上下文不存在（缺工厂 / 缺静态成员） |
+| CS0509 | 3 | （未归类，看原始 build 日志） |
 | CS0227 | 3 | 样本文本里有指针语法，需要 unsafe（编译选项问题，**不是缺口**） |
-| CS1503 | 1 | 参数类型对不上（就是那几处破坏性签名差的真身） |
 
 ## 卡点分桶（先问「这条该谁改」，再排队）
 
@@ -48,16 +50,13 @@ WinUI 2 winmd）里有这个字符串没有**。三问依次判，判到就停�
 | 桶 | 卡住的调用点数 | 名字条数 | 这一档怎么处理 |
 |---|---|---|---|
 | otherpkg | 189 | 13 | **范围决定**：官方把它放在核心包之外的项目里（`Reactor.Advanced` 的 Charting/Docking、`Reactor.Wrappers.Abstractions` 的源码生成特性…），那一包我们没搬 |
-| writestyle | 91 | 33 | **改引用**：UWP 面上有这个类型，只是官方从 WinUI 3 合并后的 `Microsoft.UI.Xaml.*` 引用它（写法层，与补 API 分账） |
-| external | 68 | 47 | **不是缺口**：官方 src 与 samples 都没有、UWP 面上也没有 —— 示例引的第三方包（`Microsoft.Data.Sqlite`、Copilot SDK 那一族） |
-| real | 4 | 2 | **补 API**：官方核心包 `src/Reactor` 里有、我们编不出来。这就是队列 |
+| external | 72 | 49 | **不是缺口**：官方 src 与 samples 都没有、UWP 面上也没有 —— 示例引的第三方包（`Microsoft.Data.Sqlite`、Copilot SDK 那一族） |
+| writestyle | 25 | 14 | **改引用**：UWP 面上有这个类型，只是官方从 WinUI 3 合并后的 `Microsoft.UI.Xaml.*` 引用它（写法层，与补 API 分账） |
 
 ### 真缺口（real）——排期就按这张表（按卡住的调用点数降序，全列）
 
 | 次数 | 名字 | 官方 src 里的位置 | 大致是什么 |
 |---|---|---|---|
-| 3 | `Page` | Reactor |  |
-| 1 | `CharacterCasing` | Reactor |  |
 
 ### 审计：real 里与 UWP 面**同名**的名字（可能是平台类型，不是我们的缺口）
 
@@ -68,8 +67,6 @@ WinUI 2 winmd）里有这个字符串没有**。三问依次判，判到就停�
 
 | 次数 | 名字 | 响的错误码 | 卡住的文件 | 核对结论 |
 |---|---|---|---|---|
-| 1 | `CharacterCasing` | CS0103  | apps/validation-showcase/App.cs  | **待核对**：还没现读官方声明，别按这张表排期。 |
-| 3 | `Page` | CS0246  | ReactorGallery/ControlPages/Navigation/FrameSamplePages.cs TransitionComparison.Xaml/PageA.xaml.cs TransitionComparison.Xaml/PageB.xaml.cs  | **不是缺口**：三处都是 `class X : Page`（XAML 页基类，UWP 面有 `Windows.UI.Xaml.Controls.Page`）；官方那个 `Page<,>` 我们早就有（`Core/InfiniteResource.cs`）。且这三个文件是 `.xaml.cs`，见下一个审计段。 |
 
 ### 审计：XAML code-behind（`.xaml.cs`）——探针形状卡住的语料
 
@@ -80,14 +77,14 @@ WinUI 2 winmd）里有这个字符串没有**。三问依次判，判到就停�
 
 | 文件 | 本轮卡住它的名字 |
 |---|---|
-| `InteropFirst/App.xaml.cs` | Application(writestyle), LaunchActivatedEventArgs(writestyle), Window(writestyle) |
-| `InteropFirst/MainWindow.xaml.cs` | Window(writestyle), WindowEventArgs(external) |
-| `ReactorHostControlDemo/App.xaml.cs` | Application(writestyle), LaunchActivatedEventArgs(writestyle), Window(writestyle) |
-| `ReactorHostControlDemo/MainWindow.xaml.cs` | Window(writestyle) |
-| `TransitionComparison.Xaml/App.xaml.cs` | Application(writestyle), LaunchActivatedEventArgs(writestyle), Window(writestyle) |
-| `TransitionComparison.Xaml/MainWindow.xaml.cs` | Microsoft.UI.Xaml.Media.Animation(writestyle), Window(writestyle) |
-| `TransitionComparison.Xaml/PageA.xaml.cs` | Page(real) |
-| `TransitionComparison.Xaml/PageB.xaml.cs` | Page(real) |
+| `InteropFirst/App.xaml.cs` | 本轮无卡点 |
+| `InteropFirst/MainWindow.xaml.cs` | WindowEventArgs(external) |
+| `ReactorHostControlDemo/App.xaml.cs` | 本轮无卡点 |
+| `ReactorHostControlDemo/MainWindow.xaml.cs` | 本轮无卡点 |
+| `TransitionComparison.Xaml/App.xaml.cs` | 本轮无卡点 |
+| `TransitionComparison.Xaml/MainWindow.xaml.cs` | 本轮无卡点 |
+| `TransitionComparison.Xaml/PageA.xaml.cs` | 本轮无卡点 |
+| `TransitionComparison.Xaml/PageB.xaml.cs` | 本轮无卡点 |
 
 ### 按文件反推：补哪个名字能让**整个文件**转绿
 
@@ -105,20 +102,18 @@ WinUI 2 winmd）里有这个字符串没有**。三问依次判，判到就停�
 
 | 一个文件被几个名字卡住 | 文件数 |
 |---|---|
-| 1 | 95 |
-| 2 | 13 |
-| 3 | 10 |
+| 1 | 69 |
+| 2 | 10 |
+| 3 | 4 |
 | 4 | 3 |
-| 5 | 2 |
-| 7 | 2 |
+| 5 | 1 |
+| 7 | 1 |
 | 23 | 1 |
 
-只有 1 个卡点的文件按桶分：external 1 real 4 otherpkg 58 writestyle 32 。其中**真缺口独占**的有 **4** 个文件，按名字分组：
+只有 1 个卡点的文件按桶分：external 6 writestyle 2 otherpkg 61 。其中**真缺口独占**的有 **0** 个文件，按名字分组：
 
 | 补这个名字能整文件转绿 | 文件 |
 |---|---|
-| 3 | `Page` |
-| 1 | `CharacterCasing` |
 
 ### 官方放在核心包之外（otherpkg）：搬不搬是范围决定，不是能力缺口
 
@@ -138,42 +133,23 @@ WinUI 2 winmd）里有这个字符串没有**。三问依次判，判到就停�
 | 1 | `TreeNode` | Reactor.Advanced,Reactor.Devtools |
 | 1 | `XamlIslandControl` | Reactor.Interop.WinForms |
 
-### 写法层（writestyle）：改 using 就行，逐类型映射表另开
+### 写法层（writestyle）：映射表 tools/migration/writestyle-map.tsv，经改写副本层生效
 
 | 次数 | 名字 |
 |---|---|
-| 20 | `Microsoft.UI.Xaml.Media.Animation` |
-| 7 | `Microsoft.UI.Text` |
-| 7 | `Window` |
-| 6 | `Microsoft.UI.Xaml.Media.Brush` |
-| 5 | `Brush` |
-| 5 | `Microsoft.UI.Xaml.Media.SolidColorBrush` |
+| 4 | `ColorHelper` |
 | 4 | `Label` |
 | 4 | `Microsoft.Windows` |
-| 3 | `Application` |
-| 3 | `LaunchActivatedEventArgs` |
-| 3 | `Microsoft.UI.Xaml.HorizontalAlignment` |
-| 2 | `Button` |
 | 2 | `PermissionRequest` |
+| 2 | `WebView2` |
 | 1 | `AppInstance` |
-| 1 | `AutomationHeadingLevel` |
-| 1 | `AutomationLandmarkType` |
-| 1 | `AutomationLiveSetting` |
+| 1 | `Button` |
 | 1 | `CommunityToolkit.WinUI.Controls.ColorPicker` |
+| 1 | `CoreWebView2InitializedEventArgs` |
 | 1 | `DispatcherQueue` |
 | 1 | `Form` |
-| 1 | `Grid` |
 | 1 | `ListBox` |
 | 1 | `Microsoft.Data` |
-| 1 | `Microsoft.UI.Colors` |
-| 1 | `Microsoft.UI.Input` |
-| 1 | `Microsoft.UI.Xaml.Controls.AppBarButton` |
-| 1 | `Microsoft.UI.Xaml.Controls.Slider` |
-| 1 | `Microsoft.UI.Xaml.Controls.Symbol` |
-| 1 | `Microsoft.UI.Xaml.Input` |
-| 1 | `Microsoft.UI.Xaml.Media.Imaging` |
-| 1 | `Microsoft.UI.Xaml.VerticalAlignment` |
-| 1 | `TextBlock` |
 | 1 | `TextBox` |
 
 ### 不是我们的账（samples + external）：列出来是为了让上面两张表可信
@@ -191,6 +167,8 @@ WinUI 2 winmd）里有这个字符串没有**。三问依次判，判到就停�
 | 2 | `CopilotSession` | external |
 | 2 | `InputSystemCursorShape` | external |
 | 2 | `Microsoft.UI.Dispatching` | external |
+| 2 | `Windows.UI.Input.InputKeyboardSource` | external |
+| 2 | `Windows.UI.Xaml.Controls.AnimatedVisuals` | external |
 | 1 | `AppNotificationActivatedEventArgs` | external |
 | 1 | `AppNotificationManager` | external |
 | 1 | `CanvasDrawingSession` | external |

@@ -14,6 +14,7 @@
 #   OFFICIAL=/x/samples bash tools/migration/run_probe.sh  # 官方克隆不在兄弟目录时覆盖
 #   KEEP=/tmp/probe bash tools/migration/run_probe.sh       # 中间文件留在 /tmp/probe（判据出问题时看）
 #   bash tools/migration/run_probe.sh --full               # 分组口径是**默认**（口径修正，见坑 6）
+#   PROBE_NOREWRITE=1 bash tools/migration/run_probe.sh     # 旁路改写副本层，读历史口径（批 1 之前）的数
 #
 # 产出：
 #   tests/Reactor.Migration/probe.manifest.txt   语料清单（进 git，可 diff）
@@ -184,6 +185,35 @@ MODE=分组
 [[ $SPLIT -eq 0 ]] && MODE=单次
 echo "── 语料 $(wc -l < "$W/ok.txt") 个文件 ｜ 本次编译 $FILES 个（$MODE 口径，入口文件按 CS8802 规则移出 $dropped 个）──"
 
+# ── 改写副本层（批 1·writestyle，映射表 tools/migration/writestyle-map.tsv）──────────
+# 官方克隆一个字节不改：把本次真编进去的文件（built.txt）拷到临时副本根，按映射表
+# 逐条机械替换（tools/migration/rewrite-samples.sh），编译的 OfficialRoot 指向副本根；
+# 分桶判据（官方 src / samples 名字扫描）仍用原克隆，不受影响。
+# 副本根刻意带 `microsoft-ui-reactor/samples` 后缀：下面的错误路径归一化按这个标记切（坑 2）。
+# 与"未改写"的历史口径对比时用 PROBE_NOREWRITE=1 跑（改写层整体旁路，RW=原克隆）。
+RW="$W/msre/microsoft-ui-reactor/samples"
+if [[ "${PROBE_NOREWRITE:-0}" == "1" ]]; then
+  tick "PROBE_NOREWRITE=1：旁路改写副本层，直接用官方克隆编（历史口径）"
+  RW="$OFFICIAL"
+else
+  tick "改写副本层：按 writestyle-map.tsv 生成副本（官方克隆只读）"
+  bash "$ROOT/tools/migration/rewrite-samples.sh" "$OFFICIAL" "$RW" "$W/built.txt" > "$W/rewrite_summary.txt" 2>&1
+  rrc=$?
+  if [[ $rrc -ne 0 ]]; then
+    echo "致命：改写副本层失败（退出码 $rrc），读数作废" >&2
+    tail -5 "$W/rewrite_summary.txt" >&2
+    exit 1
+  fi
+  cat "$W/rewrite_summary.txt"
+  # 正面自检（同 PROBE-COMPILE-COUNT 的理由，坑 7）：该拷的必须都拷到，
+  # "没拷到"和"改写后零错误"在错误列表里长得一模一样。
+  got=$(grep -oP 'COPIED \K[0-9]+' "$W/rewrite_summary.txt" | tail -1)
+  if [[ "${got:-}" != "$FILES" ]]; then
+    echo "致命：改写副本层只拷了 ${got:-没出声} 个文件，应为 $FILES 个 —— 读数作废" >&2
+    exit 1
+  fi
+fi
+
 export DOTNET_CLI_UI_LANGUAGE=en
 # 探针编不过**是预期结果**，不能让 dotnet 的退出码把脚本带崩。
 : > "$W/build.txt"
@@ -216,7 +246,7 @@ if [[ $SPLIT -eq 1 ]]; then
     tick "组 $gi/$gtot：$g（$(wc -l < "$W/mf.txt") 个文件）"
     dotnet build "$PROJ/Reactor.Migration.csproj" -c Debug -nologo -v:m --no-incremental \
       --no-restore -p:BuildProjectReferences=false -p:ProbeManifest="$mfw" \
-      -p:OfficialRoot="$OFFICIAL" > "$W/grp_build.txt" 2>&1
+      -p:OfficialRoot="$RW" > "$W/grp_build.txt" 2>&1
     cat "$W/grp_build.txt" >> "$W/build.txt"
     # 正面自检：这一组**真的**编进去几个文件（探针工程的 target 会报 PROBE-COMPILE-COUNT）。
     # 对不上就停：探针的失败模式是"没编"，而"没编"和"全绿"在错误列表里长得一模一样
@@ -234,7 +264,7 @@ if [[ $SPLIT -eq 1 ]]; then
 else
   tick "开始编译（这一步是全部耗时的大头：连着编 Reactor.uwp）"
   dotnet build "$PROJ/Reactor.Migration.csproj" -c Debug -nologo -v:m \
-    -p:OfficialRoot="$OFFICIAL" > "$W/build.txt" 2>&1
+    -p:OfficialRoot="$RW" > "$W/build.txt" 2>&1
   ncomp=1
   tick "dotnet build 退出码 $?（非 0 = 语料里有搬不过来的代码，这正是要量的东西）"
   got=$(grep -oP 'PROBE-COMPILE-COUNT \K[0-9]+' "$W/build.txt" | tail -1)
@@ -375,8 +405,13 @@ if grep -q 'error CS' "$W/names_sorted.txt"; then
   echo "致命：名字抽取没生效（抽出来的是整行诊断文本），分桶不可信 —— 检查上面的 sed 与英文文案" >&2
   exit 1
 fi
-if [[ -s "$W/err.txt" && ! -s "$W/names_sorted.txt" ]]; then
-  echo "致命：有错误却一个名字都没抽出来，抽取判据已失效" >&2
+# 形状码（CS8802/CS8805/CS0227/CS0260）本来就没有名字可抽：默认小语料冒烟时
+# 全部错误就一条 CS8805，旧判据在"只有形状码"的语料上误杀（批 1 冒烟实测，
+# PROBE_NOREWRITE=1 的历史口径同样死在这里——不是改写层引入的）。
+# 断言的本意是"非形状错误必须抽出名字"，按这个口径生效。
+NNONSHAPE=$(grep -cvE "error ($SHAPE_CODES)" "$W/err.txt" || true)
+if [[ ${NNONSHAPE:-0} -gt 0 && ! -s "$W/names_sorted.txt" ]]; then
+  echo "致命：有非形状错误（$NNONSHAPE 条）却一个名字都没抽出来，抽取判据已失效" >&2
   exit 1
 fi
 
@@ -543,8 +578,10 @@ cat > "$REPORT" <<'MD'
 > 生成方式：`bash tools/migration/run_probe.sh`（默认小语料；`--full` 全量）。
 > 语料清单在 `tests/Reactor.Migration/probe.manifest.txt`，探针工程是
 > `tests/Reactor.Migration/Reactor.Migration.csproj`——**Library、不打包、不运行、只编译**，
-> 文件从官方克隆的 `samples/` 直接 `Compile Include`，不拷进本仓库
-> （所以它永远跟着官方 HEAD，也不引入第三方源码的许可负担）。本文是脚本产物，别手改。
+> 文件取自官方克隆的 `samples/`；批 1 之后先经**改写副本层**
+> （`tools/migration/rewrite-samples.sh` + `writestyle-map.tsv`，官方克隆只读、副本只在临时目录）
+> 再 `Compile Include`，不拷进本仓库（不引入第三方源码的许可负担）。
+> `PROBE_NOREWRITE=1` 可旁路改写层读历史口径。本文是脚本产物，别手改。
 
 **为什么用官方示例而不是我们写样例**：自己写只会写「我们已经会的那部分」，
 探针永远绿、缺口永远看不见。`api_gap.sh` 那 471 个名义缺口回答的是"名字差集"，
@@ -725,7 +762,7 @@ MD
     echo "| $n | \`$name\` | ${proj:-?} |"
   done
   echo
-  echo "### 写法层（writestyle）：改 using 就行，逐类型映射表另开"
+  echo "### 写法层（writestyle）：映射表 tools/migration/writestyle-map.tsv，经改写副本层生效"
   echo
   echo '| 次数 | 名字 |'
   echo '|---|---|'

@@ -1,0 +1,38 @@
+# writestyle 改写映射表（批 1）—— tools/migration/rewrite-samples.sh 按行序消费本表
+# 列：pattern（ERE）<TAB> replacement <TAB> 依据
+# 约定：
+#   · 行序即应用顺序：sed -E 对**改写副本**逐条全局替换；官方克隆（D:\fluentapps\repos\参考仓库）一个字节不改。
+#   · replacement 为 unmappable 的行**不改写**，只在运行摘要里计数（原因写在依据列）；不许 try/catch、注释掉、删语句来消错。
+#   · MUXKEEP_ 是占位符：第 1 行先把 MUXC 专有类型保护起来，第 9 行还原——用于把它们从平台侧批量改写里摘出来。
+#   · 每条依据指向真实 UWP 类型/命名空间。证据来源缩写：
+#       winmd  = UnionMetadata\10.0.28000.0\Windows.winmd（UWP 平台面）
+#       MUX    = NuGet Microsoft.UI.Xaml 2.8.7 的 Microsoft.UI.Xaml.winmd（WinUI 2 面）
+#       读数   = 上一轮探针 docs/parity/migration-blockers.md（CS0234/CS0246 实证）
+#   · 逐文件核过全语料：没有任何一处【裸名】引用 MUXC 专有叶子（NumberBox/TreeView/MenuBar/ProgressRing/InfoBar 等
+#     裸名全部是 Reactor 工厂方法），所以 using Microsoft.UI.Xaml.Controls 整体改平台侧不会打断 MUXC；
+#     限定名里真正归 MUXC 的只有第 1 行那 5 个类型（AnimatedIcon 在 MUX 有、winmd 无；其余 4 个枚举赋值目标
+#     是 WinUI2 控件实例，改平台侧会 CS1503 类型不匹配）。
+Microsoft\.UI\.Xaml\.Controls\.(AnimatedIcon|TreeViewSelectionMode|NavigationViewPaneDisplayMode|NavigationViewBackButtonVisible|ScrollingContentOrientation)\b	MUXKEEP_\1	保护 MUXC 专有类型：AnimatedIcon 是 WinUI2 控件（MUX 有、winmd 无）；TreeViewSelectionMode/NavigationViewPaneDisplayMode/NavigationViewBackButtonVisible/ScrollingContentOrientation 虽在 UWP 平台面有同名枚举，但 sample 挂载的是 WinUI2 控件（regedit TreeView、NavigationDemo NavigationView、ReactorGallery ScrollViewPage），赋值目标是 MUXC 类型，改平台侧会 CS1503
+\bInfoBarSeverity\b	MUXKEEP_InfoBarSeverity	保护 MUXC 枚举（裸名）：InfoBar 的 Severity 参数（validation-showcase/App.cs:62,70、chat/ChatSampleApp.cs:23,24,32,71,171,191）。它靠 `using Microsoft.UI.Xaml.Controls;` 解析，而第 4/5 行把该 using 改平台侧后裸名就断了（实测顶出 CS0246×6）。经 MUXKEEP 占位 + 末行还原成限定名 `Microsoft.UI.Xaml.Controls.InfoBarSeverity`，不再依赖 using——UWP 平台面无此枚举（winmd 无），MUX 2.8.7 有
+Microsoft\.UI\.Xaml\.Controls;	Windows.UI.Xaml.Controls;	using 行（含 global using、using 别名目标）：文件内无 MUXC 专有裸名（逐文件核过），平台控件/枚举在 UWP 是 Windows.UI.Xaml.Controls（winmd 实证）
+Microsoft\.UI\.Xaml\.Controls\.	Windows.UI.Xaml.Controls.	限定名归平台：Grid/TextBox/Border/ScrollViewer/StackPanel/AutoSuggestBox/Slider/AppBarButton/AppBarSeparator/Symbol/SymbolIcon/TitleBar/Frame/ContentDialogButton/ContentDialogResult/ListViewSelectionMode/ScrollMode/ScrollBarVisibility/Orientation/BackgroundSizing/Primitives.FlyoutPlacementMode 均为 UWP 平台类型在 Windows.UI.Xaml.Controls（winmd 实证）；MUXC 专有枚举已在第 1 行保护
+Microsoft\.UI\.Xaml;	Windows.UI.Xaml;	using 行：Window/Application 等平台根类型在 Windows.UI.Xaml（winmd 实证）；MUX 2.8 无 Window/Application 的 TypeDef（读数 CS0246 Window×7/Application×3 实证）
+Microsoft\.UI\.Xaml\.	Windows.UI.Xaml.	Media（Brush/SolidColorBrush/Stretch/FontFamily/RotateTransform/Animation/Imaging）、Input（PointerRoutedEventArgs/KeyboardAccelerator）、Automation.Peers（AutomationLandmarkType/AutomationHeadingLevel/AutomationLiveSetting/ButtonAutomationPeer/PatternInterface）、Automation.Provider.IInvokeProvider、HorizontalAlignment/VerticalAlignment 均为 UWP 平台类型在 Windows.UI.Xaml.*（winmd 实证；MUX 2.8 无 Media.Animation 子命名空间——读数 CS0234×20 实证）
+Microsoft\.UI\.Text\b	Windows.UI.Text	FontWeights 在 UWP 的 Windows.UI.Text（winmd 实证）；MUX 2.8 无 Microsoft.UI.Text 命名空间（读数 CS0234 实证）
+Microsoft\.UI\.Colors\b	Windows.UI.Colors	White/Transparent/DodgerBlue/SteelBlue/Crimson/MediumSeaGreen/MediumPurple 色名 UWP Windows.UI.Colors 全有（winmd 实证）
+Microsoft\.UI\.Input\b	Windows.UI.Input	命名空间在 UWP（Windows.UI.Input，winmd 实证）。注意：InputSystemCursor/InputSystemCursorShape 是 WinUI3 专有（winmd 与 MUX winmd 均无）——using 改对后残余 CS0246 是真实缺口，如实进读数
+MUXKEEP_([A-Za-z_][A-Za-z0-9_]*)	Microsoft.UI.Xaml.Controls.\1	还原第 1 行的保护占位（占位格式：MUXKEEP_<类型名>）
+LaunchActivatedEventArgs	Windows.ApplicationModel.Activation.LaunchActivatedEventArgs	OnLaunched 参数类型：UWP 的 Windows.ApplicationModel.Activation.LaunchActivatedEventArgs（winmd 实证；Windows.UI.Xaml 命名空间无此类型，using Microsoft.UI.Xaml 改对后仍需此限定）
+# ── unmappable：UWP 面无真实对应，不硬改（不引第三方包、不注释代码、不删语句），留待重跑读数如实体现 ──
+Microsoft\.Windows	unmappable	Windows App SDK 命名空间（Microsoft.Windows.AppNotifications/AppNotifications.Builder/AppLifecycle，chat 与 ReactorGallery DeepLink），UWP 无对应，第三方依赖不引包
+AppInstance	unmappable	Windows App SDK AppLifecycle.AppInstance（ReactorGallery/DeepLink），UWP 无对应
+PermissionRequest	unmappable	Copilot SDK 的 AppPermissions 请求类型（widget-creator/AgentPermissionPolicy），第三方 SDK 不引包
+\bForm\b	unmappable	WinForms System.Windows.Forms.Form（WinFormsInterop/WinFormsOutsideForm.cs 基类声明），不引 WinForms。计数含其他文件的同形词噪声，仅供参考
+\bLabel\b	unmappable	实证纠偏：命中点在 WinFormsInterop/WinFormsOutsideForm.Designer.cs 的字段声明（private Label×4），是 System.Windows.Forms.Label 不是 XAML 控件——与规则方向里"Label→XAML 侧"相悖，按实证标 unmappable
+\bListBox\b	unmappable	同上：WinForms ListBox 字段声明（logList），不是 XAML 控件
+\bTextBox\b	unmappable	同上：WinForms TextBox 字段声明（textBox）。计数含其他文件里已改写/被限定的 XAML TextBox 噪声，仅供参考
+Microsoft\.Data	unmappable	Microsoft.Data.Sqlite 第三方包（headtrax/SqliteDataSource），不引包
+CommunityToolkit\.WinUI\.Controls\.ColorPicker	unmappable	CommunityToolkit.WinUI 包的生成特性参数（wct-controls/WctControls.cs），不引包——该名落 writestyle 桶只因 MUX winmd 恰有同名 ColorPicker 字符串（撞名），语义上是第三方
+\bColorHelper\b	unmappable	WinUI 3 专有静态类 `Microsoft.UI.ColorHelper`（minesweeper/CellComponent.cs:296,297,299,300 的 `ColorHelper.FromArgb(a,r,g,b)`）。UWP 平台面无 ColorHelper（UnionMetadata 与 MUX 2.8.7 均无此 TypeDef；UWP 只有 `Windows.UI.Colors` 静态色名集合，没有 FromArgb 工厂）。对应物要改成 `new Windows.UI.Color { A=, R=, G=, B= }` 对象初始化——那是改示例语义，按批 1 约束不硬改，留待读数如实体现
+Microsoft\.UI\.Dispatching	unmappable	本轮口径归 external 豁免（见 tools/migration/external-exemptions.md）；UWP 面对应物是 Windows.System.DispatcherQueue（GetForCurrentThread/CreateTimer 同形），后续轮可移出豁免改走本表
+DispatcherQueue	unmappable	裸名两类：using Microsoft.UI.Dispatching 的文件（该 using 属 external 豁免，不动）与成员访问（monaco-editor 的 DispatcherQueue.TryEnqueue 属性用法，UWP 无 DependencyObject.DispatcherQueue 属性）——namespace 改写救不了，后者是 body 级真实缺口
