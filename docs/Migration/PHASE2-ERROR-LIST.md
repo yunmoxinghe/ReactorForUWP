@@ -71,7 +71,26 @@
 
 日志：`compile/probeB-build-Reactor.log`、`compile/probeA-build-Reactor.log`。
 
-## 下一步（等用户指令）
+## 全量改名后（2026-11-02，提交 9091361..9cf4272 共 9 批 178 文件 890 处）
 
-1. 逐条修复从 ④ 开始：按探针证据，推荐"全局 using（已落地）+ 全项目改名 + WinUI 2 控件例外清单"。例外清单的维护形式（别名 vs 全限定保留）待拍板。
+- 数据：`compile/postrename-build-Reactor.log`、`compile/postrename-errors-Reactor.csv`。
+- 读数：编译器报告 443 错误；去重（文件,行,错误码）**408 条**。轨迹：2247 → 959（全局using）→ 735（两文件探针改名）→ **408（全量改名）**。
+- 错误码：CS0234×254、CS0246×96、CS0759×45（与基线持平，疑生成物相关，独立排查）、CS0103×4、CS0738×3、CS0535×3、CS0104×2、CS0677×1。
+- 注意：MSBuild 日志每条错误出现两次（编译段+汇总段），解析须先剥 `     1>` 节点前缀再按 (文件,行,错误码) 去重。
+
+### 408 条的分类处置计划（证据见 compile/ 下 CSV）
+
+| 类 | 规模 | 内容 | 处置 |
+|---|---|---|---|
+| ① WinUI 2 误伤 | ~110 处，41 个类型名 | ItemsRepeater/TabView/WebView2/TeachingTip/Expander/NumberBox/BreadcrumbBar/InfoBar/ScrollView/AnimatedIcon/PipsPager/RadioButtons/AnimatedVisualPlayer/InfoBadge/Layout + Scrolling*枚举 + 各 EventArgs（均在 `compile/mux-2.8.7-types.txt` 投影清单内） | 全限定引用 `Windows.UI.Xaml.Controls.X` → `MuxControls.X` 机械替换；非限定引用按错误 (行,列) 定点插入 `MuxControls.`；每个涉及文件加 `using MuxControls = Microsoft.UI.Xaml.Controls;`（对齐旧仓 Reactor.uwp） |
+| ①b 生成器硬编码 | CS0234×9（生成物 .g.cs）+ 语义性失配 | Reactor.Wrappers.Generator 源码 27 处硬编码 `Microsoft.UI.Xaml.*`（符号比较 + 生成模板）；Reactor.Analyzers 8 文件同类字符串 | 同 5 条改名规则扩到这两个项目的字符串字面量；注意 WrapElementSlotAnalyzer/WrapperGenerator 里 `GetTypeByMetadataName`/`ToDisplayString ==` 比较失败是**静默**行为错误（不报错但生成物缺失），必须改 |
+| ②a Dispatcher | CS0234×21 + CS0246×15 | `Microsoft.UI.Dispatching` → UWP `Windows.System.DispatcherQueue`（16 个真实源文件） | using 重指向 `Windows.System`；API 差异逐点核对 |
+| ②b WinAppSDK 窗口/激活 | CS0234×6+5+1、CS0246×36 | Microsoft.UI.Windowing/WindowId/AppWindow/DisplayArea/OverlappedPresenter/SystemBackdrop/TitleBarTheme；Microsoft.Windows.Storage.Pickers/AppLifecycle/ApplicationData（Component.cs/RenderContext.cs/Pickers.cs/ReactorApp.cs/UnpackagedAppDataStore.cs/JumpList.cs） | UWP 对应物逐点查（Windows.Storage.Pickers、Windows.ApplicationModel.Activation、Windows.Storage.ApplicationData 等）；无对应 → 阶段3 或 BLOCKED |
+| ②c WinUI 3 独有控件 | CS0234×55+ | TitleBar(32)、ItemsView(9)+ItemContainer(9)、SelectorBar(7)、AnnotatedScrollBar(3)、PipsPagerWrapMode(2)、ItemsViewSelectionMode(1) 等（**不在** mux 投影清单） | 用户已拍板"抄 WinUI 3"：从 WinUI 3 源码移植实现；工作量大，独立轮次 |
+| ②d 搬家类型 | 少量 | MapControl(3)→`Windows.UI.Xaml.Controls.Maps`；WindowSizeChangedEventArgs→`Windows.UI.Core`；WindowEventArgs/WindowActivatedEventArgs→`Windows.UI.Core`；LaunchActivatedEventArgs→`Windows.ApplicationModel.Activation`；PickerLocationId/PickerViewMode→`Windows.Storage.Pickers` | 逐点重指向 |
+| ③ CS0759×45 | 45 | partial 方法缺实现（基线就有，疑源生成器输出差异） | 独立排查，疑似 Wrappers.Generator 静默失配（①b）所致，先修 ①b 再复测 |
+
+## 下一步（原指令，已部分执行）
+
+1. ~~逐条修复从 ④ 开始~~：全局 using + 全项目改名已落地（9 批提交）。例外清单维护形式已按证据定为 **MuxControls 别名**（对齐旧仓）。
 2. Reactor 编过后采集 Reactor.Advanced 的错误清单（含 Win2D 差异）。
