@@ -93,23 +93,32 @@ public sealed class ElementPool : IDisposable
 
     private readonly Dictionary<Type, Stack<FrameworkElement>> _pools = new();
 
-    // A scratch panel used to force WinUI to fully process parent detachment.
-    // Adding then removing from this panel ensures WinUI's internal parent
-    // tracking is cleared before the element goes into the pool.
-    private WinUI.StackPanel? _scratchPanel;
-
     /// <summary>
-    /// Force WinUI to fully release an element's internal parent state by
-    /// round-tripping it through a scratch panel. Returns false if the element
-    /// is broken (can't be re-parented) and should not be pooled.
+    /// Force WinUI to fully release an element's internal parent state. Returns false if the
+    /// element is broken (can't be re-parented) and should not be pooled.
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// P3(UWP) —— 原实现把元素塞进一个 scratch <c>StackPanel</c> 再摘出来，吃的是 WinUI 3
+    /// 「Add 会先把元素从旧父级摘掉」这个隐式行为。UWP 的 <c>UIElementCollection.Add</c>
+    /// **不这么做**，直接抛 COMException「Element is already the child of another element」。
+    /// 实测（UwpLifecycleProbe，2026-11-03）栈：
+    /// </para>
+    /// <code>
+    /// UIElementCollection.Add ← ElementPool.ForceDetach ← ElementPool.Return
+    ///   ← Reconciler.UnmountAndPool ← Reconciler.RemoveChildWithExitTransition
+    /// </code>
+    /// <para>
+    /// 后果比"一条噪音日志"严重：那个 catch 把元素判成"状态损坏、不可入池"，于是 UWP 下
+    /// 池化等于全废（每次卸载都丢一个元素、下次渲染重建）。这里改成显式摘除——沿父级
+    /// 把元素从真正的容器里移除，语义与 WinUI 3 的隐式摘除一致，也不再需要一个额外面板。
+    /// </para>
+    /// </remarks>
     private bool ForceDetach(FrameworkElement element)
     {
         try
         {
-            _scratchPanel ??= new WinUI.StackPanel();
-            _scratchPanel.Children.Add(element);
-            _scratchPanel.Children.Remove(element);
+            DetachFromCurrentParent(element);
             return true;
         }
         catch (global::System.Runtime.InteropServices.COMException)
@@ -121,6 +130,32 @@ public sealed class ElementPool : IDisposable
         {
             // No WinUI thread (e.g. unit tests) — skip validation, allow pooling.
             return true;
+        }
+    }
+
+    /// <summary>
+    /// 沿父级链把 <paramref name="element"/> 从它当前的容器里摘掉。已经是无父状态时是空操作。
+    /// </summary>
+    private static void DetachFromCurrentParent(FrameworkElement element)
+    {
+        switch (element.Parent)
+        {
+            case WinUI.Panel panel:
+                panel.Children.Remove(element);
+                break;
+            case WinUI.Border border when ReferenceEquals(border.Child, element):
+                border.Child = null;
+                break;
+            case WinUI.ContentControl content when ReferenceEquals(content.Content, element):
+                content.Content = null;
+                break;
+            // ContentPresenter 在 UWP 下不是 ContentControl（直接派生 FrameworkElement），单独一支。
+            case WinUI.ContentPresenter presenter when ReferenceEquals(presenter.Content, element):
+                presenter.Content = null;
+                break;
+            case Windows.UI.Xaml.Controls.Primitives.Popup popup when ReferenceEquals(popup.Child, element):
+                popup.Child = null;
+                break;
         }
     }
 
@@ -209,7 +244,7 @@ public sealed class ElementPool : IDisposable
     }
 
     /// <summary>
-    /// Empties all per-type stacks and releases the scratch panel.
+    /// Empties all per-type stacks.
     /// Called from <see cref="Reconciler.Dispose"/> to release pooled elements.
     /// </summary>
     public void Clear()
@@ -217,7 +252,6 @@ public sealed class ElementPool : IDisposable
         foreach (var stack in _pools.Values)
             stack.Clear();
         _pools.Clear();
-        _scratchPanel = null;
     }
 
     /// <summary>

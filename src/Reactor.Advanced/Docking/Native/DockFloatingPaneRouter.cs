@@ -94,7 +94,11 @@ internal static class DockFloatingPaneRouter
             catch (InvalidOperationException) { continue; }
             if (native is null) continue;
             nint hwnd;
-            try { hwnd = WinRT.Interop.WindowNative.GetWindowHandle(native); }
+            // UWP 无 IWindowNative：走 CoreWindow 的 ICoreWindowInterop
+            // （WinUI 3 的 WindowNative 在 UWP Window 上必抛 InvalidCastException，
+            //   它不是 COMException，所以下面显式多接一种）。
+            try { hwnd = global::Microsoft.UI.Reactor.Hosting.UwpWindowInterop.GetHwnd(native); }
+            catch (InvalidCastException) { continue; }
             catch (COMException) { continue; }
             catch (ObjectDisposedException) { continue; }
             catch (InvalidOperationException) { continue; }

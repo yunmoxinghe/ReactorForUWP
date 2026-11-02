@@ -80,13 +80,13 @@ internal sealed class WindowMessageMonitor : IDisposable
     }
 
     /// <summary>
-    /// Construct from a WinUI <see cref="Windows.UI.Xaml.Window"/> by extracting
-    /// its HWND via <c>WindowNative.GetWindowHandle</c>.
+    /// Construct from a XAML <see cref="Windows.UI.Xaml.Window"/> by extracting its
+    /// HWND from the underlying <c>CoreWindow</c> (UWP has no <c>IWindowNative</c>).
     /// </summary>
     public static WindowMessageMonitor ForWindow(Windows.UI.Xaml.Window window)
     {
         ArgumentNullException.ThrowIfNull(window);
-        var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(window);
+        var hwnd = Hosting.UwpWindowInterop.GetHwnd(window);
         return new WindowMessageMonitor(hwnd);
     }
 

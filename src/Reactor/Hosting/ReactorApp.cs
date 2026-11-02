@@ -442,6 +442,14 @@ public static partial class ReactorApp
         {
             if (!typeof(IXamlMetadataProvider).IsAssignableFrom(t)) continue;
             if (t.IsAbstract || t.IsInterface) continue;
+            // P3(UWP) —— 应用自己的类也实现了 IXamlMetadataProvider（就是
+            // ReactorApplication 这个基类带来的），而它派生自 Application：进程内只允许
+            // 存在一个 Application 实例，再 Activator.CreateInstance 一次会在
+            // Application 基构造里抛 E_UNEXPECTED(0x8000FFFF)，包成
+            // TargetInvocationException 冒到 FirstChance。
+            // WinUI 3 时代这条只是噪音；UWP 下它发生在 OnLaunched → BootstrapWinUi2Resources
+            // → 构造 XamlControlsResources 的路径上，正好落在启动关键区，必须跳过。
+            if (typeof(global::Windows.UI.Xaml.Application).IsAssignableFrom(t)) continue;
             if (t.GetConstructor(global::System.Type.EmptyTypes) is null) continue;
             try { return (IXamlMetadataProvider)global::System.Activator.CreateInstance(t)!; }
             catch { /* keep scanning — a broken candidate must not deny a valid one */ }
@@ -1185,6 +1193,33 @@ public static partial class ReactorApp
         RequestEventLoopExit();
     }
 
+    /// <summary>
+    /// UWP 专用：主窗口拒绝 <c>Window.Close()</c> 时的退出兜底。
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// UWP 不允许程序关闭应用主窗口（"Closing main window is not allowed."），
+    /// 主窗口消失的唯一合法途径是进程退出。调用方
+    /// （<see cref="ReactorWindow.CloseNativeWindowOnce"/>）已经先走完
+    /// Closed 事件 → 拓扑摘除 → <see cref="EvaluateShutdownPolicy"/>，因此本方法只负责
+    /// 收尾：即使策略是 <see cref="ShutdownPolicy.Explicit"/> 也必须退出，因为窗口
+    /// 还在屏幕上、UWP 没有"无窗口驻留"的形态。
+    /// </para>
+    /// <para>
+    /// <see cref="RequestEventLoopExit"/> 内部两次尝试都吞异常并记日志，重复调用只会
+    /// 让 <see cref="Application.Exit"/> 变成空操作，不会二次伤害关闭链。
+    /// </para>
+    /// </remarks>
+    internal static void ExitForRefusedMainWindowClose(string? windowId)
+    {
+        if (ShutdownPolicy != ShutdownPolicy.OnPrimaryWindowClosed)
+        {
+            global::System.Diagnostics.Debug.WriteLine(
+                $"[Reactor] UWP: 主窗口 {windowId} 关闭被平台拒绝，ShutdownPolicy={ShutdownPolicy} 无法保留进程——强制退出。");
+        }
+        RequestEventLoopExit();
+    }
+
     // Issue #537 — Application.Exit() tears down every open window's native
     // surface without routing through ReactorWindow.Close()/OnAppWindowClosing,
     // so a still-open window with a mounted WinUI TitleBar in an
@@ -1386,26 +1421,29 @@ public static partial class ReactorApp
     /// Top-level statements and async Main produce MTA threads where [STAThread] cannot be
     /// applied, so we re-launch on a dedicated STA thread when needed.
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// P3(UWP) —— 这条规则在 UWP 下不成立，必须原地执行。实测（<c>UwpLifecycleProbe</c>，
+    /// 2026-11-03）：平台调用 <c>Main</c> 的入口线程 <c>GetApartmentState()</c> 报告
+    /// <c>MTA</c>，而它才是 <c>Windows.UI.Xaml.Application.Start</c> 认的那条线程。
+    /// 按原规则另起一条 STA 线程再调 <c>Start</c>，XAML 的 Application statics 会抛
+    /// <c>COMException 0x8001010E</c>「应用程序调用一个已为另一线程整理的接口」，
+    /// 随后进程以 <c>0xe0434352</c> fast-fail（WER: MoAppCrash）。
+    /// </para>
+    /// <para>
+    /// 官方注释里那句"DesktopChildSiteBridge 需要 STA"是 WinAppSDK 桌面宿主的前提，
+    /// UWP 没有 DesktopChildSiteBridge，也没有"Main 跑在 MTA、另起 UI 线程"这种形态：
+    /// 入口线程就是 UI 线程。因此保留方法签名（调用点不动，与官方结构一致），
+    /// 只去掉"换线程"这一步。
+    /// </para>
+    /// </remarks>
     internal static void RunOnSta(Action action)
     {
-        if (Thread.CurrentThread.GetApartmentState() == ApartmentState.STA)
-        {
-            action();
-            return;
-        }
-
-        // Current thread is MTA — spawn a new STA thread and run there.
-        Exception? caught = null;
-        var staThread = new Thread(() =>
-        {
-            try { action(); }
-            catch (Exception ex) { caught = ex; }
-        });
-        staThread.SetApartmentState(ApartmentState.STA);
-        staThread.Start();
-        staThread.Join();
-        if (caught is not null)
-            global::System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(caught).Throw();
+        // 官方实现（保留供对照）：
+        //   if (GetApartmentState() == STA) { action(); return; }
+        //   起一条新 STA 线程 → 在里面 action() → Join → 重抛。
+        // UWP：入口线程即 UI 线程，换线程会破坏 Application statics 的线程归属。
+        action();
     }
 }
 
@@ -1506,17 +1544,17 @@ public partial class ReactorApplication : Application, IXamlMetadataProvider
 
     public ReactorApplication()
     {
-        // Loads ReactorApplication.xaml (which references XamlControlsResources) via the
-        // XAML-compiled, XBF-deserialized path. Under native AOT, constructing
-        // XamlControlsResources programmatically crashes — putting it in an Application-level
-        // XAML and letting the XAML runtime activate it through LoadComponent during
-        // Application construction matches what App.xaml-based projects do and is AOT-safe.
-        // 本工程无 XAML 编译管线（csproj xaml-free，无生成 InitializeComponent），
-        // 以程序化等价实现替代 ReactorApplication.xaml 的资源树（仅 XamlControlsResources）。
-        if (!Resources.MergedDictionaries.Any(d => d is global::Microsoft.UI.Xaml.Controls.XamlControlsResources))
-        {
-            Resources.MergedDictionaries.Add(new global::Microsoft.UI.Xaml.Controls.XamlControlsResources());
-        }
+        // P3(UWP) 顺序修正：官方这里走 InitializeComponent()，由 XAML 运行时在
+        // Application 构造期加载 App.xaml（含 XamlControlsResources）。UWP 下这条路
+        // 走不通——本工程没有 XAML 编译管线（csproj xaml-free，无生成 InitializeComponent），
+        // 而"程序化在构造函数里 new XamlControlsResources()"会直接失败：
+        // 实测（UwpLifecycleProbe 对照组，2026-11-03）构造里 Add 会抛
+        // COMException 0x8000FFFF(E_UNEXPECTED)，紧接着 XAML stowed exception
+        // 0xc000027b（Windows.UI.Xaml.dll），进程在 OnLaunched 之前就没了。
+        // 去掉这次 Add，构造能顺利走完 —— 所以资源引导挪到 OnLaunched
+        // （见 BootstrapWinUi2Resources），与旧仓 ReactorApplication.BootstrapWinUi2
+        // 已跑通的时序一致：先 Initialize 元数据 provider，再合并资源字典，
+        // 且必须早于任何 WinUI 控件创建。
 
         UnhandledException += (_, e) =>
         {
@@ -1549,8 +1587,49 @@ public partial class ReactorApplication : Application, IXamlMetadataProvider
         return callback is not null && callback(ex);
     }
 
+    // 只做一次：OnLaunched 在单视图 UWP 里只来一次，但派生类可能自己又调基类构造，
+    // 幂等更省心。
+    private bool _winUi2Bootstrapped;
+
+    /// <summary>
+    /// UWP 版的"App.xaml 里那份 <c>&lt;XamlControlsResources/&gt;</c>"：先初始化 WinUI 2 的
+    /// XAML 元数据 provider，再把资源字典合并到 <see cref="Application.Resources"/>。
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// 顺序不能反：provider 未初始化时构造 <c>XamlControlsResources</c> 会抛
+    /// <c>E_UNEXPECTED</c>（0x8000FFFF）。时机也不能提前到构造函数——
+    /// 实测见 <see cref="ReactorApplication"/> 构造函数的注释。
+    /// </para>
+    /// <para>
+    /// 与旧仓 <c>ReactorApplication.BootstrapWinUi2</c> 一致。缺了它的症状：
+    /// WinUI 2 控件的默认样式取不到，首次布局抛不带托管堆栈的 COMException，
+    /// 进程 0xc000027b 直接退出。
+    /// </para>
+    /// </remarks>
+    private void BootstrapWinUi2Resources()
+    {
+        if (_winUi2Bootstrapped) return;
+        _winUi2Bootstrapped = true;
+
+        global::Microsoft.UI.Xaml.XamlTypeInfo.XamlControlsXamlMetaDataProvider.Initialize();
+
+        var dictionaries = Resources.MergedDictionaries;
+        foreach (var dictionary in dictionaries)
+        {
+            if (dictionary is global::Microsoft.UI.Xaml.Controls.XamlControlsResources)
+                return;
+        }
+
+        dictionaries.Add(new global::Microsoft.UI.Xaml.Controls.XamlControlsResources());
+    }
+
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
+        // WinUI 2 资源引导必须在这里、且早于任何窗口/控件创建（P3(UWP)，理由见构造函数
+        // 处那段注释与 BootstrapWinUi2Resources 的说明）。
+        BootstrapWinUi2Resources();
+
         // Capture the UI dispatcher first thing so anything below — including
         // a startup callback that itself opens windows — sees the right
         // process-wide UI thread reference. (spec 036 §4.3 / §6.1)

@@ -525,7 +525,9 @@ public sealed partial class ReactorWindow : IDisposable
         _window = Window.Current
             ?? throw new InvalidOperationException(
                 "ReactorWindow 需要带 Window.Current 的 XAML 视图线程（UWP 单窗口模型）。");
-        _hwnd = WinRT.Interop.WindowNative.GetWindowHandle(_window);
+        // UWP 没有 IWindowNative：HWND 只能从 CoreWindow 的 ICoreWindowInterop 取，
+        // 见 UwpWindowInterop 的注释（WinUI 3 的 WindowNative 在这里必抛 InvalidCastException）。
+        _hwnd = UwpWindowInterop.GetHwnd(_window);
         // UWP 移植：AppWindow → Win32 shim（见 UwpWindowOps）。
         _appWindow = new UwpWindowOps(_window, _hwnd);
         // UWP Window 无 Title 属性：标题走 Win32 SetWindowText。
@@ -2679,7 +2681,26 @@ public sealed partial class ReactorWindow : IDisposable
         try { _window.Close(); }
         catch (COMException ex) when (HResults.IsTeardownReentry(ex.HResult))
         { DiagnosticLog.SwallowedError(LogCategory.Hosting, "ReactorWindow.Close", ex); }
+        catch (InvalidOperationException ex) when (ex.HResult == UwpMainWindowCloseRefused)
+        {
+            // P3(UWP) —— 平台的硬限制：UWP 不允许应用主窗口被程序关闭，
+            // `Window.Close()` 抛 InvalidOperationException("Closing main window is not allowed.")。
+            // 在 UWP 里"关主窗口"的语义就是"退出应用"，所以这里把关闭流水线就地补完
+            // （Closed 事件 → 从拓扑摘除 → 关停策略 → Dispose），再请求事件循环退出。
+            //
+            // 顺序不能反：UnregisterWindow 里的 EvaluateShutdownPolicy 是进程寿命的唯一
+            // 决策点，先跑它，ShutdownPolicy.Explicit 之类的策略才有机会生效；随后
+            // 无论如何都要退出——主窗口还留在屏幕上，UWP 没有"无窗口继续运行"这条路。
+            DiagnosticLog.SwallowedError(LogCategory.Hosting, "ReactorWindow.Close (UWP main window)", ex);
+            OnNativeClosed(_window, EventArgs.Empty);
+            ReactorApp.ExitForRefusedMainWindowClose(_id);
+        }
     }
+
+    /// <summary>
+    /// UWP 拒绝关闭主窗口时返回的 HRESULT：COR_E_INVALIDOPERATION (0x8000000E)。
+    /// </summary>
+    private const int UwpMainWindowCloseRefused = unchecked((int)0x8000000E);
     // </snippet:teardown-reentry-diagnostic>
 
     /// <summary>Force-save the current window placement when placement persistence is enabled.</summary>

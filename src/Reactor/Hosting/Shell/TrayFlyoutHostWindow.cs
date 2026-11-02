@@ -80,7 +80,8 @@ internal sealed class TrayFlyoutHostWindow : IDisposable
         _window = Window.Current
             ?? throw new InvalidOperationException("TrayFlyoutHostWindow 需要带 Window.Current 的 XAML 视图线程。");
         // UWP 移植：AppWindow（WinAppSDK 专属）降级为 Win32 HWND 直操。
-        _hwnd = WinRT.Interop.WindowNative.GetWindowHandle(_window);
+        // HWND 来源是 CoreWindow 的 ICoreWindowInterop（UWP 无 IWindowNative）。
+        _hwnd = Hosting.UwpWindowInterop.GetHwnd(_window);
         SetWindowText(_hwnd, "ReactorTrayFlyout");
 
         try

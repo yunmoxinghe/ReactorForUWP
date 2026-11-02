@@ -1,0 +1,255 @@
+# 生命周期探针运行器：构建 UwpLifecycleProbe（引用 src/Reactor）-> 注册 -> 激活 -> 轮询证据 -> 归档。
+#
+# 承载知识来自 UwpSmoke\run-smoke.ps1（本仓已沉淀的 UWP 部署 playbook），这里只换了
+# 工程名、证据路径与判定条件；部署机制的注释不再重复，见那边。
+#
+# 用法：
+#   powershell -ExecutionPolicy Bypass -File UwpLifecycleProbe\run-probe.ps1
+#   powershell -ExecutionPolicy Bypass -File UwpLifecycleProbe\run-probe.ps1 -SkipBuild
+param(
+    [ValidateSet('x64', 'arm64')]
+    [string]$Platform = 'x64',
+    [switch]$SkipBuild,
+    # 对照组开关：写 LocalState\minimal.flag，探针就不走 Reactor 启动链，
+    # 只用 Application.Start + 一个最小 Application 子类。必须在注册之后写
+    # （Remove-AppxPackage 会连带删掉 LocalState）。
+    [switch]$Minimal,
+    # 二级对照：对照组再跳过 XamlControlsResources（写 noresources.flag），
+    # 用来把"包/平台起不来"和"WinUI 2 资源字典起不来"分开。
+    [switch]$NoResources
+)
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+
+$projDir   = $PSScriptRoot
+$repoRoot  = Split-Path -Parent $projDir
+$outDir    = Join-Path $repoRoot 'artifacts/p3-lifecycle'
+$tfm       = 'net10.0-windows10.0.26100.0'
+$layout    = Join-Path $projDir "bin/$Platform/Debug/$tfm/win-$Platform"
+$srcManifest = Join-Path $projDir 'Package.appxmanifest'
+$exeName   = 'UwpLifecycleProbe'
+$tempLog   = Join-Path $env:TEMP 'reactor-uwp-lifecycle\lifecycle.log'
+
+New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+if (Test-Path $tempLog) { Remove-Item $tempLog -Force }
+
+# ---- 1. 构建 ----
+# 用 dotnet build（带 RID）而不是 VS MSBuild：
+#   · 本机 VS MSBuild 的 restore 会把 Graph 里带出来的 win-x86 运行时包一起拉，
+#     缓存里那几个是残缺的，网络一抖整批失败（实测 2026-11-03）；
+#   · dotnet build 的产物是自包含输出目录（含 Reactor.dll / 原生桥 / .NET 运行时），
+#     松散注册足够跑，代价只是没有 AppxManifest.xml / resources.pri —— 下面第 2 步
+#     用源清单现生成一份，和 samples/run.ps1 的老路一致。
+if (-not $SkipBuild) {
+    Write-Host "==> dotnet build（Platform=$Platform RID=win-$Platform）"
+    dotnet build (Join-Path $projDir 'UwpLifecycleProbe.csproj') `
+        -p:Configuration=Debug "-p:Platform=$Platform" "-p:RuntimeIdentifier=win-$Platform" `
+        "-p:RuntimeIdentifiers=win-$Platform" -v:m 2>&1 |
+        Tee-Object -FilePath (Join-Path $outDir 'build.log')
+    if ($LASTEXITCODE -ne 0) { throw "构建失败（exit=$LASTEXITCODE），见 $outDir\build.log" }
+}
+
+# ---- 2. 选布局：VS 的 AppX > 带 RID 的输出目录 > TFM 根 ----
+$ridLayout = Join-Path $projDir "bin/$Platform/Debug/$tfm/win-$Platform"
+if (Test-Path (Join-Path $ridLayout 'AppX/AppxManifest.xml')) {
+    Write-Host "==> 用 MSBuild 生成的 AppX 布局：$ridLayout\AppX"
+    $layout = Join-Path $ridLayout 'AppX'
+    $manifest = Join-Path $layout 'AppxManifest.xml'
+} else {
+    $layout = if (Test-Path $ridLayout) { $ridLayout } else { Join-Path $projDir "bin/$Platform/Debug/$tfm" }
+    Write-Host "==> 现生成清单的松散注册路径：$layout"
+    if (-not (Test-Path $srcManifest)) { throw "找不到源清单 $srcManifest" }
+    $manifest = Join-Path $layout 'AppxManifest.xml'
+    if (-not (Test-Path (Join-Path $layout "$exeName.exe"))) {
+        throw "找不到 $layout\$exeName.exe —— 构建产物缺失，重跑一次"
+    }
+
+    [xml]$x = Get-Content $srcManifest
+    $ns = $x.Package.NamespaceURI
+    $x.Package.Identity.SetAttribute('ProcessorArchitecture', $Platform)
+    $x.Package.Applications.Application.SetAttribute('Executable', "$exeName.exe")
+
+    $resources = $x.SelectNodes('//*[local-name()="Resource"]')
+    if ($resources.Count -gt 0) {
+        $resources[0].SetAttribute('Language', 'ZH-CN')
+        for ($i = $resources.Count - 1; $i -gt 0; $i--) {
+            [void]$resources[$i].ParentNode.RemoveChild($resources[$i])
+        }
+    }
+
+    $muxPublisher = 'CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US'
+    foreach ($d in @(
+        @{ Name = 'Microsoft.UI.Xaml.2.8';          Min = '8.2501.31001.0' },
+        @{ Name = 'Microsoft.VCLibs.140.00.Debug';  Min = '14.0.33519.0' }
+    )) {
+        $el = $x.CreateElement('PackageDependency', $ns)
+        $el.SetAttribute('Name', $d.Name)
+        $el.SetAttribute('MinVersion', $d.Min)
+        $el.SetAttribute('Publisher', $muxPublisher)
+        [void]$x.Package.Dependencies.AppendChild($el)
+    }
+    $x.Save($manifest)
+}
+
+# ---- 3. Assets 补齐（松散注册需要无限定符 logo 副本）+ resources.pri ----
+$assets = Join-Path $projDir 'Assets'
+if (Test-Path $assets) {
+    $target = Join-Path $layout 'Assets'
+    New-Item -ItemType Directory -Force -Path $target | Out-Null
+    Copy-Item (Join-Path $assets '*') -Destination $target -Recurse -Force
+    Get-ChildItem $target -Filter '*.scale-*.png' -ErrorAction SilentlyContinue | ForEach-Object {
+        $plain = Join-Path $target ($_.Name -replace '\.scale-\d+\.png$', '.png')
+        Copy-Item $_.FullName -Destination $plain -Force
+    }
+}
+
+# resources.pri 是**必需**的：dotnet build 不生成它，而 WinUI 2 的
+# XamlControlsResources 在构造时就要按语言/资源限定符解析资源，缺 pri 会在
+# Application 构造里抛 E_UNEXPECTED（0x8000FFFF）→ XAML stowed exception
+# 0xc000027b。这里用 SDK 的 makepri 现做一份（UwpSmoke 那份是 VS MSBuild 出的）。
+$priPath = Join-Path $layout 'resources.pri'
+if (-not (Test-Path $priPath)) {
+    $makepri = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin\10.0.26100.0\x64\makepri.exe'
+    if (-not (Test-Path $makepri)) {
+        $makepri = Get-ChildItem (Join-Path $env:USERPROFILE '.nuget\packages\microsoft.windows.sdk.buildtools') `
+            -Recurse -Filter 'makepri.exe' -ErrorAction SilentlyContinue |
+            Where-Object FullName -Match '\\x64\\' | Select-Object -First 1 -ExpandProperty FullName
+    }
+    if (-not $makepri) { throw '找不到 makepri.exe（Windows SDK 或 Microsoft.Windows.SDK.BuildTools 包）' }
+
+    [xml]$manifestForName = Get-Content $srcManifest
+    $priName = $manifestForName.Package.Identity.Name
+    $configPath = Join-Path $layout 'priconfig.xml'
+    & $makepri createconfig /cf $configPath /dq zh-CN /o | Out-Null
+    & $makepri new /pr $layout /cf $configPath /of $priPath /in $priName /o | Out-Null
+    if (-not (Test-Path $priPath)) { throw "makepri 未生成 $priPath" }
+    Write-Host "==> resources.pri 已生成（makepri）"
+}
+
+# ---- 4. 安装（先卸同 Identity 旧注册）----
+[xml]$manifestXml = Get-Content $srcManifest
+$identity = $manifestXml.Package.Identity.Name
+$old = Get-AppxPackage -Name $identity -ErrorAction SilentlyContinue
+if ($old) {
+    Write-Host "==> remove old registration: $($old.PackageFullName)"
+    $old | Remove-AppxPackage
+}
+Write-Host "==> register (loose) $identity"
+Add-AppxPackage -Register $manifest | Out-Null
+$pkg = Get-AppxPackage -Name $identity
+if (-not $pkg) { throw '安装后仍查不到包' }
+Write-Host "==> installed: $($pkg.PackageFullName) status=$($pkg.Status)"
+
+$probeLocalState = Join-Path $env:LOCALAPPDATA "Packages\$($pkg.PackageFamilyName)\LocalState"
+New-Item -ItemType Directory -Force -Path $probeLocalState | Out-Null
+$flagPath = Join-Path $probeLocalState 'minimal.flag'
+if ($Minimal) {
+    Set-Content -Path $flagPath -Value 'minimal' -Encoding utf8
+    Write-Host '==> 对照组模式（minimal.flag 已写）'
+} elseif (Test-Path $flagPath) {
+    Remove-Item $flagPath -Force
+    Write-Host '==> 正式模式（已清掉 minimal.flag）'
+}
+
+$noResPath = Join-Path $probeLocalState 'noresources.flag'
+if ($NoResources) {
+    Set-Content -Path $noResPath -Value 'noresources' -Encoding utf8
+    Write-Host '==> 对照组跳过 XamlControlsResources（noresources.flag 已写）'
+} elseif (Test-Path $noResPath) {
+    Remove-Item $noResPath -Force
+}
+
+# ---- 5. 激活（IApplicationActivationManager，AUMID = PackageFamilyName!AppId）----
+Write-Host "==> activate $($pkg.PackageFamilyName)!App"
+Add-Type -Namespace Win32Probe -Name AppLauncher -MemberDefinition @'
+[ComImport, Guid("2e941141-7f97-4756-ba1d-9decde894a3d"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IApplicationActivationManager {
+    int ActivateApplication([MarshalAs(UnmanagedType.LPWStr)] string appUserModelId,
+        [MarshalAs(UnmanagedType.LPWStr)] string arguments, int activateOptions, out uint processId);
+    int ActivateForFile([MarshalAs(UnmanagedType.LPWStr)] string appUserModelId,
+        IntPtr itemArray, [MarshalAs(UnmanagedType.LPWStr)] string verb, out uint processId);
+    int ActivateForProtocol([MarshalAs(UnmanagedType.LPWStr)] string appUserModelId,
+        IntPtr itemArray, out uint processId);
+}
+[ComImport, Guid("45BA127D-10A8-46EA-8AB7-56EA9078943C")]
+class ApplicationActivationManager {}
+
+public static string Activate(string aumid) {
+    var mgr = (IApplicationActivationManager)new ApplicationActivationManager();
+    uint pid;
+    try {
+        int hr = mgr.ActivateApplication(aumid, null, 0, out pid);
+        return string.Format("hr=0x{0:X8} pid={1}", hr, pid);
+    } catch (System.Runtime.InteropServices.COMException ex) {
+        return string.Format("hr=0x{0:X8} pid=0", ex.ErrorCode);
+    }
+}
+'@
+$aumid = "$($pkg.PackageFamilyName)!App"
+$actResult = [Win32Probe.AppLauncher]::Activate($aumid)
+Write-Host "==> ActivateApplication: $actResult"
+
+# ---- 6. 轮询：看到 PROCESS_EXIT（或进程消失）就算跑完 ----
+$deadline = (Get-Date).AddSeconds(40)
+$exited = $false
+while ((Get-Date) -lt $deadline) {
+    if (Test-Path $tempLog) {
+        $content = Get-Content $tempLog -Raw -ErrorAction SilentlyContinue
+        if ($content -match 'PROCESS_EXIT') { $exited = $true; break }
+    }
+    if (-not (Get-Process -Name $exeName -ErrorAction SilentlyContinue) -and (Test-Path $tempLog)) {
+        # 进程已经没了：再等 1.5s 让 PROCESS_EXIT 落盘（ProcessExit 在退出过程中触发）。
+        Start-Sleep -Milliseconds 1500
+        break
+    }
+    Start-Sleep -Milliseconds 300
+}
+
+$running = Get-Process -Name $exeName -ErrorAction SilentlyContinue
+$processGone = $true
+if ($running) {
+    Write-Host '==> 超时未自退出，终止进程'
+    $running | Stop-Process -Force -ErrorAction SilentlyContinue
+    $processGone = $false
+    $exited = $false
+}
+
+# ---- 7. 归档 + 判定 ----
+# 判定口径：**以包内 LocalState 的日志为准**。UWP 应用的 Path.GetTempPath() 落在
+# %LOCALAPPDATA%\Packages\<pfn>\TempState，不是宿主进程的 %TEMP%；Evidence 两边都写，
+# 但宿主这边常因目录不存在而拿不到，早期版本因此一直在判定空文件（全项 FAIL）。
+$localLog = Join-Path $env:LOCALAPPDATA "Packages\$($pkg.PackageFamilyName)\LocalState\lifecycle.log"
+$runLog = Join-Path $outDir 'lifecycle-run.log'
+if (Test-Path $localLog) { Copy-Item $localLog $runLog -Force }
+elseif (Test-Path $tempLog) { Copy-Item $tempLog $runLog -Force }
+Write-Host "==> 证据日志: $runLog（源: $(if (Test-Path $localLog) { 'LocalState' } else { 'host temp' })）"
+
+$text = if (Test-Path $runLog) { Get-Content $runLog -Raw } else { '' }
+
+function Has([string]$pattern) { $text -match $pattern }
+
+$checks = [ordered]@{
+    'Main 起跑'              = Has 'MAIN thread='
+    '应用启动链（OnLaunched→挂载）' = Has 'ROOT_RENDER#1'
+    'UI 线程 dispatcher'      = Has 'UI_THREAD dispatcher=non-null'
+    '状态更新'                = Has 'STATE_SET tick='
+    '子树卸载 cleanup'        = Has 'CHILD_CLEANUP'
+    '卸载后无强引用'           = Has 'GC_PROBE childAlive=False'
+    '窗口关闭事件'             = Has 'EVT_WINDOW_CLOSED'
+    # 进程干净退出：进程确实没了，并且平台侧留下过"事件循环正在关闭"的信号。
+    # 不要求 CLR 的 PROCESS_EXIT——UWP 的退出走平台路径，托管收尾可能整段被跳过。
+    '进程干净退出'             = ($processGone -and (Has 'APP_EXITING|PROCESS_EXIT'))
+    '无未处理异常'             = -not (Has 'APPDOMAIN_UNHANDLED|MAIN_THROW|UNOBSERVED_TASK')
+}
+
+Write-Host ''
+Write-Host '==> 生命周期检查项：'
+$checks.GetEnumerator() | ForEach-Object {
+    Write-Host ("    [{0}] {1}" -f $(if ($_.Value) { 'PASS' } else { 'FAIL' }), $_.Key)
+}
+
+$verdict = -not ($checks.Values -contains $false)
+Write-Host ''
+Write-Host "==> VERDICT: $(if ($verdict) { 'PASS' } else { 'FAIL' })"
+if (-not $verdict) { exit 1 }
+exit 0
