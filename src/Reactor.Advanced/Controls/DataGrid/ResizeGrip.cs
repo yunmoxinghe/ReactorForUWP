@@ -1,6 +1,6 @@
-using Microsoft.UI.Reactor.Core;
+﻿using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Reactor.Core.V1Protocol;
-using Microsoft.UI.Input;
+using Windows.UI.Core;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 
@@ -16,15 +16,19 @@ namespace Microsoft.UI.Reactor.Controls;
 internal record ResizeGripElement(Element? Child = null) : Element;
 
 /// <summary>
-/// Grid subclass that exposes ProtectedCursor (which is protected on UIElement).
+/// Grid subclass that hosts the column-resize cursor affordance.
 /// WinUI's Border is sealed so we can't subclass it. Grid supports Background
 /// natively and is not sealed, making it ideal for cursor customization.
+/// UWP 移植：光标不再是 WinUI 3 的 <c>ProtectedCursor</c>（UWP 无此成员），
+/// 改由 <see cref="UwpControlCompat"/> 在进出元素时切换全局光标。
 /// </summary>
 internal sealed partial class ResizeGripControl : Grid
 {
     public ResizeGripControl()
     {
-        ProtectedCursor = InputSystemCursor.Create(InputSystemCursorShape.SizeWestEast);
+        // UWP 移植：UIElement.ProtectedCursor 不存在，改为进程级 CoreWindow.PointerCursor
+        // （进入元素时设成 size-west-east，离开恢复默认箭头）。
+        UwpControlCompat.AttachPointerCursor(this, CoreCursorType.SizeWestEast);
     }
 }
 

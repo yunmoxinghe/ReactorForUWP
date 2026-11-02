@@ -9,7 +9,7 @@
 |---|---|
 | restore | 9/9 项目成功（Microsoft.UI.Xaml 2.8.7、Win2D.uwp 1.28.3 正常解析） |
 | 编译 | Reactor 失败：编译器报告 **2449 错误 / 75 警告**；去重后 **2247 个唯一 (文件,行,错误码) 位置** |
-| Reactor.Advanced | 未轮到编译（依赖 Reactor，其错误清单要等 Reactor 编过后才能采集） |
+| Reactor.Advanced | 首轮未轮到（依赖 Reactor）。2026-11-03 Reactor 编过后采集：全量 Rebuild **22 条唯一错误**，分两类（`Microsoft.UI.Input`×3、`TabView`/`TabViewItem`/`TabViewWidthMode`×19），修复后 **0 错误 / 48 警告**，产出 Reactor.Advanced.dll（1.1 MB），证据 `compile/adv-iter1..4.txt` |
 | 其余 7 项目 | 未受影响（netstandard2.0 / net10.0，与平台无关） |
 
 ## 错误码分布（去重后 2247 条）
@@ -107,7 +107,35 @@
 - 其他残余：CS0104×4、CS0106×2、CS0118×2、CS0538×2（见 d-fix-errors-Reactor.csv）。
 - 事故记录：②d 执行中 PS 数组展平事故致 5 文件字符级损坏，已从 HEAD 恢复并重做（详见 ADAPTATION-LOG 执行备注）。
 
+
+## 阶段2⑤ — Reactor.Advanced（2026-11-03）
+
+Reactor 零错误后暴露的真实面。全量 `-t:Rebuild` 轨迹：**22 → 3 → 24 → 0**（证据 `compile/adv-iter1..4.txt`）。
+
+### 首轮 22 条（两类，均为机械/结构差异）
+
+| 类 | 数量 | 内容 | 处置 |
+|---|---|---|---|
+| A `Microsoft.UI.Input` | 3 | `ChartAlternateViewWrapper`/`ChartKeyboardNavigator` 的 `InputKeyboardSource.GetKeyStateForCurrentThread`、`KeyChord.IsDownNow` | 新增 `KeyStateUwp`（`CoreWindow.GetKeyState`），语义等价 |
+| B `TabView` 系 | 19 | `DockTabGroupRenderer`/`DockTabTearOff` 的 `TabView`/`TabViewItem`/`TabViewWidthMode` 裸引用 | ① 类：TabView 是 **WinUI 2 控件**（在 `mux-2.8.7-types.txt` 内），改 `MuxControls.` 限定；**注意 `TabView(tabs)` 是 Reactor DSL 工厂调用，不可加前缀** |
+
+### 修完 A/B 后浮出的 24 条（结构性，WinUI3 把成员下放到 UIElement）
+
+| 类 | 数量 | 内容 | 处置 |
+|---|---|---|---|
+| C `Focus(FocusState)` | 4+1 | `DataGridComponent`（`TryFocusEditor`/`ParkFocusOnGridRoot`/focus-debt 修复）、`DockDropTargetOverlayControl` 的按钮聚焦 | UWP 只有 `Control.Focus`：按 `Control` 收窄，非 `Control` 根退到"首个可聚焦子元素" |
+| D `IsTabStop`/`UseSystemFocusVisuals`/`ProtectedCursor` on Grid/Border | 7 | `DockSplitterControl`、`DockDropTargetOverlayControl`、`ResizeGripControl` | 探针确证：UWP 这些成员**只在 Control 上**（Grid/Border 全无）。两个控件基类改 `UserControl`（内部 `_root` Grid 承接原子元素），drop-target 按钮 `Border`→`Button`（裸模板）；光标改 `CoreWindow.PointerCursor` + 进出切换 |
+| E `DispatcherQueue` on FrameworkElement | 3 | `DataGridComponent`、`DockHostLiveAnnouncer`×2 | `Windows.System.DispatcherQueue.GetForCurrentThread()`；LiveAnnouncer 改为**注册时捕获 `CoreDispatcher`**（跨线程排队语义不能靠线程级入口还原） |
+| F `Window.Title` | 2 | `DockFloatingWindow` 改浮窗标题 | 框架补 `ReactorWindow.SetTitle`（Win32 `SetWindowText`，同步写回 Spec） |
+| G `ReactorWindow.AppWindow` | 1 | `DockTabTearOff.PositionFloating` 的 `AppWindow.Move(PointInt32)` | 框架补 `ReactorWindow.SetPositionPhysical(int,int)`（物理像素直驱，保留"绕过 DIP 往返"的原意） |
+
+### 语义缺口（已记录，非阻塞）
+
+- `UwpControlCompat.AttachPointerCursor`：UWP 无按元素光标，改进程级 `CoreWindow.PointerCursor` + PointerEntered/Exited 切换；指针直接离开窗口时可能停留到下次进入元素。
+- `Button` 的裸模板经 `XamlReader.Load` 生成；无 XAML 运行时的宿主退回默认按钮 chrome（功能不受影响，视觉略异）。
+- `DockSplitterControl`/`DockDropTargetOverlayControl` 基类改 `UserControl`：外部仍按 `FrameworkElement` 使用，内部 `Children` 已迁移到 `_root`，布局/命中测试行为不变。
+
 ## 下一步（原指令，已部分执行）
 
 1. ~~逐条修复从 ④ 开始~~：全局 using + 全量改名已落地（9 批提交）。例外清单维护形式已按证据定为 **MuxControls 别名**（对齐旧仓）。
-2. Reactor 编过后采集 Reactor.Advanced 的错误清单（含 Win2D 差异）。
+2. ~~Reactor 编过后采集 Reactor.Advanced 的错误清单（含 Win2D 差异）~~：✅ 2026-11-03 完成，0 错误（见阶段2⑤）。

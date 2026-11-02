@@ -1,4 +1,4 @@
-using System.Runtime.CompilerServices;
+﻿using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Reactor.Hosting;
@@ -504,9 +504,9 @@ internal sealed class DockFloatingWindowComponent : Component<DockFloatingWindow
             });
             try
             {
-                var win = holder[0];
-                var native = win?.NativeWindow;
-                if (native is not null) native.Title = src.Title ?? string.Empty;
+                // UWP 移植：Windows.UI.Xaml.Window 无 Title，改走 ReactorWindow.SetTitle
+                // （Win32 SetWindowText，与构造期 ApplyChrome 同一条通道）。
+                holder[0]?.SetTitle(src.Title ?? string.Empty);
             }
             catch { /* window may already be closing */ }
         };
@@ -608,8 +608,7 @@ internal sealed class DockFloatingWindowComponent : Component<DockFloatingWindow
             {
                 try
                 {
-                    var native = holder[0]?.NativeWindow;
-                    if (native is not null) native.Title = newTitle;
+                    holder[0]?.SetTitle(newTitle);
                 }
                 catch { /* window may already be closing */ }
             }

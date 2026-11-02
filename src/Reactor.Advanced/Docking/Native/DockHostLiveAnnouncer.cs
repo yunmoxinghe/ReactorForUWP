@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using Microsoft.UI.Reactor.Core.Diagnostics;
+using Windows.UI.Core;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Automation.Peers;
 namespace Microsoft.UI.Reactor.Docking.Native;
@@ -45,10 +46,23 @@ internal static class DockHostLiveAnnouncer
     /// </summary>
     private const string DockingCategory = "Docking";
 
-    private static readonly ConditionalWeakTable<object, FrameworkElement> _table = new();
+    private static readonly ConditionalWeakTable<object, HostEntry> _table = new();
+
+    /// <summary>
+    /// Registered host plus the dispatcher it was registered on.
+    /// </summary>
+    /// <remarks>
+    /// UWP 移植：WinUI 3 的 <c>FrameworkElement.DispatcherQueue</c> 在 UWP 不存在
+    /// （UWP 只有 <c>Windows.System.DispatcherQueue.GetForCurrentThread()</c>，而它在
+    /// 非 UI 线程返回 null，拿不到"宿主所在 UI 线程"的队列）。这里在注册时（必然
+    /// 在 UI 线程的 mount 路径上）捕获宿主的 <see cref="CoreDispatcher"/>，等价保存
+    /// 了 WinUI 3 从元素上直接取 DispatcherQueue 的能力。
+    /// </remarks>
+    private sealed record HostEntry(FrameworkElement Host, CoreDispatcher? Dispatcher);
 
     public static void Register(DockManager element, FrameworkElement host) =>
-        _table.AddOrUpdate(DockHostIdentity.KeyFor(element), host);
+        _table.AddOrUpdate(DockHostIdentity.KeyFor(element),
+            new HostEntry(host, global::Windows.UI.Xaml.Window.Current?.Dispatcher));
 
     public static void Clear(DockManager element) => _table.Remove(DockHostIdentity.KeyFor(element));
 
@@ -64,13 +78,7 @@ internal static class DockHostLiveAnnouncer
     {
         if (element is null || string.IsNullOrEmpty(message)) return;
         if (!_table.TryGetValue(DockHostIdentity.KeyFor(element), out var host) || host is null) return;
-        var dq = host.DispatcherQueue;
-        if (dq is null || dq.HasThreadAccess)
-        {
-            RaiseNotification(host, message);
-            return;
-        }
-        dq.TryEnqueue(() => RaiseNotification(host, message));
+        Post(host, () => RaiseNotification(host.Host, message));
     }
 
     /// <summary>
@@ -82,7 +90,7 @@ internal static class DockHostLiveAnnouncer
     public static FrameworkElement? GetHost(DockManager? element)
     {
         if (element is null) return null;
-        return _table.TryGetValue(DockHostIdentity.KeyFor(element), out var host) ? host : null;
+        return _table.TryGetValue(DockHostIdentity.KeyFor(element), out var entry) ? entry.Host : null;
     }
 
     /// <summary>
@@ -93,15 +101,30 @@ internal static class DockHostLiveAnnouncer
     /// </summary>
     public static void FocusHostFallback(DockManager? element)
     {
-        var host = GetHost(element);
-        if (host is null) return;
-        var dq = host.DispatcherQueue;
-        if (dq is null || dq.HasThreadAccess)
+        if (element is null) return;
+        if (!_table.TryGetValue(DockHostIdentity.KeyFor(element), out var host) || host is null) return;
+        Post(host, () => TryFocus(host.Host));
+    }
+
+    /// <summary>
+    /// Runs <paramref name="action"/> on the host's UI thread — inline when already there,
+    /// otherwise marshalled through the captured <see cref="CoreDispatcher"/>.
+    /// </summary>
+    /// <remarks>
+    /// UWP 移植：替代 WinUI 3 的 <c>DispatcherQueue.TryEnqueue</c>（以及元素上的
+    /// <c>DispatcherQueue</c> 属性）。语义一致：同线程直接执行、跨线程排队；
+    /// <see cref="CoreDispatcher.RunAsync(CoreDispatcherPriority, DispatchedHandler)"/>
+    /// 返回的异步动作即 fire-and-forget，与 <c>TryEnqueue</c> 的丢弃式调用相同。
+    /// </remarks>
+    private static void Post(HostEntry entry, Action action)
+    {
+        var dispatcher = entry.Dispatcher;
+        if (dispatcher is null || dispatcher.HasThreadAccess)
         {
-            TryFocus(host);
+            action();
             return;
         }
-        dq.TryEnqueue(() => TryFocus(host));
+        _ = dispatcher.RunAsync(CoreDispatcherPriority.Normal, () => action());
     }
 
     private static void TryFocus(FrameworkElement host)

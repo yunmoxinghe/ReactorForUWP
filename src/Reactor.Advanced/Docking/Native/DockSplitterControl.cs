@@ -1,4 +1,4 @@
-using Microsoft.UI.Input;
+﻿using Windows.UI.Core;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Automation;
 using Windows.UI.Xaml.Automation.Peers;
@@ -78,13 +78,26 @@ internal sealed class DockSplitterDeltaEventArgs : EventArgs
 /// Spec 045 §2.1 splitter — 8 DIP visual / 16 DIP hit, pointer + keyboard.
 /// Backed by a <c>Grid</c> (no XAML template; visuals built in code).
 /// </summary>
-internal sealed partial class DockSplitterControl : Grid
+/// <remarks>
+/// UWP 移植：基类由 <c>Grid</c> 改为 <c>UserControl</c>。WinUI 3 的 <c>UIElement</c> 自带
+/// <c>IsTabStop</c> / <c>UseSystemFocusVisuals</c> / <c>Focus(FocusState)</c>，而 UWP 这些成员
+/// 只在 <c>Control</c> 上——<c>Grid</c> 无法接收键盘焦点，分隔条的键盘调节（方向键 / Shift+方向键）
+/// 与焦点视觉会整体失效。改用 <c>UserControl</c>（<c>Control</c> 派生、自带默认模板会呈现
+/// <c>Content</c>）后上述成员全部可用；原来的子元素宿主下沉为内部的 <c>_root</c> Grid，
+/// 布局行为与原先一致。
+/// </remarks>
+internal sealed partial class DockSplitterControl : UserControl
 {
     public const double VisualThicknessDip = 8.0;
     public const double HitThicknessDip = 16.0;
     public const double DefaultKeyboardStepDip = 16.0;
 
+    /// <summary>Original <c>Grid</c> role — hosts the handle rectangle (UWP 移植新增)。</summary>
+    private readonly Grid _root;
     private readonly Rectangle _handle;
+
+    /// <summary>Resize cursor shape for the current <see cref="DockSplitterDirection"/> (UWP 移植新增)。</summary>
+    private CoreCursorType _cursorType = CoreCursorType.SizeWestEast;
     private DockSplitterDirection _direction = DockSplitterDirection.Columns;
     private bool _isCapturing;
     private Point _captureOrigin;
@@ -104,6 +117,9 @@ internal sealed partial class DockSplitterControl : Grid
 
     public DockSplitterControl()
     {
+        _root = new Grid();
+        Content = _root;
+
         IsTabStop = true;
         UseSystemFocusVisuals = true;
         Background = new SolidColorBrush(Colors.Transparent);
@@ -121,7 +137,8 @@ internal sealed partial class DockSplitterControl : Grid
             RadiusX = 1,
             RadiusY = 1,
         };
-        Children.Add(_handle);
+        _root.Children.Add(_handle);
+        UwpControlCompat.AttachPointerCursor(this, () => _cursorType);
 
         ApplyDirection();
 
@@ -179,7 +196,9 @@ internal sealed partial class DockSplitterControl : Grid
                 _handle.ClearValue(HeightProperty);
                 _handle.HorizontalAlignment = HorizontalAlignment.Center;
                 _handle.VerticalAlignment = VerticalAlignment.Stretch;
-                ProtectedCursor = InputSystemCursor.Create(InputSystemCursorShape.SizeWestEast);
+                // UWP 移植：UIElement.ProtectedCursor 不存在，改为进程级 CoreWindow.PointerCursor，
+                // 形态在指针进入时按 _cursorType 现取（方向可随时切换）。
+                _cursorType = CoreCursorType.SizeWestEast;
                 break;
             case DockSplitterDirection.Rows:
                 ClearValue(WidthProperty);
@@ -191,7 +210,7 @@ internal sealed partial class DockSplitterControl : Grid
                 _handle.Height = VisualThicknessDip;
                 _handle.HorizontalAlignment = HorizontalAlignment.Stretch;
                 _handle.VerticalAlignment = VerticalAlignment.Center;
-                ProtectedCursor = InputSystemCursor.Create(InputSystemCursorShape.SizeNorthSouth);
+                _cursorType = CoreCursorType.SizeNorthSouth;
                 break;
         }
     }

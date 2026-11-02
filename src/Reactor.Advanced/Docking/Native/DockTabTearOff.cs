@@ -1,10 +1,11 @@
-using System.Runtime.CompilerServices;
+﻿using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Microsoft.UI.Reactor.Hosting;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Input;
 using Windows.UI.Xaml.Media;
+using MuxControls = Microsoft.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor.Docking.Native;
 
@@ -113,14 +114,14 @@ internal static class DockTabTearOff
 
     // ─── Per-TabView hook registration ────────────────────────────────────
 
-    private static readonly ConditionalWeakTable<TabView, Hook> s_hooks = new();
+    private static readonly ConditionalWeakTable<MuxControls.TabView, Hook> s_hooks = new();
 
     /// <summary>Attach the pointer-press handler to a TabView. Idempotent
     /// (ConditionalWeakTable-keyed); successive calls refresh the closures
     /// so re-renders pick up new pane-list snapshots.</summary>
     public static void AttachPressHook(
-        TabView tabView,
-        Func<TabViewItem, (DockableContent? Pane, int Index)> resolveTab,
+        MuxControls.TabView tabView,
+        Func<MuxControls.TabViewItem, (DockableContent? Pane, int Index)> resolveTab,
         Func<TearOffRequest, TearOffActive?> beginTearOff)
     {
         ArgumentNullException.ThrowIfNull(tabView);
@@ -150,10 +151,10 @@ internal static class DockTabTearOff
 
     internal sealed class Hook
     {
-        public Hook(TabView tabView) { TabView = tabView; }
+        public Hook(MuxControls.TabView tabView) { TabView = tabView; }
 
-        public TabView TabView { get; }
-        public Func<TabViewItem, (DockableContent? Pane, int Index)> ResolveTab { get; set; } = null!;
+        public MuxControls.TabView TabView { get; }
+        public Func<MuxControls.TabViewItem, (DockableContent? Pane, int Index)> ResolveTab { get; set; } = null!;
         public Func<TearOffRequest, TearOffActive?> BeginTearOff { get; set; } = null!;
 
         // Press → candidate. PointerMoved compares against StartCursorDip;
@@ -161,7 +162,7 @@ internal static class DockTabTearOff
         internal DockableContent? CandidatePane;
         internal int CandidateIndex = -1;
         internal (double X, double Y)? CandidateStart;
-        internal TabViewItem? CandidateItem;
+        internal MuxControls.TabViewItem? CandidateItem;
 
         public void OnPressed(object sender, PointerRoutedEventArgs e)
         {
@@ -173,7 +174,7 @@ internal static class DockTabTearOff
             if (src is Windows.UI.Xaml.Controls.Button btn
                 && string.Equals(btn.Name, "CloseButton", StringComparison.Ordinal))
                 return;
-            var item = FindAncestor<TabViewItem>(src);
+            var item = FindAncestor<MuxControls.TabViewItem>(src);
             if (item is null) return;
             var (pane, idx) = ResolveTab(item);
             if (pane is null || idx < 0) return;
@@ -193,7 +194,7 @@ internal static class DockTabTearOff
         }
 
         /// <summary>Real-press inner method; also called by test hook.</summary>
-        internal void PressCore(TabViewItem item, DockableContent pane, int tabIndex, double localX, double localY)
+        internal void PressCore(MuxControls.TabViewItem item, DockableContent pane, int tabIndex, double localX, double localY)
         {
             CandidatePane = pane;
             CandidateIndex = tabIndex;
@@ -354,28 +355,28 @@ internal static class DockTabTearOff
     /// <summary>Synthesize a press on the given tab item. Bypasses
     /// WinUI's PointerPressed routing — useful in the selftest harness
     /// where real pointer events aren't delivered.</summary>
-    internal static void SimulatePressForTest(TabView tabView, TabViewItem item, DockableContent pane, int tabIndex,
+    internal static void SimulatePressForTest(MuxControls.TabView tabView, MuxControls.TabViewItem item, DockableContent pane, int tabIndex,
         double localX = 0, double localY = 0)
     {
         if (!s_hooks.TryGetValue(tabView, out var hook))
-            throw new InvalidOperationException("AttachPressHook has not been called on this TabView.");
+            throw new InvalidOperationException("AttachPressHook has not been called on this MuxControls.TabView.");
         hook.PressCore(item, pane, tabIndex, localX, localY);
     }
 
     /// <summary>Synthesize a pointer-move while pressed. If the cumulative
     /// distance from the press exceeds the threshold, BeginTearOff fires
     /// — and the tracker becomes active.</summary>
-    internal static void SimulateMoveForTest(TabView tabView, double curX, double curY)
+    internal static void SimulateMoveForTest(MuxControls.TabView tabView, double curX, double curY)
     {
         if (!s_hooks.TryGetValue(tabView, out var hook))
-            throw new InvalidOperationException("AttachPressHook has not been called on this TabView.");
+            throw new InvalidOperationException("AttachPressHook has not been called on this MuxControls.TabView.");
         hook.MoveCore(curX, curY);
     }
 
     /// <summary>Inspect the press candidate for this TabView (test only).
     /// Null = no candidate / threshold already crossed / cleared.</summary>
     internal static (DockableContent? Pane, int Index, (double X, double Y)? Start)
-        InspectCandidateForTest(TabView tabView)
+        InspectCandidateForTest(MuxControls.TabView tabView)
     {
         if (!s_hooks.TryGetValue(tabView, out var hook)) return (null, -1, null);
         return (hook.CandidatePane, hook.CandidateIndex, hook.CandidateStart);
@@ -384,7 +385,7 @@ internal static class DockTabTearOff
     /// <summary>True if AttachPressHook has registered this TabView.
     /// Useful in fixtures that need to assert wire-up before driving
     /// synthetic events.</summary>
-    internal static bool IsHookAttachedForTest(TabView tabView)
+    internal static bool IsHookAttachedForTest(MuxControls.TabView tabView)
         => s_hooks.TryGetValue(tabView, out _);
 
     // ─── Cursor sampling helpers (Win32) ──────────────────────────────────
@@ -577,8 +578,9 @@ internal static class DockTabTearOffTracker
         // disabled after Stop) and synchronously from Start (window is
         // fresh). No path leaves a live tracker pointing at a closed
         // window, so AppWindow.Move always targets a live AppWindow.
-        active.FloatingWindow.AppWindow.Move(
-            new global::Windows.Graphics.PointInt32(x, y));
+        // UWP 移植：AppWindow.Move(PointInt32) 无对应物，改走 ReactorWindow.SetPositionPhysical
+        // （同样直驱 Win32 SetWindowPos 的物理像素通道，不做 DIP 往返，语义与原先一致）。
+        active.FloatingWindow.SetPositionPhysical(x, y);
     }
 
     private static void FinalizeInternal(bool commit)

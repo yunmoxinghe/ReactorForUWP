@@ -1,4 +1,4 @@
-using Microsoft.UI.Reactor.Core;
+﻿using Microsoft.UI.Reactor.Core;
 using Windows.UI.Xaml.Automation.Peers;
 
 namespace Microsoft.UI.Reactor.Charting.Accessibility;
@@ -78,7 +78,7 @@ internal static class ChartAlternateViewWrapper
 
     private static bool IsModifierPressed(global::Windows.System.VirtualKey key)
     {
-        var state = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(key);
+        var state = KeyStateUwp.GetKeyStateForCurrentThread(key);
         return (state & global::Windows.UI.Core.CoreVirtualKeyStates.Down) != 0;
     }
 }

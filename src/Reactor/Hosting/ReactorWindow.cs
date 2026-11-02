@@ -2800,6 +2800,52 @@ public sealed partial class ReactorWindow : IDisposable
         { DiagnosticLog.SwallowedError(LogCategory.Hosting, "ReactorWindow.SetPosition", ex); }
     }
 
+    /// <summary>
+    /// Move the window to an absolute <b>screen-physical</b> pixel position,
+    /// skipping the DIP round-trip performed by <see cref="SetPosition"/>.
+    /// </summary>
+    /// <remarks>
+    /// UWP 移植：WinUI 3 的 <c>AppWindow.Move(PointInt32)</c> 在 UWP 没有对应物，
+    /// 这里用同一套 Win32 <c>SetWindowPos</c> 通道（<c>UwpWindowOps</c>）复刻其语义。
+    /// 调用方需要绕过 DIP 换算时使用本方法——典型场景是刚创建、尚未收到
+    /// <c>WM_DPICHANGED</c> 的 NoActivate 浮窗：此时窗口自身的 DPI 仍是 96，
+    /// <see cref="SetPosition"/> 内部的 DIP→物理换算会用错比例尺。
+    /// </remarks>
+    [UIThreadOnly]
+    public void SetPositionPhysical(int x, int y)
+    {
+        ThreadAffinity.ThrowIfNotOnUIThread(nameof(SetPositionPhysical));
+        if (_disposed) return;
+        try
+        {
+            _appWindow.Move(new global::Windows.Graphics.PointInt32(x, y));
+            TryUpdatePositionCache(raiseEvent: true);
+        }
+        catch (COMException ex) when (HResults.IsTeardownReentry(ex.HResult))
+        { DiagnosticLog.SwallowedError(LogCategory.Hosting, "ReactorWindow.SetPositionPhysical", ex); }
+    }
+
+    /// <summary>Set the window caption text.</summary>
+    /// <remarks>
+    /// UWP 移植：<c>Windows.UI.Xaml.Window</c> 没有 <c>Title</c> 属性（WinUI 3 经由
+    /// <c>AppWindow.Title</c> 设置），这里走 Win32 <c>SetWindowText</c>，与构造期
+    /// <c>ApplyChrome</c> 的写法一致。同步写回 <see cref="Spec"/>，避免后续
+    /// <c>Update</c>/<c>ApplyChrome</c> 用旧标题覆盖本次设置。
+    /// </remarks>
+    [UIThreadOnly]
+    public void SetTitle(string title)
+    {
+        ThreadAffinity.ThrowIfNotOnUIThread(nameof(SetTitle));
+        if (_disposed) return;
+        var value = title ?? string.Empty;
+        var prev = Volatile.Read(ref _spec);
+        if (!string.Equals(prev.Title, value, StringComparison.Ordinal))
+            Volatile.Write(ref _spec, prev with { Title = value });
+        try { NativeShell.SetWindowText(_hwnd, value); }
+        catch (COMException ex) when (HResults.IsTeardownReentry(ex.HResult))
+        { DiagnosticLog.SwallowedError(LogCategory.Hosting, "ReactorWindow.SetTitle", ex); }
+    }
+
     /// <summary>Set or clear the width/height aspect lock used during interactive resize.</summary>
     [UIThreadOnly]
     public void SetAspectRatio(double? ratio)

@@ -1,4 +1,4 @@
-using Windows.System;
+﻿using Windows.System;
 
 namespace Microsoft.UI.Reactor.Controls;
 
@@ -79,6 +79,6 @@ internal readonly record struct KeyChord(VirtualKey Key, bool Shift, bool Ctrl)
     }
 
     private static bool IsDownNow(VirtualKey key)
-        => (Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(key)
+        => (KeyStateUwp.GetKeyStateForCurrentThread(key)
             & global::Windows.UI.Core.CoreVirtualKeyStates.Down) != 0;
 }

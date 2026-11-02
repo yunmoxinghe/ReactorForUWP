@@ -1,4 +1,4 @@
-using System.Diagnostics.CodeAnalysis;
+﻿using System.Diagnostics.CodeAnalysis;
 using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Reactor.Core.V1Protocol;
 using Microsoft.UI.Reactor.Data;
@@ -102,11 +102,11 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
     /// effect is that ancestors see that release as handled. Explicit right, middle, and X-button
     /// releases are never claimed, so ancestors still receive those unhandled.</para>
     /// </remarks>
-    internal static bool IsPrimaryActionRelease(Microsoft.UI.Input.PointerUpdateKind kind)
-        => kind is not (Microsoft.UI.Input.PointerUpdateKind.RightButtonReleased
-            or Microsoft.UI.Input.PointerUpdateKind.MiddleButtonReleased
-            or Microsoft.UI.Input.PointerUpdateKind.XButton1Released
-            or Microsoft.UI.Input.PointerUpdateKind.XButton2Released);
+    internal static bool IsPrimaryActionRelease(global::Windows.UI.Input.PointerUpdateKind kind)
+        => kind is not (global::Windows.UI.Input.PointerUpdateKind.RightButtonReleased
+            or global::Windows.UI.Input.PointerUpdateKind.MiddleButtonReleased
+            or global::Windows.UI.Input.PointerUpdateKind.XButton1Released
+            or global::Windows.UI.Input.PointerUpdateKind.XButton2Released);
 
     public override Element Render()
     {
@@ -1309,8 +1309,9 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
                 // what keeps a programmatic BeginEdit from stealing focus away from wherever the
                 // user was (a toolbar button, say) just because the editor refused it. With no
                 // debt there is nothing to repay and this is a quiet no-op.
-                if (owed is not null && !IsFocusInside(owed))
-                    owed.Focus(FocusState.Programmatic);
+                // UWP 移植：UIElement.Focus 是 WinUI 3 独有，UWP 只有 Control.Focus。
+                if (owed is Windows.UI.Xaml.Controls.Control owedControl && !IsFocusInside(owed))
+                    owedControl.Focus(FocusState.Programmatic);
             }
 
             // Two ways the deferral can be unavailable, and both must fall back rather than drop:
@@ -1321,7 +1322,8 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
             // control may not be parented yet, so Focus can fail) but it is strictly better than
             // not asking at all, and IsFocusRequestStillCurrent still gates it. Mirrors
             // ElementFactory.ScheduleReRealize, which handles both arms the same way.
-            var queue = fe.DispatcherQueue ?? Windows.System.DispatcherQueue.GetForCurrentThread();
+            // UWP 移植：FrameworkElement.DispatcherQueue 是 WinUI 3 API；UWP 用线程级入口。
+            var queue = Windows.System.DispatcherQueue.GetForCurrentThread();
             if (queue is null || !queue.TryEnqueue(Apply))
                 Apply();
         }
@@ -1333,16 +1335,19 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
     /// </summary>
     internal static bool TryFocusEditor(FrameworkElement fe)
     {
-        // UIElement.Focus, not Control.Focus: a custom col.Editor may hand back a focusable
-        // non-Control root (a RichTextBlock with text selection on, or any UIElement with
-        // IsTabStop set), which a Control-typed check would silently decline to focus.
-        if (fe.Focus(FocusState.Programmatic))
+        // UWP 移植：WinUI 3 把 Focus 提升到了 UIElement，UWP 仍只有 Control.Focus。
+        // 因此这里按 Control 收窄；非 Control 根（如开了文字选择的 RichTextBlock）
+        // 走下面的"找第一个可聚焦子元素"回退分支。
+        if (fe is Windows.UI.Xaml.Controls.Control rootControl
+            && rootControl.Focus(FocusState.Programmatic))
             return true;
 
         // A composite editor (a Grid wrapping a TextBox + a glyph) has a non-focusable ROOT,
-        // so reach for the first focusable thing inside it — again without narrowing to Control.
-        if (Windows.UI.Xaml.Input.FocusManager.FindFirstFocusableElement(fe) is Windows.UI.Xaml.UIElement inner)
-            return inner.Focus(FocusState.Programmatic);
+        // so reach for the first focusable thing inside it.
+        if (Windows.UI.Xaml.Input.FocusManager.FindFirstFocusableElement(fe)
+                is Windows.UI.Xaml.Controls.Control inner
+            && inner.Focus(FocusState.Programmatic))
+            return true;
 
         return false;
     }
@@ -1421,7 +1426,8 @@ public class DataGridComponent<[DynamicallyAccessedMembers(DynamicallyAccessedMe
              parent = Windows.UI.Xaml.Media.VisualTreeHelper.GetParent(parent))
         {
             if (ReferenceEquals(parent, root))
-                return root.Focus(FocusState.Programmatic);
+                return root is Windows.UI.Xaml.Controls.Control rootControl
+                    && rootControl.Focus(FocusState.Programmatic);
         }
 
         return false;

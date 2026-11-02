@@ -1,0 +1,24 @@
+C:\Users\gold\source\repos\ReactorForUWP\src\Reactor.Advanced\Charting\Accessibility\ChartAlternateViewWrapper.cs(81,21): error CS0234: 命名空间“Microsoft.UI”中不存在类型或命名空间名“Input”(是否缺少程序集引用?)
+C:\Users\gold\source\repos\ReactorForUWP\src\Reactor.Advanced\Charting\Accessibility\ChartKeyboardNavigator.cs(353,21): error CS0234: 命名空间“Microsoft.UI”中不存在类型或命名空间名“Input”(是否缺少程序集引用?)
+C:\Users\gold\source\repos\ReactorForUWP\src\Reactor.Advanced\Controls\DataGrid\DataGridComponent.cs(1313,26): error CS1501: “Focus”方法没有采用 1 个参数的重载
+C:\Users\gold\source\repos\ReactorForUWP\src\Reactor.Advanced\Controls\DataGrid\DataGridComponent.cs(1324,28): error CS1061: “FrameworkElement”未包含“DispatcherQueue”的定义，并且找不到可接受第一个“FrameworkElement”类型参数的可访问扩展方法“DispatcherQueue”(是否缺少 using 指令或程序集引用?)
+C:\Users\gold\source\repos\ReactorForUWP\src\Reactor.Advanced\Controls\DataGrid\DataGridComponent.cs(1339,16): error CS1501: “Focus”方法没有采用 1 个参数的重载
+C:\Users\gold\source\repos\ReactorForUWP\src\Reactor.Advanced\Controls\DataGrid\DataGridComponent.cs(1345,26): error CS1501: “Focus”方法没有采用 1 个参数的重载
+C:\Users\gold\source\repos\ReactorForUWP\src\Reactor.Advanced\Controls\DataGrid\DataGridComponent.cs(1424,29): error CS1501: “Focus”方法没有采用 1 个参数的重载
+C:\Users\gold\source\repos\ReactorForUWP\src\Reactor.Advanced\Controls\DataGrid\KeyChord.cs(82,13): error CS0234: 命名空间“Microsoft.UI”中不存在类型或命名空间名“Input”(是否缺少程序集引用?)
+C:\Users\gold\source\repos\ReactorForUWP\src\Reactor.Advanced\Controls\DataGrid\ResizeGrip.cs(27,9): error CS0103: 当前上下文中不存在名称“ProtectedCursor”
+C:\Users\gold\source\repos\ReactorForUWP\src\Reactor.Advanced\Docking\Native\DockDropTargetOverlayControl.cs(1037,30): error CS1061: “Border”未包含“Focus”的定义，并且找不到可接受第一个“Border”类型参数的可访问扩展方法“Focus”(是否缺少 using 指令或程序集引用?)
+C:\Users\gold\source\repos\ReactorForUWP\src\Reactor.Advanced\Docking\Native\DockDropTargetOverlayControl.cs(222,9): error CS0103: 当前上下文中不存在名称“IsTabStop”
+C:\Users\gold\source\repos\ReactorForUWP\src\Reactor.Advanced\Docking\Native\DockDropTargetOverlayControl.cs(479,13): error CS0117: “Border”未包含“IsTabStop”的定义
+C:\Users\gold\source\repos\ReactorForUWP\src\Reactor.Advanced\Docking\Native\DockDropTargetOverlayControl.cs(480,13): error CS0117: “Border”未包含“UseSystemFocusVisuals”的定义
+C:\Users\gold\source\repos\ReactorForUWP\src\Reactor.Advanced\Docking\Native\DockFloatingWindow.cs(509,48): error CS1061: “Window”未包含“Title”的定义，并且找不到可接受第一个“Window”类型参数的可访问扩展方法“Title”(是否缺少 using 指令或程序集引用?)
+C:\Users\gold\source\repos\ReactorForUWP\src\Reactor.Advanced\Docking\Native\DockFloatingWindow.cs(612,52): error CS1061: “Window”未包含“Title”的定义，并且找不到可接受第一个“Window”类型参数的可访问扩展方法“Title”(是否缺少 using 指令或程序集引用?)
+C:\Users\gold\source\repos\ReactorForUWP\src\Reactor.Advanced\Docking\Native\DockHostLiveAnnouncer.cs(67,23): error CS1061: “FrameworkElement”未包含“DispatcherQueue”的定义，并且找不到可接受第一个“FrameworkElement”类型参数的可访问扩展方法“DispatcherQueue”(是否缺少 using 指令或程序集引用?)
+C:\Users\gold\source\repos\ReactorForUWP\src\Reactor.Advanced\Docking\Native\DockHostLiveAnnouncer.cs(98,23): error CS1061: “FrameworkElement”未包含“DispatcherQueue”的定义，并且找不到可接受第一个“FrameworkElement”类型参数的可访问扩展方法“DispatcherQueue”(是否缺少 using 指令或程序集引用?)
+C:\Users\gold\source\repos\ReactorForUWP\src\Reactor.Advanced\Docking\Native\DockSplitterControl.cs(107,9): error CS0103: 当前上下文中不存在名称“IsTabStop”
+C:\Users\gold\source\repos\ReactorForUWP\src\Reactor.Advanced\Docking\Native\DockSplitterControl.cs(108,9): error CS0103: 当前上下文中不存在名称“UseSystemFocusVisuals”
+C:\Users\gold\source\repos\ReactorForUWP\src\Reactor.Advanced\Docking\Native\DockSplitterControl.cs(182,17): error CS0103: 当前上下文中不存在名称“ProtectedCursor”
+C:\Users\gold\source\repos\ReactorForUWP\src\Reactor.Advanced\Docking\Native\DockSplitterControl.cs(194,17): error CS0103: 当前上下文中不存在名称“ProtectedCursor”
+C:\Users\gold\source\repos\ReactorForUWP\src\Reactor.Advanced\Docking\Native\DockSplitterControl.cs(229,13): error CS0103: 当前上下文中不存在名称“Focus”
+C:\Users\gold\source\repos\ReactorForUWP\src\Reactor.Advanced\Docking\Native\DockSplitterControl.cs(794,9): error CS0103: 当前上下文中不存在名称“Focus”
+C:\Users\gold\source\repos\ReactorForUWP\src\Reactor.Advanced\Docking\Native\DockTabTearOff.cs(581,31): error CS1061: “ReactorWindow”未包含“AppWindow”的定义，并且找不到可接受第一个“ReactorWindow”类型参数的可访问扩展方法“AppWindow”(是否缺少 using 指令或程序集引用?)

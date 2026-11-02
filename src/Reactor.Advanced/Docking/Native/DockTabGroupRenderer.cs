@@ -1,4 +1,4 @@
-using Microsoft.UI.Reactor.Core;
+﻿using Microsoft.UI.Reactor.Core;
 using Windows.UI.Xaml.Controls;
 using static Microsoft.UI.Reactor.Factories;
 using MuxControls = Microsoft.UI.Xaml.Controls;
@@ -6,7 +6,7 @@ using MuxControls = Microsoft.UI.Xaml.Controls;
 namespace Microsoft.UI.Reactor.Docking.Native;
 
 // ════════════════════════════════════════════════════════════════════════
-//  Spec 045 §2.2 — translate a DockTabGroup node into a TabView subtree.
+//  Spec 045 §2.2 — translate a DockTabGroup node into a MuxControls.TabView subtree.
 //
 //  Decision §11 retained: tabs are rendered via WinUI TabView (existing
 //  Reactor element wrapper). The renderer maps:
@@ -24,7 +24,7 @@ namespace Microsoft.UI.Reactor.Docking.Native;
 //
 //  Those keyboard chords route through spec 027 input-and-gestures and
 //  attach inside the host renderer (§2.16); the per-tab pin affordance
-//  rides on the TabView's secondary-button API and lands once the drag
+//  rides on the MuxControls.TabView's secondary-button API and lands once the drag
 //  pipeline (§2.4) is in place.
 // ════════════════════════════════════════════════════════════════════════
 
@@ -40,7 +40,7 @@ internal static class DockTabGroupRenderer
     /// wraps in a <c>Border</c> for AT consistency.
     /// </param>
     /// <param name="onSelectedIndexChanged">
-    /// Invoked by the TabView when the user clicks a different tab (or
+    /// Invoked by the MuxControls.TabView when the user clicks a different tab (or
     /// keyboard-navigates). Caller threads the new index through model
     /// state so re-renders preserve selection.
     /// </param>
@@ -54,7 +54,7 @@ internal static class DockTabGroupRenderer
     /// Spec 045 §2.4. Invoked when the user starts dragging a tab; the
     /// pane reference + tab index are passed so the host can begin a
     /// <see cref="DockDragSession"/>. When null, tab tear-out is
-    /// disabled (CanDragTabs = false on the underlying TabView).
+    /// disabled (CanDragTabs = false on the underlying MuxControls.TabView).
     /// </param>
     /// <param name="onPinRequested">
     /// Spec 045 §2.2. Invoked when the user clicks the per-tab pin
@@ -65,7 +65,7 @@ internal static class DockTabGroupRenderer
     /// </param>
     /// <param name="onTabDragCompleted">
     /// Spec 045 §2.4. Invoked when a tab drag completes. The
-    /// <c>wasOutside</c> flag distinguishes a drop on another TabView
+    /// <c>wasOutside</c> flag distinguishes a drop on another MuxControls.TabView
     /// (false) from a drop outside any TabView (true — the tear-out
     /// signal). Caller is responsible for opening a floating window
     /// and removing the pane from the source layout on tear-out.
@@ -179,7 +179,7 @@ internal static class DockTabGroupRenderer
             {
                 // The tab may already have left this group's list by the
                 // time TabDragCompleted fires (tear-out path: WinUI yanks
-                // the TabViewItem out before notifying). Fall back to the
+                // the MuxControls.TabViewItem out before notifying). Fall back to the
                 // active drag session's source pane so cleanup still runs.
                 DockableContent? pane =
                     idx >= 0 && idx < documents.Count
@@ -226,40 +226,40 @@ internal static class DockTabGroupRenderer
 
     /// <summary>
     /// Maps a resolved compact request onto a WinUI
-    /// <see cref="TabViewWidthMode"/> without ever producing a blank tab.
+    /// <see cref="MuxControls.TabViewWidthMode"/> without ever producing a blank tab.
     /// </summary>
     /// <remarks>
-    /// WinUI's <see cref="TabViewWidthMode.Compact"/> collapses every
+    /// WinUI's <see cref="MuxControls.TabViewWidthMode.Compact"/> collapses every
     /// unselected tab to its icon alone. A tab without an icon then renders
-    /// as an empty, unlabeled stub, so <see cref="TabViewWidthMode.Compact"/>
+    /// as an empty, unlabeled stub, so <see cref="MuxControls.TabViewWidthMode.Compact"/>
     /// is only chosen when every tab has one. Docking panes carry no icon
     /// today, so a compact group resolves to
-    /// <see cref="TabViewWidthMode.SizeToContent"/>: each tab is as wide as
+    /// <see cref="MuxControls.TabViewWidthMode.SizeToContent"/>: each tab is as wide as
     /// its title (plus pin/close buttons) rather than stretched to an equal
     /// share of the strip, and every tab stays identifiable. Non-compact
-    /// groups keep <see cref="TabViewWidthMode.Equal"/>.
+    /// groups keep <see cref="MuxControls.TabViewWidthMode.Equal"/>.
     /// </remarks>
-    internal static TabViewWidthMode ResolveTabWidthMode(bool compact, IReadOnlyList<TabViewItemData> tabs)
+    internal static MuxControls.TabViewWidthMode ResolveTabWidthMode(bool compact, IReadOnlyList<TabViewItemData> tabs)
     {
         ArgumentNullException.ThrowIfNull(tabs);
 
-        if (!compact) return TabViewWidthMode.Equal;
+        if (!compact) return MuxControls.TabViewWidthMode.Equal;
         for (int i = 0; i < tabs.Count; i++)
         {
-            if (string.IsNullOrEmpty(tabs[i].Icon)) return TabViewWidthMode.SizeToContent;
+            if (string.IsNullOrEmpty(tabs[i].Icon)) return MuxControls.TabViewWidthMode.SizeToContent;
         }
-        return TabViewWidthMode.Compact;
+        return MuxControls.TabViewWidthMode.Compact;
     }
 
     /// <summary>
     /// Apply <see cref="DockTabGroup.TabChrome"/>-driven chrome to the
     /// rendered <see cref="MuxControls.TabView"/>. Each preset is implemented as a
-    /// scoped resource-dictionary override on the <c>TabView</c> instance
+    /// scoped resource-dictionary override on the <c>MuxControls.TabView</c> instance
     /// — the underlying control template / accessibility tree are
     /// unchanged across presets (spec 045 §4.6).
     ///
     /// <para>
-    /// Pool-safety: a <c>TabView</c> may be reused across renders with a
+    /// Pool-safety: a <c>MuxControls.TabView</c> may be reused across renders with a
     /// different chrome. Every preset first calls <see cref="ClearManagedKeys"/>
     /// to remove any keys a previous chrome may have written, then re-adds
     /// only what the new chrome wants. <c>Win11</c> is the no-override
@@ -268,11 +268,11 @@ internal static class DockTabGroupRenderer
     ///
     /// <para>
     /// <see cref="DockTabGroup.TabPosition"/> is intentionally NOT wired
-    /// here. WinUI 3's <c>TabView</c> has no <c>TabStripPlacement</c> property
+    /// here. WinUI 3's <c>MuxControls.TabView</c> has no <c>TabStripPlacement</c> property
     /// (microsoft-ui-xaml#7395); the upstream WinUI.Dock workaround composes
     /// <c>ScaleY = -1</c> on the outer control with counter-scales on every
     /// tab header (text + close button) AND on every tab body, requiring
-    /// access to template parts of <c>TabViewItem</c> that aren't reachable
+    /// access to template parts of <c>MuxControls.TabViewItem</c> that aren't reachable
     /// without subclassing. For P2/P4 the bottom-tab variant intentionally
     /// renders as a top-tab variant: legible, no upside-down text. A true
     /// translation lands when a dedicated tab-item subclass (or a manual
@@ -280,7 +280,7 @@ internal static class DockTabGroupRenderer
     /// <see cref="TabViewElement"/>.
     /// </para>
     /// </summary>
-    internal static Action<TabView>[] BuildSetters(DockTabGroup group) =>
+    internal static Action<MuxControls.TabView>[] BuildSetters(DockTabGroup group) =>
         BuildSetters(group, group.Documents, onTabImmediateTearOff: null);
 
     /// <summary>
@@ -292,26 +292,26 @@ internal static class DockTabGroupRenderer
     /// a non-null callback also disable WinUI's reorder ghost
     /// (CanReorderTabs=false) so the press hook owns the drag gesture.
     /// </summary>
-    internal static Action<TabView>[] BuildSetters(
+    internal static Action<MuxControls.TabView>[] BuildSetters(
         DockTabGroup group,
         IReadOnlyList<DockableContent> documents,
         Func<DockTabTearOff.TearOffRequest, DockTabTearOff.TearOffActive?>? onTabImmediateTearOff)
     {
         var chrome = group.TabChrome switch
         {
-            TabChrome.Win11    => new Action<TabView>[] { ClearManagedKeys },
-            TabChrome.Flat     => new Action<TabView>[] { ClearManagedKeys, ApplyFlatChrome },
-            TabChrome.TitleBar => new Action<TabView>[] { ClearManagedKeys, ApplyTitleBarChrome },
-            _                  => new Action<TabView>[] { ClearManagedKeys },
+            TabChrome.Win11    => new Action<MuxControls.TabView>[] { ClearManagedKeys },
+            TabChrome.Flat     => new Action<MuxControls.TabView>[] { ClearManagedKeys, ApplyFlatChrome },
+            TabChrome.TitleBar => new Action<MuxControls.TabView>[] { ClearManagedKeys, ApplyTitleBarChrome },
+            _                  => new Action<MuxControls.TabView>[] { ClearManagedKeys },
         };
         if (onTabImmediateTearOff is null) return chrome;
         // Append the tear-off press hook. We capture `documents` at render
         // time so the tab-index → pane lookup reflects this group's
-        // current contents. AttachPressHook is idempotent per TabView
+        // current contents. AttachPressHook is idempotent per MuxControls.TabView
         // (ConditionalWeakTable-keyed), so the resolveTab/beginTearOff
         // closures get refreshed on every render.
         var docs = documents;
-        Action<TabView> attach = tv =>
+        Action<MuxControls.TabView> attach = tv =>
         {
             DockTabTearOff.AttachPressHook(
                 tv,
@@ -323,14 +323,14 @@ internal static class DockTabGroupRenderer
                 },
                 beginTearOff: onTabImmediateTearOff);
         };
-        var withAttach = new Action<TabView>[chrome.Length + 1];
+        var withAttach = new Action<MuxControls.TabView>[chrome.Length + 1];
         Array.Copy(chrome, withAttach, chrome.Length);
         withAttach[chrome.Length] = attach;
         return withAttach;
     }
 
     /// <summary>
-    /// Keys this renderer writes into <c>TabView.Resources</c>. Pool-safety
+    /// Keys this renderer writes into <c>MuxControls.TabView.Resources</c>. Pool-safety
     /// requires every chrome preset to remove all of these before writing
     /// its own values; otherwise a Flat → Win11 transition would leak the
     /// sharp-corner overrides into a control reused under a new chrome.
@@ -344,7 +344,7 @@ internal static class DockTabGroupRenderer
         "TabViewBackground",
     };
 
-    private static void ClearManagedKeys(TabView tabView)
+    private static void ClearManagedKeys(MuxControls.TabView tabView)
     {
         var res = tabView.Resources;
         for (int i = 0; i < ManagedResourceKeys.Length; i++)
@@ -354,12 +354,12 @@ internal static class DockTabGroupRenderer
         }
     }
 
-    private static void ApplyFlatChrome(TabView tabView)
+    private static void ApplyFlatChrome(MuxControls.TabView tabView)
     {
         var res = tabView.Resources;
         // Zero corner radius on every header state — header rests, pointer-
         // over, selected, and pressed all share the resource. WinUI's
-        // TabView template reads it through a single ThemeResource key.
+        // MuxControls.TabView template reads it through a single ThemeResource key.
         res["TabViewItemHeaderCornerRadius"] = new global::Windows.UI.Xaml.CornerRadius(0);
         // Tighter padding squares up the IDE / VS Code feel; matches the
         // density of a true document-tab strip rather than the looser
@@ -368,7 +368,7 @@ internal static class DockTabGroupRenderer
         res["TabViewItemHeaderPadding"] = new global::Windows.UI.Xaml.Thickness(6, 0, 6, 0);
     }
 
-    private static void ApplyTitleBarChrome(TabView tabView)
+    private static void ApplyTitleBarChrome(MuxControls.TabView tabView)
     {
         // Spec 045 §4.6 — tab-strip background uses TitleBarBackgroundFillBrush
         // (when defined). Resolved against the running app's resources at

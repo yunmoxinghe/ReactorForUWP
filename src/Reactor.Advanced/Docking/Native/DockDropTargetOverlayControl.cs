@@ -1,4 +1,4 @@
-using Windows.UI.Xaml;
+﻿using Windows.UI.Xaml;
 using Windows.UI.Xaml.Automation;
 using Windows.UI.Xaml.Automation.Peers;
 using Windows.UI.Xaml.Controls;
@@ -101,8 +101,17 @@ internal enum DockDropOverlayMode
 /// <summary>
 /// Spec 045 §2.3 drop-target overlay — 9 targets + hover preview rectangle.
 /// </summary>
-internal sealed partial class DockDropTargetOverlayControl : Grid
+/// <remarks>
+/// UWP 移植：基类由 <c>Grid</c> 改为 <c>UserControl</c>。<c>IsTabStop</c> / <c>UseSystemFocusVisuals</c>
+/// 在 WinUI 3 属于 <c>UIElement</c>，UWP 只在 <c>Control</c> 上——<c>Grid</c> 设不了这两个属性，
+/// 叠加层的焦点根语义（Esc 前方向键不越界）会丢失。改用 <c>UserControl</c> 后成员可用，
+/// 原子元素宿主下沉为内部 <c>_root</c> Grid，布局与命中测试行为不变。
+/// </remarks>
+internal sealed partial class DockDropTargetOverlayControl : UserControl
 {
+    /// <summary>Original <c>Grid</c> role — hosts the preview rect and the 9 target buttons（UWP 移植新增）。</summary>
+    private readonly Grid _root;
+
     /// <summary>
     /// Each target button is at minimum 44 DIP per WCAG 2.5.5 (spec §8.7).
     /// The visual content of the button (the icon area) is centered inside
@@ -123,7 +132,7 @@ internal sealed partial class DockDropTargetOverlayControl : Grid
     private const double ClusterGapDip = 4.0;
 
     private readonly Border _previewRect;
-    private readonly (DockTarget Target, Border Button, Rectangle Visual)[] _buttons;
+    private readonly (DockTarget Target, Button Button, Rectangle Visual)[] _buttons;
     private DockTarget? _hoveredTarget;
     private DockTarget? _focusedTarget;
     // Spec 046 §6.6 — targets the host has rendered as disabled (dimmed,
@@ -160,7 +169,7 @@ internal sealed partial class DockDropTargetOverlayControl : Grid
 
     private bool IsDisabled(DockTarget t) => (_disabledTargetMask & (1 << (int)t)) != 0;
 
-    private static void ApplyDisabledOpacity(Border button, bool disabled)
+    private static void ApplyDisabledOpacity(Button button, bool disabled)
     {
         // Use opacity for visual dimming; matches the existing focus/hover
         // visual contract without adding a new theme brush. Spec 045 §2.22
@@ -210,6 +219,9 @@ internal sealed partial class DockDropTargetOverlayControl : Grid
 
     public DockDropTargetOverlayControl()
     {
+        _root = new Grid();
+        Content = _root;
+
         Background = new SolidColorBrush(Color.FromArgb(0x00, 0, 0, 0));
         IsHitTestVisible = true;
         // AllowDrop so DragEnter/DragOver/Drop fire on us during a WinUI
@@ -245,7 +257,7 @@ internal sealed partial class DockDropTargetOverlayControl : Grid
             HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Top,
         };
-        Children.Add(_previewRect);
+        _root.Children.Add(_previewRect);
 
         _buttons =
         [
@@ -424,7 +436,7 @@ internal sealed partial class DockDropTargetOverlayControl : Grid
         _animationsEnabled = new UISettings().AnimationsEnabled;
     }
 
-    private (DockTarget Target, Border Button, Rectangle Visual) BuildButton(
+    private (DockTarget Target, Button Button, Rectangle Visual) BuildButton(
         DockTarget target,
         HorizontalAlignment hAlign,
         VerticalAlignment vAlign,
@@ -468,16 +480,24 @@ internal sealed partial class DockDropTargetOverlayControl : Grid
         glyph.Children.Add(visual);
         if (indicator is not null) glyph.Children.Add(indicator);
 
-        var button = new Border
+        // UWP 移植：原实现用 Border + 手绘状态（WinUI 3 的 UIElement 可设 IsTabStop 并接收焦点）。
+        // UWP 的 Border 无法聚焦，改用 Button 承载焦点/UIA；为避免默认按钮 chrome 与手绘
+        // hover 状态叠加，套一只"只有 ContentPresenter"的裸模板（无 XAML 运行时则退回默认模板）。
+        var button = new Button
         {
             Width = ButtonSizeDip,
             Height = ButtonSizeDip,
             HorizontalAlignment = hAlign,
             VerticalAlignment = vAlign,
             Background = new SolidColorBrush(Color.FromArgb(0x00, 0, 0, 0)),
-            Child = glyph,
+            Content = glyph,
+            Padding = new Thickness(0),
+            BorderThickness = new Thickness(0),
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center,
             IsTabStop = true,
             UseSystemFocusVisuals = true,
+            Template = UwpControlCompat.BareButtonTemplate,
         };
         AutomationProperties.SetName(button, GetLocalizedName(target));
         AutomationProperties.SetHelpText(button, GetLocalizedName(target));
@@ -485,7 +505,7 @@ internal sealed partial class DockDropTargetOverlayControl : Grid
         ToolTipService.SetToolTip(button, GetLocalizedName(target));
         // Cluster positioning is computed lazily in UpdateClusterLayout
         // (size-change driven); we just record the cluster-grid coords
-        // on the Border via Tag for the layout pass to consult.
+        // on the button via Tag for the layout pass to consult.
         button.Tag = new ClusterSlot(clusterRow, clusterCol);
         button.PointerEntered += (_, _) => SetHovered(target);
         button.PointerExited += (_, _) =>
@@ -502,7 +522,7 @@ internal sealed partial class DockDropTargetOverlayControl : Grid
             _focusedTarget = target;
             SetHovered(target);
         };
-        Children.Add(button);
+        _root.Children.Add(button);
         return (target, button, visual);
     }
 
@@ -725,7 +745,7 @@ internal sealed partial class DockDropTargetOverlayControl : Grid
         return null;
     }
 
-    private Rect GetBoundsLocal(Border button)
+    private Rect GetBoundsLocal(Button button)
     {
         // Edge buttons rely on alignment, not Margin — compute their rect
         // from alignment + size against host extent. For cluster buttons

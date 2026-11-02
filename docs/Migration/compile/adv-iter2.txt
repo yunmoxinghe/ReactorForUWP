@@ -1,0 +1,3 @@
+C:\Users\gold\source\repos\ReactorForUWP\src\Reactor.Advanced\Docking\Native\DockTabTearOff.cs(156,36): error CS0118: “MuxControls”是 using 别名，但此处被当做 类型 来使用
+C:\Users\gold\source\repos\ReactorForUWP\src\Reactor.Advanced\Docking\Native\DockTabTearOff.cs(156,36): error CS0538: '显式接口声明中的“MuxControls”不是接口
+C:\Users\gold\source\repos\ReactorForUWP\src\Reactor.Advanced\Docking\Native\DockTabTearOff.cs(156,48): error CS0106: 修饰符“public”对该项无效

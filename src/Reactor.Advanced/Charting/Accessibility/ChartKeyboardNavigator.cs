@@ -1,4 +1,4 @@
-using Microsoft.UI.Reactor.Core;
+﻿using Microsoft.UI.Reactor.Core;
 
 namespace Microsoft.UI.Reactor.Charting.Accessibility;
 
@@ -350,7 +350,7 @@ internal static class ChartKeyboardNavigator
 
     private static bool IsModifierPressed(global::Windows.System.VirtualKey key)
     {
-        var state = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(key);
+        var state = KeyStateUwp.GetKeyStateForCurrentThread(key);
         return (state & global::Windows.UI.Core.CoreVirtualKeyStates.Down) != 0;
     }
 
