@@ -1,4 +1,4 @@
-using global::Windows.Foundation;
+﻿using global::Windows.Foundation;
 using Microsoft.UI.Reactor.Input;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Input;
@@ -327,9 +327,9 @@ public sealed partial class Reconciler
 
         var phase = e.HoldingState switch
         {
-            Microsoft.UI.Input.HoldingState.Started => GesturePhase.Began,
-            Microsoft.UI.Input.HoldingState.Completed => GesturePhase.Ended,
-            Microsoft.UI.Input.HoldingState.Canceled => GesturePhase.Cancelled,
+            global::Windows.UI.Input.HoldingState.Started => GesturePhase.Began,
+            global::Windows.UI.Input.HoldingState.Completed => GesturePhase.Ended,
+            global::Windows.UI.Input.HoldingState.Canceled => GesturePhase.Cancelled,
             _ => GesturePhase.Began,
         };
 
@@ -344,7 +344,7 @@ public sealed partial class Reconciler
     {
         if (state.LongPress is not { } cfg) return;
         if (!cfg.EnableMouseEmulation) return;
-        if (e.Pointer.PointerDeviceType != Microsoft.UI.Input.PointerDeviceType.Mouse) return;
+        if (e.Pointer.PointerDeviceType != global::Windows.Devices.Input.PointerDeviceType.Mouse) return;
 
         state.LongPressActivePointerId = e.Pointer.PointerId;
         state.LongPressPressedPosition = e.GetCurrentPoint(fe).Position;
@@ -379,7 +379,7 @@ public sealed partial class Reconciler
     {
         if (state.LongPress is not { } cfg) return;
         if (!cfg.EnableMouseEmulation) return;
-        if (e.Pointer.PointerDeviceType != Microsoft.UI.Input.PointerDeviceType.Mouse) return;
+        if (e.Pointer.PointerDeviceType != global::Windows.Devices.Input.PointerDeviceType.Mouse) return;
         if (e.Pointer.PointerId != state.LongPressActivePointerId && state.LongPressActivePointerId != 0) return;
 
         var wasArmed = state.LongPressMouseArmed;
@@ -414,7 +414,7 @@ public sealed partial class Reconciler
         if (state.LongPress is not { } cfg) return;
         if (!cfg.EnableMouseEmulation) return;
         if (!state.LongPressMouseArmed) return;
-        if (e.Pointer.PointerDeviceType != Microsoft.UI.Input.PointerDeviceType.Mouse) return;
+        if (e.Pointer.PointerDeviceType != global::Windows.Devices.Input.PointerDeviceType.Mouse) return;
         if (e.Pointer.PointerId != state.LongPressActivePointerId) return;
 
         var pos = e.GetCurrentPoint(fe).Position;

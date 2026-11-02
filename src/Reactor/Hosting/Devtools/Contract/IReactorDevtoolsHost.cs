@@ -7,7 +7,7 @@ public interface IReactorDevtoolsHost
     bool TryHandleCommandLine(ReactorDevtoolsBootRequest request);
 
     Element? BuildDevtoolsMenu(
-        Func<IEnumerable<MenuFlyoutItemBase>>? items,
+        Func<IEnumerable<Microsoft.UI.Reactor.Core.MenuFlyoutItemBase>>? items,
         string glyph,
         string toolTip,
         string? automationId);

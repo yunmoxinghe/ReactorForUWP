@@ -1,4 +1,4 @@
-using System.Diagnostics.CodeAnalysis;
+﻿using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using Microsoft.UI.Reactor.Animation;
 using Microsoft.UI.Reactor.Controls.Validation;
@@ -6283,9 +6283,11 @@ public sealed partial class Reconciler : IDisposable
             fe.ClearValue(Windows.UI.Xaml.Automation.AutomationProperties.HeadingLevelProperty);
 
         if (m.IsTabStop.HasValue && m.IsTabStop != oldM?.IsTabStop)
-            fe.IsTabStop = m.IsTabStop.Value;
+        {
+            if (fe is WinUI.Control tabStopTarget) tabStopTarget.IsTabStop = m.IsTabStop.Value;
+        }
         else if (!m.IsTabStop.HasValue && oldM?.IsTabStop.HasValue == true)
-            fe.ClearValue(UIElement.IsTabStopProperty);
+            fe.ClearValue(WinUI.Control.IsTabStopProperty);
 
         if (m.IsHitTestVisible.HasValue && m.IsHitTestVisible != oldM?.IsHitTestVisible)
             fe.IsHitTestVisible = m.IsHitTestVisible.Value;
@@ -6446,28 +6448,28 @@ public sealed partial class Reconciler : IDisposable
             ReferenceSlots.ModifierRef_XYFocusUp,
             m.XYFocusUpRef,
             oldM?.XYFocusUpRef,
-            static (c, target) => c.XYFocusUp = target);
+            static (c, target) => { if (c is WinUI.Control xy) xy.XYFocusUp = target; });
 
         WireModifierScalarReference(
             fe,
             ReferenceSlots.ModifierRef_XYFocusDown,
             m.XYFocusDownRef,
             oldM?.XYFocusDownRef,
-            static (c, target) => c.XYFocusDown = target);
+            static (c, target) => { if (c is WinUI.Control xy) xy.XYFocusDown = target; });
 
         WireModifierScalarReference(
             fe,
             ReferenceSlots.ModifierRef_XYFocusLeft,
             m.XYFocusLeftRef,
             oldM?.XYFocusLeftRef,
-            static (c, target) => c.XYFocusLeft = target);
+            static (c, target) => { if (c is WinUI.Control xy) xy.XYFocusLeft = target; });
 
         WireModifierScalarReference(
             fe,
             ReferenceSlots.ModifierRef_XYFocusRight,
             m.XYFocusRightRef,
             oldM?.XYFocusRightRef,
-            static (c, target) => c.XYFocusRight = target);
+            static (c, target) => { if (c is WinUI.Control xy) xy.XYFocusRight = target; });
 
         // ToolTipService.PlacementTarget takes a UIElement, so an unset target
         // has to go through ClearValue rather than a null assignment.

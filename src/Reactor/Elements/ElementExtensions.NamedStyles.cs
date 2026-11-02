@@ -1,7 +1,8 @@
-using System;
+﻿using System;
 using Microsoft.UI.Reactor.Core;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Input;
+using MuxControls = Microsoft.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor;
 
@@ -113,23 +114,23 @@ public static partial class ElementExtensions
 
     // ── §17.4 InfoBar severity fluents ─────────────────────────────────
 
-    /// <summary>Sets severity to <see cref="InfoBarSeverity.Informational"/>
+    /// <summary>Sets severity to <see cref="MuxControls.InfoBarSeverity.Informational"/>
     /// — neutral blue/grey skin, info icon.</summary>
     public static InfoBarElement Informational(this InfoBarElement el) =>
-        el with { Severity = InfoBarSeverity.Informational };
+        el with { Severity = MuxControls.InfoBarSeverity.Informational };
 
-    /// <summary>Sets severity to <see cref="InfoBarSeverity.Success"/> —
+    /// <summary>Sets severity to <see cref="MuxControls.InfoBarSeverity.Success"/> —
     /// green skin, check icon.</summary>
     public static InfoBarElement Success(this InfoBarElement el) =>
-        el with { Severity = InfoBarSeverity.Success };
+        el with { Severity = MuxControls.InfoBarSeverity.Success };
 
-    /// <summary>Sets severity to <see cref="InfoBarSeverity.Warning"/> —
+    /// <summary>Sets severity to <see cref="MuxControls.InfoBarSeverity.Warning"/> —
     /// yellow skin, warning icon.</summary>
     public static InfoBarElement Warning(this InfoBarElement el) =>
-        el with { Severity = InfoBarSeverity.Warning };
+        el with { Severity = MuxControls.InfoBarSeverity.Warning };
 
-    /// <summary>Sets severity to <see cref="InfoBarSeverity.Error"/> — red
+    /// <summary>Sets severity to <see cref="MuxControls.InfoBarSeverity.Error"/> — red
     /// skin, error icon.</summary>
     public static InfoBarElement Error(this InfoBarElement el) =>
-        el with { Severity = InfoBarSeverity.Error };
+        el with { Severity = MuxControls.InfoBarSeverity.Error };
 }

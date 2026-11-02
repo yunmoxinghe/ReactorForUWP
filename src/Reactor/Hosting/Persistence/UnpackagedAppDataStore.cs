@@ -92,11 +92,30 @@ public sealed class UnpackagedAppDataStore : IWindowPersistenceStore
         if (string.IsNullOrEmpty(product))
             throw new ArgumentException("Product must be non-empty.", nameof(product));
 
-        var appData = global::Microsoft.Windows.Storage.ApplicationData.GetForUnpackaged(publisher, product);
-        var root = appData.LocalPath;
+        // P4(UWP): Microsoft.Windows.Storage.ApplicationData.GetForUnpackaged — WinAppSDK-only
+        // API (the winmd has no Microsoft.Windows namespace), and UWP has no "unpackaged app
+        // data root" entry point at all. The closest equivalent is UWP's
+        // ApplicationData.Current.LocalFolder.Path (same on-disk location as the WinAppSDK
+        // LocalPath for a packaged runtime); when that is unavailable (design-time / unpackaged),
+        // fall back to %LOCALAPPDATA%\publisher\product, which mirrors the GetForUnpackaged
+        // disk layout. Restore the two lines below verbatim once a WindowsAppSDK reference
+        // returns.
+        // var appData = global::Microsoft.Windows.Storage.ApplicationData.GetForUnpackaged(publisher, product);
+        // var root = appData.LocalPath;
+        string root;
+        try
+        {
+            root = global::Windows.Storage.ApplicationData.Current.LocalFolder.Path;
+        }
+        catch (Exception)
+        {
+            root = global::System.IO.Path.Combine(
+                global::System.Environment.GetFolderPath(global::System.Environment.SpecialFolder.LocalApplicationData),
+                publisher, product);
+        }
         if (string.IsNullOrEmpty(root))
             throw new ArgumentException(
-                $"Windows App SDK returned no LocalPath for publisher '{publisher}' / product '{product}'.",
+                $"No app-data LocalPath could be resolved for publisher '{publisher}' / product '{product}'.",
                 nameof(publisher));
 
         // GetForUnpackaged resolves the path but does NOT create the directory

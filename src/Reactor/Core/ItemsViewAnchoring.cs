@@ -1,4 +1,4 @@
-using System.Runtime.CompilerServices;
+﻿using System.Runtime.CompilerServices;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Media;
@@ -15,11 +15,11 @@ internal static class ItemsViewAnchoring
 
     internal static void Ensure(ItemContainer container)
     {
-        ScrollView? scrollView = null;
+        MuxControls.ScrollView? scrollView = null;
         for (DependencyObject? parent = VisualTreeHelper.GetParent(container);
             parent is not null; parent = VisualTreeHelper.GetParent(parent))
         {
-            if (parent is ScrollView scroll)
+            if (parent is MuxControls.ScrollView scroll)
                 scrollView = scroll;
             if (parent is not ItemsView)
                 continue;
@@ -32,10 +32,10 @@ internal static class ItemsViewAnchoring
         }
     }
 
-    private static void OnAnchorRequested(MuxControls.ScrollView sender, ScrollingAnchorRequestedEventArgs args)
+    private static void OnAnchorRequested(MuxControls.ScrollView sender, MuxControls.ScrollingAnchorRequestedEventArgs args)
     {
         if (args.AnchorElement is ItemContainer anchor
-            && VisualTreeHelper.GetParent(anchor) is ItemsRepeater repeater
+            && VisualTreeHelper.GetParent(anchor) is MuxControls.ItemsRepeater repeater
             && repeater.GetElementIndex(anchor) < 0)
             args.AnchorElement = null;
     }

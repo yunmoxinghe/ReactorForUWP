@@ -1,4 +1,4 @@
-using System.Runtime.CompilerServices;
+﻿using System.Runtime.CompilerServices;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using WinUI = Windows.UI.Xaml.Controls;
@@ -295,7 +295,7 @@ public sealed class ElementPool : IDisposable
         // into its next renter, which is the #985 shape; the narrower Control.IsTabStopProperty
         // also names the same underlying DP, so this is a widening, not a retarget.
         fe.ClearValue(UIElement.IsHitTestVisibleProperty);
-        fe.ClearValue(UIElement.IsTabStopProperty);
+        fe.ClearValue(WinUI.Control.IsTabStopProperty);
 
         // Issue #985: six common modifiers are written by ApplyModifiers onto receivers
         // this method never reset, so a pooled control handed its previous renter's local
@@ -403,10 +403,10 @@ public sealed class ElementPool : IDisposable
         fe.ClearValue(Windows.UI.Xaml.Automation.AutomationProperties.DescribedByProperty);
         fe.ClearValue(Windows.UI.Xaml.Automation.AutomationProperties.FlowsToProperty);
         fe.ClearValue(Windows.UI.Xaml.Automation.AutomationProperties.FlowsFromProperty);
-        fe.ClearValue(FrameworkElement.XYFocusUpProperty);
-        fe.ClearValue(FrameworkElement.XYFocusDownProperty);
-        fe.ClearValue(FrameworkElement.XYFocusLeftProperty);
-        fe.ClearValue(FrameworkElement.XYFocusRightProperty);
+        fe.ClearValue(WinUI.Control.XYFocusUpProperty);
+        fe.ClearValue(WinUI.Control.XYFocusDownProperty);
+        fe.ClearValue(WinUI.Control.XYFocusLeftProperty);
+        fe.ClearValue(WinUI.Control.XYFocusRightProperty);
         // Same reasoning for the ToolTipService attached properties: the in-place
         // Update path clears them on a set → unset transition, but a full unmount
         // does not, so a pooled control would carry a stale tooltip (and its
@@ -493,7 +493,7 @@ public sealed class ElementPool : IDisposable
                 pb.ShowError = false;
                 pb.ShowPaused = false;
                 break;
-            case WinUI.ProgressRing pr:
+            case MuxControls.ProgressRing pr:
                 pr.IsIndeterminate = false;
                 pr.IsActive = true;
                 pr.Value = 0;

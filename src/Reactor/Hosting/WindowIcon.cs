@@ -1,6 +1,6 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using Microsoft.UI.Reactor.Hosting.Shell;
-using Microsoft.UI.Windowing;
 
 namespace Microsoft.UI.Reactor;
 
@@ -261,52 +261,40 @@ public sealed class WindowIcon
     internal string Describe() => _binaryDescription ?? _source;
 
     /// <summary>
-    /// Apply the icon to the given <see cref="AppWindow"/>. Best-effort: any
-    /// failure inside the WinUI call is logged via
-    /// <c>System.Diagnostics.Debug.WriteLine</c> and swallowed so that a
-    /// missing icon never crashes window construction.
+    /// Apply the icon to the given window HWND. Best-effort: any failure inside the
+    /// Win32 call is logged via <c>System.Diagnostics.Debug.WriteLine</c> and swallowed
+    /// so that a missing icon never crashes window construction.
     /// </summary>
     /// <returns>
     /// <c>true</c> when the icon was handed to the platform. <c>false</c> when it was
     /// not: a filesystem path that demonstrably does not exist, a binary source (which this
-    /// surface does not accept), a <c>null</c> <paramref name="appWindow"/>, or a
-    /// <c>SetIcon</c> call that threw. The caller then falls back rather than leaving the
+    /// surface does not accept), a <c>0</c> <paramref name="hwnd"/>, or a
+    /// <c>WM_SETICON</c> path that threw. The caller then falls back rather than leaving the
     /// window with no icon at all.
     /// </returns>
     /// <remarks>
+    /// <para>UWP 移植：WinAppSDK 的 <c>AppWindow.SetIcon</c> 在 UWP 不存在，降级为
+    /// user32 的 <c>LoadImageW</c> + <c>WM_SETICON</c> 直接对窗口 HWND 设置大/小图标，
+    /// 与 ReactorWindow 的图标通道一致。</para>
     /// <para>A filesystem source is resolved to an absolute path first, preferring the
     /// app's base directory over the process working directory. That keeps the
-    /// existence check and the value handed to <c>SetIcon</c> describing the same file,
+    /// existence check and the value handed to <c>WM_SETICON</c> describing the same file,
     /// and stops a launcher-chosen working directory from substituting a different
     /// icon for a relative path.</para>
-    /// <para>An <c>ms-appx:</c> source is translated to a filesystem path the same way.
-    /// <c>AppWindow.SetIcon</c> takes "the fully qualified path to the .ico file"; handed
-    /// a packaged-resource URI inside an MSIX app it does <b>not</b> load the asset — it
-    /// silently applies a default icon instead. Measured on Windows App SDK 2.1: in a
-    /// packaged process the URI form yields the same shared handle for every window,
-    /// while the path form yields a real per-window icon. (It appears to work in an
-    /// <i>unpackaged</i> process only because <c>ms-appx:</c> maps to the executable
-    /// directory there, which is why this needs a packaged app to observe.)</para>
-    /// <para>A URI that names no file therefore reports failure rather than being passed
-    /// through to the platform. Passing it through would call <c>SetIcon</c> with a value
-    /// the same measurement shows resolves to a default icon, and — because that call
-    /// does not throw — would report success and suppress the fallback, locking in a
-    /// blank icon for a window that had a perfectly good convention or PE icon
-    /// available.</para>
-    /// <para>A <see cref="WindowIconKind.Binary"/> source reports failure for the same
-    /// reason, one step earlier: it has no path at all. Applying one would mean
-    /// <c>SetIcon(IconId)</c> over a handle this window would then have to own and free,
-    /// which is the window's business rather than the icon's — so the declaration degrades
-    /// to the convention/PE fallback instead of silently doing nothing.</para>
     /// </remarks>
-    internal bool Apply(AppWindow appWindow)
+    // UWP 移植：AppWindow.SetIcon（WinAppSDK 专属）降级为 Win32 WM_SETICON，
+    // 直接对窗口 HWND 设置大/小图标。
+    internal bool Apply(nint hwnd)
     {
-        if (appWindow is null) return false;
+        if (hwnd == 0) return false;
         if (!TryResolvePath(out var target)) return false;
 
         try
         {
-            appWindow.SetIcon(target);
+            nint hIcon = LoadImageW(0, target, IMAGE_ICON, 0, 0, LR_LOADFROMFILE | LR_DEFAULTSIZE);
+            if (hIcon == 0) return false;
+            SendMessage(hwnd, WM_SETICON, 1 /*ICON_BIG*/, hIcon);
+            SendMessage(hwnd, WM_SETICON, 0 /*ICON_SMALL*/, hIcon);
             return true;
         }
         catch (Exception ex)
@@ -315,6 +303,18 @@ public sealed class WindowIcon
             return false;
         }
     }
+
+    private const uint WM_SETICON = 0x0080;
+    private const uint IMAGE_ICON = 1;
+    private const uint LR_LOADFROMFILE = 0x0010;
+    private const uint LR_DEFAULTSIZE = 0x0040;
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern nint LoadImageW(nint hInst, string name, uint type, int cx, int cy, uint fuLoad);
+
+    [DllImport("user32.dll")]
+    private static extern nint SendMessage(nint hWnd, uint msg, nint wParam, nint lParam);
+
 
     /// <summary>
     /// Resolves this icon to an existing file on disk, whichever kind it was

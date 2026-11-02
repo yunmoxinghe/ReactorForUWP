@@ -1,4 +1,4 @@
-using System.Diagnostics.CodeAnalysis;
+﻿using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Reactor.Hosting;
@@ -273,7 +273,9 @@ public static partial class ReactorApp
         if (Application.Current is not ReactorApplication app) return;
         try
         {
-            app.DispatcherShutdownMode = DispatcherShutdownMode.OnExplicitShutdown;
+            // P4(UWP): Application.DispatcherShutdownMode — WinUI3/WinAppSDK 专属 API；
+            // UWP 的 Windows.UI.Xaml.Application 无此概念（进程随后一个窗口关闭退出由平台固定）。
+            // app.DispatcherShutdownMode = DispatcherShutdownMode.OnExplicitShutdown;
         }
         catch (Exception ex) when (ex is ObjectDisposedException or InvalidOperationException or COMException)
         {
@@ -881,18 +883,18 @@ public static partial class ReactorApp
 
     /// <summary>
     /// The open <see cref="ReactorWindow"/> whose content tree <paramref name="root"/> belongs
-    /// to, matched by the hosting <c>AppWindow</c> id; <c>null</c> for content hosted by a plain
-    /// WinUI <c>Window</c>, a closing window, or an unloaded element. (issue #1396)
+    /// to. UWP 移植：UWP 无 ContentIsland / AppWindowId；单窗口模型下直接取首个未关闭窗口；
+    /// <c>null</c> 当没有任何未关闭窗口时。
     /// </summary>
     internal static ReactorWindow? FindWindowForXamlRoot(XamlRoot? root)
     {
-        if (root?.ContentIslandEnvironment is not { } environment) return null;
-        var id = environment.AppWindowId;
+        // UWP 移植：ContentIslandEnvironment.AppWindowId 在 UWP 不存在；改用首个
+        // 未关闭窗口（UWP 单窗口模型）。
         var snapshot = Windows;
         for (int i = 0; i < snapshot.Count; i++)
         {
             var w = snapshot[i];
-            if (!w.IsClosingOrDisposed && w.AppWindow.Id == id) return w;
+            if (!w.IsClosingOrDisposed) return w;
         }
         return null;
     }
@@ -1166,7 +1168,9 @@ public static partial class ReactorApp
 
         try
         {
-            UIDispatcher?.EnqueueEventLoopExit();
+            // P4(UWP): DispatcherQueue.EnqueueEventLoopExit 是 WinUI3 API；
+            // UWP 用 CoreApplication.Exit() 关闭 UI 线程事件循环。
+            global::Windows.ApplicationModel.Core.CoreApplication.Exit();
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -1438,7 +1442,9 @@ public partial class ReactorApplication : Application, IXamlMetadataProvider
     {
         var t = global::System.Type.GetType("Microsoft.UI.Reactor.Reactor_XamlTypeInfo.XamlMetaDataProvider, Reactor", throwOnError: false);
         return t is null
-            ? new Windows.UI.Xaml.XamlTypeInfo.XamlControlsXamlMetaDataProvider()
+            // UWP/WinUI2 的元数据 provider 位于 Microsoft.UI.Xaml.XamlTypeInfo
+            // （Windows.UI.Xaml.XamlTypeInfo 是 WinUI3 专属命名空间）。
+            ? new Microsoft.UI.Xaml.XamlTypeInfo.XamlControlsXamlMetaDataProvider()
             : (IXamlMetadataProvider)global::System.Activator.CreateInstance(t)!;
     }
 
@@ -1505,7 +1511,12 @@ public partial class ReactorApplication : Application, IXamlMetadataProvider
         // XamlControlsResources programmatically crashes — putting it in an Application-level
         // XAML and letting the XAML runtime activate it through LoadComponent during
         // Application construction matches what App.xaml-based projects do and is AOT-safe.
-        InitializeComponent();
+        // 本工程无 XAML 编译管线（csproj xaml-free，无生成 InitializeComponent），
+        // 以程序化等价实现替代 ReactorApplication.xaml 的资源树（仅 XamlControlsResources）。
+        if (!Resources.MergedDictionaries.Any(d => d is global::Microsoft.UI.Xaml.Controls.XamlControlsResources))
+        {
+            Resources.MergedDictionaries.Add(new global::Microsoft.UI.Xaml.Controls.XamlControlsResources());
+        }
 
         UnhandledException += (_, e) =>
         {
@@ -1631,43 +1642,51 @@ public partial class ReactorApplication : Application, IXamlMetadataProvider
             // The AppLifecycle activation args are richer than the WinUI Xaml
             // ones — Protocol / File / Toast surface here. Available for both
             // packaged and unpackaged starting in WinAppSDK 1.0.
-            global::Microsoft.Windows.AppLifecycle.AppActivationArguments? appArgs = null;
-            try { appArgs = global::Microsoft.Windows.AppLifecycle.AppInstance.GetCurrent().GetActivatedEventArgs(); }
-            catch (Exception ex) { global::System.Diagnostics.Debug.WriteLine($"[Reactor] AppInstance activation lookup failed: {ex.Message}"); }
-
-            if (appArgs is not null)
-            {
-                switch (appArgs.Kind)
-                {
-                    case global::Microsoft.Windows.AppLifecycle.ExtendedActivationKind.File:
-                        {
-                            var paths = new List<string>();
-                            if (appArgs.Data is global::Windows.ApplicationModel.Activation.IFileActivatedEventArgs fa && fa.Files is not null)
-                            {
-                                foreach (var f in fa.Files)
-                                {
-                                    if (f is global::Windows.Storage.IStorageItem item && !string.IsNullOrEmpty(item.Path))
-                                        paths.Add(item.Path);
-                                }
-                            }
-                            return new Microsoft.UI.Reactor.LaunchActivation(LaunchKind.File, null, paths);
-                        }
-                    case global::Microsoft.Windows.AppLifecycle.ExtendedActivationKind.Protocol:
-                        {
-                            string? uri = null;
-                            if (appArgs.Data is global::Windows.ApplicationModel.Activation.IProtocolActivatedEventArgs pa)
-                                uri = pa.Uri?.ToString();
-                            return new Microsoft.UI.Reactor.LaunchActivation(LaunchKind.Protocol, uri, Array.Empty<string>());
-                        }
-                    case global::Microsoft.Windows.AppLifecycle.ExtendedActivationKind.ToastNotification:
-                        {
-                            string? toastArg = null;
-                            if (appArgs.Data is global::Windows.ApplicationModel.Activation.IToastNotificationActivatedEventArgs ta)
-                                toastArg = ta.Argument;
-                            return new Microsoft.UI.Reactor.LaunchActivation(LaunchKind.Toast, toastArg, Array.Empty<string>());
-                        }
-                }
-            }
+            //
+            // P4(UWP): Microsoft.Windows.AppLifecycle (AppActivationArguments /
+            // AppInstance.GetCurrent / ExtendedActivationKind.File|Protocol|ToastNotification)
+            // — WinAppSDK-only API, no UWP equivalent (winmd has no AppActivationArguments
+            // type). Restore the block below verbatim once a WindowsAppSDK reference
+            // returns; File/Protocol/Toast activations currently parse through the
+            // default Launch branch.
+            //
+            // global::Microsoft.Windows.AppLifecycle.AppActivationArguments? appArgs = null;
+            // try { appArgs = global::Microsoft.Windows.AppLifecycle.AppInstance.GetCurrent().GetActivatedEventArgs(); }
+            // catch (Exception ex) { global::System.Diagnostics.Debug.WriteLine($"[Reactor] AppInstance activation lookup failed: {ex.Message}"); }
+            //
+            // if (appArgs is not null)
+            // {
+            //     switch (appArgs.Kind)
+            //     {
+            //         case global::Microsoft.Windows.AppLifecycle.ExtendedActivationKind.File:
+            //             {
+            //                 var paths = new List<string>();
+            //                 if (appArgs.Data is global::Windows.ApplicationModel.Activation.IFileActivatedEventArgs fa && fa.Files is not null)
+            //                 {
+            //                     foreach (var f in fa.Files)
+            //                     {
+            //                         if (f is global::Windows.Storage.IStorageItem item && !string.IsNullOrEmpty(item.Path))
+            //                             paths.Add(item.Path);
+            //                     }
+            //                 }
+            //                 return new Microsoft.UI.Reactor.LaunchActivation(LaunchKind.File, null, paths);
+            //             }
+            //         case global::Microsoft.Windows.AppLifecycle.ExtendedActivationKind.Protocol:
+            //             {
+            //                 string? uri = null;
+            //                 if (appArgs.Data is global::Windows.ApplicationModel.Activation.IProtocolActivatedEventArgs pa)
+            //                     uri = pa.Uri?.ToString();
+            //                 return new Microsoft.UI.Reactor.LaunchActivation(LaunchKind.Protocol, uri, Array.Empty<string>());
+            //             }
+            //         case global::Microsoft.Windows.AppLifecycle.ExtendedActivationKind.ToastNotification:
+            //             {
+            //                 string? toastArg = null;
+            //                 if (appArgs.Data is global::Windows.ApplicationModel.Activation.IToastNotificationActivatedEventArgs ta)
+            //                     toastArg = ta.Argument;
+            //                 return new Microsoft.UI.Reactor.LaunchActivation(LaunchKind.Toast, toastArg, Array.Empty<string>());
+            //             }
+            //     }
+            // }
 
             // Default: a Launch-kind activation. WinUI's Windows.UI.Xaml
             // LaunchActivatedEventArgs exposes the argument string directly.

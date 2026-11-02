@@ -291,17 +291,15 @@ public sealed partial class ReactorHostControl : ContentControl, IDisposable, Co
     // Embedded content is owned by whichever top-level window the control is in when the call
     // is made, so a reparent into another window follows it. Unloaded does not unmount the tree
     // (issue #344), so a detached control is a call-time state rather than a released owner.
-    ContentOwnerStatus IContentOwner.TryGetWindowId(out WindowId id)
+    ContentOwnerStatus IContentOwner.GetContentOwnerStatus()
     {
-        id = default;
         if (_disposed)
             return ContentOwnerStatus.Closed;
         if (!_dispatcherQueue.HasThreadAccess)
             return ContentOwnerStatus.WrongThread;
-        if (!IsLoaded || XamlRoot?.ContentIslandEnvironment is not { } environment)
+        if (!IsLoaded || XamlRoot is null)
             return ContentOwnerStatus.Detached;
-        id = environment.AppWindowId;
-        return id.Value == 0 ? ContentOwnerStatus.Detached : ContentOwnerStatus.Available;
+        return ContentOwnerStatus.Available;
     }
 
     Core.Diagnostics.ReactorHostInfo? Core.Diagnostics.IReactorDiagnosticHost.CaptureDiagnosticInfo()

@@ -1,8 +1,9 @@
-using System;
+﻿using System;
 using Microsoft.UI.Reactor.Core.V1Protocol;
 using Windows.UI.Xaml.Media;
 using Windows.UI.Xaml.Media.Imaging;
 using WinUI = Windows.UI.Xaml.Controls;
+using MuxControls = Microsoft.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor.Core;
 
@@ -49,7 +50,7 @@ public partial record IconElement
                     is Geometry geo)
                     pathIcon.Data = geo;
                 return true;
-            case ImageIconData ii when icon is WinUI.ImageIcon imageIcon:
+            case ImageIconData ii when icon is MuxControls.ImageIcon imageIcon:
                 imageIcon.Source = new BitmapImage(ii.Source);
                 return true;
             default:

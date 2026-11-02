@@ -1,4 +1,4 @@
-using System.Diagnostics.CodeAnalysis;
+﻿using System.Diagnostics.CodeAnalysis;
 using Microsoft.UI.Reactor.Core.Internal;
 using Windows.Foundation;
 using WinUI = Windows.UI.Xaml.Controls;
@@ -69,17 +69,17 @@ internal static class ItemsViewDescriptor
 
     private static MuxControls.Layout BuildItemsViewLayout(ItemsViewLayoutKind kind) => kind switch
     {
-        ItemsViewLayoutKind.LinedFlowLayout => new WinUI.LinedFlowLayout
+        ItemsViewLayoutKind.LinedFlowLayout => new MuxControls.LinedFlowLayout
         {
             LineSpacing = 4,
             MinItemSpacing = 4,
         },
-        ItemsViewLayoutKind.UniformGridLayout => new WinUI.UniformGridLayout
+        ItemsViewLayoutKind.UniformGridLayout => new MuxControls.UniformGridLayout
         {
             MinRowSpacing = 4,
             MinColumnSpacing = 4,
         },
-        _ => new WinUI.StackLayout { Spacing = 4 },
+        _ => new MuxControls.StackLayout { Spacing = 4 },
     };
 
     /// <summary>

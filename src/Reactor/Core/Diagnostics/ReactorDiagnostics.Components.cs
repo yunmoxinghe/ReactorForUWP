@@ -1,4 +1,4 @@
-using Windows.UI.Xaml;
+﻿using Windows.UI.Xaml;
 
 namespace Microsoft.UI.Reactor.Core.Diagnostics;
 
@@ -199,12 +199,12 @@ public static partial class ReactorDiagnostics
     /// </summary>
     internal static void EnsureUIThread(UIElement element)
     {
-        if (element.DispatcherQueue is { } queue)
+        if (global::Windows.System.DispatcherQueue.GetForCurrentThread() is { } queue)
         {
             if (!queue.HasThreadAccess)
                 throw new InvalidOperationException(
                     "ReactorDiagnostics must be called on the UI thread that owns the element. " +
-                    "Use element.DispatcherQueue.TryEnqueue(...) to marshal the call.");
+                    "Use global::Windows.System.DispatcherQueue.GetForCurrentThread().TryEnqueue(...) to marshal the call.");
             return;
         }
         Microsoft.UI.Reactor.Hosting.ThreadAffinity.ThrowIfNotOnUIThread("ReactorDiagnostics component inspection");

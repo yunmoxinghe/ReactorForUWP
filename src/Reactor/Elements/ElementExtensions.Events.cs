@@ -1,10 +1,11 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Reactor.Controls;
 using Microsoft.UI.Reactor.Data;
 using Windows.UI.Xaml.Controls;
+using MuxControls = Microsoft.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor;
 
@@ -237,7 +238,7 @@ public static partial class ElementExtensions
         el with { OnPaneOpenChanged = handler };
 
     /// <summary>Wires the display-mode-changed handler. Passing <c>null</c> clears.</summary>
-    public static NavigationViewElement DisplayModeChanged(this NavigationViewElement el, Action<NavigationViewDisplayMode>? handler) =>
+    public static NavigationViewElement DisplayModeChanged(this NavigationViewElement el, Action<MuxControls.NavigationViewDisplayMode>? handler) =>
         el with { OnDisplayModeChanged = handler };
 
     /// <summary>Wires the hierarchical item-expanding handler. Passing <c>null</c> clears.</summary>

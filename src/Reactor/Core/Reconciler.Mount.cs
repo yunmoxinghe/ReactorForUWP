@@ -1,4 +1,4 @@
-using Microsoft.UI.Reactor.Animation;
+﻿using Microsoft.UI.Reactor.Animation;
 using Microsoft.UI.Reactor.Controls.Validation;
 using Microsoft.UI.Reactor.Core.Internal;
 using Microsoft.UI.Reactor.Core.V1Protocol;
@@ -483,9 +483,9 @@ public sealed partial class Reconciler
 
 
 
-    private static WinUI.NavigationViewItem CreateNavItem(NavigationViewItemData data)
+    private static MuxControls.NavigationViewItem CreateNavItem(NavigationViewItemData data)
     {
-        var item = new WinUI.NavigationViewItem { Content = data.Content, Tag = data.Tag ?? data.Content };
+        var item = new MuxControls.NavigationViewItem { Content = data.Content, Tag = data.Tag ?? data.Content };
         var icon = IconResolver.ResolveIcon(data.IconElement, data.Icon);
         if (icon is not null) item.Icon = icon;
         if (data.Children is not null)
@@ -1154,7 +1154,7 @@ public sealed partial class Reconciler
     /// </summary>
     private static MuxControls.Layout BuildItemsViewLayout(ItemsViewLayoutKind kind) => kind switch
     {
-        ItemsViewLayoutKind.LinedFlowLayout => new WinUI.LinedFlowLayout
+        ItemsViewLayoutKind.LinedFlowLayout => new MuxControls.LinedFlowLayout
         {
             LineSpacing = 4,
             MinItemSpacing = 4,
@@ -1165,12 +1165,12 @@ public sealed partial class Reconciler
         // user content than picking arbitrary minimums. Users who want
         // explicit cell sizing can override via .Set(iv => iv.Layout =
         // new UniformGridLayout { MinItemWidth = ..., MinItemHeight = ... }).
-        ItemsViewLayoutKind.UniformGridLayout => new WinUI.UniformGridLayout
+        ItemsViewLayoutKind.UniformGridLayout => new MuxControls.UniformGridLayout
         {
             MinRowSpacing = 4,
             MinColumnSpacing = 4,
         },
-        _ => new WinUI.StackLayout { Spacing = 4 },
+        _ => new MuxControls.StackLayout { Spacing = 4 },
     };
 
     // ── RelativePanel ───────────────────────────────────────────────────
@@ -1182,7 +1182,7 @@ public sealed partial class Reconciler
     private static void DispatchToElement<TElement>(FrameworkElement fe, Action<TElement> body)
         where TElement : Element
     {
-        var dispatcher = fe.DispatcherQueue;
+        var dispatcher = global::Windows.System.DispatcherQueue.GetForCurrentThread();
         if (dispatcher is null) return;
         dispatcher.TryEnqueue(() =>
         {

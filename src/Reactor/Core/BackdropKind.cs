@@ -60,9 +60,10 @@ public sealed record BackdropChoice
     public BackdropKind? Kind { get; }
 
     /// <summary>Custom factory; null when this choice carries a kind selector.</summary>
-    public global::System.Func<SystemBackdrop?>? Factory { get; }
+    // UWP 移植：工厂返回类型从 SystemBackdrop（WinUI3 专属）降级为 Brush。
+    public global::System.Func<Brush?>? Factory { get; }
 
-    private BackdropChoice(BackdropKind? kind, global::System.Func<SystemBackdrop?>? factory)
+    private BackdropChoice(BackdropKind? kind, global::System.Func<Brush?>? factory)
     {
         Kind = kind;
         Factory = factory;
@@ -72,7 +73,7 @@ public sealed record BackdropChoice
     public static BackdropChoice Of(BackdropKind kind) => new(kind, factory: null);
 
     /// <summary>Construct from a factory delegate.</summary>
-    public static BackdropChoice Of(global::System.Func<SystemBackdrop?> factory) =>
+    public static BackdropChoice Of(global::System.Func<Brush?> factory) =>
         new(kind: null, factory ?? throw new global::System.ArgumentNullException(nameof(factory)));
 
     /// <summary>

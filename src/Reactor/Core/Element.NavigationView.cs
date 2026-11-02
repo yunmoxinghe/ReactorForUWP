@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.Linq;
 using Windows.UI.Xaml;
 using Windows.Foundation;
@@ -18,14 +18,14 @@ namespace Microsoft.UI.Reactor.Core;
 // would make each pass evict the other's box and re-subscribe on every reconcile.
 public partial record NavigationViewElement
 {
-    private static readonly TypedEventHandler<WinUI.NavigationView, WinUI.NavigationViewSelectionChangedEventArgs>
+    private static readonly TypedEventHandler<MuxControls.NavigationView, MuxControls.NavigationViewSelectionChangedEventArgs>
         __SelectionChangedTrampoline = (s, args) =>
         {
             if (Reconciler.GetElementTag(s) is not NavigationViewElement el) return;
 
             var tag = args.IsSettingsSelected
                 ? SettingsTag
-                : (args.SelectedItem as WinUI.NavigationViewItem)?.Tag as string;
+                : (args.SelectedItem as MuxControls.NavigationViewItem)?.Tag as string;
             DispatchSelectionChanged(
                 el,
                 args.IsSettingsSelected,
@@ -33,7 +33,7 @@ public partial record NavigationViewElement
                 GetRecommendedNavigationTransition(args.RecommendedNavigationTransitionInfo));
         };
 
-    private static readonly TypedEventHandler<WinUI.NavigationView, WinUI.NavigationViewBackRequestedEventArgs>
+    private static readonly TypedEventHandler<MuxControls.NavigationView, MuxControls.NavigationViewBackRequestedEventArgs>
         __BackRequestedTrampoline = (s, _) =>
             (Reconciler.GetElementTag(s) as NavigationViewElement)?.OnBackRequested?.Invoke();
 
@@ -51,43 +51,43 @@ public partial record NavigationViewElement
     // element is tagged, so it dispatches through the previous render's callback.
     private static readonly DependencyPropertyChangedCallback __IsPaneOpenObserver = (d, _) =>
     {
-        if (d is not WinUI.NavigationView control) return;
+        if (d is not MuxControls.NavigationView control) return;
         (Reconciler.GetElementTag(control) as NavigationViewElement)?
             .OnPaneOpenChanged?.Invoke(control.IsPaneOpen);
     };
 
-    private static readonly TypedEventHandler<WinUI.NavigationView, WinUI.NavigationViewItemInvokedEventArgs>
+    private static readonly TypedEventHandler<MuxControls.NavigationView, MuxControls.NavigationViewItemInvokedEventArgs>
         __ItemInvokedTrampoline = (s, args) =>
             (Reconciler.GetElementTag(s) as NavigationViewElement)?.OnItemInvoked?.Invoke(
                 args.IsSettingsInvoked ? SettingsTag : args.InvokedItemContainer?.Tag as string);
 
-    private static readonly TypedEventHandler<WinUI.NavigationView, WinUI.NavigationViewDisplayModeChangedEventArgs>
+    private static readonly TypedEventHandler<MuxControls.NavigationView, MuxControls.NavigationViewDisplayModeChangedEventArgs>
         __DisplayModeChangedTrampoline = (s, args) =>
             (Reconciler.GetElementTag(s) as NavigationViewElement)?.OnDisplayModeChanged?.Invoke(args.DisplayMode);
 
-    private static readonly TypedEventHandler<WinUI.NavigationView, MuxControls.NavigationViewItemExpandingEventArgs>
+    private static readonly TypedEventHandler<MuxControls.NavigationView, MuxControls.NavigationViewItemExpandingEventArgs>
         __ExpandingTrampoline = (s, args) =>
             (Reconciler.GetElementTag(s) as NavigationViewElement)?.OnItemExpanding?.Invoke(
                 args.ExpandingItemContainer?.Tag as string);
 
-    private static readonly TypedEventHandler<WinUI.NavigationView, MuxControls.NavigationViewItemCollapsedEventArgs>
+    private static readonly TypedEventHandler<MuxControls.NavigationView, MuxControls.NavigationViewItemCollapsedEventArgs>
         __CollapsedTrampoline = (s, args) =>
             (Reconciler.GetElementTag(s) as NavigationViewElement)?.OnItemCollapsed?.Invoke(
                 args.CollapsedItemContainer?.Tag as string);
 
-    private static partial Desc.ControlDescriptor<NavigationViewElement, WinUI.NavigationView> Customize(
-        Desc.ControlDescriptor<NavigationViewElement, WinUI.NavigationView> d)
+    private static partial Desc.ControlDescriptor<NavigationViewElement, MuxControls.NavigationView> Customize(
+        Desc.ControlDescriptor<NavigationViewElement, MuxControls.NavigationView> d)
     {
-        d.Children = new V1.NamedSlots<NavigationViewElement, WinUI.NavigationView>(new[]
+        d.Children = new V1.NamedSlots<NavigationViewElement, MuxControls.NavigationView>(new[]
         {
-            new V1.NamedSlot<NavigationViewElement, WinUI.NavigationView>(
+            new V1.NamedSlot<NavigationViewElement, MuxControls.NavigationView>(
                 Name: "Header",
                 GetChild: static e => e.Header,
                 SetChild: static (c, ui) => c.Header = ui)
             {
                 GetCurrentChild = static c => c.Header as UIElement,
             },
-            new V1.NamedSlot<NavigationViewElement, WinUI.NavigationView>(
+            new V1.NamedSlot<NavigationViewElement, MuxControls.NavigationView>(
                 Name: "AutoSuggestBox",
                 GetChild: static e => e.AutoSuggestBox,
                 SetChild: static (c, ui) =>
@@ -98,35 +98,35 @@ public partial record NavigationViewElement
             {
                 GetCurrentChild = static c => c.AutoSuggestBox,
             },
-            new V1.NamedSlot<NavigationViewElement, WinUI.NavigationView>(
+            new V1.NamedSlot<NavigationViewElement, MuxControls.NavigationView>(
                 Name: "PaneHeader",
                 GetChild: static e => e.PaneHeader,
                 SetChild: static (c, ui) => c.PaneHeader = ui)
             {
                 GetCurrentChild = static c => c.PaneHeader,
             },
-            new V1.NamedSlot<NavigationViewElement, WinUI.NavigationView>(
+            new V1.NamedSlot<NavigationViewElement, MuxControls.NavigationView>(
                 Name: "PaneFooter",
                 GetChild: static e => e.PaneFooter,
                 SetChild: static (c, ui) => c.PaneFooter = ui)
             {
                 GetCurrentChild = static c => c.PaneFooter as UIElement,
             },
-            new V1.NamedSlot<NavigationViewElement, WinUI.NavigationView>(
+            new V1.NamedSlot<NavigationViewElement, MuxControls.NavigationView>(
                 Name: "PaneCustomContent",
                 GetChild: static e => e.PaneCustomContent,
                 SetChild: static (c, ui) => c.PaneCustomContent = ui)
             {
                 GetCurrentChild = static c => c.PaneCustomContent as UIElement,
             },
-            new V1.NamedSlot<NavigationViewElement, WinUI.NavigationView>(
+            new V1.NamedSlot<NavigationViewElement, MuxControls.NavigationView>(
                 Name: "ContentOverlay",
                 GetChild: static e => e.ContentOverlay,
                 SetChild: static (c, ui) => c.ContentOverlay = ui)
             {
                 GetCurrentChild = static c => c.ContentOverlay,
             },
-            new V1.NamedSlot<NavigationViewElement, WinUI.NavigationView>(
+            new V1.NamedSlot<NavigationViewElement, MuxControls.NavigationView>(
                 Name: "Content",
                 GetChild: static e => e.Content,
                 SetChild: static (c, ui) => c.Content = ui)
@@ -155,7 +155,7 @@ public partial record NavigationViewElement
                 mount: static (c, e) => ApplyMenuAndSelection(c, oldElement: null, e),
                 update: static (c, o, n) => ApplyMenuAndSelection(c, o, n))
             .HandCodedEvent<V1.NavigationViewEventPayload,
-                TypedEventHandler<WinUI.NavigationView, WinUI.NavigationViewSelectionChangedEventArgs>>(
+                TypedEventHandler<MuxControls.NavigationView, MuxControls.NavigationViewSelectionChangedEventArgs>>(
                 subscribe:        static (c, h) => c.SelectionChanged += h,
                 callbackPresent:  static e => (Delegate?)e.OnSelectedTagChangedWithTransition
                     ?? (Delegate?)e.OnSettingsSelectedWithTransition
@@ -165,35 +165,35 @@ public partial record NavigationViewElement
                 slotIsNull:       static p => p.SelectionChangedTrampoline is null,
                 setSlot:          static (p, h) => p.SelectionChangedTrampoline = h)
             .HandCodedEvent<V1.NavigationViewEventPayload,
-                TypedEventHandler<WinUI.NavigationView, WinUI.NavigationViewBackRequestedEventArgs>>(
+                TypedEventHandler<MuxControls.NavigationView, MuxControls.NavigationViewBackRequestedEventArgs>>(
                 subscribe:        static (c, h) => c.BackRequested += h,
                 callbackPresent:  static e => e.OnBackRequested,
                 trampoline:       __BackRequestedTrampoline,
                 slotIsNull:       static p => p.BackRequestedTrampoline is null,
                 setSlot:          static (p, h) => p.BackRequestedTrampoline = h)
             .HandCodedEvent<V1.NavigationViewEventPayload,
-                TypedEventHandler<WinUI.NavigationView, WinUI.NavigationViewItemInvokedEventArgs>>(
+                TypedEventHandler<MuxControls.NavigationView, MuxControls.NavigationViewItemInvokedEventArgs>>(
                 subscribe:        static (c, h) => c.ItemInvoked += h,
                 callbackPresent:  static e => e.OnItemInvoked,
                 trampoline:       __ItemInvokedTrampoline,
                 slotIsNull:       static p => p.ItemInvokedTrampoline is null,
                 setSlot:          static (p, h) => p.ItemInvokedTrampoline = h)
             .HandCodedEvent<V1.NavigationViewEventPayload,
-                TypedEventHandler<WinUI.NavigationView, WinUI.NavigationViewDisplayModeChangedEventArgs>>(
+                TypedEventHandler<MuxControls.NavigationView, MuxControls.NavigationViewDisplayModeChangedEventArgs>>(
                 subscribe:        static (c, h) => c.DisplayModeChanged += h,
                 callbackPresent:  static e => e.OnDisplayModeChanged,
                 trampoline:       __DisplayModeChangedTrampoline,
                 slotIsNull:       static p => p.DisplayModeChangedTrampoline is null,
                 setSlot:          static (p, h) => p.DisplayModeChangedTrampoline = h)
             .HandCodedEvent<V1.NavigationViewEventPayload,
-                TypedEventHandler<WinUI.NavigationView, MuxControls.NavigationViewItemExpandingEventArgs>>(
+                TypedEventHandler<MuxControls.NavigationView, MuxControls.NavigationViewItemExpandingEventArgs>>(
                 subscribe:        static (c, h) => c.Expanding += h,
                 callbackPresent:  static e => e.OnItemExpanding,
                 trampoline:       __ExpandingTrampoline,
                 slotIsNull:       static p => p.ExpandingTrampoline is null,
                 setSlot:          static (p, h) => p.ExpandingTrampoline = h)
             .HandCodedEvent<V1.NavigationViewEventPayload,
-                TypedEventHandler<WinUI.NavigationView, MuxControls.NavigationViewItemCollapsedEventArgs>>(
+                TypedEventHandler<MuxControls.NavigationView, MuxControls.NavigationViewItemCollapsedEventArgs>>(
                 subscribe:        static (c, h) => c.Collapsed += h,
                 callbackPresent:  static e => e.OnItemCollapsed,
                 trampoline:       __CollapsedTrampoline,
@@ -201,7 +201,7 @@ public partial record NavigationViewElement
                 setSlot:          static (p, h) => p.CollapsedTrampoline = h)
             .Immediate<V1.NavigationViewEventPayload>(
                 callbackGate:      static e => e.OnPaneOpenChanged,
-                observeProperty:   WinUI.NavigationView.IsPaneOpenProperty,
+                observeProperty:   MuxControls.NavigationView.IsPaneOpenProperty,
                 observeCallback:   __IsPaneOpenObserver,
                 observeSlotIsNull: static p => p.IsPaneOpenObserver is null,
                 setObserveSlot:    static (p, cb) => p.IsPaneOpenObserver = cb,
@@ -264,7 +264,7 @@ public partial record NavigationViewElement
             _ => Navigation.NavigationTransition.Slide(Navigation.SlideDirection.FromBottom),
         };
 
-    private static void ApplyMenuAndSelection(WinUI.NavigationView control, NavigationViewElement? oldElement, NavigationViewElement element)
+    private static void ApplyMenuAndSelection(MuxControls.NavigationView control, NavigationViewElement? oldElement, NavigationViewElement element)
     {
         if (oldElement is null)
         {
@@ -300,7 +300,7 @@ public partial record NavigationViewElement
         foreach (var item in data)
         {
             live.Add(item.IsHeader
-                ? new WinUI.NavigationViewItemHeader { Content = item.Content }
+                ? new MuxControls.NavigationViewItemHeader { Content = item.Content }
                 : CreateNavItem(item));
         }
     }
@@ -317,10 +317,10 @@ public partial record NavigationViewElement
                 var data = newData[i];
                 if (data.IsHeader)
                 {
-                    if (live[i] is WinUI.NavigationViewItemHeader h && !Equals(h.Content, data.Content))
+                    if (live[i] is MuxControls.NavigationViewItemHeader h && !Equals(h.Content, data.Content))
                         h.Content = data.Content;
                 }
-                else if (live[i] is WinUI.NavigationViewItem nvi)
+                else if (live[i] is MuxControls.NavigationViewItem nvi)
                 {
                     var oldItem = oldData is not null && i < oldData.Length ? oldData[i] : null;
                     UpdateNavItemInPlace(nvi, oldItem, data);
@@ -329,8 +329,8 @@ public partial record NavigationViewElement
             return;
         }
 
-        var reusable = new Dictionary<string, WinUI.NavigationViewItem>();
-        foreach (var nvi in live.OfType<WinUI.NavigationViewItem>().Where(x => x.Tag is string))
+        var reusable = new Dictionary<string, MuxControls.NavigationViewItem>();
+        foreach (var nvi in live.OfType<MuxControls.NavigationViewItem>().Where(x => x.Tag is string))
             reusable[(string)nvi.Tag] = nvi;
 
         var oldByTag = new Dictionary<string, NavigationViewItemData>();
@@ -343,7 +343,7 @@ public partial record NavigationViewElement
         {
             if (data.IsHeader)
             {
-                live.Add(new WinUI.NavigationViewItemHeader { Content = data.Content });
+                live.Add(new MuxControls.NavigationViewItemHeader { Content = data.Content });
                 continue;
             }
 
@@ -364,18 +364,18 @@ public partial record NavigationViewElement
             var data = newData[i];
             if (data.IsHeader)
             {
-                if (live[i] is not WinUI.NavigationViewItemHeader) return false;
+                if (live[i] is not MuxControls.NavigationViewItemHeader) return false;
             }
             else
             {
-                if (live[i] is not WinUI.NavigationViewItem nvi) return false;
+                if (live[i] is not MuxControls.NavigationViewItem nvi) return false;
                 if ((nvi.Tag as string) != (data.Tag ?? data.Content)) return false;
             }
         }
         return true;
     }
 
-    private static void UpdateNavItemInPlace(WinUI.NavigationViewItem nvi, NavigationViewItemData? oldData, NavigationViewItemData data)
+    private static void UpdateNavItemInPlace(MuxControls.NavigationViewItem nvi, NavigationViewItemData? oldData, NavigationViewItemData data)
     {
         if (!Equals(nvi.Content, data.Content)) nvi.Content = data.Content;
 
@@ -402,9 +402,9 @@ public partial record NavigationViewElement
             nvi.MenuItems.Clear();
     }
 
-    private static WinUI.NavigationViewItem CreateNavItem(NavigationViewItemData data)
+    private static MuxControls.NavigationViewItem CreateNavItem(NavigationViewItemData data)
     {
-        var item = new WinUI.NavigationViewItem { Content = data.Content, Tag = data.Tag ?? data.Content };
+        var item = new MuxControls.NavigationViewItem { Content = data.Content, Tag = data.Tag ?? data.Content };
         var icon = data.IconElement is not null
             ? V1.IconResolver.ResolveIconForDescriptor(data.IconElement)
             : data.Icon is not null
@@ -423,7 +423,7 @@ public partial record NavigationViewElement
         if (selectedTag is null) return null;
         foreach (var item in items)
         {
-            if (item is WinUI.NavigationViewItem nvi)
+            if (item is MuxControls.NavigationViewItem nvi)
             {
                 if ((nvi.Tag as string) == selectedTag) return nvi;
                 var child = FindItemByTag(nvi.MenuItems, selectedTag);

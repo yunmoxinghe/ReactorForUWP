@@ -1,13 +1,14 @@
 using System.Diagnostics;
 using Microsoft.UI.Reactor.Core;
 using Windows.UI.Xaml;
+using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Media;
 
 namespace Microsoft.UI.Reactor.Hosting;
 
 /// <summary>
 /// Applies a Reactor <see cref="BackdropChoice"/> modifier to a hosting
-/// <see cref="Window"/>. Mutates <see cref="Window.SystemBackdrop"/> only when the
+/// <see cref="Window"/>. Mutates the window's content-root background only when the
 /// effective backdrop kind has changed since the last application, so repeated
 /// re-renders that carry the same backdrop modifier do not allocate or trigger
 /// visual reflows.
@@ -18,6 +19,8 @@ namespace Microsoft.UI.Reactor.Hosting;
 /// lifetime of the host. <see cref="ReactorHostControl"/> hosts that do not own
 /// their window pass <c>null</c> for <c>window</c> and the applier no-ops with a
 /// debug log.
+/// UWP 移植：WinUI3 的窗口级 <c>Window.SystemBackdrop</c> 在 UWP 不存在；降级为把
+/// 物化后的 <see cref="Brush"/> 应用到窗口内容根的背景（Border/Panel/Control）。
 /// </remarks>
 internal sealed class BackdropApplier
 {
@@ -31,14 +34,14 @@ internal sealed class BackdropApplier
     // open window mid-process, and a test harness that reuses one Window object
     // across many hosts. Tracked process-wide (keyed weakly on the Window so a
     // genuinely collected window doesn't leak) and consulted before every
-    // SystemBackdrop write. (issue #647)
+    // background write. (issue #647)
     private static readonly global::System.Runtime.CompilerServices.ConditionalWeakTable<Window, object> s_closedWindows = new();
     private static readonly object s_closedMarker = new();
 
     /// <summary>
     /// Record that <paramref name="window"/>'s native surface has been torn down
     /// (its <c>Closed</c> event fired), so no <see cref="BackdropApplier"/> — including
-    /// one created later for a reused window — writes <c>SystemBackdrop</c> on it
+    /// one created later for a reused window — writes a backdrop on it
     /// again. Idempotent. (issue #647)
     /// </summary>
     internal static void MarkWindowClosed(Window? window)
@@ -54,7 +57,7 @@ internal sealed class BackdropApplier
     // on the materialized backdrop instance, because WinUI's setter triggers a
     // visual reflow even when the new value equals the old.
     private BackdropKind? _lastKind;
-    private global::System.Func<SystemBackdrop?>? _lastFactory;
+    private global::System.Func<Brush?>? _lastFactory;
     private bool _hasApplied;
 
     // Spec 036 §3.3 — a window-level default seeded by WindowSpec.Backdrop.
@@ -69,7 +72,7 @@ internal sealed class BackdropApplier
     }
 
     // True once the owning window's native surface has been torn down — see
-    // s_closedWindows. SystemBackdrop writes are skipped from here on. (issue #647)
+    // s_closedWindows. Background writes are skipped from here on. (issue #647)
     private bool WindowSurfaceGone => _window is not null && s_closedWindows.TryGetValue(_window, out _);
 
     /// <summary>
@@ -89,7 +92,7 @@ internal sealed class BackdropApplier
 
     /// <summary>
     /// Applies <paramref name="choice"/> to the window. Pass <c>null</c> to clear
-    /// the backdrop (returns the window to its WinUI default — usually
+    /// the backdrop (returns the window to its default — usually
     /// system-themed solid background).
     /// </summary>
     /// <returns>
@@ -113,19 +116,19 @@ internal sealed class BackdropApplier
         }
 
         // The window's native surface has been torn down (e.g. Application.Exit
-        // closed it, or the harness is reusing a closed Window). Writing
-        // SystemBackdrop now AVs (0xC0000005) — skip it. (issue #647)
+        // closed it, or the harness is reusing a closed Window). Skip it. (issue #647)
         if (WindowSurfaceGone)
             return false;
 
         var nextKind = choice?.Kind;
         var nextFactory = choice?.Factory;
 
-        // No change since last apply — bail out before touching WinUI.
+        // No change since last apply — bail out before touching the window.
         if (_hasApplied && nextKind == _lastKind && ReferenceEquals(nextFactory, _lastFactory))
             return false;
 
-        SystemBackdrop? backdrop = null;
+        // UWP 移植：WinUI3 的 Window.SystemBackdrop 写入降级为窗口内容根的 Brush 背景。
+        Brush? backdrop = null;
         try
         {
             backdrop = nextFactory is not null
@@ -146,11 +149,11 @@ internal sealed class BackdropApplier
 
         try
         {
-            _window.SystemBackdrop = backdrop;
+            ApplyBackground(_window.Content as FrameworkElement, backdrop);
         }
         catch (global::System.Exception ex)
         {
-            Debug.WriteLine($"[Reactor] Window.SystemBackdrop setter threw: {ex.GetType().Name}: {ex.Message}");
+            Debug.WriteLine($"[Reactor] Backdrop background apply threw: {ex.GetType().Name}: {ex.Message}");
             return false;
         }
 
@@ -169,11 +172,8 @@ internal sealed class BackdropApplier
     /// </summary>
     /// <param name="windowClosed">
     /// When <c>true</c> the owning window has already been closed/destroyed. The
-    /// <c>Window.SystemBackdrop</c> write is then skipped (in addition to the
-    /// process-wide closed-window guard): touching <c>set_SystemBackdrop</c> on a
-    /// torn-down window faults with an <c>ACCESS_VIOLATION</c> (0xC0000005) — an
-    /// unmanaged fault the surrounding <c>try/catch</c> cannot trap — and corrupts
-    /// the WinUI backdrop interop for windows opened later in the same process.
+    /// background write is then skipped (in addition to the
+    /// process-wide closed-window guard).
     /// Clearing the backdrop on a window that is going away is pointless anyway.
     /// The internal last-applied state is still reset so a reused applier starts
     /// clean. (issue #647)
@@ -187,7 +187,7 @@ internal sealed class BackdropApplier
         }
         if (!windowClosed && !WindowSurfaceGone)
         {
-            try { _window.SystemBackdrop = null; }
+            try { ApplyBackground(_window.Content as FrameworkElement, null); }
             catch (global::System.Exception ex)
                 when (ex is global::System.ObjectDisposedException
                     or global::System.InvalidOperationException
@@ -208,25 +208,47 @@ internal sealed class BackdropApplier
     /// <remarks>
     /// Visible for tests in the same assembly so the materialization mapping can
     /// be exercised without standing up a full host.
+    /// UWP 移植：SystemBackdrop 家族（Mica/DesktopAcrylicBackdrop 等）是
+    /// Windows App SDK 专属，UWP 包内不存在；降级为：
+    ///   - Mica / MicaAlt → null（UWP 无窗口级 Mica，no-op，平台做不到）
+    ///   - DesktopAcrylic / AcrylicThin → AcrylicBrush（UWP 应用级亚克力；UWP 无 DesktopAcrylicBrush 名）
+    ///   - Transparent → null（不支持）
     /// </remarks>
-    internal static SystemBackdrop? Materialize(BackdropKind? kind) => kind switch
+    internal static Brush? Materialize(BackdropKind? kind) => kind switch
     {
         null or BackdropKind.None => null,
-        BackdropKind.Mica => new MicaBackdrop(),
-        BackdropKind.MicaAlt => new MicaBackdrop
-        {
-            Kind = global::Windows.UI.Composition.SystemBackdrops.MicaKind.BaseAlt,
-        },
-        BackdropKind.DesktopAcrylic => new DesktopAcrylicBackdrop(),
-        // AcrylicThin: WinAppSDK 2.0 preview's DesktopAcrylicBackdrop does not
-        // expose a Kind selector, so we materialize the same base type. When the
-        // SDK ships the variant we'll switch to it without an API change here.
-        BackdropKind.AcrylicThin => new DesktopAcrylicBackdrop(),
+        // UWP 移植：Mica/MicaAlt 是 WinUI3 专属窗口材料 —— 平台做不到，降级为无背景。
+        BackdropKind.Mica => null,
+        BackdropKind.MicaAlt => null,
+        BackdropKind.DesktopAcrylic => new AcrylicBrush(),
+        BackdropKind.AcrylicThin => new AcrylicBrush(),
         BackdropKind.Transparent => TransparentUnsupported(),
         _ => null,
     };
 
-    private static SystemBackdrop? TransparentUnsupported()
+    // UWP 移植：把 backdrop Brush 应用到窗口内容根的背景。
+    // UWP 的 Window 没有 SystemBackdrop 属性；背景只能落在内容控件上。
+    // Border/Panel/Control 覆盖绝大多数 Reactor 宿主根形状；其他类型 no-op。
+    private static void ApplyBackground(FrameworkElement? fe, Brush? brush)
+    {
+        switch (fe)
+        {
+            case Border border:
+                border.Background = brush;
+                break;
+            case Panel panel:
+                panel.Background = brush;
+                break;
+            case Control control:
+                control.Background = brush;
+                break;
+            default:
+                Debug.WriteLine("[Reactor] Backdrop background ignored: window content type does not expose a Background.");
+                break;
+        }
+    }
+
+    private static Brush? TransparentUnsupported()
     {
         Core.Diagnostics.DiagnosticLog.Warning(
             Core.Diagnostics.LogCategory.Hosting,

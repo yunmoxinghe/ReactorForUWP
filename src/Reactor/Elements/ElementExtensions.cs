@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using Microsoft.UI.Reactor.Core;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
@@ -1901,7 +1901,7 @@ public static partial class ElementExtensions
         el.IsClosable(closable);
     // ── NavigationView sugar ────────────────────────────────────────
 
-    public static NavigationViewElement PaneDisplayMode(this NavigationViewElement el, NavigationViewPaneDisplayMode mode) =>
+    public static NavigationViewElement PaneDisplayMode(this NavigationViewElement el, MuxControls.NavigationViewPaneDisplayMode mode) =>
         el with { PaneDisplayMode = mode };
 
     public static NavigationViewElement PaneTitle(this NavigationViewElement el, string title) =>
@@ -1911,20 +1911,20 @@ public static partial class ElementExtensions
     /// Sets the visibility of NavigationView's built-in back button
     /// (<c>NavigationView.IsBackButtonVisible</c>).
     /// </summary>
-    public static NavigationViewElement BackButtonVisible(this NavigationViewElement el, NavigationViewBackButtonVisible visible) =>
+    public static NavigationViewElement BackButtonVisible(this NavigationViewElement el, MuxControls.NavigationViewBackButtonVisible visible) =>
         el with { IsBackButtonVisible = visible };
 
     /// <summary>
     /// Sets the visibility of NavigationView's built-in back button using a bool —
-    /// <c>true</c> maps to <see cref="NavigationViewBackButtonVisible.Visible"/> and
-    /// <c>false</c> to <see cref="NavigationViewBackButtonVisible.Collapsed"/>.
+    /// <c>true</c> maps to <see cref="MuxControls.NavigationViewBackButtonVisible.Visible"/> and
+    /// <c>false</c> to <see cref="MuxControls.NavigationViewBackButtonVisible.Collapsed"/>.
     /// </summary>
     public static NavigationViewElement BackButtonVisible(this NavigationViewElement el, bool visible) =>
         el with
         {
             IsBackButtonVisible = visible
-                ? NavigationViewBackButtonVisible.Visible
-                : NavigationViewBackButtonVisible.Collapsed,
+                ? MuxControls.NavigationViewBackButtonVisible.Visible
+                : MuxControls.NavigationViewBackButtonVisible.Collapsed,
         };
 
     /// <summary>
@@ -1951,16 +1951,16 @@ public static partial class ElementExtensions
         el with
         {
             SelectionFollowsFocus = follows
-                ? NavigationViewSelectionFollowsFocus.Enabled
-                : NavigationViewSelectionFollowsFocus.Disabled,
+                ? MuxControls.NavigationViewSelectionFollowsFocus.Enabled
+                : MuxControls.NavigationViewSelectionFollowsFocus.Disabled,
         };
 
     /// <summary>Sets whether the Top pane's overflow button shows a "More" label or only the chevron.</summary>
-    public static NavigationViewElement OverflowLabelMode(this NavigationViewElement el, NavigationViewOverflowLabelMode mode) =>
+    public static NavigationViewElement OverflowLabelMode(this NavigationViewElement el, MuxControls.NavigationViewOverflowLabelMode mode) =>
         el with { OverflowLabelMode = mode };
 
     /// <summary>Sets whether gamepad shoulder buttons cycle the selection.</summary>
-    public static NavigationViewElement ShoulderNavigation(this NavigationViewElement el, NavigationViewShoulderNavigationEnabled mode) =>
+    public static NavigationViewElement ShoulderNavigation(this NavigationViewElement el, MuxControls.NavigationViewShoulderNavigationEnabled mode) =>
         el with { ShoulderNavigationEnabled = mode };
 
     /// <summary>Sets the element rendered at the top of the pane, above the menu items.</summary>
@@ -2464,7 +2464,7 @@ public static partial class ElementExtensions
         el with { Setters = [.. el.Setters, configure] };
 
     // Navigation
-    public static NavigationViewElement Set(this NavigationViewElement el, Action<WinUI.NavigationView> configure) =>
+    public static NavigationViewElement Set(this NavigationViewElement el, Action<MuxControls.NavigationView> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
     public static TabViewElement Set(this TabViewElement el, Action<MuxControls.TabView> configure) =>

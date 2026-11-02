@@ -1,4 +1,4 @@
-# PHASE2-ERROR-LIST — UWP 形态全量错误清单（首轮）
+﻿# PHASE2-ERROR-LIST — UWP 形态全量错误清单（首轮）
 
 > 日期：2026-11-02。形态：`net10.0-windows10.0.26100.0` + `UseUwp` + Microsoft.UI.Xaml 2.8.7（WinUI 2 投影），对齐本仓 `Reactor.uwp` 既有形态（用户拍板"现代 .NET 系列"）。
 > 数据文件：`compile/uwp-errors-Reactor.csv`（2247 条去重错误）、`compile/uwp-build-Reactor.Advanced.log`（全量原始日志）。
@@ -92,14 +92,17 @@
 
 ## 分类处置执行进度（2026-11-02）
 
-轨迹：2247 → 959（全局using）→ 735（探针改名）→ 408（全量改名）→ 16（①MuxControls，表象）→ **368（①b 生成器修复后真实错误面浮出，REACTORGEN001→10）** → **256（②a Dispatching + ②d 搬家类型，证据 compile/d-fix-build-Reactor.log / d-fix-errors-Reactor.csv）**。
+轨迹：2247 → 959（全局using）→ 735（探针改名）→ 408（全量改名）→ 16（①MuxControls，表象）→ **368（①b 生成器修复后真实错误面浮出，REACTORGEN001→10）** → **256（②a Dispatching + ②d 搬家类型，证据 compile/d-fix-build-Reactor.log / d-fix-errors-Reactor.csv）** → **154（②b 窗口系统）** → **77（②c 自包含实现完成：8 个缺失类型 + 2 个枚举全部落地，②c 类错误归零；证据 compile/e2c-after-shims.txt）** → **109 真实面（用 `-t:Rebuild` 复测发现此前增量构建截断了编译，真实剩余含 ②a/②b 残留，证据 compile/e2c-iter3-unique.txt）** → **41 → 24 → 7 → 2（分批修正：MuxControls 误伤回指、DispatcherQueue、NavigationView 2.8.7 成员、WebView2 投影引用、IconSource 双重性）** → **0（2026-11-03 全量 Rebuild：0 错误 / 45 警告，产出 Reactor.dll 3.0 MB，证据 compile/iter10.txt）**。
 
 - ① MuxControls 回指：✅ 完成（26 文件，提交 780278a/feab7c0）。
 - ①b 生成器/分析器硬编码改名：✅ 完成（14 文件 60 处，提交 093ce2d）。剩余 REACTORGEN001×10 待查（疑似 mux 控件基类判定）。
 - ②a Dispatching→Windows.System：✅ 完成（26 文件 55 处，提交 f81446a/d7ee593）。
 - ②d 搬家类型：✅ 完成（8 文件；`WindowEventArgs` 与 PickFileResult 等 WinAppSDK 形状差异项移交 ②b）。
-- ②b WinAppSDK 窗口/激活/Pickers：⬜ 未动（CS0234 Microsoft.Windows×22、Windowing×10、WindowId×2；CS0246 SystemBackdrop×14、AppWindow×12、PickFileResult×12、TitleBarTheme×8、PickFolderResult×8、WindowId×6、WindowEventArgs×4、DisplayArea×4、LaunchActivatedEventArgs 残余、FolderPicker/FileSavePicker/FileOpenPicker×2、OverlappedPresenter×2）。
-- ②c WinUI3 独有控件：⬜ 未动（TitleBar×64+TitleBarTheme、ItemsView×14+ItemContainer×6/12+EventArgs×8+ItemsViewSelectionMode×2、SelectorBar×12+4、AnnotatedScrollBar×6、PipsPagerWrapMode×4、ScrollingAnchorRequestedEventArgs×2）。按用户"抄 WinUI 3"决策移植，独立轮次。
+- ②b WinAppSDK 窗口/激活/Pickers：✅ 完成（Pickers/激活/持久化见前序提交；窗口系统 2026-11-02 适配：AppWindow/Windowing/WindowEventArgs/DisplayArea/OverlappedPresenter/SystemBackdrop/TitleBarTheme→UWP 等价，②b 类错误归零；②c 控件类保留，见下）。
+- ②c WinUI3 独有控件：✅ 完成（2026-11-03）。在 `src/Reactor/WinUI3Shims/` 自包含实现 6 个类型文件：`TitleBar`(+`TitleBarTemplateSettings`)、`ItemsView`(+`ItemsViewSelectionMode`/`ItemInvoked`/`SelectionChanged` args)、`ItemContainer`、`SelectorBar`(+`SelectorBarItem`/+args)、`AnnotatedScrollBar`(+`Label`/`Scrolling`/`DetailLabelRequested` args)、`PipsPagerWrapMode` 枚举；另补 `LinedFlowLayout`（WinUI 3 独有，以 `StackLayout` 派生近似）。全部落在 `Windows.UI.Xaml.Controls` 命名空间（改名后引用点指向该命名空间），基类用 `Grid`/`UserControl` 等无需 ControlTemplate 的原语，避免 UWP 无默认样式导致不渲染。
+  - `ItemsView` 忠实复刻官方内部结构：`MuxControls.ScrollView` + `ItemsRepeater`，因此 `Reconciler.KeyedItemsBinding` 经 `ItemsView.ScrollView.Content` 取 repeater 的既有路径无需改动。
+  - 唯一真实能力缺口：`AnnotatedScrollBar` 依赖 WinUI 3 新 `ScrollView` 的 `IScrollController` 做双向滚动同步，UWP 无对应物，当前保留完整公共 API + 标签轨绘制，不做实时同步（已在文件头与 ADAPTATION-LOG 记录）。
+  - `ScrollingAnchorRequestedEventArgs` 实为 WinUI 2 类型（`Microsoft.UI.Xaml.Controls`），仅需 `MuxControls.` 限定，非移植。
 - ③ CS0759：45→4（①b 后大部分消除），余 4 条随 ②b/②c 复测。
 - 其他残余：CS0104×4、CS0106×2、CS0118×2、CS0538×2（见 d-fix-errors-Reactor.csv）。
 - 事故记录：②d 执行中 PS 数组展平事故致 5 文件字符级损坏，已从 HEAD 恢复并重做（详见 ADAPTATION-LOG 执行备注）。

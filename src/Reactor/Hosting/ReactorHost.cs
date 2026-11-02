@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using Microsoft.UI.Reactor.Animation;
 using Microsoft.UI.Reactor.Controls.Validation;
 using Microsoft.UI.Reactor.Core;
@@ -84,7 +84,9 @@ public sealed class ReactorHost : IDisposable, Core.Diagnostics.IReactorDiagnost
     /// mount. (spec 036 §3.3)
     /// </summary>
     internal BackdropApplier BackdropApplier => _backdropApplier;
-    private readonly global::Windows.Foundation.TypedEventHandler<object, WindowEventArgs> _closedHandler;
+    // UWP 移植：WinUI3 Window.Closed 的 args 是 WindowEventArgs；UWP 投影下
+    // Window.Closed 是 TypedEventHandler<object, object>，args 无类型。
+    private readonly global::Windows.UI.Xaml.WindowClosedEventHandler _closedHandler;
 
     // Accessibility: forced-colors and reduced-motion auto-propagation.
     // Allocation is deferred until the first chart element is created (see
@@ -195,9 +197,8 @@ public sealed class ReactorHost : IDisposable, Core.Diagnostics.IReactorDiagnost
 
     // The window this host renders into owns its content, whether a ReactorWindow claimed the
     // host or it was constructed over a raw Window (spec 054 §8.3).
-    ContentOwnerStatus IContentOwner.TryGetWindowId(out WindowId id)
+    ContentOwnerStatus IContentOwner.GetContentOwnerStatus()
     {
-        id = default;
         // Reachable while a closing window's host runs component cleanups: a sibling not yet
         // cleaned up still records this host. On a native close the host is disposed first, on
         // a direct ReactorWindow.Dispose() the window is, so check both.
@@ -205,7 +206,6 @@ public sealed class ReactorHost : IDisposable, Core.Diagnostics.IReactorDiagnost
             return ContentOwnerStatus.Closed;
         if (!_dispatcherQueue.HasThreadAccess)
             return ContentOwnerStatus.WrongThread;
-        id = _window.AppWindow.Id;
         return ContentOwnerStatus.Available;
     }
 
@@ -360,7 +360,7 @@ public sealed class ReactorHost : IDisposable, Core.Diagnostics.IReactorDiagnost
                 _window.Activated += (_, args) =>
                 {
                     if (!ReactorFeatureFlags.FocusRevalidation) return;
-                    if (args.WindowActivationState != WindowActivationState.Deactivated)
+                    if (args.WindowActivationState != global::Windows.UI.Core.CoreWindowActivationState.Deactivated)
                         focusService.RevalidateNow();
                 };
             }

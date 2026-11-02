@@ -9,9 +9,9 @@
 | 上游仓库 | https://github.com/microsoft/microsoft-ui-reactor |
 | 冻结 commit | `74791562c11792f7c0e2dd875f1e82b94d70b397` |
 | commit 日期/标题 | 2026-10-30，"Fix AutoSuggestBox empty suggestions and preserve native unmount callbacks (#1434)" |
-| 本地克隆 | `D:\fluentapps\repos\参考仓库\microsoft-ui-reactor`（**只读**，禁止在其中改动） |
+| 本地克隆 | `C:\Users\gold\source\repos\参考仓库\microsoft-ui-reactor`（**只读**，禁止在其中改动） |
 | 冻结日期 | 2026-11-01 |
-| 漂移检查命令 | `git -C 'D:\fluentapps\repos\参考仓库\microsoft-ui-reactor' log -1 --format=%H` 必须等于上面 commit |
+| 漂移检查命令 | `git -C 'C:\Users\gold\source\repos\参考仓库\microsoft-ui-reactor' log -1 --format=%H` 必须等于上面 commit |
 
 ## 阶段 1 复制范围（9 个项目，607 个项目文件 + 8 个根部文件 = 615 个文件）
 

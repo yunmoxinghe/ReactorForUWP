@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using Windows.System;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
@@ -475,7 +475,7 @@ public sealed partial class Reconciler
             {
                 var s2 = GetAnchorState(sv);
                 EvaluateRestore(
-                    s2, () => (sv.VerticalOffset, sv.ScrollableHeight), sv.DispatcherQueue,
+                    s2, () => (sv.VerticalOffset, sv.ScrollableHeight), global::Windows.System.DispatcherQueue.GetForCurrentThread(),
                     target => sv.ChangeView(null, target, null, disableAnimation: true));
             };
             st.Wired = true;
@@ -513,10 +513,10 @@ public sealed partial class Reconciler
             {
                 var s2 = GetAnchorState(sv);
                 EvaluateRestore(
-                    s2, () => (sv.VerticalOffset, sv.ScrollableHeight), sv.DispatcherQueue,
+                    s2, () => (sv.VerticalOffset, sv.ScrollableHeight), global::Windows.System.DispatcherQueue.GetForCurrentThread(),
                     target => sv.ScrollTo(
                         sv.HorizontalOffset, target,
-                        new WinUI.ScrollingScrollOptions(WinUI.ScrollingAnimationMode.Disabled)));
+                        new MuxControls.ScrollingScrollOptions(MuxControls.ScrollingAnimationMode.Disabled)));
             };
             st.Wired = true;
         }

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using Microsoft.UI.Reactor.Animation;
 using Microsoft.UI.Reactor.Core.Internal;
@@ -21,7 +21,7 @@ internal static class LazyStackLifecycle
     {
         var repeater = new MuxControls.ItemsRepeater();
 
-        repeater.Layout = new WinUI.StackLayout
+        repeater.Layout = new MuxControls.StackLayout
         {
             Orientation = lazy.Orientation,
             Spacing = lazy.Spacing,
@@ -90,7 +90,7 @@ internal static class LazyStackLifecycle
                 n.AttachListStateToFactory(factory, fresh);
                 repeater.ItemTemplate = factory;
             }
-            if (repeater.Layout is WinUI.StackLayout layout)
+            if (repeater.Layout is MuxControls.StackLayout layout)
                 layout.Spacing = n.Spacing;
             Reconciler.SetElementTag(repeater, n);
             Reconciler.ApplySetters(n.RepeaterSetters, repeater);

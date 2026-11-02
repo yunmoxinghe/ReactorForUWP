@@ -1,4 +1,4 @@
-using Microsoft.UI.Reactor.Core.Internal;
+﻿using Microsoft.UI.Reactor.Core.Internal;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using System.Diagnostics.CodeAnalysis;
@@ -159,7 +159,7 @@ public sealed partial class ElementFactory<T> : IElementFactory
     internal int DebugKeyedMemoCacheCount => _keyedMemoCache.Count;
 
     // Per-key memoization of the last viewBuilder result. Critical for
-    // WinUI ItemsView under <see cref="WinUI.UniformGridLayout"/>: window
+    // WinUI ItemsView under <see cref="MuxControls.UniformGridLayout"/>: window
     // resize causes the framework to recycle most realized containers
     // and immediately re-realize the same indices with the same item
     // refs. Without memoization, every realize calls the user's

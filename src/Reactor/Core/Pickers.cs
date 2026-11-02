@@ -1,4 +1,4 @@
-using Microsoft.UI;
+using Windows.Storage;
 using Windows.Storage.Pickers;
 
 namespace Microsoft.UI.Reactor.Core;
@@ -132,92 +132,109 @@ internal static class PickerOptionsValidation
 
 internal interface IPickerService
 {
-    Task<PickFileResult?> PickFileAsync(WindowId owner, FilePickerOptions options);
-    Task<IReadOnlyList<PickFileResult>> PickMultipleFilesAsync(WindowId owner, FilePickerOptions options);
-    Task<PickFolderResult?> PickFolderAsync(WindowId owner, FolderPickerOptions options);
-    Task<IReadOnlyList<PickFolderResult>> PickMultipleFoldersAsync(WindowId owner, FolderPickerOptions options);
-    Task<PickFileResult?> PickSaveFileAsync(WindowId owner, SaveFilePickerOptions options);
+    Task<StorageFile?> PickFileAsync(FilePickerOptions options);
+    Task<IReadOnlyList<StorageFile>> PickMultipleFilesAsync(FilePickerOptions options);
+    Task<StorageFolder?> PickFolderAsync(FolderPickerOptions options);
+    Task<IReadOnlyList<StorageFolder>> PickMultipleFoldersAsync(FolderPickerOptions options);
+    Task<StorageFile?> PickSaveFileAsync(SaveFilePickerOptions options);
 }
 
 internal sealed class DefaultPickerService : IPickerService
 {
-    public async Task<PickFileResult?> PickFileAsync(WindowId owner, FilePickerOptions options)
-        => await CreateFileOpenPicker(owner, options).PickSingleFileAsync();
+    public async Task<StorageFile?> PickFileAsync(FilePickerOptions options)
+        => await CreateFileOpenPicker(options).PickSingleFileAsync();
 
     // Return the WinRT projection as-is instead of copying it into another collection,
     // which would require extra ABI generation in AOT apps.
-    public async Task<IReadOnlyList<PickFileResult>> PickMultipleFilesAsync(WindowId owner, FilePickerOptions options)
-        => await CreateFileOpenPicker(owner, options).PickMultipleFilesAsync() ?? [];
+    public async Task<IReadOnlyList<StorageFile>> PickMultipleFilesAsync(FilePickerOptions options)
+        => await CreateFileOpenPicker(options).PickMultipleFilesAsync() ?? [];
 
-    public async Task<PickFolderResult?> PickFolderAsync(WindowId owner, FolderPickerOptions options)
-        => await CreateFolderPicker(owner, options).PickSingleFolderAsync();
+    public async Task<StorageFolder?> PickFolderAsync(FolderPickerOptions options)
+        => await CreateFolderPicker(options).PickSingleFolderAsync();
 
-    public async Task<IReadOnlyList<PickFolderResult>> PickMultipleFoldersAsync(WindowId owner, FolderPickerOptions options)
-        => await CreateFolderPicker(owner, options).PickMultipleFoldersAsync() ?? [];
+    public Task<IReadOnlyList<StorageFolder>> PickMultipleFoldersAsync(FolderPickerOptions options)
+        => throw new PlatformNotSupportedException(
+            "UWP Windows.Storage.Pickers.FolderPicker only supports single-folder selection.");
 
-    public async Task<PickFileResult?> PickSaveFileAsync(WindowId owner, SaveFilePickerOptions options)
-        => await CreateFileSavePicker(owner, options).PickSaveFileAsync();
+    public async Task<StorageFile?> PickSaveFileAsync(SaveFilePickerOptions options)
+        => await CreateFileSavePicker(options).PickSaveFileAsync();
 
-    internal static FileOpenPicker CreateFileOpenPicker(WindowId owner, FilePickerOptions options)
+    internal static FileOpenPicker CreateFileOpenPicker(FilePickerOptions options)
     {
-        var picker = new FileOpenPicker(owner)
+        ValidateCommonUnsupportedOptions(options.Title, options.SuggestedFolder, options.SuggestedStartFolder);
+        if (options.FileTypeChoices is { Count: > 0 })
+            throw new PlatformNotSupportedException("UWP FileOpenPicker does not support labelled FileTypeChoices.");
+        if (options.InitialFileTypeIndex is not null)
+            throw new PlatformNotSupportedException("UWP FileOpenPicker does not support InitialFileTypeIndex.");
+
+        var picker = new FileOpenPicker
         {
             SuggestedStartLocation = options.SuggestedStartLocation,
             CommitButtonText = options.CommitButtonText ?? string.Empty,
             SettingsIdentifier = options.SettingsIdentifier ?? string.Empty,
-            Title = options.Title ?? string.Empty,
-            SuggestedFolder = options.SuggestedFolder ?? string.Empty,
-            SuggestedStartFolder = options.SuggestedStartFolder ?? string.Empty,
         };
         if (options.ViewMode is { } viewMode)
             picker.ViewMode = viewMode;
-        // An empty filter already means "All Files" in the native picker.
         if (options.FileTypeFilter is { } filters)
         {
             foreach (var filter in filters)
                 picker.FileTypeFilter.Add(filter);
         }
-        if (options.FileTypeChoices is { } choices)
-            AddChoices(picker.FileTypeChoices, choices);
-        if (options.InitialFileTypeIndex is { } index)
-            picker.InitialFileTypeIndex = index;
+        // UWP requires at least one filter; '*' is the documented all-files filter.
+        if (picker.FileTypeFilter.Count == 0)
+            picker.FileTypeFilter.Add("*");
         return picker;
     }
 
-    internal static FolderPicker CreateFolderPicker(WindowId owner, FolderPickerOptions options)
+    internal static FolderPicker CreateFolderPicker(FolderPickerOptions options)
     {
-        var picker = new FolderPicker(owner)
+        ValidateCommonUnsupportedOptions(options.Title, options.SuggestedFolder, options.SuggestedStartFolder);
+        var picker = new FolderPicker
         {
             SuggestedStartLocation = options.SuggestedStartLocation,
             CommitButtonText = options.CommitButtonText ?? string.Empty,
             SettingsIdentifier = options.SettingsIdentifier ?? string.Empty,
-            Title = options.Title ?? string.Empty,
-            SuggestedFolder = options.SuggestedFolder ?? string.Empty,
-            SuggestedStartFolder = options.SuggestedStartFolder ?? string.Empty,
         };
         if (options.ViewMode is { } viewMode)
             picker.ViewMode = viewMode;
+        // UWP requires FileTypeFilter even though the operation selects folders.
+        picker.FileTypeFilter.Add("*");
         return picker;
     }
 
-    internal static FileSavePicker CreateFileSavePicker(WindowId owner, SaveFilePickerOptions options)
+    internal static FileSavePicker CreateFileSavePicker(SaveFilePickerOptions options)
     {
-        var picker = new FileSavePicker(owner)
+        ValidateCommonUnsupportedOptions(options.Title, options.SuggestedFolder, options.SuggestedStartFolder);
+        if (options.InitialFileTypeIndex is not null)
+            throw new PlatformNotSupportedException("UWP FileSavePicker does not support InitialFileTypeIndex.");
+        if (!options.ShowOverwritePrompt)
+            throw new PlatformNotSupportedException("UWP FileSavePicker does not allow disabling the overwrite prompt.");
+        if (!string.IsNullOrEmpty(options.DefaultFileExtension) &&
+            !string.Equals(options.DefaultFileExtension, options.FileTypeChoices[0].Extensions[0], StringComparison.OrdinalIgnoreCase))
+        {
+            throw new PlatformNotSupportedException(
+                "UWP FileSavePicker selects the default extension from the first FileTypeChoices entry; DefaultFileExtension cannot override it.");
+        }
+
+        var picker = new FileSavePicker
         {
             SuggestedStartLocation = options.SuggestedStartLocation,
             SuggestedFileName = options.SuggestedFileName ?? string.Empty,
             CommitButtonText = options.CommitButtonText ?? string.Empty,
             SettingsIdentifier = options.SettingsIdentifier ?? string.Empty,
-            Title = options.Title ?? string.Empty,
-            SuggestedFolder = options.SuggestedFolder ?? string.Empty,
-            SuggestedStartFolder = options.SuggestedStartFolder ?? string.Empty,
-            DefaultFileExtension = options.DefaultFileExtension ?? string.Empty,
-            ShowOverwritePrompt = options.ShowOverwritePrompt,
         };
         AddChoices(picker.FileTypeChoices, options.FileTypeChoices);
-        if (options.InitialFileTypeIndex is { } index)
-            picker.InitialFileTypeIndex = index;
         return picker;
+    }
+
+    private static void ValidateCommonUnsupportedOptions(string title, string suggestedFolder, string suggestedStartFolder)
+    {
+        if (!string.IsNullOrEmpty(title))
+            throw new PlatformNotSupportedException("UWP pickers do not support Title.");
+        if (!string.IsNullOrEmpty(suggestedFolder))
+            throw new PlatformNotSupportedException("UWP pickers do not support SuggestedFolder.");
+        if (!string.IsNullOrEmpty(suggestedStartFolder))
+            throw new PlatformNotSupportedException("UWP pickers do not support SuggestedStartFolder.");
     }
 
     // The native map preserves insertion order, which sets the order of the dialog's

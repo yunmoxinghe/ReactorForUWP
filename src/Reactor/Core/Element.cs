@@ -1,4 +1,4 @@
-using System.Diagnostics.CodeAnalysis;
+﻿using System.Diagnostics.CodeAnalysis;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Controls.Primitives;
@@ -4711,8 +4711,8 @@ public partial record ScrollViewElement(Element Child) : Element
     public MuxControls.ScrollingContentOrientation ContentOrientation { get; init; } = MuxControls.ScrollingContentOrientation.Vertical;
     public MuxControls.ScrollingScrollBarVisibility HorizontalScrollBarVisibility { get; init; } = MuxControls.ScrollingScrollBarVisibility.Auto;
     public MuxControls.ScrollingScrollBarVisibility VerticalScrollBarVisibility { get; init; } = MuxControls.ScrollingScrollBarVisibility.Auto;
-    public MuxControls.ScrollingScrollMode HorizontalScrollMode { get; init; } = MuxControls.ScrollingScrollMode.Auto;
-    public MuxControls.ScrollingScrollMode VerticalScrollMode { get; init; } = MuxControls.ScrollingScrollMode.Auto;
+    public MuxControls.ScrollingScrollMode HorizontalScrollMode { get; init; } = MuxControls.ScrollingScrollMode.Enabled;
+    public MuxControls.ScrollingScrollMode VerticalScrollMode { get; init; } = MuxControls.ScrollingScrollMode.Enabled;
     public MuxControls.ScrollingZoomMode ZoomMode { get; init; } = MuxControls.ScrollingZoomMode.Disabled;
     public double MinZoomFactor { get; init; } = 0.1;
     public double MaxZoomFactor { get; init; } = 10.0;
@@ -4767,7 +4767,7 @@ public partial record ExpanderElement(
     Action<bool>? OnIsExpandedChanged = null
 ) : Element
 {
-    public MuxControls.ExpandDirection MuxControls.ExpandDirection { get; init; } = MuxControls.ExpandDirection.Down;
+    public MuxControls.ExpandDirection ExpandDirection { get; init; } = MuxControls.ExpandDirection.Down;
     /// <summary>Custom Element header (overrides the string <see cref="Header"/>).</summary>
     public Element? HeaderTemplate { get; init; }
     /// <summary>Custom <c>TransitionCollection</c> applied to the expanding content area.</summary>
@@ -5004,7 +5004,7 @@ public record NavigationHostElement(
 // NavigationView events must share the single V1.NavigationViewEventPayload, because a control
 // holds exactly one event-payload box (Reconciler.GetOrCreateControlEventPayload). Replaces
 // NavigationViewDescriptor.
-[global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(WinUI.NavigationView), Exclude = new[] { "BackRequested", "ItemInvoked", "DisplayModeChanged" })]
+[global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(MuxControls.NavigationView), Exclude = new[] { "BackRequested", "ItemInvoked", "DisplayModeChanged" })]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("MenuItems")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("FooterMenuItems")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("SelectedTag")]
@@ -5074,17 +5074,17 @@ public partial record NavigationViewElement(
     /// (issue #916). Same shape as <c>SplitViewElement.OnPaneOpenChanged</c>.
     /// </summary>
     public Action<bool>? OnPaneOpenChanged { get; init; }
-    public NavigationViewPaneDisplayMode PaneDisplayMode { get; init; } = NavigationViewPaneDisplayMode.Auto;
+    public MuxControls.NavigationViewPaneDisplayMode PaneDisplayMode { get; init; } = MuxControls.NavigationViewPaneDisplayMode.Auto;
     /// <summary>Raised when NavigationView switches between Minimal/Compact/Expanded in response to its width.</summary>
-    public Action<NavigationViewDisplayMode>? OnDisplayModeChanged { get; init; }
+    public Action<MuxControls.NavigationViewDisplayMode>? OnDisplayModeChanged { get; init; }
     public bool IsBackEnabled { get; init; }
     /// <summary>
     /// Visibility of NavigationView's built-in back button. Mirrors
     /// <c>NavigationView.IsBackButtonVisible</c>. Set to
-    /// <see cref="NavigationViewBackButtonVisible.Collapsed"/> when a
+    /// <see cref="MuxControls.NavigationViewBackButtonVisible.Collapsed"/> when a
     /// <see cref="TitleBarElement"/> owns the back button instead.
     /// </summary>
-    public NavigationViewBackButtonVisible IsBackButtonVisible { get; init; } = NavigationViewBackButtonVisible.Auto;
+    public MuxControls.NavigationViewBackButtonVisible IsBackButtonVisible { get; init; } = MuxControls.NavigationViewBackButtonVisible.Auto;
     /// <summary>
     /// Whether NavigationView's built-in pane-toggle ("hamburger") button is shown.
     /// Mirrors <c>NavigationView.IsPaneToggleButtonVisible</c>. Set to <c>false</c>
@@ -5100,11 +5100,11 @@ public partial record NavigationViewElement(
     /// <summary>Whether NavigationView reserves top padding for the window's title bar.</summary>
     public bool IsTitleBarAutoPaddingEnabled { get; init; } = true;
     /// <summary>Whether moving keyboard focus between menu items also changes the selection.</summary>
-    public NavigationViewSelectionFollowsFocus SelectionFollowsFocus { get; init; } = NavigationViewSelectionFollowsFocus.Disabled;
+    public MuxControls.NavigationViewSelectionFollowsFocus SelectionFollowsFocus { get; init; } = MuxControls.NavigationViewSelectionFollowsFocus.Disabled;
     /// <summary>Whether the Top pane's overflow button shows a "More" label or only the chevron.</summary>
-    public NavigationViewOverflowLabelMode OverflowLabelMode { get; init; } = NavigationViewOverflowLabelMode.MoreLabel;
+    public MuxControls.NavigationViewOverflowLabelMode OverflowLabelMode { get; init; } = MuxControls.NavigationViewOverflowLabelMode.MoreLabel;
     /// <summary>Whether gamepad shoulder buttons cycle the selection.</summary>
-    public NavigationViewShoulderNavigationEnabled ShoulderNavigationEnabled { get; init; } = NavigationViewShoulderNavigationEnabled.Never;
+    public MuxControls.NavigationViewShoulderNavigationEnabled ShoulderNavigationEnabled { get; init; } = MuxControls.NavigationViewShoulderNavigationEnabled.Never;
     public bool IsSettingsVisible { get; init; } = true;
     public string? PaneTitle { get; init; }
     /// <summary>AutoSuggestBox rendered at the top of the pane. Mirrors <c>NavigationView.AutoSuggestBox</c>.</summary>
@@ -5147,7 +5147,7 @@ public partial record NavigationViewElement(
     /// explicit value back to <c>NaN</c> skips the write rather than restoring 1008.
     /// </summary>
     public double ExpandedModeThresholdWidth { get; init; } = double.NaN;
-    internal Action<WinUI.NavigationView>[] Setters { get; init; } = [];
+    internal Action<MuxControls.NavigationView>[] Setters { get; init; } = [];
     internal override bool HasCallbacks =>
         OnSelectedTagChanged is not null
         || OnSelectedTagChangedWithTransition is not null
@@ -5353,7 +5353,7 @@ public partial record TitleBarElement(
         var explicitValue = owningWindow?.Spec.ExtendsContentIntoTitleBar;
         if (explicitValue == false) return;
         if (explicitValue is null)
-            hostWindow.ExtendsContentIntoTitleBar = true;
+            global::Windows.ApplicationModel.Core.CoreApplication.GetCurrentView().TitleBar.ExtendViewIntoTitleBar = true;
         hostWindow.SetTitleBar(titleBar);
 
         ApplyTitleBarHeightOption(titleBar, element, owningWindow);
@@ -6680,7 +6680,7 @@ public abstract record LazyStackElementBase : Element, Internal.IKeyedItemSource
     public abstract void RefreshRealizedItems(IElementFactory factory, MuxControls.ItemsRepeater repeater);
     /// <summary>
     /// §14 Phase 3 finish — Port (6): set <see cref="MuxControls.ItemsRepeater.Layout"/>
-    /// to a <see cref="WinUI.StackLayout"/> with this element's
+    /// to a <see cref="MuxControls.StackLayout"/> with this element's
     /// <see cref="Orientation"/> + <see cref="Spacing"/>. Mirrors the
     /// inline assignment in legacy <c>MountLazyStack</c>
     /// (Reconciler.Mount.cs ~:3148) plus the in-place Spacing update from
@@ -6690,7 +6690,7 @@ public abstract record LazyStackElementBase : Element, Internal.IKeyedItemSource
     /// </summary>
     void IItemsRepeaterFactorySource.ConfigureLayout(MuxControls.ItemsRepeater repeater)
     {
-        if (repeater.Layout is WinUI.StackLayout existing && existing.Orientation == Orientation)
+        if (repeater.Layout is MuxControls.StackLayout existing && existing.Orientation == Orientation)
         {
             // Epsilon compare per the spec-047 Phase 3-final fixture
             // convention (b0910016) — CodeQL flags `!=` on double, and the
@@ -6698,7 +6698,7 @@ public abstract record LazyStackElementBase : Element, Internal.IKeyedItemSource
             if (Math.Abs(existing.Spacing - Spacing) > 1e-9) existing.Spacing = Spacing;
             return;
         }
-        repeater.Layout = new WinUI.StackLayout
+        repeater.Layout = new MuxControls.StackLayout
         {
             Orientation = Orientation,
             Spacing = Spacing,
@@ -6796,7 +6796,7 @@ public record LazyHStackElement<T>(
 /// ItemsRepeater arm in <see cref="Reconciler.BindErasedKeyedItemsSource"/>.
 ///
 /// <para><b>Distinct from <see cref="LazyStackElementBase"/>:</b> no
-/// hard-coded <see cref="WinUI.StackLayout"/>. The element exposes a
+/// hard-coded <see cref="MuxControls.StackLayout"/>. The element exposes a
 /// nullable <see cref="Layout"/> property — the descriptor / legacy mount
 /// arm assigns it directly when non-null, otherwise leaves the
 /// ItemsRepeater on its default (Stack vertical). No
@@ -6819,7 +6819,7 @@ public abstract record ItemsRepeaterElementBase : Element, Internal.IKeyedItemSo
 
     /// <summary>Optional WinUI <see cref="MuxControls.Layout"/>. Null = leave
     /// the ItemsRepeater on its default layout (which itself defaults to
-    /// vertical <see cref="WinUI.StackLayout"/>). Authors typically pass
+    /// vertical <see cref="MuxControls.StackLayout"/>). Authors typically pass
     /// a <c>UniformGridLayout</c> or <c>LinedFlowLayout</c> instance
     /// configured up-front; the engine reuses it across renders by
     /// reference identity (no per-update Layout allocation).</summary>
@@ -7135,7 +7135,7 @@ public partial record MediaPlayerElementElement(string? Source = null) : Element
 
     private static void DispatchToElement(global::Windows.UI.Xaml.FrameworkElement control, global::System.Action<MediaPlayerElementElement> body)
     {
-        var dispatcher = control.DispatcherQueue;
+        var dispatcher = global::Windows.System.DispatcherQueue.GetForCurrentThread();
         if (dispatcher is null) return;
         dispatcher.TryEnqueue(() =>
         {
@@ -7632,14 +7632,14 @@ public partial record SwipeControlElement(Element Content) : Element
 public partial record AnimatedIconElement() : Element
 {
     public object? Source { get; init; }
-    public IconSource? FallbackIconSource { get; init; }
+    public MuxControls.IconSource? FallbackIconSource { get; init; }
     internal Action<MuxControls.AnimatedIcon>[] Setters { get; init; } = [];
 
     private static partial global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<AnimatedIconElement, MuxControls.AnimatedIcon> Customize(
         global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<AnimatedIconElement, MuxControls.AnimatedIcon> d)
         => d.OneWayConditional(
             get:         static e => e.Source,
-            set:         static (c, v) => { if (v is WinUI.IAnimatedVisualSource2 src) c.Source = src; },
+            set:         static (c, v) => { if (v is MuxControls.IAnimatedVisualSource2 src) c.Source = src; },
             shouldWrite: static e => e.Source is not null);
 }
 

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Linq;
 using Microsoft.UI.Reactor.Controls.Validation;
 using Windows.UI.Xaml;
@@ -393,9 +393,9 @@ internal static class CompositeLifecycle
                 var severity = ErrorBubbling.HighestSeverity(caught);
                 var infoBarSeverity = severity switch
                 {
-                    Severity.Error => InfoBarSeverity.Error,
-                    Severity.Warning => InfoBarSeverity.Warning,
-                    _ => InfoBarSeverity.Informational,
+                    Severity.Error => MuxControls.InfoBarSeverity.Error,
+                    Severity.Warning => MuxControls.InfoBarSeverity.Warning,
+                    _ => MuxControls.InfoBarSeverity.Informational,
                 };
                 var infoBar = new MuxControls.InfoBar
                 {

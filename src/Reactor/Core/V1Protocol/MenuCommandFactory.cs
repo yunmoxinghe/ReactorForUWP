@@ -1,5 +1,6 @@
-using System;
+﻿using System;
 using WinUI = Windows.UI.Xaml.Controls;
+using MuxControls = Microsoft.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor.Core.V1Protocol;
 
@@ -94,9 +95,9 @@ internal static class MenuCommandFactory
             }
             case RadioMenuFlyoutItemData radio:
             {
-                var radioItem = new WinUI.RadioMenuFlyoutItem { Text = radio.Text, GroupName = radio.GroupName, IsChecked = radio.IsChecked };
+                var radioItem = new MuxControls.RadioMenuFlyoutItem { Text = radio.Text, GroupName = radio.GroupName, IsChecked = radio.IsChecked };
                 radioItem.Tag = radio;
-                radioItem.Click += (s, _) => ((RadioMenuFlyoutItemData)((WinUI.RadioMenuFlyoutItem)s!).Tag!).OnClick?.Invoke();
+                radioItem.Click += (s, _) => ((RadioMenuFlyoutItemData)((MuxControls.RadioMenuFlyoutItem)s!).Tag!).OnClick?.Invoke();
                 return radioItem;
             }
             case MenuFlyoutSeparatorData:
@@ -147,7 +148,7 @@ internal static class MenuCommandFactory
                     toggleItem.Tag = toggle;
                     break;
 
-                case RadioMenuFlyoutItemData radio when target[i] is WinUI.RadioMenuFlyoutItem radioItem:
+                case RadioMenuFlyoutItemData radio when target[i] is MuxControls.RadioMenuFlyoutItem radioItem:
                     radioItem.Text = radio.Text;
                     radioItem.IsChecked = radio.IsChecked;
                     radioItem.Tag = radio;

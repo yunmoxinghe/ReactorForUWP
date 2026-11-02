@@ -1,4 +1,4 @@
-// Phase 1 (1.7) ships the per-control payload shape only. Slot assignments
+﻿// Phase 1 (1.7) ships the per-control payload shape only. Slot assignments
 // land with the corresponding control ports in 1.11–1.15; suppress the
 // unassigned-field warning for the placeholders.
 #pragma warning disable CS0649
@@ -464,23 +464,23 @@ internal sealed class TitleBarEventPayload
 internal sealed class NavigationViewEventPayload
 {
     public global::Windows.Foundation.TypedEventHandler<
-        Windows.UI.Xaml.Controls.NavigationView,
-        Windows.UI.Xaml.Controls.NavigationViewSelectionChangedEventArgs>? SelectionChangedTrampoline;
+        MuxControls.NavigationView,
+        MuxControls.NavigationViewSelectionChangedEventArgs>? SelectionChangedTrampoline;
     public global::Windows.Foundation.TypedEventHandler<
-        Windows.UI.Xaml.Controls.NavigationView,
-        Windows.UI.Xaml.Controls.NavigationViewBackRequestedEventArgs>? BackRequestedTrampoline;
+        MuxControls.NavigationView,
+        MuxControls.NavigationViewBackRequestedEventArgs>? BackRequestedTrampoline;
     public Windows.UI.Xaml.DependencyPropertyChangedCallback? IsPaneOpenObserver;
     public global::Windows.Foundation.TypedEventHandler<
-        Windows.UI.Xaml.Controls.NavigationView,
-        Windows.UI.Xaml.Controls.NavigationViewItemInvokedEventArgs>? ItemInvokedTrampoline;
+        MuxControls.NavigationView,
+        MuxControls.NavigationViewItemInvokedEventArgs>? ItemInvokedTrampoline;
     public global::Windows.Foundation.TypedEventHandler<
-        Windows.UI.Xaml.Controls.NavigationView,
-        Windows.UI.Xaml.Controls.NavigationViewDisplayModeChangedEventArgs>? DisplayModeChangedTrampoline;
+        MuxControls.NavigationView,
+        MuxControls.NavigationViewDisplayModeChangedEventArgs>? DisplayModeChangedTrampoline;
     public global::Windows.Foundation.TypedEventHandler<
-        Windows.UI.Xaml.Controls.NavigationView,
+        MuxControls.NavigationView,
         MuxControls.NavigationViewItemExpandingEventArgs>? ExpandingTrampoline;
     public global::Windows.Foundation.TypedEventHandler<
-        Windows.UI.Xaml.Controls.NavigationView,
+        MuxControls.NavigationView,
         MuxControls.NavigationViewItemCollapsedEventArgs>? CollapsedTrampoline;
 }
 

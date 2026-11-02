@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using Windows.UI.Composition;
@@ -72,7 +72,7 @@ internal sealed class ConnectedNavigationOperation : IDisposable
         foreach (var element in sources) Claim(element);
         foreach (var element in targets) Claim(element);
 
-        _deadline = incoming.DispatcherQueue.CreateTimer();
+        _deadline = global::Windows.System.DispatcherQueue.GetForCurrentThread().CreateTimer();
         _deadline.Interval = TimeSpan.FromSeconds(3);
         _deadline.IsRepeating = false;
         _deadline.Tick += OnDeadline;
@@ -107,7 +107,7 @@ internal sealed class ConnectedNavigationOperation : IDisposable
                 ? new DirectConnectedAnimationConfiguration()
                 : new GravityConnectedAnimationConfiguration();
             _animation.Completed += OnCompleted;
-            CompositionTarget.Rendering += OnRendering;
+            Windows.UI.Xaml.Media.CompositionTarget.Rendering += OnRendering;
             _deadline.Start();
         }
         catch (Exception ex) when (ex is COMException or ArgumentException)
@@ -199,7 +199,7 @@ internal sealed class ConnectedNavigationOperation : IDisposable
                 // the native animation and the app-selected page motion.
                 _deadline.Stop();
                 _reconciler.ConnectedAnimationStartCount++;
-                CompositionTarget.Rendering -= OnRendering;
+                Windows.UI.Xaml.Media.CompositionTarget.Rendering -= OnRendering;
                 // Disposal can run reentrantly from native event handlers.
                 if (_finished) return;
                 // The app selects page motion independently of the shared card.
@@ -260,7 +260,7 @@ internal sealed class ConnectedNavigationOperation : IDisposable
     {
         if (_finished) return;
         _finished = true;
-        CompositionTarget.Rendering -= OnRendering;
+        Windows.UI.Xaml.Media.CompositionTarget.Rendering -= OnRendering;
         _deadline.Stop();
         _deadline.Tick -= OnDeadline;
         ReleasePageAnimationBatch();

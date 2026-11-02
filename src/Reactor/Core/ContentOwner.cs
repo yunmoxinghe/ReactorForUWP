@@ -28,8 +28,9 @@ internal interface IContentOwner
     ReactorWindow? ReactorWindow { get; }
 
     /// <summary>
-    /// Resolves the id of the top-level window that currently hosts the content. Safe to call
-    /// from any thread: the closed and thread checks run before any XAML access.
+    /// Checks whether the top-level window that currently hosts the content is available.
+    /// Safe to call from any thread: the closed and thread checks run before any XAML access.
+    /// UWP pickers use the current CoreWindow rather than a WinAppSDK WindowId.
     /// </summary>
-    ContentOwnerStatus TryGetWindowId(out WindowId id);
+    ContentOwnerStatus GetContentOwnerStatus();
 }

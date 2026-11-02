@@ -1,5 +1,6 @@
-using System.Runtime.CompilerServices;
+﻿using System.Runtime.CompilerServices;
 using Microsoft.UI.Reactor.Hosting;
+using MuxControls = Microsoft.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor.Core.V1Protocol;
 
@@ -146,7 +147,7 @@ internal static class TitleBarIconDefault
         IconData? value,
         bool elementOwned,
         bool authorOwned,
-        Windows.UI.Xaml.Controls.IconSource? source,
+        MuxControls.IconSource? source,
         string? fileStamp = null,
         bool authorRepeats = false)
     {
@@ -193,7 +194,7 @@ internal static class TitleBarIconDefault
         /// The exact <c>IconSource</c> instance this type wrote. Used by the out-of-band
         /// resync to tell "still mine" from "someone else has since written here".
         /// </summary>
-        internal readonly Windows.UI.Xaml.Controls.IconSource? Source = source;
+        internal readonly MuxControls.IconSource? Source = source;
     }
 
     private static readonly ConditionalWeakTable<Windows.UI.Xaml.Controls.TitleBar, AppliedIcon>
@@ -494,7 +495,7 @@ internal static class TitleBarIconDefault
     /// <param name="fromDeclaredIcon">
     /// <c>true</c> when <paramref name="projected"/> came from <see cref="WindowSpec.Icon"/>.
     /// </param>
-    private static Windows.UI.Xaml.Controls.IconSource? ResolveForResync(
+    private static MuxControls.IconSource? ResolveForResync(
         IconData? projected, bool fromDeclaredIcon)
     {
         if (!fromDeclaredIcon || projected is not ImageIconData image)
@@ -505,7 +506,7 @@ internal static class TitleBarIconDefault
             CreateOptions = Windows.UI.Xaml.Media.Imaging.BitmapCreateOptions.IgnoreImageCache,
         };
         bitmap.UriSource = image.Source;
-        return new Windows.UI.Xaml.Controls.ImageIconSource { ImageSource = bitmap };
+        return new MuxControls.ImageIconSource { ImageSource = bitmap };
     }
 
     /// <summary>

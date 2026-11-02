@@ -9,7 +9,7 @@ public static partial class Factories
     /// Renders the optional in-app devtools menu when Microsoft.UI.Reactor.Devtools is referenced and active; otherwise returns <see cref="Empty" />.
     /// </summary>
     public static Element DevtoolsMenu(
-        Func<IEnumerable<MenuFlyoutItemBase>>? items = null,
+        Func<IEnumerable<Microsoft.UI.Reactor.Core.MenuFlyoutItemBase>>? items = null,
         string glyph = "⚡",
         string toolTip = "Devtools",
         string? automationId = null) =>

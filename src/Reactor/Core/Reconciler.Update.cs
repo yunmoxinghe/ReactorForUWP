@@ -1,4 +1,4 @@
-using Microsoft.UI.Reactor.Animation;
+﻿using Microsoft.UI.Reactor.Animation;
 using Microsoft.UI.Reactor.Controls.Validation;
 using Microsoft.UI.Reactor.Core.Internal;
 using Microsoft.UI.Reactor.Hosting;
@@ -1212,7 +1212,7 @@ public sealed partial class Reconciler
         if (selectedTag is null) return null;
         foreach (var item in items)
         {
-            if (item is WinUI.NavigationViewItem nvi)
+            if (item is MuxControls.NavigationViewItem nvi)
             {
                 if ((nvi.Tag as string) == selectedTag) return nvi;
                 var child = FindNavItemByTag(nvi.MenuItems, selectedTag);

@@ -1,4 +1,4 @@
-using Windows.System;
+﻿using Windows.System;
 using Microsoft.UI.Reactor.Core;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Automation.Peers;
@@ -43,7 +43,7 @@ public sealed class AnnounceHandle
         _textBlock = tb;
         // Captured on the UI thread (reconciler mount) so Announce can marshal
         // back here when called from a background thread.
-        _dispatcherQueue = tb.DispatcherQueue;
+        _dispatcherQueue = global::Windows.System.DispatcherQueue.GetForCurrentThread();
     }
 
     /// <summary>
@@ -133,7 +133,6 @@ internal partial record AnnounceRegionElement(AnnounceHandle Handle) : Element
                 tb.Height = 0;
                 tb.Opacity = 0;
                 tb.IsHitTestVisible = false;
-                tb.IsTabStop = false;
                 global::Windows.UI.Xaml.Automation.AutomationProperties.SetLiveSetting(tb, global::Windows.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
                 global::Windows.UI.Xaml.Automation.AutomationProperties.SetAccessibilityView(tb, global::Windows.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
                 ann.Handle.SetTextBlock(tb);

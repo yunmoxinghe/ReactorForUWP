@@ -1,4 +1,4 @@
-using System.Diagnostics.CodeAnalysis;
+﻿using System.Diagnostics.CodeAnalysis;
 using Microsoft.UI.Reactor.Core.Diagnostics;
 using Microsoft.UI.Reactor.Hooks;
 
@@ -1137,7 +1137,8 @@ public sealed class RenderContext
             {
                 if (e.Key == global::Windows.System.VirtualKey.GoBack ||
                     (e.Key == global::Windows.System.VirtualKey.Left &&
-                     Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(global::Windows.System.VirtualKey.Menu)
+                     global::Windows.UI.Core.CoreWindow.GetForCurrentThread()
+                         .GetKeyState(global::Windows.System.VirtualKey.Menu)
                          .HasFlag(global::Windows.UI.Core.CoreVirtualKeyStates.Down)))
                 {
                     if (nav.CanGoBack)
@@ -2076,12 +2077,12 @@ public sealed class RenderContext
     /// Not a hook: call from a UI-thread event handler, not during Render. The owner is the window
     /// whose host renders this component (for ReactorHostControl, the window it is loaded in). Throws <see cref="InvalidOperationException"/> once the component unmounts, its window closes or its host is disposed, or while its ReactorHostControl is not loaded. Cancellation returns null.
     /// </remarks>
-    public Task<Microsoft.Windows.Storage.Pickers.PickFileResult?> PickFileAsync(FilePickerOptions options)
+    public Task<Windows.Storage.StorageFile?> PickFileAsync(FilePickerOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
         PickerOptionsValidation.Validate(options);
-        var owner = GetPickerOwner(nameof(PickFileAsync));
-        return PickerService.PickFileAsync(owner, options);
+        ValidatePickerOperation(nameof(PickFileAsync));
+        return PickerService.PickFileAsync(options);
     }
 
     /// <summary>Opens a multiple-file picker owned by this component's window.</summary>
@@ -2089,12 +2090,12 @@ public sealed class RenderContext
     /// Not a hook: call from a UI-thread event handler, not during Render. The owner is the window
     /// whose host renders this component (for ReactorHostControl, the window it is loaded in). Throws <see cref="InvalidOperationException"/> once the component unmounts, its window closes or its host is disposed, or while its ReactorHostControl is not loaded. Cancellation returns an empty list.
     /// </remarks>
-    public Task<IReadOnlyList<Microsoft.Windows.Storage.Pickers.PickFileResult>> PickMultipleFilesAsync(FilePickerOptions options)
+    public Task<IReadOnlyList<Windows.Storage.StorageFile>> PickMultipleFilesAsync(FilePickerOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
         PickerOptionsValidation.Validate(options);
-        var owner = GetPickerOwner(nameof(PickMultipleFilesAsync));
-        return PickerService.PickMultipleFilesAsync(owner, options);
+        ValidatePickerOperation(nameof(PickMultipleFilesAsync));
+        return PickerService.PickMultipleFilesAsync(options);
     }
 
     /// <summary>Opens a single-folder picker owned by this component's window.</summary>
@@ -2102,11 +2103,11 @@ public sealed class RenderContext
     /// Not a hook: call from a UI-thread event handler, not during Render. The owner is the window
     /// whose host renders this component (for ReactorHostControl, the window it is loaded in). Throws <see cref="InvalidOperationException"/> once the component unmounts, its window closes or its host is disposed, or while its ReactorHostControl is not loaded. Cancellation returns null.
     /// </remarks>
-    public Task<Microsoft.Windows.Storage.Pickers.PickFolderResult?> PickFolderAsync(FolderPickerOptions options)
+    public Task<Windows.Storage.StorageFolder?> PickFolderAsync(FolderPickerOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
-        var owner = GetPickerOwner(nameof(PickFolderAsync));
-        return PickerService.PickFolderAsync(owner, options);
+        ValidatePickerOperation(nameof(PickFolderAsync));
+        return PickerService.PickFolderAsync(options);
     }
 
     /// <summary>Opens a multiple-folder picker owned by this component's window.</summary>
@@ -2114,11 +2115,11 @@ public sealed class RenderContext
     /// Not a hook: call from a UI-thread event handler, not during Render. The owner is the window
     /// whose host renders this component (for ReactorHostControl, the window it is loaded in). Throws <see cref="InvalidOperationException"/> once the component unmounts, its window closes or its host is disposed, or while its ReactorHostControl is not loaded. Cancellation returns an empty list.
     /// </remarks>
-    public Task<IReadOnlyList<Microsoft.Windows.Storage.Pickers.PickFolderResult>> PickMultipleFoldersAsync(FolderPickerOptions options)
+    public Task<IReadOnlyList<Windows.Storage.StorageFolder>> PickMultipleFoldersAsync(FolderPickerOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
-        var owner = GetPickerOwner(nameof(PickMultipleFoldersAsync));
-        return PickerService.PickMultipleFoldersAsync(owner, options);
+        ValidatePickerOperation(nameof(PickMultipleFoldersAsync));
+        return PickerService.PickMultipleFoldersAsync(options);
     }
 
     /// <summary>Opens a save-file picker owned by this component's window.</summary>
@@ -2127,28 +2128,34 @@ public sealed class RenderContext
     /// whose host renders this component (for ReactorHostControl, the window it is loaded in). Throws <see cref="InvalidOperationException"/> once the component unmounts, its window closes or its host is disposed, or while its ReactorHostControl is not loaded. Cancellation returns null. Selecting a target does not
     /// create or write the file; that is the caller's responsibility.
     /// </remarks>
-    public Task<Microsoft.Windows.Storage.Pickers.PickFileResult?> PickSaveFileAsync(SaveFilePickerOptions options)
+    public Task<Windows.Storage.StorageFile?> PickSaveFileAsync(SaveFilePickerOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
         PickerOptionsValidation.Validate(options);
-        var owner = GetPickerOwner(nameof(PickSaveFileAsync));
-        return PickerService.PickSaveFileAsync(owner, options);
+        ValidatePickerOperation(nameof(PickSaveFileAsync));
+        return PickerService.PickSaveFileAsync(options);
     }
 
-    private Microsoft.UI.WindowId GetPickerOwner(string operation)
+    private void ValidatePickerOperation(string operation)
     {
         var owner = _owner ?? throw new InvalidOperationException(_ownerReleased
             ? $"{operation} was called from a component that is no longer mounted."
             : $"{operation} requires a component rendered by a Reactor host (a ReactorWindow, ReactorHostControl or ReactorHost).");
-        return owner.TryGetWindowId(out var id) switch
+        // UWP pickers bind to the current CoreWindow, so no window id is passed; the
+        // checks below only verify the host is still alive, attached and on its UI thread.
+        switch (owner.GetContentOwnerStatus())
         {
-            ContentOwnerStatus.Available => id,
-            ContentOwnerStatus.Closed => throw new InvalidOperationException(
-                $"{operation} was called after the component's window closed or its host was disposed."),
-            ContentOwnerStatus.Detached => throw new InvalidOperationException(
-                $"{operation} was called while the component's ReactorHostControl is not loaded in a window."),
-            _ => throw new InvalidOperationException($"{operation} must be called on the owning window's UI thread."),
-        };
+            case ContentOwnerStatus.Available:
+                return;
+            case ContentOwnerStatus.Closed:
+                throw new InvalidOperationException(
+                    $"{operation} was called after the component's window closed or its host was disposed.");
+            case ContentOwnerStatus.Detached:
+                throw new InvalidOperationException(
+                    $"{operation} was called while the component's ReactorHostControl is not loaded in a window.");
+            default:
+                throw new InvalidOperationException($"{operation} must be called on the owning window's UI thread.");
+        }
     }
 
     /// <summary>

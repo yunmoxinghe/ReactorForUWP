@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <!-- [UWP-ADAPT 阶段2②] TFM/投影模式切换（原因与语义见 docs/Migration/ADAPTATION-LOG.md）：
@@ -11,6 +11,11 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <UseUwp>true</UseUwp>
+    <!-- [UWP-ADAPT 阶段2②] WinUI 2 的 WebView2 控件在事件签名里公开
+         Microsoft.Web.WebView2.Core.*；该包只在本属性为 true 时才引用
+         lib_manual/*/Microsoft.Web.WebView2.Core.Projection.dll（默认判定看
+         UseUwpTools / MicrosoftWindowsAppSDKPackageDir，本仓两者都不匹配）。 -->
+    <WebView2EnableCsWinRTProjection>true</WebView2EnableCsWinRTProjection>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <DisableEmbeddedXbf>false</DisableEmbeddedXbf>
     <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
@@ -131,6 +136,10 @@
     <!-- [UWP-ADAPT 阶段2①] WinUI 2 控件库（UWP 侧对应 WinAppSDK.WinUI 的投影，2.8.7 起提供
          net8.0-windows 投影程序集，与 UseUwp 的 net10.0-windows TFM 兼容）。 -->
     <PackageReference Include="Microsoft.UI.Xaml" />
+    <!-- [UWP-ADAPT 阶段2②] WinUI 2 的 WebView2 控件在事件签名里公开
+         Microsoft.Web.WebView2.Core.* 类型；WinAppSDK 时代这些类型随 WindowsAppSDK
+         传递引用，UWP 投影下必须显式引用 WebView2 包，否则 CS0012。 -->
+    <PackageReference Include="Microsoft.Web.WebView2" />
   </ItemGroup>
 
   <!-- [UWP-ADAPT 阶段2①] 官方原引用 Microsoft.Windows.SDK.BuildTools.MSIX（WinAppSDK 的 MSIX

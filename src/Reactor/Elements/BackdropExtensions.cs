@@ -34,7 +34,7 @@ public static class BackdropExtensions
     /// Use this overload to apply tinted Mica, custom blur tints, or any other
     /// <see cref="SystemBackdrop"/> subclass.
     /// </summary>
-    public static T Backdrop<T>(this T el, global::System.Func<SystemBackdrop?> factory) where T : Element
+    public static T Backdrop<T>(this T el, global::System.Func<Brush?> factory) where T : Element
     {
         if (el is null) throw new global::System.ArgumentNullException(nameof(el));
         if (factory is null) throw new global::System.ArgumentNullException(nameof(factory));

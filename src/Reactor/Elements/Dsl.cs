@@ -1,4 +1,4 @@
-using System.Diagnostics.CodeAnalysis;
+﻿using System.Diagnostics.CodeAnalysis;
 using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Reactor.Localization;
 using Windows.UI.Xaml;
@@ -1899,7 +1899,7 @@ public static partial class Factories
 
     // ── AnimatedIcon ────────────────────────────────────────────────
 
-    public static AnimatedIconElement AnimatedIcon(object? source = null, IconSource? fallbackIconSource = null)
+    public static AnimatedIconElement AnimatedIcon(object? source = null, MuxControls.IconSource? fallbackIconSource = null)
     {
         return new() { Source = source, FallbackIconSource = fallbackIconSource };
     }

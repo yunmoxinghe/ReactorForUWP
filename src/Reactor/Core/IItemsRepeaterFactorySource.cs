@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using WinUI = Windows.UI.Xaml.Controls;
@@ -31,7 +31,7 @@ internal interface IItemsRepeaterFactorySource
     /// Configure the host repeater's layout knobs (Orientation, Spacing,
     /// etc.) at first mount AND on every Update. Spacing in particular
     /// can change between renders without re-creating the factory.
-    /// Mirrors the inline WinUI.StackLayout assignment in the legacy
+    /// Mirrors the inline MuxControls.StackLayout assignment in the legacy
     /// MountLazyStack body (Reconciler.Mount.cs ~:3148).
     /// </summary>
     void ConfigureLayout(MuxControls.ItemsRepeater repeater);

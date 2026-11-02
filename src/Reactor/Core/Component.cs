@@ -163,23 +163,23 @@ public abstract class Component
         => Context.UseClosingGuard(canClose);
 
     /// <summary>Opens a single-file picker owned by this component's window. Not a hook: call from a UI-thread event handler.</summary>
-    protected Task<Microsoft.Windows.Storage.Pickers.PickFileResult?> PickFileAsync(FilePickerOptions options)
+    protected Task<Windows.Storage.StorageFile?> PickFileAsync(FilePickerOptions options)
         => Context.PickFileAsync(options);
 
     /// <summary>Opens a multiple-file picker owned by this component's window. Not a hook: call from a UI-thread event handler.</summary>
-    protected Task<IReadOnlyList<Microsoft.Windows.Storage.Pickers.PickFileResult>> PickMultipleFilesAsync(FilePickerOptions options)
+    protected Task<IReadOnlyList<Windows.Storage.StorageFile>> PickMultipleFilesAsync(FilePickerOptions options)
         => Context.PickMultipleFilesAsync(options);
 
     /// <summary>Opens a single-folder picker owned by this component's window. Not a hook: call from a UI-thread event handler.</summary>
-    protected Task<Microsoft.Windows.Storage.Pickers.PickFolderResult?> PickFolderAsync(FolderPickerOptions options)
+    protected Task<Windows.Storage.StorageFolder?> PickFolderAsync(FolderPickerOptions options)
         => Context.PickFolderAsync(options);
 
     /// <summary>Opens a multiple-folder picker owned by this component's window. Not a hook: call from a UI-thread event handler.</summary>
-    protected Task<IReadOnlyList<Microsoft.Windows.Storage.Pickers.PickFolderResult>> PickMultipleFoldersAsync(FolderPickerOptions options)
+    protected Task<IReadOnlyList<Windows.Storage.StorageFolder>> PickMultipleFoldersAsync(FolderPickerOptions options)
         => Context.PickMultipleFoldersAsync(options);
 
     /// <summary>Opens a save-file picker owned by this component's window. Not a hook: call from a UI-thread event handler.</summary>
-    protected Task<Microsoft.Windows.Storage.Pickers.PickFileResult?> PickSaveFileAsync(SaveFilePickerOptions options)
+    protected Task<Windows.Storage.StorageFile?> PickSaveFileAsync(SaveFilePickerOptions options)
         => Context.PickSaveFileAsync(options);
 
     /// <summary>Subscribes to the host window's position-changed event and re-renders on move. (spec 054 §5.5)</summary>

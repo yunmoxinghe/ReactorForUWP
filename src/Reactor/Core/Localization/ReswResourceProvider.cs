@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Xml;
 using System.Xml.Linq;
 
@@ -54,7 +54,7 @@ public sealed class ReswResourceProvider : IStringResourceProvider
     {
         _defaultLocale = defaultLocale;
         _stringsBasePath = stringsBasePath
-            ?? Path.Combine(AppContext.BaseDirectory, "Strings");
+            ?? global::System.IO.Path.Combine(AppContext.BaseDirectory, "Strings");
     }
 
     public string? GetString(string locale, string ns, string key)
@@ -76,7 +76,7 @@ public sealed class ReswResourceProvider : IStringResourceProvider
         }
 
         // Try to load from disk: Strings/{locale}/{ns}.resw
-        var reswPath = Path.Combine(_stringsBasePath, locale, $"{ns}.resw");
+        var reswPath = global::System.IO.Path.Combine(_stringsBasePath, locale, $"{ns}.resw");
         if (!File.Exists(reswPath))
         {
             Debug.WriteLine($"[Reactor.Intl] .resw file not found: {reswPath}");

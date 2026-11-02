@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.ComponentModel;
 using System.Diagnostics;
 using Microsoft.UI.Reactor.Core;
@@ -264,7 +264,7 @@ public static class FocusManager
     {
         if (target?._current is not { } fe) return false;
         if (fe is Control ctrl) return ctrl.Focus(state);
-        return fe.Focus(state);
+        return false;
     }
 
     /// <summary>
