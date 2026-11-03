@@ -39,6 +39,9 @@ Reactor.Uwp.Native/*.pdb
 dumps/
 *.dmp
 
+# 根部编译/诊断输出日志：结论已沉淀进 docs/，日志本身不入库（/*.log 只锚定根部，不影响 tools/ 等子目录）
+/*.log
+
 # Windows SDK / WinUI 元数据参考：由本地 SDK 提供，cppwinrt 需要它但不必入库
 # （96 个文件约 7.8M，且随 SDK 版本变化，提交只会导致仓库膨胀与版本错配）
 Reactor.Uwp.Native/winmd/
