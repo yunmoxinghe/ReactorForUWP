@@ -865,7 +865,8 @@ public static partial class ReactorApp
     internal static bool IsUiThread(int threadId) => _uiThreads.ContainsKey(threadId);
 
     // Internal overload used by the legacy Run<TRoot>/Run(string, Func) bridges
-    // so they can plug in their pre-mount Configure callback in the slot the    // public OpenWindow path doesn't expose.
+    // so they can plug in their pre-mount Configure callback in the slot the
+    // public OpenWindow path doesn't expose.
     internal static ReactorWindow OpenWindowCore(
         WindowSpec spec,
         Func<Component>? rootFactory,
@@ -967,18 +968,34 @@ public static partial class ReactorApp
 
     /// <summary>
     /// The open <see cref="ReactorWindow"/> whose content tree <paramref name="root"/> belongs
-    /// to. UWP 移植：UWP 无 ContentIsland / AppWindowId，无法按 XamlRoot 反查窗口；这里退化为
-    /// "首个未关闭窗口"。多视图下这是错的（每个视图各有自己的树），接 CreateNewView 时
-    /// 必须改成按视图线程/视图 Id 归属。
+    /// to. UWP 移植：UWP 无 ContentIsland / AppWindowId。调用方（RegisterEmbeddedTitleBar 的
+    /// Loaded 回调）必然跑在 XamlRoot 所属视图的 UI 线程上，此时 <c>Window.Current</c> 就是
+    /// 该视图的窗口 —— 按 HWND 精确归属；多视图下每个视图各有自己的树，不能用
+    /// "首个未关闭窗口"（那会把第二视图的 TitleBar 登记到第一视图的窗口，破坏 #1396/#537
+    /// 的堆损坏防护）。取不到 <c>Window.Current</c>（测试/无头宿主）时退化为首个未关闭窗口；
+    /// 取到了但不属于任何 ReactorWindow（纯 WinUI Window 宿主的 embed）返回 null —— 与
+    /// RegisterEmbeddedTitleBar 注释的"no ReactorWindow has no window to register with"一致。
     /// </summary>
     internal static ReactorWindow? FindWindowForXamlRoot(XamlRoot? root)
     {
-        // UWP 移植：ContentIslandEnvironment.AppWindowId 在 UWP 不存在，且 XamlRoot 没有
-        // 可用于反查的稳定标识；先退化为首个未关闭窗口（仅单视图下正确，见方法注释）。
-        var snapshot = Windows;
-        for (int i = 0; i < snapshot.Count; i++)
+        var current = global::Windows.UI.Xaml.Window.Current;
+        if (current is not null)
         {
-            var w = snapshot[i];
+            var hwnd = UwpWindowInterop.GetHwnd(current);
+            var snapshot = Windows;
+            for (int i = 0; i < snapshot.Count; i++)
+            {
+                var w = snapshot[i];
+                if (w.Hwnd == hwnd) return w;
+            }
+            return null;
+        }
+
+        // 无 Window.Current（测试/无头宿主）：保留"首个未关闭窗口"退化。
+        var fallback = Windows;
+        for (int i = 0; i < fallback.Count; i++)
+        {
+            var w = fallback[i];
             if (!w.IsClosingOrDisposed) return w;
         }
         return null;
@@ -1839,14 +1856,15 @@ public partial class ReactorApplication : Application, IXamlMetadataProvider
         // 首次激活决定进程的"启动上下文"，后续激活不覆盖它（载荷走 Activated 事件）。
         ReactorApp.AppContext ??= ctx;
 
+        // 只跑一次：OnLaunched 与 OnActivated 在某些激活形状下可能先后到达，
+        // 重复进 StartPrimaryUi 会开第二套窗口。守卫放在两条路径共用处：
+        // Path 1（startup 回调）与 Path 2（legacy 桥）都要防。
+        if (_startupInvoked) return;
+        _startupInvoked = true;
+
         // ── Path 1: explicit Run(Action<ReactorAppContext>) startup callback.
         if (opts.Startup is not null)
         {
-            // 只跑一次：OnLaunched 与 OnActivated 在某些激活形状下可能先后到达，
-            // 重复跑回调会开第二套窗口。
-            if (_startupInvoked) return;
-            _startupInvoked = true;
-
             // Before the callback, so windows it opens are already governed.
             ReactorApp.TakeOwnershipOfDispatcherLifetime();
 

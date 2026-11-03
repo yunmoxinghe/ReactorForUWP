@@ -59,6 +59,12 @@ public sealed partial class ReactorWindow : IDisposable
     //   dispatcher. Swallowing those just hides the developer's bug.
     private static int s_nextId;
 
+    // 已被 ReactorWindow 绑定的原生窗口 HWND 表。UWP 的 Window.Current 是 per-view 的：
+    // 同一线程连续开窗只会拿到同一个 Window 对象，不拦的话第二个 ReactorWindow 会把
+    // 同一个原生窗口再包一层（标题/关闭流水线/消息监视器全部双份互踩）。真第二窗口
+    // 必须走 ReactorApp.OpenWindowAsync（CreateNewView + 新视图线程）。
+    private static readonly global::System.Collections.Concurrent.ConcurrentDictionary<nint, byte> s_boundHwnds = new();
+
 #pragma warning disable CS0649 // Assigned by test code via InternalsVisibleTo.
     internal static bool SuppressDragMoveTimerForTests;
 #pragma warning restore CS0649
@@ -525,14 +531,21 @@ public sealed partial class ReactorWindow : IDisposable
         // 取自「当前线程所属视图」的 Window.Current —— 它是 per-view（每视图一个 ASTA），
         // 不是 per-process。因此问题不在平台只允许一个窗口，而在本线程只有一个：
         // 同一线程连续 OpenWindow 两次会拿到同一个 Window 对象。真正的第二个窗口要先
-        // CoreApplication.CreateNewView，再在该视图的 Dispatcher 上建 ReactorWindow。
-        // 这条桥尚未接（见 docs/Migration/PHASE3-LIFECYCLE.md §5），此处先拦下。
+        // CoreApplication.CreateNewView，再在该视图的 Dispatcher 上建 ReactorWindow
+        // （该桥已接：ReactorApp.OpenWindowAsync）。同一 HWND 第二次绑定在此拦下。
         _window = Window.Current
             ?? throw new InvalidOperationException(
                 "ReactorWindow 需要带 Window.Current 的 XAML 视图线程；新视图请在该视图的 Dispatcher 上创建。");
         // UWP 没有 IWindowNative：HWND 只能从 CoreWindow 的 ICoreWindowInterop 取，
         // 见 UwpWindowInterop 的注释（WinUI 3 的 WindowNative 在这里必抛 InvalidCastException）。
         _hwnd = UwpWindowInterop.GetHwnd(_window);
+        if (!s_boundHwnds.TryAdd(_hwnd, 0))
+        {
+            throw new InvalidOperationException(
+                $"同一线程的 Window.Current 已被 ReactorWindow 绑定（hwnd=0x{_hwnd:X}）。" +
+                "同步 OpenWindow 在同一视图上只能得到同一个原生窗口；" +
+                "真第二窗口请用 ReactorApp.OpenWindowAsync（CreateNewView + 新视图线程）。");
+        }
         // 该窗口所属视图的 DispatcherQueue：跨视图调用（Close / 后续窗口操作）要先排回
         // 这条线程。多视图下每个窗口一条，主视图那条即 ReactorApp.UIDispatcher。
         _viewQueue = Windows.System.DispatcherQueue.GetForCurrentThread();
@@ -3462,6 +3475,8 @@ public sealed partial class ReactorWindow : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        // 解绑 HWND：允许后续在同一视图线程上开新 ReactorWindow（旧的已进关闭流程）。
+        s_boundHwnds.TryRemove(_hwnd, out _);
 
         // Non-close teardown path: a direct Dispose() (not preceded by a
         // Close()/cascade) still tears down the content, including any mounted
