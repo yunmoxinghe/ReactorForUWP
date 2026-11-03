@@ -29,6 +29,11 @@ internal static class ThreadAffinity
         var dispatcher = ReactorApp.UIDispatcher;
         if (dispatcher is null) return;
         if (dispatcher.HasThreadAccess) return;
+
+        // 多视图：第二个（及以后）视图各有自己的 ASTA，不是 UIDispatcher 那条线程。
+        // 它们由 OpenWindowAsync 在建视图时登记，这里放行。
+        if (ReactorApp.IsUiThread(Environment.CurrentManagedThreadId)) return;
+
         throw new InvalidOperationException(
             $"{memberName} must be called on the UI thread. " +
             "Use ReactorApp.UIDispatcher.TryEnqueue(...) to marshal the call. (spec 036 §0.4)");

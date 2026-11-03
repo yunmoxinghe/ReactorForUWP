@@ -16,7 +16,16 @@ param(
     [switch]$Minimal,
     # 二级对照：对照组再跳过 XamlControlsResources（写 noresources.flag），
     # 用来把"包/平台起不来"和"WinUI 2 资源字典起不来"分开。
-    [switch]$NoResources
+    [switch]$NoResources,
+    # 激活方式：aumid = IApplicationActivationManager.ActivateApplication（走 OnLaunched）；
+    # protocol = 协议激活（走 OnActivated，验证非 Launch 激活路径）。
+    [ValidateSet('aumid', 'protocol')]
+    [string]$Activate = 'aumid',
+    # 多视图：写 multiview.flag，tick 5 时通过 ReactorApp.OpenWindowAsync 开第二个视图。
+    [switch]$MultiView,
+    # 诊断：写 stayopen.flag，探针不自退，便于真机抓帧（抓完用 -ResetStayOpen 清掉）。
+    [switch]$StayOpen,
+    [switch]$ResetStayOpen
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -159,6 +168,25 @@ if ($NoResources) {
     Remove-Item $noResPath -Force
 }
 
+$multiViewPath = Join-Path $probeLocalState 'multiview.flag'
+if ($MultiView) {
+    Set-Content -Path $multiViewPath -Value 'multiview' -Encoding utf8
+    Write-Host '==> 多视图模式（multiview.flag 已写）'
+} elseif (Test-Path $multiViewPath) {
+    Remove-Item $multiViewPath -Force
+}
+
+$stayOpenPath = Join-Path $probeLocalState 'stayopen.flag'
+if ($ResetStayOpen) {
+    if (Test-Path $stayOpenPath) { Remove-Item $stayOpenPath -Force }
+    Write-Host '==> 已清掉 stayopen.flag'
+} elseif ($StayOpen) {
+    Set-Content -Path $stayOpenPath -Value 'stayopen' -Encoding utf8
+    Write-Host '==> 保持打开模式（stayopen.flag 已写，探针不自退）'
+} elseif (Test-Path $stayOpenPath) {
+    Remove-Item $stayOpenPath -Force
+}
+
 # ---- 5. 激活（IApplicationActivationManager，AUMID = PackageFamilyName!AppId）----
 Write-Host "==> activate $($pkg.PackageFamilyName)!App"
 Add-Type -Namespace Win32Probe -Name AppLauncher -MemberDefinition @'
@@ -186,8 +214,16 @@ public static string Activate(string aumid) {
 }
 '@
 $aumid = "$($pkg.PackageFamilyName)!App"
-$actResult = [Win32Probe.AppLauncher]::Activate($aumid)
-Write-Host "==> ActivateApplication: $actResult"
+if ($Activate -eq 'protocol') {
+    # 协议激活：让 shell 按 manifest 里的 windows.protocol 扩展拉起应用。
+    # 这条路径下平台**不会**调 OnLaunched，只会调 OnActivated —— 正是要验的缺口。
+    Write-Host '==> activate via protocol reactorlifecycle:probe'
+    Start-Process 'reactorlifecycle:probe'
+    $actResult = 'protocol'
+} else {
+    $actResult = [Win32Probe.AppLauncher]::Activate($aumid)
+    Write-Host "==> ActivateApplication: $actResult"
+}
 
 # ---- 6. 轮询：看到 PROCESS_EXIT（或进程消失）就算跑完 ----
 $deadline = (Get-Date).AddSeconds(40)
@@ -232,6 +268,9 @@ $checks = [ordered]@{
     'Main 起跑'              = Has 'MAIN thread='
     '应用启动链（OnLaunched→挂载）' = Has 'ROOT_RENDER#1'
     'UI 线程 dispatcher'      = Has 'UI_THREAD dispatcher=non-null'
+    # DispatcherQueue 回改的验证点：跨线程 TryEnqueue 必须落回 UI 线程。
+    # 之前误改成 CoreDispatcher 时这条断言没有对应证据。
+    '跨线程调度回 UI 线程'       = Has 'DQ_ENQUEUE landed=True onUiThread=True'
     '状态更新'                = Has 'STATE_SET tick='
     '子树卸载 cleanup'        = Has 'CHILD_CLEANUP'
     '卸载后无强引用'           = Has 'GC_PROBE childAlive=False'
@@ -240,6 +279,26 @@ $checks = [ordered]@{
     # 不要求 CLR 的 PROCESS_EXIT——UWP 的退出走平台路径，托管收尾可能整段被跳过。
     '进程干净退出'             = ($processGone -and (Has 'APP_EXITING|PROCESS_EXIT'))
     '无未处理异常'             = -not (Has 'APPDOMAIN_UNHANDLED|MAIN_THROW|UNOBSERVED_TASK')
+}
+
+if ($Activate -eq 'protocol') {
+    # 非 Launch 激活的判据：载荷识别成 Protocol，且界面真的起来了（ROOT_RENDER#1 已在上面判过）。
+    $checks['协议激活载荷'] = Has 'ACT_MOUNT kind=Protocol'
+    $checks['协议 URI 透传'] = Has 'args=reactorlifecycle:probe'
+}
+
+# 框架侧生命周期事件挂钩（挂上即可证明 ReactorApplication 已把 Application 事件转出来；
+# 真触发需要系统下手，不在本轮判定范围内）。
+$checks['框架生命周期事件已挂载'] = Has 'REACTOR_LIFECYCLE_EVENTS_HOOKED'
+
+if ($MultiView) {
+    # 多视图判据：第二窗口真的开了（拓扑里两个窗口）、渲染落在另一条线程、
+    # 拿到独立的 ApplicationView.Id、并且能单独关掉。
+    $checks['第二窗口已开（拓扑=2）'] = Has 'MV2_OPENED id=\S+ windows=2'
+    $checks['第二视图独立线程']       = Has 'MV2_ROOT_RENDER thread=\d+ sameThread=False'
+    $checks['第二视图独立 ApplicationView'] = Has 'MV2_ROOT_RENDER .* appViewId=-?\d+'
+    $checks['第二视图挂载']           = Has 'MV2_MOUNT'
+    $checks['第二窗口可单独关闭']      = Has 'MV2_CLOSED windows=1'
 }
 
 Write-Host ''

@@ -25,9 +25,22 @@ public sealed class ProbeRoot : Component
 {
     private static int s_renderCount;
 
+    /// <summary>由 <c>Program.Main</c> 按 LocalState\multiview.flag 置位。</summary>
+    public static bool MultiView;
+
+    /// <summary>诊断开关：LocalState\stayopen.flag 存在时窗口不自退，便于真机抓帧。</summary>
+    public static bool StayOpen;
+
+    /// <summary>第一视图的线程，供第二视图做对照。</summary>
+    public static int PrimaryThread { get; private set; }
+
     public override Element Render()
     {
         var render = Interlocked.Increment(ref s_renderCount);
+        if (PrimaryThread == 0)
+        {
+            PrimaryThread = Environment.CurrentManagedThreadId;
+        }
         Evidence.Log($"ROOT_RENDER#{render}");
 
         var (tick, setTick) = UseState(0);
@@ -55,6 +68,7 @@ public sealed class ProbeRoot : Component
                     case 2:
                     case 3:
                         Evidence.Log($"STATE_SET tick={ticks}");
+                        if (ticks == 1) ProbeLayout();
                         setTick(ticks);
                         break;
 
@@ -63,7 +77,20 @@ public sealed class ProbeRoot : Component
                         setShowChild(false);
                         break;
 
+                    case 5:
+                        if (MultiView) OpenSecondView();
+                        else Evidence.Log("MV2_SKIPPED multiview=False");
+                        break;
+
                     case 6:
+                        if (MultiView)
+                        {
+                            // 关主窗口会让进程退出，第二视图的收尾就没机会跑了。
+                            // 多视图模式下关窗动作交给 OpenSecondView（先关第二视图、
+                            // 再关主窗口）。
+                            Evidence.Log("CLOSE_DEFERRED multiview");
+                            break;
+                        }
                         timer.Stop();
                         Evidence.Log("TIMER_STOP");
                         ProbeGcAfterUnmount();
@@ -95,6 +122,14 @@ public sealed class ProbeRoot : Component
     {
         try
         {
+            try
+            {
+                var local = Windows.Storage.ApplicationData.Current.LocalFolder.Path;
+                StayOpen = System.IO.File.Exists(System.IO.Path.Combine(local, "stayopen.flag"));
+                Evidence.Log($"STAYOPEN flag={StayOpen}");
+            }
+            catch (Exception ex) { Evidence.Log($"STAYOPEN_READ_FAIL {Evidence.Flatten(ex)}"); }
+
             if (Application.Current is { } app)
             {
                 app.Suspending += (_, e) =>
@@ -107,10 +142,85 @@ public sealed class ProbeRoot : Component
                 $"UI_THREAD dispatcher={(dispatcher is null ? "null" : "non-null")} " +
                 $"hasThreadAccess={dispatcher?.HasThreadAccess} " +
                 $"uiDispatcherMatches={ReferenceEquals(ReactorApp.UIDispatcher, Windows.System.DispatcherQueue.GetForCurrentThread())}");
+
+            // 首次激活的载荷：protocol/file 冷启动时 OnLaunched 根本没被调用，
+            // 走的是 ReactorApplication.OnActivated → StartPrimaryUi。
+            // 这一行是"非 Launch 激活真的能把界面拉起来"的判据。
+            var launch = ReactorApp.AppContext?.LaunchActivation;
+            Evidence.Log($"ACT_MOUNT kind={launch?.Kind} args={launch?.Arguments} files={launch?.Files.Count}");
+
+            // 框架侧生命周期事件（本轮新增）：挂上就证明 ReactorApplication 已经把
+            // Application 的挂起/恢复事件转出来了；真触发要系统下手，探针不冒充。
+            ReactorApp.Suspending += (_, __) => Evidence.Log("APP_SUSPENDING_REACTOR");
+            ReactorApp.Resuming += (_, __) => Evidence.Log("APP_RESUMING_REACTOR");
+            ReactorApp.EnteredBackground += (_, __) => Evidence.Log("APP_ENTERED_BACKGROUND_REACTOR");
+            ReactorApp.LeavingBackground += (_, __) => Evidence.Log("APP_LEAVING_BACKGROUND_REACTOR");
+            ReactorApp.Activated += (_, a) => Evidence.Log($"APP_ACTIVATED kind={a.Kind} args={a.Arguments}");
+            Evidence.Log("REACTOR_LIFECYCLE_EVENTS_HOOKED");
+
+            ProbeDispatcherQueue();
         }
         catch (Exception ex)
         {
             Evidence.Log($"HOOK_APP_LIFECYCLE_THROW {Evidence.Flatten(ex)}");
+        }
+    }
+
+    /// <summary>
+    /// DispatcherQueue 验证：UWP 从 16299 起就有 <c>Windows.System.DispatcherQueue</c>
+    /// （<c>HasThreadAccess</c> 需 18362+，本仓 MinVersion 19041），此前把它误改成
+    /// <c>CoreDispatcher</c> 是没必要的。这里验两件事：当前线程有队列且归属当前线程；
+    /// 从线程池 <c>TryEnqueue</c> 的活必须回到 UI 线程执行。
+    /// </summary>
+    private static void ProbeDispatcherQueue()
+    {
+        var queue = Windows.System.DispatcherQueue.GetForCurrentThread();
+        var uiThread = Environment.CurrentManagedThreadId;
+        Evidence.Log($"DQ_CURRENT nonNull={queue is not null} hasThreadAccess={queue?.HasThreadAccess}");
+
+        var target = ReactorApp.UIDispatcher;
+        if (target is null) { Evidence.Log("DQ_ENQUEUE skipped=noUIDispatcher"); return; }
+
+        System.Threading.Tasks.Task.Run(() =>
+        {
+            var from = Environment.CurrentManagedThreadId;
+            var accepted = target.TryEnqueue(() => Evidence.Log(
+                $"DQ_ENQUEUE landed=True onUiThread={Environment.CurrentManagedThreadId == uiThread} from={from}"));
+            if (!accepted) Evidence.Log($"DQ_ENQUEUE rejected from={from}");
+        });
+    }
+
+    /// <summary>
+    /// 多视图验证：走 <c>ReactorApp.OpenWindowAsync</c>（CreateNewView + 新视图 Dispatcher），
+    /// 打印第二窗口的 id、所在线程、ApplicationView.Id，并与第一视图对照。
+    /// </summary>
+    private static async void OpenSecondView()
+    {
+        try
+        {
+            Evidence.Log($"MV2_CREATE_BEGIN windows={ReactorApp.Windows.Count} primaryThread={PrimaryThread}");
+            var spec = new WindowSpec { Title = "Second View", Width = 560, Height = 420 };
+            var window = await ReactorApp.OpenWindowAsync(spec, static () => (Component)new MultiViewRoot());
+            Evidence.Log($"MV2_OPENED id={window.Id} windows={ReactorApp.Windows.Count}");
+
+            await System.Threading.Tasks.Task.Delay(700);
+
+            // 跨视图关闭是"请求"：Close() 把动作排到目标视图线程，返回时窗口还在。
+            window.Close();
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            while (ReactorApp.Windows.Count > 1 && sw.ElapsedMilliseconds < 3000)
+                await System.Threading.Tasks.Task.Delay(50);
+            Evidence.Log($"MV2_CLOSED windows={ReactorApp.Windows.Count} waited={sw.ElapsedMilliseconds}ms");
+        }
+        catch (Exception ex)
+        {
+            Evidence.Log("MV2_FAILED " + Evidence.Flatten(ex));
+        }
+        finally
+        {
+            // 第二视图收完再关主窗口：主窗口一关整进程就退出，之前的证据会丢。
+            ProbeGcAfterUnmount();
+            RequestClose();
         }
     }
 
@@ -131,8 +241,42 @@ public sealed class ProbeRoot : Component
         Evidence.Log($"GC_PROBE childAlive={ChildProbe.IsLastInstanceAlive()}");
     }
 
+    /// <summary>布局诊断：把窗口尺寸与根控件实际尺寸/对齐打进证据，定位"内容是否铺满"。</summary>
+    private static void ProbeLayout()
+    {
+        try
+        {
+            var win = Windows.UI.Xaml.Window.Current;
+            var bounds = win?.Bounds;
+            var root = win?.Content as Windows.UI.Xaml.FrameworkElement;
+            var dq = Windows.System.DispatcherQueue.GetForCurrentThread();
+            if (dq is null) { Evidence.Log("LAYOUT dq=null"); return; }
+            dq.TryEnqueue(() =>
+            {
+                try
+                {
+                    var fe = Windows.UI.Xaml.Window.Current?.Content as Windows.UI.Xaml.FrameworkElement;
+                    if (fe is null) { Evidence.Log("LAYOUT root=null"); return; }
+                    Evidence.Log(
+                        $"LAYOUT winBounds={bounds?.Width}x{bounds?.Height} " +
+                        $"rootType={fe.GetType().Name} " +
+                        $"rootSize={fe.ActualWidth}x{fe.ActualHeight} " +
+                        $"hAlign={fe.HorizontalAlignment} vAlign={fe.VerticalAlignment} " +
+                        $"hwndContent={(fe.Parent is null ? "noParent" : fe.Parent.GetType().Name)}");
+                }
+                catch (Exception ex) { Evidence.Log($"LAYOUT_THROW {Evidence.Flatten(ex)}"); }
+            });
+        }
+        catch (Exception ex) { Evidence.Log($"LAYOUT_THROW {Evidence.Flatten(ex)}"); }
+    }
+
     private static void RequestClose()
     {
+        if (StayOpen)
+        {
+            Evidence.Log("CLOSE_DEFERRED stayopen");
+            return;
+        }
         var window = ReactorApp.PrimaryWindow;
         if (window is null)
         {
@@ -150,6 +294,34 @@ public sealed class ProbeRoot : Component
         {
             Evidence.Log($"CLOSE_THROW {Evidence.Flatten(ex)}");
         }
+    }
+}
+
+/// <summary>
+/// 第二视图的根组件。它在**新视图自己的 UI 线程**上渲染 —— 这一行就是"独立 ASTA"的判据。
+/// </summary>
+public sealed class MultiViewRoot : Component
+{
+    public override Element Render()
+    {
+        var tid = Environment.CurrentManagedThreadId;
+        var appViewId = -1;
+        try { appViewId = Windows.UI.ViewManagement.ApplicationView.GetForCurrentView().Id; }
+        catch (Exception ex) { Evidence.Log("MV2_APPVIEW_FAILED " + Evidence.Flatten(ex)); }
+
+        Evidence.Log(
+            $"MV2_ROOT_RENDER thread={tid} sameThread={tid == ProbeRoot.PrimaryThread} appViewId={appViewId}");
+
+        UseEffect(() =>
+        {
+            Evidence.Log("MV2_MOUNT");
+            return () => Evidence.Log("MV2_CLEANUP");
+        });
+
+        return VStack(12,
+            TextBlock("第二个视图（独立 ASTA）"),
+            TextBlock($"thread = {tid}"),
+            TextBlock($"ApplicationView.Id = {appViewId}"));
     }
 }
 

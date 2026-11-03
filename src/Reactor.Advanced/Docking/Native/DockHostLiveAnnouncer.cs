@@ -1,6 +1,6 @@
 using System.Runtime.CompilerServices;
 using Microsoft.UI.Reactor.Core.Diagnostics;
-using Windows.UI.Core;
+using Windows.System;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Automation.Peers;
 namespace Microsoft.UI.Reactor.Docking.Native;
@@ -49,20 +49,20 @@ internal static class DockHostLiveAnnouncer
     private static readonly ConditionalWeakTable<object, HostEntry> _table = new();
 
     /// <summary>
-    /// Registered host plus the dispatcher it was registered on.
+    /// Registered host plus the dispatcher queue it was registered on.
     /// </summary>
     /// <remarks>
-    /// UWP 移植：WinUI 3 的 <c>FrameworkElement.DispatcherQueue</c> 在 UWP 不存在
-    /// （UWP 只有 <c>Windows.System.DispatcherQueue.GetForCurrentThread()</c>，而它在
-    /// 非 UI 线程返回 null，拿不到"宿主所在 UI 线程"的队列）。这里在注册时（必然
-    /// 在 UI 线程的 mount 路径上）捕获宿主的 <see cref="CoreDispatcher"/>，等价保存
-    /// 了 WinUI 3 从元素上直接取 DispatcherQueue 的能力。
+    /// UWP 移植：WinUI 3 从元素上直接取 <c>FrameworkElement.DispatcherQueue</c>，UWP 没有该
+    /// 属性；但 <see cref="Windows.System.DispatcherQueue"/> 本身从 16299 起就在 UWP 里
+    /// （本仓 MinVersion 19041，<c>HasThreadAccess</c> 需 18362+，均满足）。注册发生在
+    /// UI 线程的 mount 路径上，所以 <c>GetForCurrentThread()</c> 拿到的正是宿主所在线程的
+    /// 队列 —— 与 WinUI 3 从元素取到的是同一个队列对象。
     /// </remarks>
-    private sealed record HostEntry(FrameworkElement Host, CoreDispatcher? Dispatcher);
+    private sealed record HostEntry(FrameworkElement Host, DispatcherQueue? Queue);
 
     public static void Register(DockManager element, FrameworkElement host) =>
         _table.AddOrUpdate(DockHostIdentity.KeyFor(element),
-            new HostEntry(host, global::Windows.UI.Xaml.Window.Current?.Dispatcher));
+            new HostEntry(host, global::Windows.System.DispatcherQueue.GetForCurrentThread()));
 
     public static void Clear(DockManager element) => _table.Remove(DockHostIdentity.KeyFor(element));
 
@@ -108,23 +108,22 @@ internal static class DockHostLiveAnnouncer
 
     /// <summary>
     /// Runs <paramref name="action"/> on the host's UI thread — inline when already there,
-    /// otherwise marshalled through the captured <see cref="CoreDispatcher"/>.
+    /// otherwise marshalled through the captured <see cref="DispatcherQueue"/>.
     /// </summary>
     /// <remarks>
-    /// UWP 移植：替代 WinUI 3 的 <c>DispatcherQueue.TryEnqueue</c>（以及元素上的
-    /// <c>DispatcherQueue</c> 属性）。语义一致：同线程直接执行、跨线程排队；
-    /// <see cref="CoreDispatcher.RunAsync(CoreDispatcherPriority, DispatchedHandler)"/>
-    /// 返回的异步动作即 fire-and-forget，与 <c>TryEnqueue</c> 的丢弃式调用相同。
+    /// UWP 下这条路径与 WinUI 3 完全同构：<c>DispatcherQueue.TryEnqueue</c> 就是原实现的
+    /// 调用（此前误改成 <c>CoreDispatcher.RunAsync</c>，无必要——那个"UWP 没有
+    /// DispatcherQueue"的前提是错的）。
     /// </remarks>
     private static void Post(HostEntry entry, Action action)
     {
-        var dispatcher = entry.Dispatcher;
-        if (dispatcher is null || dispatcher.HasThreadAccess)
+        var queue = entry.Queue;
+        if (queue is null || queue.HasThreadAccess)
         {
             action();
             return;
         }
-        _ = dispatcher.RunAsync(CoreDispatcherPriority.Normal, () => action());
+        queue.TryEnqueue(() => action());
     }
 
     private static void TryFocus(FrameworkElement host)

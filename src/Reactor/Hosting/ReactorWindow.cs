@@ -71,6 +71,8 @@ public sealed partial class ReactorWindow : IDisposable
     private readonly UwpWindowOps _appWindow;
     private readonly ReactorHost _host;
     private readonly nint _hwnd;
+    // 该窗口所属视图的 UI 队列（多视图下每个窗口一条）；跨视图调用要排回这条线程。
+    private readonly Windows.System.DispatcherQueue? _viewQueue;
     private readonly WindowMessageMonitor _messageMonitor;
     private readonly EmbedHostWatchdog? _embedWatchdog;
     private readonly Core.WindowPersistedScope _persistedScope = new();
@@ -519,15 +521,21 @@ public sealed partial class ReactorWindow : IDisposable
         _id = $"win-{Interlocked.Increment(ref s_nextId)}";
         _spec = spec;
 
-        // UWP 移植：UWP Window 无公开构造（仅 Activate/Close/SetTitleBar），窗口来自
-        // 当前 XAML 视图线程的 Window.Current（单窗口模型）。多窗口 OpenWindow 第二窗口
-        // 会取到同一个 Window——降级为抛出，见 semantic-mapping.md P4 清单。
+        // UWP 移植：UWP Window 无公开构造（仅 Activate/Close/SetTitleBar），窗口对象只能
+        // 取自「当前线程所属视图」的 Window.Current —— 它是 per-view（每视图一个 ASTA），
+        // 不是 per-process。因此问题不在平台只允许一个窗口，而在本线程只有一个：
+        // 同一线程连续 OpenWindow 两次会拿到同一个 Window 对象。真正的第二个窗口要先
+        // CoreApplication.CreateNewView，再在该视图的 Dispatcher 上建 ReactorWindow。
+        // 这条桥尚未接（见 docs/Migration/PHASE3-LIFECYCLE.md §5），此处先拦下。
         _window = Window.Current
             ?? throw new InvalidOperationException(
-                "ReactorWindow 需要带 Window.Current 的 XAML 视图线程（UWP 单窗口模型）。");
+                "ReactorWindow 需要带 Window.Current 的 XAML 视图线程；新视图请在该视图的 Dispatcher 上创建。");
         // UWP 没有 IWindowNative：HWND 只能从 CoreWindow 的 ICoreWindowInterop 取，
         // 见 UwpWindowInterop 的注释（WinUI 3 的 WindowNative 在这里必抛 InvalidCastException）。
         _hwnd = UwpWindowInterop.GetHwnd(_window);
+        // 该窗口所属视图的 DispatcherQueue：跨视图调用（Close / 后续窗口操作）要先排回
+        // 这条线程。多视图下每个窗口一条，主视图那条即 ReactorApp.UIDispatcher。
+        _viewQueue = Windows.System.DispatcherQueue.GetForCurrentThread();
         // UWP 移植：AppWindow → Win32 shim（见 UwpWindowOps）。
         _appWindow = new UwpWindowOps(_window, _hwnd);
         // UWP Window 无 Title 属性：标题走 Win32 SetWindowText。
@@ -2650,6 +2658,21 @@ public sealed partial class ReactorWindow : IDisposable
     {
         ThreadAffinity.ThrowIfNotOnUIThread(nameof(Close));
         if (_disposed) return;
+
+        // 多视图：每个窗口绑定在自己的视图线程（ASTA）上，UWP 的 Window 是线程亲和的
+        // WinRT 对象——从一个视图的线程关另一个视图的窗口，`_window.Close()` 抛
+        // RPC_E_WRONG_THREAD (0x8001010E)。实测见 artifacts/p3-lifecycle。
+        // 跨视图关闭一律排到目标窗口自己的队列上执行；本方法因此变成"请求关闭"。
+        if (_viewQueue is { HasThreadAccess: false } queue)
+        {
+            queue.TryEnqueue(() =>
+            {
+                try { Close(); }
+                catch (Exception ex) { DiagnosticLog.SwallowedError(LogCategory.Hosting, "ReactorWindow.Close (cross-view)", ex); }
+            });
+            return;
+        }
+
         _closingReason = WindowCloseReason.AppClosed;
         // Programmatic Window.Close() does not raise AppWindow.Closing in this
         // WinUI host, so the PrepareTitleBarForClose call in OnAppWindowClosing

@@ -787,9 +787,85 @@ public static partial class ReactorApp
         return OpenAndAnnounce(spec, () => OpenWindowCore(spec, rootFactory: null, render, configure: configure, mountSite: mountSite));
     }
 
+    /// <summary>
+    /// Open a window in a <b>new UWP view</b> — a real second top-level window with its own
+    /// UI thread (ASTA). UI-thread only; the returned task completes once the new window's
+    /// root has mounted and the view is shown.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// 为什么不是同步的 <see cref="OpenWindow(WindowSpec, Func{Component}, Action{ReactorHost}?)"/>：
+    /// 同一个视图线程只有一个 <c>Window.Current</c>，同步重入只会拿到同一个 Window 对象。
+    /// 真正的第二个窗口必须 <c>CoreApplication.CreateNewView()</c>，然后在该视图的
+    /// <c>Dispatcher</c> 上建窗口（<c>Window.Current</c> 才是 per-view 正确取值），
+    /// 最后 <c>ApplicationViewSwitcher.TryShowAsStandaloneAsync</c> 把它显示出来。
+    /// </para>
+    /// <para>
+    /// 新视图的 UI 线程在调用返回前就被登记进 UI 线程表，所以在该视图里调用
+    /// <c>ReactorApp</c> 的窗口 API 不会被 <see cref="ThreadAffinity"/> 拦下。
+    /// </para>
+    /// </remarks>
+    [UIThreadOnly]
+    public static async global::System.Threading.Tasks.Task<ReactorWindow> OpenWindowAsync(
+        WindowSpec spec,
+        Func<Component> root,
+        Action<ReactorHost>? configure = null)
+    {
+        ArgumentNullException.ThrowIfNull(spec);
+        ArgumentNullException.ThrowIfNull(root);
+        ThreadAffinity.ThrowIfNotOnUIThread(nameof(OpenWindowAsync));
+
+        var mountSite = Diagnostics.ReactorSourceMap.TakeRootMountSite();
+
+        // CreateNewView 之后，CoreApplicationView 的属性只能在该视图自己的线程上读
+        // （实测：调用方线程读 IsHosted/IsMain 抛 RPC_E_WRONG_THREAD 0x8000001F）。
+        var view = global::Windows.ApplicationModel.Core.CoreApplication.CreateNewView();
+        var completion = new global::System.Threading.Tasks.TaskCompletionSource<ReactorWindow>(
+            global::System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously);
+        var viewId = 0;
+
+        await view.Dispatcher.RunAsync(global::Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
+        {
+            try
+            {
+                RegisterUiThread();
+                viewId = global::Windows.UI.ViewManagement.ApplicationView.GetForCurrentView().Id;
+                var window = OpenWindowCore(spec, root, renderFunc: null, configure: configure, mountSite: mountSite);
+                completion.TrySetResult(window);
+            }
+            catch (Exception ex)
+            {
+                completion.TrySetException(ex);
+            }
+        });
+
+        var opened = await completion.Task;
+
+        // Activate 之后还要 TryShowAsStandalone，否则新视图是"存在但看不见"。
+        try
+        {
+            if (viewId != 0)
+                await global::Windows.UI.ViewManagement.ApplicationViewSwitcher.TryShowAsStandaloneAsync(viewId);
+        }
+        catch (Exception ex)
+        {
+            global::System.Diagnostics.Debug.WriteLine($"[Reactor] TryShowAsStandaloneAsync failed: {ex.GetType().Name}: {ex.Message}");
+        }
+
+        return opened;
+    }
+
+    // UI 线程表：主视图在 StartPrimaryUi 登记，OpenWindowAsync 建的新视图在自己的
+    // Dispatcher 上登记。ThreadAffinity 用它放行"非主视图"的窗口操作。
+    private static readonly global::System.Collections.Concurrent.ConcurrentDictionary<int, byte> _uiThreads = new();
+
+    internal static void RegisterUiThread() =>
+        _uiThreads.TryAdd(Environment.CurrentManagedThreadId, 0);
+
+    internal static bool IsUiThread(int threadId) => _uiThreads.ContainsKey(threadId);
+
     // Internal overload used by the legacy Run<TRoot>/Run(string, Func) bridges
-    // so they can plug in their pre-mount Configure callback in the slot the
-    // public OpenWindow path doesn't expose.
+    // so they can plug in their pre-mount Configure callback in the slot the    // public OpenWindow path doesn't expose.
     internal static ReactorWindow OpenWindowCore(
         WindowSpec spec,
         Func<Component>? rootFactory,
@@ -891,13 +967,14 @@ public static partial class ReactorApp
 
     /// <summary>
     /// The open <see cref="ReactorWindow"/> whose content tree <paramref name="root"/> belongs
-    /// to. UWP 移植：UWP 无 ContentIsland / AppWindowId；单窗口模型下直接取首个未关闭窗口；
-    /// <c>null</c> 当没有任何未关闭窗口时。
+    /// to. UWP 移植：UWP 无 ContentIsland / AppWindowId，无法按 XamlRoot 反查窗口；这里退化为
+    /// "首个未关闭窗口"。多视图下这是错的（每个视图各有自己的树），接 CreateNewView 时
+    /// 必须改成按视图线程/视图 Id 归属。
     /// </summary>
     internal static ReactorWindow? FindWindowForXamlRoot(XamlRoot? root)
     {
-        // UWP 移植：ContentIslandEnvironment.AppWindowId 在 UWP 不存在；改用首个
-        // 未关闭窗口（UWP 单窗口模型）。
+        // UWP 移植：ContentIslandEnvironment.AppWindowId 在 UWP 不存在，且 XamlRoot 没有
+        // 可用于反查的稳定标识；先退化为首个未关闭窗口（仅单视图下正确，见方法注释）。
         var snapshot = Windows;
         for (int i = 0; i < snapshot.Count; i++)
         {
@@ -1255,11 +1332,73 @@ public static partial class ReactorApp
         }
     }
 
-    // Internal accessor for ReactorApplication.OnLaunched and tests.
-    internal static ReactorAppContext? AppContext
+    /// <summary>
+    /// The launch context for this process: set the first time the app is activated (by
+    /// <c>OnLaunched</c> or by a non-Launch activation such as file/protocol), then left
+    /// alone. Read it to learn how the process was started — <c>null</c> before activation.
+    /// </summary>
+    public static ReactorAppContext? AppContext
     {
         get => Volatile.Read(ref _appContext);
-        set => Volatile.Write(ref _appContext, value);
+        internal set => Volatile.Write(ref _appContext, value);
+    }
+
+    // ── 应用级生命周期（UWP Application 实例事件 → 公开事件） ─────────────
+    //
+    // 这些事件挂在 ReactorApplication 上，而该实例由框架自己创建，所以应用一行代码
+    // 都不用写就拿到挂起/恢复/前后台/已有界面时的再激活。参数原样透传（含
+    // SuspendingOperation），需要延后收尾的应用自己 GetDeferral()。
+
+    /// <summary>App is about to be suspended. Take a deferral from the args to extend the budget.</summary>
+    public static event EventHandler<global::Windows.ApplicationModel.SuspendingEventArgs>? Suspending;
+
+    /// <summary>App resumed from Suspended to Running.</summary>
+    public static event EventHandler<object?>? Resuming;
+
+    /// <summary>App moved from foreground to background (or is about to be suspended).</summary>
+    public static event EventHandler<global::Windows.ApplicationModel.EnteredBackgroundEventArgs>? EnteredBackground;
+
+    /// <summary>App is coming back to the foreground; UI is about to become visible.</summary>
+    public static event EventHandler<global::Windows.ApplicationModel.LeavingBackgroundEventArgs>? LeavingBackground;
+
+    /// <summary>
+    /// A new activation arrived while the process was already running and had at least one
+    /// window (file / protocol / toast / share …). Cold-start activations do not raise this:
+    /// they go through the normal launch path, and the payload is on
+    /// <see cref="AppContext"/>.<see cref="ReactorAppContext.LaunchActivation"/>.
+    /// </summary>
+    public static event EventHandler<LaunchActivation>? Activated;
+
+    /// <summary>Boxed so the raise sites share one try/catch policy.</summary>
+    internal static void RaiseSuspending(global::Windows.ApplicationModel.SuspendingEventArgs e) =>
+        RaiseSafe(Suspending, e, nameof(Suspending));
+
+    internal static void RaiseResuming() =>
+        RaiseSafe<object?>(Resuming, null, nameof(Resuming));
+
+    internal static void RaiseEnteredBackground(global::Windows.ApplicationModel.EnteredBackgroundEventArgs e) =>
+        RaiseSafe(EnteredBackground, e, nameof(EnteredBackground));
+
+    internal static void RaiseLeavingBackground(global::Windows.ApplicationModel.LeavingBackgroundEventArgs e) =>
+        RaiseSafe(LeavingBackground, e, nameof(LeavingBackground));
+
+    internal static void RaiseActivated(LaunchActivation activation) =>
+        RaiseSafe(Activated, activation, nameof(Activated));
+
+    /// <summary>
+    /// Event handlers run inside a platform callback that has no managed frame above it, so an
+    /// exception escaping one becomes a process kill with no useful diagnostics. Swallow + log
+    /// instead, and hand it to the app's unhandled-exception policy for visibility.
+    /// </summary>
+    private static void RaiseSafe<T>(EventHandler<T>? handler, T args, string name)
+    {
+        if (handler is null) return;
+        try { handler(null, args); }
+        catch (Exception ex)
+        {
+            global::System.Diagnostics.Debug.WriteLine($"[Reactor] {name} handler threw: {ex.GetType().Name}: {ex.Message}");
+            ReactorApplication.ReportUnhandled(ex);
+        }
     }
 
     private static int _dipBehaviorChangeNoticeEmitted;
@@ -1571,6 +1710,16 @@ public partial class ReactorApplication : Application, IXamlMetadataProvider
             if (callback is not null)
                 e.Handled = handled;
         };
+
+        // 应用级生命周期：UWP 把挂起/恢复/前后台都做成 Application 的实例事件，而这个
+        // 实例就是框架 new 出来的 —— 所以这里统一挂一次，应用零改动就能收到（P3(UWP)：
+        // 之前这些事件全靠应用自己在 App 里挂，框架侧一个挂点都没有）。
+        // 只做分发，不抢 deferral：需要延后收尾的应用在自己的处理器里
+        // e.SuspendingOperation.GetDeferral()，框架不替它决定预算怎么花。
+        this.Suspending += (_, e) => ReactorApp.RaiseSuspending(e);
+        this.Resuming += (_, _) => ReactorApp.RaiseResuming();
+        this.EnteredBackground += (_, e) => ReactorApp.RaiseEnteredBackground(e);
+        this.LeavingBackground += (_, e) => ReactorApp.RaiseLeavingBackground(e);
     }
 
     /// <summary>
@@ -1590,6 +1739,10 @@ public partial class ReactorApplication : Application, IXamlMetadataProvider
     // 只做一次：OnLaunched 在单视图 UWP 里只来一次，但派生类可能自己又调基类构造，
     // 幂等更省心。
     private bool _winUi2Bootstrapped;
+
+    // 启动回调只跑一次：OnLaunched 与 OnActivated（file/protocol 冷启动）走同一条
+    // StartPrimaryUi，某些激活形状下两者可能先后到达，重复跑回调会开第二套窗口。
+    private bool _startupInvoked;
 
     /// <summary>
     /// UWP 版的"App.xaml 里那份 <c>&lt;XamlControlsResources/&gt;</c>"：先初始化 WinUI 2 的
@@ -1626,6 +1779,49 @@ public partial class ReactorApplication : Application, IXamlMetadataProvider
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
+        StartPrimaryUi(ParseLaunchActivation(args));
+    }
+
+    // ── 非 Launch 激活 ───────────────────────────────────────────────────
+    //
+    // UWP 把 file / protocol / share / search / picker / cached-file-updater 全做成
+    // Application 的 protected virtual 入口（Windows.UI.Xaml.Application 方法表）。
+    // 不覆盖它们，进程会起来但一个窗口都不开 —— 迁移到 UWP 后一直是这个状态。
+    // 所有入口收敛到 HandleActivation：已有界面的交回应用（路由/开新视图），
+    // 冷启动的走和 OnLaunched 完全相同的建窗路径。
+    protected override void OnActivated(IActivatedEventArgs args) => HandleActivation(args);
+    protected override void OnFileActivated(FileActivatedEventArgs args) => HandleActivation(args);
+    protected override void OnSearchActivated(SearchActivatedEventArgs args) => HandleActivation(args);
+    protected override void OnShareTargetActivated(ShareTargetActivatedEventArgs args) => HandleActivation(args);
+    protected override void OnFileOpenPickerActivated(FileOpenPickerActivatedEventArgs args) => HandleActivation(args);
+    protected override void OnFileSavePickerActivated(FileSavePickerActivatedEventArgs args) => HandleActivation(args);
+    protected override void OnCachedFileUpdaterActivated(CachedFileUpdaterActivatedEventArgs args) => HandleActivation(args);
+
+    /// <summary>
+    /// Shared entry for every non-Launch activation. Warm activations (a window already
+    /// exists) only raise <see cref="ReactorApp.Activated"/> — the payload belongs to the
+    /// running UI, and re-running the startup callback would open a duplicate window.
+    /// </summary>
+    private void HandleActivation(IActivatedEventArgs args)
+    {
+        var activation = ParseActivatedArgs(args);
+
+        if (ReactorApp.Windows.Count > 0)
+        {
+            ReactorApp.RaiseActivated(activation);
+            return;
+        }
+
+        StartPrimaryUi(activation);
+    }
+
+    /// <summary>
+    /// The one path that brings up the process's first UI: WinUI 2 bootstrap, dispatcher
+    /// capture, launch context, then either the explicit startup callback or the legacy
+    /// single-window bridge.
+    /// </summary>
+    private void StartPrimaryUi(Microsoft.UI.Reactor.LaunchActivation activation)
+    {
         // WinUI 2 资源引导必须在这里、且早于任何窗口/控件创建（P3(UWP)，理由见构造函数
         // 处那段注释与 BootstrapWinUi2Resources 的说明）。
         BootstrapWinUi2Resources();
@@ -1633,16 +1829,24 @@ public partial class ReactorApplication : Application, IXamlMetadataProvider
         // Capture the UI dispatcher first thing so anything below — including
         // a startup callback that itself opens windows — sees the right
         // process-wide UI thread reference. (spec 036 §4.3 / §6.1)
-        ReactorApp.UIDispatcher = Windows.System.DispatcherQueue.GetForCurrentThread();
+        // 用 ??= 而不是直接赋值：非 Launch 冷启动也走这条路径，重复进来时不该把
+        // 第一条 UI 线程的引用冲掉。
+        ReactorApp.UIDispatcher ??= Windows.System.DispatcherQueue.GetForCurrentThread();
+        ReactorApp.RegisterUiThread();
 
         var opts = ReactorApp.Options;
-        var activation = ParseLaunchActivation(args);
         var ctx = new ReactorAppContext(activation);
-        ReactorApp.AppContext = ctx;
+        // 首次激活决定进程的"启动上下文"，后续激活不覆盖它（载荷走 Activated 事件）。
+        ReactorApp.AppContext ??= ctx;
 
         // ── Path 1: explicit Run(Action<ReactorAppContext>) startup callback.
         if (opts.Startup is not null)
         {
+            // 只跑一次：OnLaunched 与 OnActivated 在某些激活形状下可能先后到达，
+            // 重复跑回调会开第二套窗口。
+            if (_startupInvoked) return;
+            _startupInvoked = true;
+
             // Before the callback, so windows it opens are already governed.
             ReactorApp.TakeOwnershipOfDispatcherLifetime();
 
@@ -1700,6 +1904,52 @@ public partial class ReactorApplication : Application, IXamlMetadataProvider
         }
     }
 
+    /// <summary>
+    /// Maps a non-Launch activation onto Reactor's <see cref="Microsoft.UI.Reactor.LaunchActivation"/>.
+    /// Uses the UWP args directly — <c>Windows.ApplicationModel.AppInstance.GetActivatedEventArgs()</c>
+    /// carries the same <see cref="IActivatedEventArgs"/> and is only needed inside <c>Main</c>
+    /// (before XAML starts), which is the app's own code.
+    /// </summary>
+    private static Microsoft.UI.Reactor.LaunchActivation ParseActivatedArgs(IActivatedEventArgs args)
+    {
+        try
+        {
+            switch (args)
+            {
+                case IProtocolActivatedEventArgs protocol:
+                    return new Microsoft.UI.Reactor.LaunchActivation(
+                        LaunchKind.Protocol, protocol.Uri?.ToString(), Array.Empty<string>());
+
+                case IFileActivatedEventArgs file:
+                    {
+                        var paths = new List<string>();
+                        if (file.Files is { } items)
+                        {
+                            foreach (var item in items)
+                            {
+                                if (!string.IsNullOrEmpty(item?.Path)) paths.Add(item.Path);
+                            }
+                        }
+                        return new Microsoft.UI.Reactor.LaunchActivation(LaunchKind.File, null, paths);
+                    }
+
+                case IToastNotificationActivatedEventArgs toast:
+                    return new Microsoft.UI.Reactor.LaunchActivation(
+                        LaunchKind.Toast, toast.Argument, Array.Empty<string>());
+            }
+
+            // Share / search / picker / cached-file-updater 没有对应的 LaunchKind，
+            // 归到 Normal；需要细分的应用读 args.Kind（原始枚举仍可从自己的
+            // Application 子类按需取）。
+            return Microsoft.UI.Reactor.LaunchActivation.Normal;
+        }
+        catch (Exception ex)
+        {
+            global::System.Diagnostics.Debug.WriteLine($"[Reactor] ParseActivatedArgs failed: {ex.GetType().Name}: {ex.Message}");
+            return Microsoft.UI.Reactor.LaunchActivation.Normal;
+        }
+    }
+
 
     /// <summary>
     /// Maps the WinUI <see cref="LaunchActivatedEventArgs"/> + the richer
@@ -1718,54 +1968,10 @@ public partial class ReactorApplication : Application, IXamlMetadataProvider
 
         try
         {
-            // The AppLifecycle activation args are richer than the WinUI Xaml
-            // ones — Protocol / File / Toast surface here. Available for both
-            // packaged and unpackaged starting in WinAppSDK 1.0.
-            //
-            // P4(UWP): Microsoft.Windows.AppLifecycle (AppActivationArguments /
-            // AppInstance.GetCurrent / ExtendedActivationKind.File|Protocol|ToastNotification)
-            // — WinAppSDK-only API, no UWP equivalent (winmd has no AppActivationArguments
-            // type). Restore the block below verbatim once a WindowsAppSDK reference
-            // returns; File/Protocol/Toast activations currently parse through the
-            // default Launch branch.
-            //
-            // global::Microsoft.Windows.AppLifecycle.AppActivationArguments? appArgs = null;
-            // try { appArgs = global::Microsoft.Windows.AppLifecycle.AppInstance.GetCurrent().GetActivatedEventArgs(); }
-            // catch (Exception ex) { global::System.Diagnostics.Debug.WriteLine($"[Reactor] AppInstance activation lookup failed: {ex.Message}"); }
-            //
-            // if (appArgs is not null)
-            // {
-            //     switch (appArgs.Kind)
-            //     {
-            //         case global::Microsoft.Windows.AppLifecycle.ExtendedActivationKind.File:
-            //             {
-            //                 var paths = new List<string>();
-            //                 if (appArgs.Data is global::Windows.ApplicationModel.Activation.IFileActivatedEventArgs fa && fa.Files is not null)
-            //                 {
-            //                     foreach (var f in fa.Files)
-            //                     {
-            //                         if (f is global::Windows.Storage.IStorageItem item && !string.IsNullOrEmpty(item.Path))
-            //                             paths.Add(item.Path);
-            //                     }
-            //                 }
-            //                 return new Microsoft.UI.Reactor.LaunchActivation(LaunchKind.File, null, paths);
-            //             }
-            //         case global::Microsoft.Windows.AppLifecycle.ExtendedActivationKind.Protocol:
-            //             {
-            //                 string? uri = null;
-            //                 if (appArgs.Data is global::Windows.ApplicationModel.Activation.IProtocolActivatedEventArgs pa)
-            //                     uri = pa.Uri?.ToString();
-            //                 return new Microsoft.UI.Reactor.LaunchActivation(LaunchKind.Protocol, uri, Array.Empty<string>());
-            //             }
-            //         case global::Microsoft.Windows.AppLifecycle.ExtendedActivationKind.ToastNotification:
-            //             {
-            //                 string? toastArg = null;
-            //                 if (appArgs.Data is global::Windows.ApplicationModel.Activation.IToastNotificationActivatedEventArgs ta)
-            //                     toastArg = ta.Argument;
-            //                 return new Microsoft.UI.Reactor.LaunchActivation(LaunchKind.Toast, toastArg, Array.Empty<string>());
-            //             }
-            //     }
-            // }
+            // 非 Launch 激活（file / protocol / toast / share …）不从这里进来：
+            // 它们走 ReactorApplication.OnActivated 等覆盖方法（见 ParseActivatedArgs），
+            // 由 Windows.UI.Xaml.Application 的虚方法直接投递 IActivatedEventArgs。
+            // 这里只处理 Launch 形状：LaunchActivatedEventArgs.Arguments，兜底读命令行。
 
             // Default: a Launch-kind activation. WinUI's Windows.UI.Xaml
             // LaunchActivatedEventArgs exposes the argument string directly.
@@ -1796,10 +2002,27 @@ public partial class ReactorApplication : Application, IXamlMetadataProvider
         try
         {
             var cli = Environment.GetCommandLineArgs();
-            // Skip args[0] (the exe path); join the rest. The convention is
-            // a single deep-link URI per launch.
             if (cli.Length <= 1) return null;
-            return cli.Length == 2 ? cli[1] : string.Join(' ', cli, 1, cli.Length - 1);
+
+            // 跳过 OLE/DCOM 激活开关。打包应用由 IApplicationActivationManager 拉起时，
+            // 命令行里带的是 `-ServerName:<AppX 标识>`（以及 `-Embedding`、`-Processid:` 等），
+            // 它们是激活器与 COM 服务器之间的协议，不是应用参数。实测（2026-11-03，
+            // UwpLifecycleProbe）：不过滤的话，一次普通点开会被判成 JumpList，参数是
+            // `-ServerName:App.AppX…mca`。
+            var kept = new List<string>(cli.Length - 1);
+            for (int i = 1; i < cli.Length; i++)
+            {
+                var a = cli[i];
+                if (string.IsNullOrEmpty(a)) continue;
+                if (a.StartsWith("-ServerName:", StringComparison.OrdinalIgnoreCase)) continue;
+                if (a.StartsWith("-Processid:", StringComparison.OrdinalIgnoreCase)) continue;
+                if (a.Equals("-Embedding", StringComparison.OrdinalIgnoreCase)) continue;
+                kept.Add(a);
+            }
+            if (kept.Count == 0) return null;
+
+            // The convention is a single deep-link URI per launch.
+            return kept.Count == 1 ? kept[0] : string.Join(' ', kept);
         }
         catch { return null; }
     }

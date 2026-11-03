@@ -19,6 +19,7 @@
 # 产出：
 #   tests/Reactor.Migration/probe.manifest.txt   语料清单（进 git，可 diff）
 #   docs/parity/migration-blockers.md            读数（进 git，脚本产物，别手改）
+#   tools/migration/out-of-scope.md              范围决定登记（人工维护；Charting 单列一桶的依据）
 #
 # 十一条踩过的坑（都写在处理逻辑里，改脚本前先读）：
 #   1. 诊断语言：SDK 本机是中文的，错误文案一变，按英文名抽符号的 sed 全瞎。
@@ -430,7 +431,7 @@ fi
 # 装的是**简单名**，点分名字（`Windows.UI.Xaml.Media.Animation`）一条都匹配不上，
 # 于是整族命名空间被误判成"真缺口"——第一版读数 202 个调用点里 19 个是这条假账。
 OFFROOT="$(cd "$OFFICIAL/.." && pwd)"
-: > "$W/offdecl.txt"; : > "$W/sampdecl.txt"; : > "$W/offmember.txt"
+: > "$W/offdecl.txt"; : > "$W/sampdecl.txt"; : > "$W/offmember.txt"; : > "$W/chartdecl.txt"
 # 声明抽取：`record struct X` / `record class X` 必须排在光秃秃的 `record` 前面，
 # 否则 `-o` 的非重叠匹配会在 "record struct" 处吃掉 "struct"，X 就永远抽不到
 # （实测 `RowKey` 是 `public readonly record struct RowKey(string Value)`，
@@ -456,6 +457,10 @@ for p in "$OFFROOT"/src/*/; do
   pn=$(basename "$p")
   grep -rhoP --include='*.cs' "$DECL_RE" "$p" | sort -u | sed "s|^|$pn\t|" >> "$W/offdecl.txt"
   grep -rhoP --include='*.cs' "$METHOD_RE" "$p" | sort -u | sed "s|^|$pn\t|" >> "$W/offmember.txt"
+  # out-of-scope 判据（批 3，登记见 tools/migration/out-of-scope.md）：`src/<项目>/Charting/`
+  # 子树里声明的名字——Charting 子系统是范围决定不在 UWP 支持面，探针单列一桶（≠ 缺陷）。
+  # 现场生成、不维护白名单：目录结构变了判据自动跟着变。
+  [[ -d "$p/Charting" ]] && grep -rhoP --include='*.cs' "$DECL_RE" "$p/Charting" | sort -u | sed "s|^|$pn\t|" >> "$W/chartdecl.txt"
 done
 grep -rhoP --include='*.cs' "$DECL_RE" "$OFFICIAL" | sort -u > "$W/sampdecl.txt"
 tick "官方 src/samples 名字集合就绪：$(wc -l < "$W/offdecl.txt") / $(wc -l < "$W/sampdecl.txt") 行"
@@ -479,7 +484,7 @@ else
 fi
 
 tick "分桶 $(wc -l < "$W/names_sorted.txt") 个名字"
-tick "  输入集合：offdecl $(wc -l < "$W/offdecl.txt") 行、offmember $(wc -l < "$W/offmember.txt") 行、sampdecl $(wc -l < "$W/sampdecl.txt") 行、memnames $(wc -l < "$W/memnames.txt") 行、meta $(wc -l < "$W/meta.txt") 行"
+tick "  输入集合：offdecl $(wc -l < "$W/offdecl.txt") 行、offmember $(wc -l < "$W/offmember.txt") 行、chartdecl $(wc -l < "$W/chartdecl.txt") 行、sampdecl $(wc -l < "$W/sampdecl.txt") 行、memnames $(wc -l < "$W/memnames.txt") 行、meta $(wc -l < "$W/meta.txt") 行"
 tick "  名字样本：$(head -3 "$W/names_sorted.txt" | tr '\n' ' ')"
 # 一枪 awk 做完，不要写成 bash 循环：每个名字起十几个 awk/grep，660 个名字就是上万个
 # 进程，而 Windows 上 spawn 一个进程 20-30ms——实测单这一步要 5 分钟以上，看着像卡死。
@@ -502,6 +507,7 @@ awk -F'\t' -v OFS='\t' -v B="$W/bucketed.txt" -v S="$W/buckets.txt" '
     if (!(($2 SUBSEP $1) in mseend)) { mseend[$2, $1] = 1; mproj[$2] = (mproj[$2] == "" ? $1 : mproj[$2] "," $1) }
     next
   }
+  FILENAME ~ /chartdecl\.txt$/ { chart[$1, $2] = 1; next }
   FILENAME ~ /sampdecl\.txt$/ { samp[$1] = 1; next }
   FILENAME ~ /memnames\.txt$/ { memn[$1] = 1; next }
   FILENAME ~ /meta\.txt$/     { meta[$1] = 1; next }
@@ -527,17 +533,25 @@ awk -F'\t' -v OFS='\t' -v B="$W/bucketed.txt" -v S="$W/buckets.txt" '
     }
     mapped = raw; sub(/^Microsoft\.UI/, "Windows.UI", mapped)
     if (hit ~ /(^|,)Reactor(,|$)/)        b = "real"
-    else if (hit != "")                   b = "otherpkg"
+    else if (hit != "") {
+      b = "otherpkg"
+      # 批 3：Charting 子系统单列 out-of-scope（≠ 缺陷，登记见 tools/migration/out-of-scope.md）。
+      # 只在**唯一一个项目**声明这个名字、且该声明在它的 Charting/ 子树下时才进这一桶；
+      # 多项目共名的（实测 TreeNode：Charting/D3 的 TreeNode<T> 与 Devtools 的 TreeNode）
+      # 留在 otherpkg 人工核对——剥掉泛型元数后探针分不出是哪个。
+      np = split(hit, hp, ",")
+      if (np == 1 && ((hp[1] SUBSEP raw) in chart)) b = "out-of-scope"
+    }
     else if ((raw in samp) || (seg[m] in samp)) b = "samples"
     else if ((raw in meta) || (mapped in meta) || (seg[m] in meta)) b = "writestyle"
     else                                  b = "external"
     extra = substr(disp, length(raw) + 1)
     if (extra !~ /^ \(/) extra = ""          # 只保留 (重载)/(缺参) 这类注记，丢掉泛型元数
-    print cnt, raw extra, b, (b == "real" || b == "otherpkg" ? hit : "-") > B
+    print cnt, raw extra, b, (b == "real" || b == "otherpkg" || b == "out-of-scope" ? hit : "-") > B
     calls[b] += cnt; kinds[b]++
   }
   END { for (k in calls) print k, calls[k], kinds[k] > S }
-' "$W/offdecl.txt" "$W/offmember.txt" "$W/sampdecl.txt" "$W/memnames.txt" "$W/meta.txt" "$W/names_sorted.txt"
+' "$W/offdecl.txt" "$W/offmember.txt" "$W/chartdecl.txt" "$W/sampdecl.txt" "$W/memnames.txt" "$W/meta.txt" "$W/names_sorted.txt"
 
 # 每桶的调用点合计与条目数，按合计降序。
 sort -t$'\t' -k2,2rn "$W/buckets.txt" -o "$W/buckets.txt"
@@ -651,7 +665,8 @@ MD
   while IFS=$'\t' read -r key calls kinds; do
     case "$key" in
       real) d='**补 API**：官方核心包 `src/Reactor` 里有、我们编不出来。这就是队列' ;;
-      otherpkg) d='**范围决定**：官方把它放在核心包之外的项目里（`Reactor.Advanced` 的 Charting/Docking、`Reactor.Wrappers.Abstractions` 的源码生成特性…），那一包我们没搬' ;;
+      out-of-scope) d='**不在支持范围（out-of-scope）**：官方 Charting 子系统，范围决定不移植到 UWP（登记见 `tools/migration/out-of-scope.md`）。**这不是缺陷**；日后若纳入要做子系统级移植，不是改引用' ;;
+      otherpkg) d='**范围决定**：官方把它放在核心包之外的项目里（`Reactor.Advanced` 的 Docking/ToolWindow、`Reactor.Wrappers.Abstractions` 的源码生成特性…），那一包我们没搬' ;;
       writestyle) d='**改引用**：UWP 面上有这个类型，只是官方从 WinUI 3 合并后的 `Microsoft.UI.Xaml.*` 引用它（写法层，与补 API 分账）' ;;
       samples) d='**不是缺口**：这个名字由示例自己声明，是语料切片/项目引用没带全（见边界 3）' ;;
       external) d='**不是缺口**：官方 src 与 samples 都没有、UWP 面上也没有 —— 示例引的第三方包（`Microsoft.Data.Sqlite`、Copilot SDK 那一族）' ;;
@@ -753,6 +768,20 @@ MD
   echo '|---|---|'
   awk -F'\t' '$1==1 && $4=="real" {n[$3]++} END{for(k in n) print n[k]"\t"k}' "$W/perfile.txt" | sort -rn |
     while IFS=$'\t' read -r v name; do echo "| $v | \`$name\` |"; done
+  echo
+  echo "### 不在支持范围（out-of-scope）：Charting 子系统——单列，不计入缺陷"
+  echo
+  echo '判据现场生成：这个名字声明在官方 `src/<项目>/Charting/` 子树下，且**只被这一个项目**声明'
+  echo '（多项目共名的留在 otherpkg 人工核对）。范围决定：Charting 子系统不在 UWP 支持范围，'
+  echo '**out-of-scope ≠ 缺陷**——不进补 API 队列、不算库的账、不算 sample 的账。'
+  echo '影响面与日后纳入条件见 `tools/migration/out-of-scope.md`（子系统级移植，不是改引用）。'
+  echo '**原有 sample 代码一行不删**：搬不搬得动是编译读数，支不支持是范围决定，两本账。'
+  echo
+  echo '| 次数 | 名字 | 官方项目 |'
+  echo '|---|---|---|'
+  awk -F'\t' '$3=="out-of-scope"' "$W/bucketed.txt" | while IFS=$'\t' read -r n name _ proj; do
+    echo "| $n | \`$name\` | ${proj:-?} |"
+  done
   echo
   echo "### 官方放在核心包之外（otherpkg）：搬不搬是范围决定，不是能力缺口"
   echo

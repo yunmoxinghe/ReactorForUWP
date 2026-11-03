@@ -108,6 +108,19 @@ public static class Program
             Evidence.Log($"MODE_SWITCH_THROW {Evidence.Flatten(ex)}");
         }
 
+        // 多视图开关：LocalState\multiview.flag 存在时，根组件会在 tick 5 开第二个视图
+        // （走 ReactorApp.OpenWindowAsync → CoreApplication.CreateNewView）。
+        try
+        {
+            var local = Windows.Storage.ApplicationData.Current.LocalFolder.Path;
+            ProbeRoot.MultiView = System.IO.File.Exists(System.IO.Path.Combine(local, "multiview.flag"));
+            if (ProbeRoot.MultiView) Evidence.Log("MODE_MULTIVIEW=on");
+        }
+        catch (Exception ex)
+        {
+            Evidence.Log($"MODE_MULTIVIEW_THROW {Evidence.Flatten(ex)}");
+        }
+
         Evidence.Log("MODE=reactor");
         try
         {

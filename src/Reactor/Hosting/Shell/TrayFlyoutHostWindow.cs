@@ -76,7 +76,8 @@ internal sealed class TrayFlyoutHostWindow : IDisposable
     private TrayFlyoutHostWindow()
     {
         // UWP 移植：UWP Window 无公开构造与 Title，取当前视图线程的 Window.Current，
-        // 标题走 Win32 SetWindowText（单窗口模型降级，见 semantic-mapping.md P4）。
+        // 标题走 Win32 SetWindowText。取到的是「本线程所属视图」的窗口；托盘浮层与
+        // 主窗口同线程时即为同一个 Window（多视图需在新视图 Dispatcher 上建）。
         _window = Window.Current
             ?? throw new InvalidOperationException("TrayFlyoutHostWindow 需要带 Window.Current 的 XAML 视图线程。");
         // UWP 移植：AppWindow（WinAppSDK 专属）降级为 Win32 HWND 直操。

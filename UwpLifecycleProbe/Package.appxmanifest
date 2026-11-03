@@ -45,6 +45,14 @@
         <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png"/>
         <uap:SplashScreen Image="Assets\SplashScreen.png" />
       </uap:VisualElements>
+
+      <!-- 协议激活：用来验证非 Launch 激活路径（OnActivated → StartPrimaryUi）。
+           冷启动时平台根本不调 OnLaunched，所以这条扩展存在之前，探针只能跑 Launch。 -->
+      <Extensions>
+        <uap:Extension Category="windows.protocol">
+          <uap:Protocol Name="reactorlifecycle" />
+        </uap:Extension>
+      </Extensions>
     </Application>
   </Applications>
 

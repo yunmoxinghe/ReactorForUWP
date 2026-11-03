@@ -101,7 +101,133 @@ UIElementCollection.Add ← ElementPool.ForceDetach ← ElementPool.Return
 
 | 项 | 状态 | 说明 |
 |---|---|---|
-| Suspend / Resume | 未实测 | 探针 3 秒自退，只接通 `Application.Suspending` 挂点，不冒充已验证 |
-| 多窗口 | 不可用 | UWP 单窗口模型，`Window.Current` 即唯一窗口（见 semantic-mapping.md P4） |
+| Suspend / Resume | 钩子已挂，未实测 | 框架侧事件（`ReactorApp.Suspending/Resuming/EnteredBackground/LeavingBackground`）已接线，探针挂上了；真触发要系统下手，不冒充已验证 |
+| 多窗口 | **已验证** | `ReactorApp.OpenWindowAsync`：`CreateNewView` + 新视图 Dispatcher + `TryShowAsStandaloneAsync`。第二视图独立 ASTA（t7 vs t4）、独立 `ApplicationView.Id`、可单独关闭（§6.3） |
+| 非 Launch 激活 | **已验证** | 覆盖 `OnActivated` 等 7 个入口；协议冷启动能开窗并透传 URI（§6.2） |
 | 视觉正确性 | 未测 | `TitleBar` / `ItemsView` / docking 分隔条的观感需 Gallery 实跑 |
 | 输入 | 未测 | 光标、焦点、Tab 导航仅编译通过 |
+
+## 5. 能力归属：类库能代劳到哪，项目必须自己写什么
+
+判断口径只有两条：**包与构建相关的（`Package.appxmanifest`、csproj）类库碰不到**；
+**`Application` 实例由类库自己创建，所以它的虚方法与事件类库全可接管**。
+
+| 生命周期步骤 | 归属 | 依据（代码行 / 文档） |
+|---|---|---|
+| 进程入口 `Main`（手写或 App.xaml 生成）+ manifest `EntryPoint` | **项目** | `UwpApp/App.cs:24`、`UwpApp/Package.appxmanifest:35`；探针自带 `UwpLifecycleProbe/Program.cs` |
+| `Application.Start` + 创建 `Application` 子类 | 类库 | `ReactorApp.cs:733` |
+| WinUI 2 资源字典引导 | 类库（项目已合并则跳过） | `ReactorApp.cs:1610-1625` |
+| `IXamlMetadataProvider` 链 | 类库为主；项目有自定义 XAML 类型时由项目程序集提供 | `ReactorApp.cs:1475-1521` |
+| `OnLaunched` → 建首窗 | 类库 | `ReactorApp.cs:1627` |
+| `OnActivated` / `OnFileActivated` / `OnSearchActivated` / `OnShareTargetActivated` / `OnFileOpenPickerActivated` / `OnFileSavePickerActivated` / `OnCachedFileUpdaterActivated` / `OnWindowCreated` | 类库可覆盖，**当前未覆盖**（全仓只有 1 个 `protected override`） | [Application 方法表](https://learn.microsoft.com/en-us/uwp/api/windows.ui.xaml.application) |
+| 激活参数（含 file / protocol） | 类库可用 UWP 自己的 `AppInstance.GetActivatedEventArgs()`（1803+ / contract v6）；现被注释掉，且注释理由只对 WinAppSDK 的 `AppActivationArguments` 类型成立 | `ReactorApp.cs:1725-1768`；[AppInstance](https://learn.microsoft.com/en-us/uwp/api/windows.applicationmodel.appinstance) |
+| Suspend / Resume / EnteredBackground / LeavingBackground | 类库可挂（`Application` 实例事件 + `SuspendingOperation` deferral）；**库内零实现**，目前只有探针自己挂 | `ProbeRoot.cs:100`；[Application 事件表](https://learn.microsoft.com/en-us/uwp/api/windows.ui.xaml.application) |
+| 多视图（同进程多窗口，各带 ASTA） | 类库：`CreateNewView` + `ApplicationViewSwitcher` + 新视图 `Dispatcher.RunAsync`；**不需要 manifest** | [CoreApplication](https://learn.microsoft.com/en-us/uwp/api/windows.applicationmodel.core.coreapplication) |
+| 多实例（多进程） | **项目**：manifest `uap10:SupportsMultipleInstances="true"`（19041+）或 `desktop4:`，且重定向必须写在 `Main`（`DISABLE_XAML_GENERATED_MAIN`） | [多实例 UWP](https://learn.microsoft.com/en-us/windows/uwp/launch-resume/multi-instance-uwp) |
+| 关主窗口 / 退出进程 | 类库（`Close()` 被拒 0x8000000E 后补完关闭链 + `CoreApplication.Exit`） | `ReactorApp.cs:1159-1181` |
+| Capabilities / TargetDeviceFamily / VisualElements / 扩展点 / 包身份与签名 | **项目** | manifest 属于应用包，库无法注入 |
+
+结论：项目侧的最小硬清单只有三处 —— **csproj**（`UseUwp` + `Microsoft.UI.Xaml` + 原生桥 Content）、
+**manifest**（`EntryPoint` / `TargetDeviceFamily` / Capabilities / 激活扩展）、**`Main` 一行**
+（`ReactorApp.Run<TRoot>()` 或 `Application.Start(_ => new App())`）。
+其余生命周期全部落在类库内，其中四项「类库能改但现在没做」：
+非 Launch 激活、激活参数、Suspend/Resume、多视图。
+
+## 6. 本轮：一项回改 + 三项补齐（全部实跑）
+
+### 6.1 DispatcherQueue 回改（无需项目改动）
+
+`DockHostLiveAnnouncer` 原把 `FrameworkElement.DispatcherQueue` 换成 `CoreDispatcher`，
+前提是"UWP 没有 DispatcherQueue"——错。`Windows.System.DispatcherQueue` 自 16299 就在 UWP
+（`HasThreadAccess` 需 18362，本仓 MinVersion 19041）。回改为在注册时
+`DispatcherQueue.GetForCurrentThread()` 捕获宿主队列 + `TryEnqueue`，与 WinUI 3 同构。
+
+证据：`DQ_CURRENT nonNull=True hasThreadAccess=True`、
+`DQ_ENQUEUE landed=True onUiThread=True from=5`（线程 5 → UI 线程 4）。
+
+### 6.2 非 Launch 激活（库内，项目零改动）
+
+`ReactorApplication` 现在覆盖 `OnActivated` / `OnFileActivated` / `OnSearchActivated` /
+`OnShareTargetActivated` / `OnFileOpenPickerActivated` / `OnFileSavePickerActivated` /
+`OnCachedFileUpdaterActivated`，统一收敛到 `StartPrimaryUi`：已有窗口 → 只抛
+`ReactorApp.Activated`（交给应用路由）；没有窗口（冷启动）→ 走与 `OnLaunched` 相同的建窗路径。
+同时 `ReactorApp.Suspending/Resuming/EnteredBackground/LeavingBackground/Activated` 事件接线。
+
+**顺带修掉一个实测出来的误判**：打包应用由 `IApplicationActivationManager` 拉起时，命令行带着
+`-ServerName:App.AppX…mca`，旧实现把它当成应用参数，于是"普通点开"被标成 `JumpList`。
+现在过滤 OLE/DCOM 开关，判为 `Normal`。
+
+证据（协议冷启动，manifest 里声明 `windows.protocol name="reactorlifecycle"`）：
+
+```
+ACT_MOUNT kind=Protocol args=reactorlifecycle:probe files=0
+ROOT_RENDER#1 …
+```
+
+13/13 PASS（`artifacts/p3-lifecycle/lifecycle-run-protocol.log`）；默认 Launch 路径 11/11 PASS
+（`lifecycle-run-aumid.log`），`ACT_MOUNT kind=Normal`。
+
+### 6.3 多视图（库内，项目零改动）
+
+新增 `ReactorApp.OpenWindowAsync(WindowSpec, Func<Component>, Action<ReactorHost>?)`：
+`CoreApplication.CreateNewView()` → 在新视图 `Dispatcher.RunAsync` 里登记 UI 线程、读
+`ApplicationView.Id`、建 `ReactorWindow`（此时 `Window.Current` 才是新视图的）→
+`ApplicationViewSwitcher.TryShowAsStandaloneAsync`。
+
+配套三处必要修正：
+
+1. **`ThreadAffinity`** 原来只认 `UIDispatcher` 那条线程，新视图线程会被拦；改为额外放行已登记的
+   UI 线程（`ReactorApp.RegisterUiThread`）。
+2. **`ReactorWindow.Close()`** 跨视图调用会抛 `RPC_E_WRONG_THREAD 0x8001010E`（实测）。窗口构造时
+   记住自己视图的 `DispatcherQueue`，跨线程关闭改为排到目标视图线程执行，`Close()` 因此是"请求关闭"。
+3. **`CoreApplicationView` 属性只能在新视图线程上读**，在调用方线程读 `IsHosted`/`IsMain` 抛
+   `0x8000001F`；全部读取移到视图线程内。
+
+证据（`artifacts/p3-lifecycle/lifecycle-run-multiview.log`，16/16 PASS）：
+
+```
+MV2_CREATE_BEGIN windows=1 primaryThread=4
+MV2_ROOT_RENDER thread=7 sameThread=False appViewId=-3213855
+MV2_MOUNT
+MV2_OPENED id=win-2 windows=2
+MV2_CLEANUP
+MV2_CLOSED windows=1 waited=61ms
+```
+
+### 6.4 仍未覆盖
+
+- 挂起/恢复只验到"钩子已挂"（`APP_LEAVING_BACKGROUND_REACTOR` 真触发过一次），暂停/恢复本身未测。
+- 退出时关其它视图的窗口走的是"请求"路径，进程退出可能不等它完成；未纳入判定。
+- `ReactorApp.UIDispatcher` 仍是**主视图**的队列；多视图下它不代表"当前视图"。
+
+## 7. 真机复跑（2026-11-03）
+
+同一台机器（Windows 10 Pro 26300，开发者模式，松散注册 `Add-AppxPackage -Register`），
+三条激活路径各跑一次，全部 PASS：
+
+| 模式 | 命令 | 结果 | 证据 |
+|---|---|---|---|
+| 默认（AUMID 启动） | `run-probe.ps1 -SkipBuild` | 11/11 PASS，`hr=0x00000000` | `lifecycle-run.log` |
+| 协议激活 | `run-probe.ps1 -SkipBuild -Activate protocol` | 13/13 PASS | `lifecycle-run.log` |
+| 多视图 | `run-probe.ps1 -SkipBuild -MultiView` | 16/16 PASS | `lifecycle-run.log` |
+
+窗口截图（`artifacts/p3-lifecycle/probe-window.png`）：框架建出的 XAML 树在真机上正常渲染，
+可见"迁移后 Reactor · UWP 生命周期探针 / tick = 3 / child = mounted"。截图脚本：
+`artifacts/p3-lifecycle/capture-window.ps1`（PrintWindow 优先，黑图退回屏幕裁剪）。
+
+### 7.1 为什么"真实应用"没进这一轮
+
+`UwpApp` / `Reactor.Gallery` 目前**都不引用 `src/Reactor`**，而是引用旧库 `Reactor.uwp`
+（两者 csproj 的 `ProjectReference` 仍是 `..\Reactor.uwp\Reactor.uwp.csproj`），且用旧库专有 API
+（`ReactorApplication<TRoot>` 泛型宿主、`ReactorLog` + `EchoStats/ReadyStats`、`RecyclingElementFactory`），
+这些在 `src/Reactor` 里没有等价物。
+
+实测把引用切到 `src/Reactor` 后的错误数：
+
+| 工程 | 旧库 | 切到 `src/Reactor` | 剩余根因 |
+|---|---|---|---|
+| `Reactor.Gallery` | 876 | 4 | `ReactorApplication<>`、`Reactor.Uwp.Hosting`、`TreeNodeElement`、`DiagnosticsPage` 的 `ReactorLog` |
+| `UwpApp` | 20+ | 20 | 同上 + `RecyclingElementFactory` + CommunityToolkit 包 |
+
+结论：真实应用上机是**独立的迁移收尾任务**（要补宿主泛型、诊断栈、工厂探针页），
+不属于本轮生命周期验证；本轮验证的工具是 `UwpLifecycleProbe`（直接引用 `src/Reactor`）。
