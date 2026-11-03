@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    ApplicationDefinition —— UWP XAML 应用的标准入口。
+    它让 XAML 编译器生成 App.g.cs（Main + InitializeComponent）与 XamlTypeInfo.g.cs
+    （Application 初始化所依赖的类型信息）。纯代码 Application.Start 路线在 UWP 下
+    起不来：构造完成后立即 InvalidCastException(0x80004002)，手写的
+    IXamlMetadataProvider 一次都不会被调用。
+-->
+<Application
+    x:Class="UwpMultiViewProbe.App"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:Microsoft.UI.Xaml.Controls">
+
+    <Application.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <!-- WinUI 2 控件样式由 XAML 运行时装配，避免构造期程序化 Add 的
+                     E_UNEXPECTED（阶段3 实测）。 -->
+                <controls:XamlControlsResources />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </Application.Resources>
+</Application>

@@ -1,0 +1,50 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
+    <Nullable>enable</Nullable>
+    <UseUwp>true</UseUwp>
+    <!-- 只支持 x64 与 arm64：原生桥 Reactor.Uwp.Native.dll 只有这两个架构的
+         预编译产物，与 UwpApp 一致，不做 x86。 -->
+    <Platforms>x64;arm64</Platforms>
+    <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
+    <DefaultLanguage>zh-CN</DefaultLanguage>
+    <PublishAot>true</PublishAot>
+    <PublishProfile>win-$(Platform).pubxml</PublishProfile>
+    <DisableRuntimeMarshalling>true</DisableRuntimeMarshalling>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <EnableMsixTooling>true</EnableMsixTooling>
+  </PropertyGroup>
+
+  <!-- 签名 sideload 打包：用自定义开关 SmokeSideload 触发（命令行 /p:SmokeSideload=true），
+       不用 /p:GenerateAppxPackageOnBuild——那个是全局属性，会传进带 NuGet Pack 的
+       Reactor.uwp.csproj，形成 Build<-GenerateNuspec<-Pack 循环依赖（MSB4006）。
+       证书是本机 CN=gold（CurrentUser\My 有私钥 + TrustedPeople 信任），非提权可签。 -->
+  <PropertyGroup Condition="'$(SmokeSideload)' == 'true'">
+    <GenerateAppxPackageOnBuild>true</GenerateAppxPackageOnBuild>
+    <UapAppxPackageBuildMode>SideloadOnly</UapAppxPackageBuildMode>
+    <AppxBundle>Never</AppxBundle>
+    <AppxPackageSigningEnabled>true</AppxPackageSigningEnabled>
+    <PackageCertificateThumbprint>70454AF2C7AF30AC6CDCF787E0C763D53E1E22A5</PackageCertificateThumbprint>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.UI.Xaml" Version="2.8.7" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Reactor.uwp\Reactor.uwp.csproj" />
+  </ItemGroup>
+
+  <!-- 原生桥 DLL：必须显式在主项目里声明一次（同 UwpApp.csproj 的注释：
+       库项目没有 RID，跨项目引用的 Content 不会跟着进 win-x64\AppX\，
+       运行时会 DllNotFoundException）。按平台取预编译产物，缺架构则静默跳过。 -->
+  <ItemGroup Condition="Exists('$(MSBuildThisFileDirectory)..\Reactor.Uwp.Native\prebuilt\$(Platform)\Reactor.Uwp.Native.dll')">
+    <Content Include="$(MSBuildThisFileDirectory)..\Reactor.Uwp.Native\prebuilt\$(Platform)\Reactor.Uwp.Native.dll">
+      <Link>Reactor.Uwp.Native.dll</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Visible>false</Visible>
+    </Content>
+  </ItemGroup>
+</Project>

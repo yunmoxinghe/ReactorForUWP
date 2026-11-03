@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:mp="http://schemas.microsoft.com/appx/2014/phone/manifest"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  IgnorableNamespaces="uap mp">
+
+  <!-- 新 Identity GUID：与 UwpApp(996f8761)、UwpSmoke(bb95a415)、
+       UwpLifecycleProbe(c4f7a1e2) 均不同，四个包可并存注册。 -->
+  <Identity
+    Name="9e2b7c14-3a55-4f08-b6d1-7c48e0a92f36"
+    Publisher="CN=gold"
+    Version="1.0.0.0" />
+
+  <mp:PhoneIdentity PhoneProductId="9e2b7c14-3a55-4f08-b6d1-7c48e0a92f36" PhonePublisherId="00000000-0000-0000-0000-000000000000"/>
+
+  <Properties>
+    <DisplayName>UwpMultiViewProbe</DisplayName>
+    <PublisherDisplayName>gold</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Universal" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="x-generate"/>
+  </Resources>
+
+  <Applications>
+    <!-- 多视图探针：验证 CoreApplication.CreateNewView / 每视图独立 UI 线程 /
+         Window.Current 的 per-view 语义 / 各自独立 HWND。 -->
+    <Application Id="App"
+      Executable="$targetnametoken$.exe"
+      EntryPoint="UwpMultiViewProbe.App">
+      <uap:VisualElements
+        DisplayName="UwpMultiViewProbe"
+        Square150x150Logo="Assets\Square150x150Logo.png"
+        Square44x44Logo="Assets\Square44x44Logo.png"
+        Description="UWP 多视图 / 多 UI 线程能力探针"
+        BackgroundColor="transparent">
+        <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png"/>
+        <uap:SplashScreen Image="Assets\SplashScreen.png" />
+      </uap:VisualElements>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <Capability Name="internetClient" />
+  </Capabilities>
+</Package>

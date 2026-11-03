@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:mp="http://schemas.microsoft.com/appx/2014/phone/manifest"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  IgnorableNamespaces="uap mp">
+
+  <!-- 新 Identity GUID（bb95a415-…）：与 UwpApp 的 996f8761-… 区分，
+       两个包可并存注册、互不冲突。Publisher 沿用 CN=gold（本机已信任的签名链）。 -->
+  <Identity
+    Name="bb95a415-3066-468b-b50b-89df0eaf24f6"
+    Publisher="CN=gold"
+    Version="1.0.0.0" />
+
+  <mp:PhoneIdentity PhoneProductId="bb95a415-3066-468b-b50b-89df0eaf24f6" PhonePublisherId="00000000-0000-0000-0000-000000000000"/>
+
+  <Properties>
+    <DisplayName>UwpSmoke</DisplayName>
+    <PublisherDisplayName>gold</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Universal" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="x-generate"/>
+  </Resources>
+
+  <Applications>
+    <!-- EntryPoint 指向纯 C# 的 UwpSmoke.App（无 App.xaml）：Main 手写在 App.cs，
+         OnLaunched/挂载链由 Reactor.uwp 的 ReactorApplication 基类完成。 -->
+    <Application Id="App"
+      Executable="$targetnametoken$.exe"
+      EntryPoint="UwpSmoke.App">
+      <uap:VisualElements
+        DisplayName="UwpSmoke"
+        Square150x150Logo="Assets\Square150x150Logo.png"
+        Square44x44Logo="Assets\Square44x44Logo.png"
+        Description="UWP 冒烟宿主：ReactorHostControlDemo 根组件的承载改写验证"
+        BackgroundColor="transparent">
+        <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png"/>
+        <uap:SplashScreen Image="Assets\SplashScreen.png" />
+      </uap:VisualElements>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <Capability Name="internetClient" />
+  </Capabilities>
+</Package>
