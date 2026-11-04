@@ -224,9 +224,14 @@ public readonly record struct WindowTitleBarColors(
 /// UWP 窗口几何 + 标题栏拖拽区布局度量的一次性快照。
 /// </summary>
 /// <remarks>
-/// <para><see cref="Bounds"/> 来自 <c>Windows.UI.Xaml.Window.Bounds</c>，
-/// <see cref="VisibleBounds"/> 来自 <c>ApplicationView.VisibleBounds</c>
-/// （Win32 <c>GetWindowRect</c> / <c>GetClientRect</c> 的 UWP 等价物，DIP 单位）。
+/// <para><see cref="Bounds"/> 来自 <c>Windows.UI.Xaml.Window.Bounds</c>：
+/// 窗口<b>客户区</b>矩形（DIP，原点在客户区左上），语义接近 Win32
+/// <c>GetClientRect</c>；不含系统标题栏与边框，因此<b>不是</b>
+/// <c>GetWindowRect</c> 的等价物。</para>
+/// <para><see cref="VisibleBounds"/> 来自 <c>ApplicationView.VisibleBounds</c>：
+/// 客户区中未被系统 UI 遮挡的可见部分，Win32 无直接等价物。</para>
+/// <para>UWP 没有 <c>GetWindowRect</c>（含非客户区、屏幕坐标）的等价 API，
+/// 该缺口见 BLOCKERS B-004；不要拿 <see cref="Bounds"/> 当窗口外框用。</para>
 /// <para><see cref="Height"/> / <see cref="SystemOverlayLeftInset"/> /
 /// <see cref="SystemOverlayRightInset"/> / <see cref="IsVisible"/> 来自
 /// <c>CoreApplicationViewTitleBar</c>（WinUI 3 <c>AppWindowTitleBar.Height</c> /

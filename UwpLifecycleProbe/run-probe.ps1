@@ -349,10 +349,18 @@ if ($DebugAuto) {
     $checks['调试: 无配色串槽']            = -not (Has 'DBG_TITLEBAR_SLOT .*MISMATCH')
     $checks['调试: Dark 主题翻译 12/12']   = Has 'DBG_TITLEBAR_SLOTS tag=theme-dark matched=12/12'
     $checks['调试: 扩展态透明分支 12/12']  = Has 'DBG_TITLEBAR_SLOTS tag=theme-dark-extended matched=12/12'
+    $checks['调试: 命令式态不被 Update 覆盖'] = Has 'DBG_EXTEND_OWNERSHIP .*held=True'
     $checks['调试: 标题栏颜色已重置']      = Has 'DBG_TITLEBAR_COLORS_RESET nulls='
     $checks['调试: 几何度量已读']          = Has 'DBG_METRICS bounds='
     $checks['调试: 度量事件已订阅']        = Has 'DBG_METRICS_EVENT_SUBSCRIBED'
     $checks['调试: 启动几何往返已跑']      = Has 'DBG_PREFERRED_LAUNCH before='
+    # 关闭链：Cancel 必须真的守住窗口；正式关闭只能再触发一次 Closing / 一次 Closed，
+    # 理由保持 AppClosed（Consolidated 不得覆写成 UserClosed、也不得二次触发 Closing）；
+    # 平台开关被 CloseNativeWindowOnce 按 ShutdownPolicy 重写（哨兵 false → True），
+    # 证明走的是主视图 TryConsolidateAsync 分支而非 Window.Close()/强退兜底。
+    $checks['调试: 关闭链 Cancel 守住窗口'] = Has 'DBG_CLOSE_CHAIN_CANCEL fired=1 reason=AppClosed keptWindow=True closedCount=0'
+    $checks['调试: 关闭链走主视图合并分支'] = Has 'DBG_CLOSE_CHAIN_FINAL .*terminateFlag=True'
+    $checks['调试: 关闭链事件不重复']       = Has 'DBG_CLOSE_CHAIN_FINAL closingCount=2 closedCount=1 reason=AppClosed'
     $checks['调试: 无异常']               = -not (Has 'DBG_[A-Z_]+THROW')
 }
 

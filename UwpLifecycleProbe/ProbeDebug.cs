@@ -1,5 +1,6 @@
 using System;
 using Microsoft.UI.Reactor;
+using Windows.UI.ViewManagement;
 
 namespace UwpLifecycleProbe;
 
@@ -450,6 +451,129 @@ internal static class ProbeDebug
         Evidence.Log($"DBG_TITLEBAR_SLOTS tag={tag} matched={ok}/{e.Length}");
         return ok;
     }
+
+    /// <summary>
+    /// 验证命令式 <c>SetExtendViewIntoTitleBar</c> 的所有权语义：设置之后，一次
+    /// 无关字段的 <c>Update</c> 不得把扩展态打回 false。
+    /// <c>ApplyChrome</c> 每次用 <c>spec.ExtendsContentIntoTitleBar ?? _titleBarControlMounted</c>
+    /// 重放扩展态，所以命令式入口必须同步写回 spec（与 SetTitle 一致）；
+    /// 修复前这里会读到 afterSet=True / afterUpdate=False。
+    /// </summary>
+    internal static void ProbeExtendOwnership(Action<string>? status)
+    {
+        try
+        {
+            var w = ReactorApp.PrimaryWindow;
+            if (w is null) { status?.Invoke("PrimaryWindow=null"); return; }
+
+            w.SetExtendViewIntoTitleBar(true);
+            var afterSet = w.ExtendsContentIntoTitleBar;
+            var specAfterSet = w.Spec.ExtendsContentIntoTitleBar;
+
+            // 只改标题，触发 ApplyChrome 重放 chrome；不该动扩展态。
+            var prevTitle = w.Spec.Title;
+            w.Update(w.Spec with { Title = prevTitle + " " });
+            var afterUpdate = w.ExtendsContentIntoTitleBar;
+            var specAfterUpdate = w.Spec.ExtendsContentIntoTitleBar;
+            w.Update(w.Spec with { Title = prevTitle });
+
+            var held = afterSet && afterUpdate;
+            Evidence.Log(
+                $"DBG_EXTEND_OWNERSHIP afterSet={afterSet} specAfterSet={BoolFmt(specAfterSet)} " +
+                $"afterUpdate={afterUpdate} specAfterUpdate={BoolFmt(specAfterUpdate)} held={held}");
+            w.SetExtendViewIntoTitleBar(false);
+            status?.Invoke($"命令式扩展态在 Update 后保持={held}");
+        }
+        catch (Exception ex)
+        {
+            Evidence.Log($"DBG_EXTEND_OWNERSHIP_THROW {Evidence.Flatten(ex)}");
+            status?.Invoke("扩展态所有权验证失败：" + ex.Message);
+        }
+    }
+
+    // ── 关闭链取证 ─────────────────────────────────────────────────────────
+    private static int s_closingCount;
+    private static int s_closedCount;
+    private static string s_lastClosingReason = "none";
+    private static bool s_closeChainHooked;
+
+    /// <summary>
+    /// 验证「关窗 ≠ 杀进程」这条新关闭链，全部从框架公开事件 + 平台 API 侧观测，
+    /// 不依赖框架内部日志：
+    /// ① 把平台全局 <c>ApplicationView.TerminateAppOnFinalViewClose</c> 打哨兵 false，
+    ///    只有 <c>CloseNativeWindowOnce</c> 的主视图 consolidate 分支会按 ShutdownPolicy
+    ///    重写它；正式关闭时在 Closed 里读回 true 即证明走的是这条分支，而不是
+    ///    <c>Window.Close()</c> 兜底或无条件 RequestEventLoopExit；
+    /// ② 用 <see cref="ReactorWindow.Closing"/> 的 Cancel 否决一次程序化 Close()，
+    ///    窗口必须仍在（WinUI 3 同语义），且随后 tick 6 的正式关闭仍能成功；
+    /// ③ 统计 Closing / Closed 次数与关闭理由：正式关闭后应为 2 / 1（演练 1 + 正式 1），
+    ///    理由保持 AppClosed —— Consolidated 不得二次触发 Closing、也不得把理由
+    ///    覆写成 UserClosed。
+    /// </summary>
+    internal static void ProbeCloseChain(Action<string>? status)
+    {
+        try
+        {
+            var w = ReactorApp.PrimaryWindow;
+            if (w is null) { Evidence.Log("DBG_CLOSE_CHAIN_SKIP primaryWindow=null"); return; }
+
+            var flagBefore = ApplicationView.TerminateAppOnFinalViewClose;
+            ApplicationView.TerminateAppOnFinalViewClose = false;
+
+            // 按钮可能被点多次；事件订阅只挂一次，否则计数会翻倍、判据变成假失败。
+            if (!s_closeChainHooked)
+            {
+                s_closeChainHooked = true;
+                w.Closing += (_, e) =>
+                {
+                    s_closingCount++;
+                    s_lastClosingReason = e.Reason.ToString();
+                };
+                w.Closed += (_, _) =>
+                {
+                    s_closedCount++;
+                    // Closed 由 ReactorWindow.OnNativeClosed 在 UnregisterWindow / SafeExit 之前
+                    // 触发，此时 HWND 侧状态仍可读、平台开关也已被关闭链写好。
+                    Evidence.Log(
+                        $"DBG_CLOSE_CHAIN_FINAL closingCount={s_closingCount} closedCount={s_closedCount} " +
+                        $"reason={s_lastClosingReason} terminateFlag={ApplicationView.TerminateAppOnFinalViewClose}");
+                };
+
+                // 平台用户关闭信号，信息性证据：探针订阅晚于框架构造期订阅，所以这行可能排在
+                // DBG_CLOSE_CHAIN_FINAL 之后，不能用它推断框架有没有收到 Consolidated。
+                try
+                {
+                    ApplicationView.GetForCurrentView().Consolidated += (_, _) =>
+                        Evidence.Log("EVT_APPVIEW_CONSOLIDATED（平台视图合并信号）");
+                }
+                catch (Exception ex) { Evidence.Log($"DBG_CLOSE_CHAIN_CONSOLIDATED_HOOK_FAILED {Evidence.Flatten(ex)}"); }
+            }
+
+            // 演练：Cancel 不 latch _nativeCloseRequested，正式关闭仍能重试。
+            EventHandler<WindowClosingEventArgs> veto = (_, e) => e.Cancel = true;
+            w.Closing += veto;
+            try
+            {
+                var windowsBefore = ReactorApp.Windows.Count;
+                w.Close();
+                var kept = ReferenceEquals(ReactorApp.PrimaryWindow, w)
+                           && ReactorApp.Windows.Count == windowsBefore
+                           && s_closedCount == 0;
+                Evidence.Log(
+                    $"DBG_CLOSE_CHAIN_CANCEL fired={s_closingCount} reason={s_lastClosingReason} " +
+                    $"keptWindow={kept} closedCount={s_closedCount} terminateFlagBefore={flagBefore}");
+                status?.Invoke($"关闭链 Cancel 守住窗口={kept}");
+            }
+            finally { w.Closing -= veto; }
+        }
+        catch (Exception ex)
+        {
+            Evidence.Log($"DBG_CLOSE_CHAIN_THROW {Evidence.Flatten(ex)}");
+            status?.Invoke("关闭链验证失败：" + ex.Message);
+        }
+    }
+
+    private static string BoolFmt(bool? value) => value is { } v ? v.ToString() : "null";
 
     private static string Fmt(Windows.UI.Color? color) =>
         color is { } c ? $"#{c.A:X2}{c.R:X2}{c.G:X2}{c.B:X2}" : "null";

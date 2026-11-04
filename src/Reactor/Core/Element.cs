@@ -5352,8 +5352,12 @@ public partial record TitleBarElement(
 
         var explicitValue = owningWindow?.Spec.ExtendsContentIntoTitleBar;
         if (explicitValue == false) return;
-        if (explicitValue is null)
-            global::Windows.ApplicationModel.Core.CoreApplication.GetCurrentView().TitleBar.ExtendViewIntoTitleBar = true;
+        // 到这里只剩 null / true：两者都必须保证原生扩展态为 true，否则 UWP 的
+        // Window.SetTitleBar 不会生效（系统仍占着默认拖拽区，标题栏里的交互控件
+        // 收不到指针输入）。显式 true 时 ApplyChrome 通常已写过，但命令式入口或
+        // 构造期重入未必走到，这里无条件补一次（写同值是幂等的）。此前只在
+        // null 时写，spec 显式 true 反而漏了这一步。
+        global::Windows.ApplicationModel.Core.CoreApplication.GetCurrentView().TitleBar.ExtendViewIntoTitleBar = true;
         hostWindow.SetTitleBar(titleBar);
 
         ApplyTitleBarHeightOption(titleBar, element, owningWindow);

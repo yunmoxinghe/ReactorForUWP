@@ -1287,32 +1287,10 @@ public static partial class ReactorApp
         RequestEventLoopExit();
     }
 
-    /// <summary>
-    /// UWP 专用：主窗口拒绝 <c>Window.Close()</c> 时的退出兜底。
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// UWP 不允许程序关闭应用主窗口（"Closing main window is not allowed."），
-    /// 主窗口消失的唯一合法途径是进程退出。调用方
-    /// （<see cref="ReactorWindow.CloseNativeWindowOnce"/>）已经先走完
-    /// Closed 事件 → 拓扑摘除 → <see cref="EvaluateShutdownPolicy"/>，因此本方法只负责
-    /// 收尾：即使策略是 <see cref="ShutdownPolicy.Explicit"/> 也必须退出，因为窗口
-    /// 还在屏幕上、UWP 没有"无窗口驻留"的形态。
-    /// </para>
-    /// <para>
-    /// <see cref="RequestEventLoopExit"/> 内部两次尝试都吞异常并记日志，重复调用只会
-    /// 让 <see cref="Application.Exit"/> 变成空操作，不会二次伤害关闭链。
-    /// </para>
-    /// </remarks>
-    internal static void ExitForRefusedMainWindowClose(string? windowId)
-    {
-        if (ShutdownPolicy != ShutdownPolicy.OnPrimaryWindowClosed)
-        {
-            global::System.Diagnostics.Debug.WriteLine(
-                $"[Reactor] UWP: 主窗口 {windowId} 关闭被平台拒绝，ShutdownPolicy={ShutdownPolicy} 无法保留进程——强制退出。");
-        }
-        RequestEventLoopExit();
-    }
+    // 进程寿命的唯一决策点是 EvaluateShutdownPolicy（见上方）。UWP 主视图的"关闭"
+    // 由 ApplicationView.TryConsolidateAsync / Consolidated 驱动 ReactorWindow 的关闭链，
+    // 不再有"关窗即强杀进程"的专用兜底（旧 ExitForRefusedMainWindowClose 已移除：
+    // 它无条件 RequestEventLoopExit，击穿了 Explicit / 托盘常驻策略）。
 
     // Issue #537 — Application.Exit() tears down every open window's native
     // surface without routing through ReactorWindow.Close()/OnAppWindowClosing,

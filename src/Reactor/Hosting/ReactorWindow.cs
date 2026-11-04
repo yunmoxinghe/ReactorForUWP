@@ -312,6 +312,13 @@ public sealed partial class ReactorWindow : IDisposable
     private bool _titleBarColorsExplicit;
     // LayoutMetricsChanged 是否已挂上（Dispose 时按需退订）。
     private bool _titleBarMetricsSubscribed;
+    // ApplicationView.Consolidated 订阅标记。UWP 里"用户点 X / Alt+F4"的关闭信号是
+    // 这个事件（视图从 shell 隐藏），不是 Window.Closed —— 后者只在 Window 实例真的
+    // 销毁时触发；典型 UWP 主视图点 X 只是 consolidate，Window 实例一直活着。
+    private bool _appViewConsolidatedSubscribed;
+    // 关闭链幂等：Consolidated 与 Window.Closed 可能双双到达（或平台拒绝关闭后我们
+    // 主动补链），用户的 Closing / Closed 处理器都只能跑一次。
+    private bool _closeChainStarted;
 
     /// <summary>
     /// 当前视图的 <c>CoreApplicationViewTitleBar</c>。UWP 里这个类型没有
@@ -343,7 +350,13 @@ public sealed partial class ReactorWindow : IDisposable
     /// CoreApplicationViewTitleBar.ExtendViewIntoTitleBar（仅当前主视图可用，
     /// 非打包/设计时环境取不到时恒 false）。
     /// </summary>
-    private bool ExtendsContentIntoTitleBar
+    /// <remarks>
+    /// 对外只读（WinUI 3 <c>AppWindow.TitleBar.ExtendsContentIntoTitleBar</c> 的读侧）；
+    /// 写入统一走 <see cref="SetExtendViewIntoTitleBar"/>，它会同步写回
+    /// <see cref="Spec"/>，避免命令式设置被后续 <c>Update</c> 重放覆盖。
+    /// setter 保持私有，内部路径（ApplyChrome / #537 关闭前翻转）仍可直接写。
+    /// </remarks>
+    public bool ExtendsContentIntoTitleBar
     {
         get
         {
@@ -354,7 +367,7 @@ public sealed partial class ReactorWindow : IDisposable
                 return false;
             }
         }
-        set
+        private set
         {
             try
             {
@@ -644,9 +657,23 @@ public sealed partial class ReactorWindow : IDisposable
         _window.Activated += OnNativeActivated;
         _window.SizeChanged += OnNativeSizeChanged;
         // UWP 移植：AppWindow.Changed / AppWindow.Closing 在 UWP 不存在，无对应订阅；
-        // 位置/状态变化改由 WM_WINDOWPOSCHANGED 驱动（见 OnWindowPosChanged），
-        // 用户点 X 的 Closing 拦截为平台降级（不触发公开 Closing 事件）。
+        // 位置/状态变化改由 WM_WINDOWPOSCHANGED 驱动（见 OnWindowPosChanged）。
+        // 用户点 X 的关闭信号来自 ApplicationView.Consolidated（"用户执行关闭手势"
+        // 或从最近使用列表移除时触发），不是 Window.Closed：主视图点 X 只是被平台
+        // 隐藏(consolidate)，Window 实例并未销毁，Window.Closed 不会为此触发。
         _window.Closed += OnNativeClosed;
+        try
+        {
+            if (_appView is { } viewForClose)
+            {
+                viewForClose.Consolidated += OnAppViewConsolidated;
+                _appViewConsolidatedSubscribed = true;
+            }
+        }
+        catch (Exception ex)
+        {
+            DiagnosticLog.SwallowedError(LogCategory.Hosting, "ReactorWindow.ApplicationView.Consolidated.subscribe", ex);
+        }
 
         // UWP 桥接：把 CoreApplicationViewTitleBar.LayoutMetricsChanged 转出来，
         // 供自定义标题栏按系统 inset 调整拖拽区（WinUI 3 里对应 AppWindowTitleBar
@@ -1904,10 +1931,11 @@ public sealed partial class ReactorWindow : IDisposable
         }
     }
 
-    // UWP 移植：AppWindow.Closing 在 UWP 不存在。用户点 X / Alt+F4 的关闭无法拦截，
-    // 公开 Closing 事件与 UseClosingGuard 注册在用户关闭路径上不再触发（平台降级，
-    // 已在 semantic-mapping.md 记录）；程序化 Close() 本就不触发 Closing，与上游一致。
-    // 关闭守卫、owned cascade 的 OS 级拦截点在 UWP 没有对应物。
+    // UWP 移植：AppWindow.Closing 在 UWP 不存在，用户点 X / Alt+F4 没有可否决的关闭前
+    // 事件（平台已决定隐藏视图）。替代路径是 ApplicationView.Consolidated：程序化
+    // Close() 与用户关闭都会驱动公开 Closing 事件 + UseClosingGuard 谓词，但只有
+    // 程序化 Close() 的 Cancel 能真的阻止关闭；Consolidated 路径下 Cancel 仅作通知
+    // （见 OnAppViewConsolidated / FireClosing，语义差异登记在 B-006）。
 
     /// <summary>
     /// Records that a WinUI <c>TitleBar</c> control is mounted in this window's
@@ -2073,11 +2101,11 @@ public sealed partial class ReactorWindow : IDisposable
         var resolved = _specTitleBarTheme ?? CurrentElementTitleBarTheme();
         _appliedTitleBarTheme = resolved;
 
-        // UWP 桥接：AppWindow.TitleBar.PreferredTheme（WinAppSDK 专属）在 UWP 不存在，
-        // 它的等价物是 ApplicationViewTitleBar 的 12 个颜色槽 —— 把 Light/Dark
-        // 主题翻译成一整套显式颜色，UseDefaultAppMode/Legacy 则交回系统默认。
-        // 这样 spec.TitleBarTheme 与 TitleBarElement.PreferredTheme 在 UWP 下真正生效，
-        // 不再只是状态簿记。
+        // UWP 桥接：AppWindow.TitleBar.PreferredTheme（WinAppSDK 专属）在 UWP
+        // 没有等价 API。这里用 ApplicationViewTitleBar 的 12 个颜色槽**近似模拟**
+        // Light/Dark：调色板是固定 RGB，不会跟随系统主题切换、高对比度模式或
+        // 用户强调色变化（平台 API 会）。UseDefaultAppMode/Legacy 写全 null
+        // 交回系统默认，才真正由平台接管。语义差异已登记 BLOCKERS。
         //
         // 优先级：应用显式设过 TitleBarColors 后主题推导不再插手（应用的选择赢）。
         // 无声明且 Reactor 从未写过时不写任何颜色，保留"应用自己管"的所有权语义。
@@ -2471,10 +2499,54 @@ public sealed partial class ReactorWindow : IDisposable
         }
     }
 
+    /// <summary>
+    /// UWP 用户关闭信号：<c>ApplicationView.Consolidated</c>（点 X / Alt+F4 / 从最近使用
+    /// 列表移除）。平台此时只是把视图从 shell 隐藏，Window 实例仍在且
+    /// <c>Window.Closed</c> 不会触发，所以这里负责把框架的关闭链补齐。
+    /// </summary>
+    private void OnAppViewConsolidated(
+        ApplicationView sender,
+        global::Windows.UI.ViewManagement.ApplicationViewConsolidatedEventArgs args)
+    {
+        if (_disposed || _closeChainStarted) return;
+        // 程序化 Close() 已经把 reason 定为 AppClosed 并跑过 Closing / Cancel 判定；
+        // TryConsolidateAsync 送达的 Consolidated 只是那条关闭链的落地通知，不能把
+        // 理由改回 UserClosed，更不能二次触发 Closing（否则守卫谓词/Cancel 计数翻倍）。
+        if (!_nativeCloseRequested)
+        {
+            _closingReason = WindowCloseReason.UserClosed;
+            // Consolidated 是"已经隐藏了"的通知，没有 Cancel 通道（WinUI 3 AppWindow.Closing
+            // 的 veto 语义在 UWP 无等价物 —— 见 B-006）。仍然触发公开 Closing 事件让应用做
+            // 收尾/记录，但不把 Cancel 当成能把窗口拉回来，避免框架谎称"关闭已取消"。
+            FireClosing(WindowCloseReason.UserClosed, honorCancel: false);
+        }
+        OnNativeClosed(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// 触发公开 <see cref="Closing"/> 事件并收纳 <c>RegisterClosingGuard</c> 谓词。
+    /// 返回 <c>true</c> 表示允许继续关闭；<paramref name="honorCancel"/> 为 false 时只通知、
+    /// 不否决（平台已不可逆地隐藏视图）。
+    /// </summary>
+    private bool FireClosing(WindowCloseReason reason, bool honorCancel = true)
+    {
+        var args = new WindowClosingEventArgs(reason);
+        try { Closing?.Invoke(this, args); }
+        finally
+        {
+            ClosingGuard[] guards;
+            lock (_closingGuardsLock) { guards = _closingGuards.ToArray(); }
+            foreach (var g in guards)
+                if (!g.CanClose()) args.Cancel = true;
+        }
+        return !honorCancel || !args.Cancel;
+    }
+
     // UWP 移植：Window.Closed 的事件参数是 object（无 WindowEventArgs 类型）。
     private void OnNativeClosed(object? sender, object args)
     {
-        if (_disposed) return;
+        if (_disposed || _closeChainStarted) return;
+        _closeChainStarted = true;
 
         // Save BEFORE disposing the host — at this point the HWND is still
         // alive but the close is irrevocable, so GetWindowPlacement returns
@@ -2780,6 +2852,9 @@ public sealed partial class ReactorWindow : IDisposable
         }
 
         _closingReason = WindowCloseReason.AppClosed;
+        // 公开 Closing 事件（可 Cancel）+ RegisterClosingGuard 谓词。取消时不碰原生窗口、
+        // 也不 latch _nativeCloseRequested，后续 Close() 仍能重试（WinUI 3 同语义）。
+        if (!FireClosing(WindowCloseReason.AppClosed)) return;
         // Programmatic Window.Close() does not raise AppWindow.Closing in this
         // WinUI host, so the PrepareTitleBarForClose call in OnAppWindowClosing
         // never runs on this path. Do it here, before the native close, while
@@ -2808,16 +2883,60 @@ public sealed partial class ReactorWindow : IDisposable
         if (_disposed || _nativeCloseRequested) return;
         _nativeCloseRequested = true;
 
-        // UWP 硬限制：平台禁止程序关闭应用主窗口（`Window.Close()` 抛
-        // InvalidOperationException「Closing main window is not allowed.」0x8000000E）。
-        // "关主窗口"在 UWP 里语义就是"退出应用"——所以主窗口直接走退出流水线，
-        // 不再依赖 `Window.Close()` 抛异常再捕获的脆弱路径（用户指出"关闭窗口的api接的不对"）。
-        // 仅当本窗口是主窗口时如此；非主窗口（理论上多视图次视图）仍走原生 Window.Close()。
-        if (ReferenceEquals(this, ReactorApp.PrimaryWindow))
+        // UWP：主视图上 Window.Close() 抛 InvalidOperationException
+        // （"Closing main window is not allowed."，0x8000000E）。"关窗口"的编程等价是
+        // ApplicationView.TryConsolidateAsync() —— 文档原话 "programmatic equivalent to
+        // a user closing the app"，它把视图从 shell 隐藏而不是销毁 Window，也不终止进程。
+        // 此前这里直接伪造 OnNativeClosed + 无条件 RequestEventLoopExit，把"关窗口"
+        // 做成了"杀应用"，既击穿 ShutdownPolicy.Explicit / 托盘常驻，也让 Closing 取消
+        // 形同虚设。现在关闭链交给 Consolidated → OnNativeClosed → UnregisterWindow →
+        // EvaluateShutdownPolicy：默认 OnPrimaryWindowClosed 由 SafeExit() 退出；
+        // Explicit / OnLastSurfaceClosed 则保留进程。
+        if (ReferenceEquals(this, ReactorApp.PrimaryWindow) && _appView is { } av)
         {
-            OnNativeClosed(_window, EventArgs.Empty);
-            ReactorApp.ExitForRefusedMainWindowClose(_id);
-            return;
+            try
+            {
+                // 平台侧"最后一个视图关闭就终止应用"必须服从框架策略：只有
+                // OnPrimaryWindowClosed 允许平台终止，否则 Explicit/托盘场景会被平台
+                // 抢在 ShutdownPolicy 之前把进程杀掉。
+                try
+                {
+                    ApplicationView.TerminateAppOnFinalViewClose =
+                        ReactorApp.ShutdownPolicy == ShutdownPolicy.OnPrimaryWindowClosed;
+                }
+                catch (Exception ex)
+                {
+                    DiagnosticLog.SwallowedError(LogCategory.Hosting, "ReactorWindow.TerminateAppOnFinalViewClose", ex);
+                }
+
+                var op = av.TryConsolidateAsync();
+                // 平台不保证一定发 Consolidated（返回 false、松散注册环境等）。异步完成后
+                // 若框架关闭链仍未启动，就补一次，避免 UnregisterWindow / ShutdownPolicy
+                // 永远不跑；Consolidated 先到时 _closeChainStarted 会让这次补链变 no-op。
+                op.Completed = (info, status) =>
+                {
+                    var queue = _viewQueue;
+                    if (queue is null) return;
+                    try
+                    {
+                        queue.TryEnqueue(() =>
+                        {
+                            if (_disposed || _closeChainStarted) return;
+                            OnNativeClosed(this, EventArgs.Empty);
+                        });
+                    }
+                    catch (Exception ex)
+                    {
+                        DiagnosticLog.SwallowedError(LogCategory.Hosting, "ReactorWindow.TryConsolidateAsync.Completed", ex);
+                    }
+                };
+                return; // 不在调用栈里伪造 Closed，也不主动杀进程
+            }
+            catch (Exception ex)
+            {
+                DiagnosticLog.SwallowedError(LogCategory.Hosting, "ReactorWindow.TryConsolidateAsync", ex);
+                // consolidate 不可用：落到下面 Window.Close() 兜底（次视图本来就走这里）。
+            }
         }
 
         try { _window.Close(); }
@@ -2825,10 +2944,11 @@ public sealed partial class ReactorWindow : IDisposable
         { DiagnosticLog.SwallowedError(LogCategory.Hosting, "ReactorWindow.Close", ex); }
         catch (InvalidOperationException ex) when (ex.HResult == UwpMainWindowCloseRefused)
         {
-            // 兜底：万一走到这里（例如主窗口判定为空），仍按"关主窗口=退出应用"收尾。
-            DiagnosticLog.SwallowedError(LogCategory.Hosting, "ReactorWindow.Close (UWP main window)", ex);
+            // 平台明确拒绝关闭主视图（0x8000000E）。窗口还在屏幕上，不能假装已关掉；
+            // 但框架侧关闭链仍要跑一次，让 EvaluateShutdownPolicy 按策略决定进程寿命
+            // （默认策略会退出，Explicit 会保留进程并留下 B-006 登记的"窗口仍可见"限制）。
+            DiagnosticLog.SwallowedError(LogCategory.Hosting, "ReactorWindow.Close (UWP main view refused)", ex);
             OnNativeClosed(_window, EventArgs.Empty);
-            ReactorApp.ExitForRefusedMainWindowClose(_id);
         }
     }
 
@@ -3003,10 +3123,19 @@ public sealed partial class ReactorWindow : IDisposable
     }
 
     /// <summary>桥接 UWP 扩展标题栏 API（AppWindow.TitleBar.ExtendsContentIntoTitleBar 的 UWP 等价）。</summary>
+    /// <remarks>
+    /// 命令式设置会同步写回 <see cref="Spec"/>：ApplyChrome 每次用
+    /// <c>spec.ExtendsContentIntoTitleBar ?? _titleBarControlMounted</c> 重放扩展态，
+    /// 不写回的话，之后任何一次 <see cref="Update"/>（哪怕只改标题）都会把这里设的值
+    /// 打回 false —— 命令式入口就形同虚设。与 <see cref="SetTitle"/> 的写回语义一致。
+    /// </remarks>
     public void SetExtendViewIntoTitleBar(bool value)
     {
         ThreadAffinity.ThrowIfNotOnUIThread(nameof(SetExtendViewIntoTitleBar));
         if (_disposed) return;
+        var prev = Volatile.Read(ref _spec);
+        if (prev.ExtendsContentIntoTitleBar != value)
+            Volatile.Write(ref _spec, prev with { ExtendsContentIntoTitleBar = value });
         _appWindow.ExtendViewIntoTitleBar = value;
         // 扩展态决定按钮背景能否用透明色（非扩展态 alpha 被平台忽略）。切换后必须
         // 让主题推导重算一次，否则公开入口直接切换时按钮背景会停留在上一态的颜色。
@@ -3015,9 +3144,18 @@ public sealed partial class ReactorWindow : IDisposable
 
     /// <summary>
     /// 把某个 UI 元素声明为自定义标题栏的拖拽/系统菜单区域
-    /// （<c>Windows.UI.Xaml.Window.SetTitleBar</c>）。必须先
-    /// <see cref="SetExtendViewIntoTitleBar"/><c>(true)</c> 才会生效。
+    /// （<c>Windows.UI.Xaml.Window.SetTitleBar</c>）。
     /// </summary>
+    /// <remarks>
+    /// <para>UWP 契约：完全自定义模式下 <see cref="ExtendsContentIntoTitleBar"/>
+    /// 须为 <c>true</c> 该拖拽区才生效。本方法<b>不会</b>自动改扩展态，调用方需先调
+    /// <see cref="SetExtendViewIntoTitleBar"/><c>(true)</c>；框架自己挂载
+    /// <c>TitleBar(...)</c> 元素的路径已在调用前显式置位。</para>
+    /// <para>调用后系统接管该元素及其子树的指针输入（拖拽移动窗口、右键系统菜单、
+    /// 双击最大化），应用不再收到这些元素的 pointer input。交互式控件不要作为它的
+    /// 子元素，须以更高 z-order 叠放在它之上；拖拽区元素本身要可命中测试
+    /// （例如 Grid 需设 <c>Background="Transparent"</c>）。</para>
+    /// </remarks>
     public void SetTitleBar(UIElement titleBar)
     {
         ArgumentNullException.ThrowIfNull(titleBar);
@@ -3667,6 +3805,20 @@ public sealed partial class ReactorWindow : IDisposable
         // UWP 移植：AppWindow.Changed / Closing 无对应订阅，退订点已删。
         try { _window.Closed -= OnNativeClosed; }
         catch (COMException ex) when (HResults.IsTeardownReentry(ex.HResult)) { /* expected during teardown */ }
+        // UWP 桥接：退订用户关闭信号，否则已释放的 ReactorWindow 会被 ApplicationView
+        // 事件源一直强引用住（与下面 LayoutMetricsChanged 同理）。
+        if (_appViewConsolidatedSubscribed)
+        {
+            _appViewConsolidatedSubscribed = false;
+            try
+            {
+                if (_appView is { } av) av.Consolidated -= OnAppViewConsolidated;
+            }
+            catch (Exception ex)
+            {
+                DiagnosticLog.SwallowedError(LogCategory.Hosting, "ReactorWindow.ApplicationView.Consolidated.unsubscribe", ex);
+            }
+        }
         // UWP 桥接：退订构造期挂上的 CoreApplicationViewTitleBar.LayoutMetricsChanged，
         // 否则已释放的 ReactorWindow 会被 WinRT 事件源一直强引用住。
         if (_titleBarMetricsSubscribed)
@@ -4002,7 +4154,12 @@ public sealed partial class ReactorWindow : IDisposable
         }
 
         // 设定自定义标题栏的可拖拽/系统菜单区域：Windows.UI.Xaml.Window.SetTitleBar。
-        // 必须先 ExtendViewIntoTitleBar=true 才能生效（UWP 行为，已由上方属性保证）。
+        // UWP 契约：完全自定义模式下 ExtendViewIntoTitleBar 须为 true 拖拽区才生效；
+        // 前置条件由调用方保证，本方法不自动改扩展态（"声明拖拽区"不等于
+        // "顺带隐藏系统标题栏"）。框架路径 Element.RegisterWithWindow 已在调用前
+        // 显式置 true；公开入口 ReactorWindow.SetTitleBar 由调用方自行确保。
+        // 另注：调用后系统接管该 UIElement 及其子树的指针输入，应用不再收到这些
+        // 元素的 pointer input；交互式控件不能作为它的子元素（须以更高 z-order 叠放）。
         public void SetTitleBar(global::Windows.UI.Xaml.UIElement titleBar)
         {
             // 用宿主已绑定的 Window 而不是 Window.Current：两者在单视图下相同，但
@@ -4084,8 +4241,10 @@ public sealed partial class ReactorWindow : IDisposable
         }
 
         /// <summary>
-        /// UWP 桥接：窗口几何（Window.Bounds / ApplicationView.VisibleBounds，Win32
-        /// GetWindowRect / GetClientRect 的等价物）+ 自定义拖拽区布局度量
+        /// UWP 桥接：窗口几何（<c>Window.Bounds</c> = 客户区，语义近
+        /// <c>GetClientRect</c>；<c>ApplicationView.VisibleBounds</c> = 未被系统 UI
+        /// 遮挡的可见区，无 Win32 等价物。UWP 没有 <c>GetWindowRect</c> 等价 API）
+        /// + 自定义拖拽区布局度量
         /// （CoreApplicationViewTitleBar.Height / SystemOverlayLeftInset /
         /// SystemOverlayRightInset / IsVisible）。
         /// </summary>
