@@ -45,6 +45,7 @@ public sealed class ProbeRoot : Component
 
         var (tick, setTick) = UseState(0);
         var (showChild, setShowChild) = UseState(true);
+        var (debugStatus, setDebugStatus) = UseState("调试面板：点击按钮手动触发诊断（建议 run-probe.ps1 -StayOpen）");
 
         // 空依赖：只在挂载时跑一次、卸载时跑 cleanup。这等价于"组件生命周期"的
         // 两个端点，与 WinUI 3 下的行为必须完全一致。
@@ -107,11 +108,47 @@ public sealed class ProbeRoot : Component
             };
         });
 
+        // 自动调试模式：LocalState\debugauto.flag 存在时，挂载后把 5 个调试动作
+        // 依次跑一遍并写进证据日志（无界面环境下验证新桥接 API 真的执行了）。
+        // 默认关闭，不影响手动点击路径。
+        UseEffect(() =>
+        {
+            try
+            {
+                var local = Windows.Storage.ApplicationData.Current.LocalFolder.Path;
+                if (System.IO.File.Exists(System.IO.Path.Combine(local, "debugauto.flag")))
+                {
+                    Evidence.Log("DBG_AUTO_BEGIN");
+                    ProbeDebug.DumpHwnd(s => Evidence.Log("DBG_AUTO_STATUS " + s));
+                    ProbeDebug.SetTitle(s => Evidence.Log("DBG_AUTO_STATUS " + s));
+                    ProbeDebug.Resize(s => Evidence.Log("DBG_AUTO_STATUS " + s));
+                    ProbeDebug.SetPresenter(PresenterKind.FullScreen, s => Evidence.Log("DBG_AUTO_STATUS " + s));
+                    ProbeDebug.SetPresenter(PresenterKind.CompactOverlay, s => Evidence.Log("DBG_AUTO_STATUS " + s));
+                    Evidence.Log("DBG_AUTO_END");
+                }
+            }
+            catch (Exception ex) { Evidence.Log($"DBG_AUTO_THROW {Evidence.Flatten(ex)}"); }
+            return () => { };
+        });
+
         return VStack(12,
             TextBlock("迁移后 Reactor · UWP 生命周期探针"),
             TextBlock($"tick = {tick}"),
             TextBlock($"child = {(showChild ? "mounted" : "unmounted")}"),
-            showChild ? (Element)Component<ChildProbe>() : null);
+            showChild ? (Element)Component<ChildProbe>() : null,
+
+            // ── 调试面板（新版）：手动驱动新桥接的 CoreWindow/ApplicationView API，
+            //    配合 run-probe.ps1 -StayOpen 在真机检视黑块是否消失 + 抓 HWND 链证据。
+            Border(
+                VStack(8,
+                    TextBlock("调试面板"),
+                    TextBlock(debugStatus),
+                    HStack(8,
+                        Button("Dump HWND", () => ProbeDebug.DumpHwnd(setDebugStatus)),
+                        Button("Set Title", () => ProbeDebug.SetTitle(setDebugStatus)),
+                        Button("Resize 640×480", () => ProbeDebug.Resize(setDebugStatus)),
+                        Button("FullScreen", () => ProbeDebug.SetPresenter(PresenterKind.FullScreen, setDebugStatus)),
+                        Button("CompactOverlay", () => ProbeDebug.SetPresenter(PresenterKind.CompactOverlay, setDebugStatus))))));
     }
 
     /// <summary>

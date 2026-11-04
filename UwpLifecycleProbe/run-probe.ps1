@@ -25,7 +25,11 @@ param(
     [switch]$MultiView,
     # 诊断：写 stayopen.flag，探针不自退，便于真机抓帧（抓完用 -ResetStayOpen 清掉）。
     [switch]$StayOpen,
-    [switch]$ResetStayOpen
+    [switch]$ResetStayOpen,
+    # 自动调试：写 debugauto.flag，挂载后把 5 个调试动作（Dump HWND / SetTitle /
+    # Resize / FullScreen / CompactOverlay）依次跑一遍并写证据日志，便于无界面环境验证
+    # 新桥接的 CoreWindow/ApplicationView API 真的执行了。
+    [switch]$DebugAuto
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -187,6 +191,14 @@ if ($ResetStayOpen) {
     Remove-Item $stayOpenPath -Force
 }
 
+$debugAutoPath = Join-Path $probeLocalState 'debugauto.flag'
+if ($DebugAuto) {
+    Set-Content -Path $debugAutoPath -Value 'debugauto' -Encoding utf8
+    Write-Host '==> 自动调试模式（debugauto.flag 已写，挂载后自动跑调试动作）'
+} elseif (Test-Path $debugAutoPath) {
+    Remove-Item $debugAutoPath -Force
+}
+
 # ---- 5. 激活（IApplicationActivationManager，AUMID = PackageFamilyName!AppId）----
 Write-Host "==> activate $($pkg.PackageFamilyName)!App"
 Add-Type -Namespace Win32Probe -Name AppLauncher -MemberDefinition @'
@@ -290,6 +302,16 @@ if ($Activate -eq 'protocol') {
 # 框架侧生命周期事件挂钩（挂上即可证明 ReactorApplication 已把 Application 事件转出来；
 # 真触发需要系统下手，不在本轮判定范围内）。
 $checks['框架生命周期事件已挂载'] = Has 'REACTOR_LIFECYCLE_EVENTS_HOOKED'
+
+if ($DebugAuto) {
+    # 自动调试模式的判据：5 个调试动作都被驱动、且新桥接的 CoreWindow/ApplicationView
+    # API 真的执行了（证据里出现对应日志），没有 DBG_AUTO_THROW。
+    $checks['调试: DumpHWND 已跑']   = Has 'DBG_AUTO_STATUS 已 dump HWND'
+    $checks['调试: SetTitle 已跑']   = Has 'DBG_AUTO_STATUS SetTitle'
+    $checks['调试: Resize 已跑']     = Has 'DBG_AUTO_STATUS SetSize'
+    $checks['调试: Presenter 已跑']  = Has 'DBG_AUTO_STATUS Update Presenter='
+    $checks['调试: 无异常']          = -not (Has 'DBG_AUTO_THROW')
+}
 
 if ($MultiView) {
     # 多视图判据：第二窗口真的开了（拓扑里两个窗口）、渲染落在另一条线程、
