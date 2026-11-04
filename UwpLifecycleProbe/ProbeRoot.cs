@@ -31,6 +31,13 @@ public sealed class ProbeRoot : Component
     /// <summary>诊断开关：LocalState\stayopen.flag 存在时窗口不自退，便于真机抓帧。</summary>
     public static bool StayOpen;
 
+    /// <summary>
+    /// 自动退出模式：LocalState\autoclose.flag 或 debugauto.flag 存在时，时间线跑完主动
+    /// 关窗（CI / 回归用）。否则默认常驻（交互调试用），窗口不会自己关 —— 这样真机点
+    /// 调试按钮时窗口一直开着，不用再赶 1.5s 的自动退出。
+    /// </summary>
+    public static bool AutoExit;
+
     /// <summary>第一视图的线程，供第二视图做对照。</summary>
     public static int PrimaryThread { get; private set; }
 
@@ -45,7 +52,7 @@ public sealed class ProbeRoot : Component
 
         var (tick, setTick) = UseState(0);
         var (showChild, setShowChild) = UseState(true);
-        var (debugStatus, setDebugStatus) = UseState("调试面板：点击按钮手动触发诊断（建议 run-probe.ps1 -StayOpen）");
+        var (debugStatus, setDebugStatus) = UseState("调试面板：窗口默认常驻，可直接点按钮；回归/CI 用 run-probe.ps1 -AutoExit");
 
         // 空依赖：只在挂载时跑一次、卸载时跑 cleanup。这等价于"组件生命周期"的
         // 两个端点，与 WinUI 3 下的行为必须完全一致。
@@ -74,8 +81,16 @@ public sealed class ProbeRoot : Component
                         break;
 
                     case 4:
-                        Evidence.Log("STATE_SET showChild=false（请求子树卸载）");
-                        setShowChild(false);
+                        if (AutoExit)
+                        {
+                            Evidence.Log("STATE_SET showChild=false（请求子树卸载）");
+                            setShowChild(false);
+                        }
+                        else
+                        {
+                            // 交互常驻模式：保留 UI，不主动摘掉子树（调试时要看稳定界面）。
+                            Evidence.Log("INTERACTIVE skip child-unmount（常驻模式，保留 UI）");
+                        }
                         break;
 
                     case 5:
@@ -93,9 +108,18 @@ public sealed class ProbeRoot : Component
                             break;
                         }
                         timer.Stop();
-                        Evidence.Log("TIMER_STOP");
-                        ProbeGcAfterUnmount();
-                        RequestClose();
+                        if (AutoExit && !StayOpen)
+                        {
+                            Evidence.Log("TIMER_STOP");
+                            ProbeGcAfterUnmount();
+                            RequestClose();
+                        }
+                        else
+                        {
+                            // 交互常驻：时间线到点只停表，不关窗；窗口由用户手动关闭
+                            // （调试面板的"关闭窗口"按钮）或显式 -AutoExit 才退出。
+                            Evidence.Log($"TIMER_STOP interactive（AutoExit={AutoExit} StayOpen={StayOpen}，窗口常驻）");
+                        }
                         break;
                 }
             };
@@ -148,7 +172,8 @@ public sealed class ProbeRoot : Component
                         Button("Set Title", () => ProbeDebug.SetTitle(setDebugStatus)),
                         Button("Resize 640×480", () => ProbeDebug.Resize(setDebugStatus)),
                         Button("FullScreen", () => ProbeDebug.SetPresenter(PresenterKind.FullScreen, setDebugStatus)),
-                        Button("CompactOverlay", () => ProbeDebug.SetPresenter(PresenterKind.CompactOverlay, setDebugStatus))))));
+                        Button("CompactOverlay", () => ProbeDebug.SetPresenter(PresenterKind.CompactOverlay, setDebugStatus)),
+                        Button("关闭窗口", () => RequestCloseForce(setDebugStatus))))));
     }
 
     /// <summary>
@@ -164,6 +189,9 @@ public sealed class ProbeRoot : Component
                 var local = Windows.Storage.ApplicationData.Current.LocalFolder.Path;
                 StayOpen = System.IO.File.Exists(System.IO.Path.Combine(local, "stayopen.flag"));
                 Evidence.Log($"STAYOPEN flag={StayOpen}");
+                AutoExit = System.IO.File.Exists(System.IO.Path.Combine(local, "autoclose.flag"))
+                        || System.IO.File.Exists(System.IO.Path.Combine(local, "debugauto.flag"));
+                Evidence.Log($"AUTOEXIT flag={AutoExit}");
             }
             catch (Exception ex) { Evidence.Log($"STAYOPEN_READ_FAIL {Evidence.Flatten(ex)}"); }
 
@@ -309,9 +337,9 @@ public sealed class ProbeRoot : Component
 
     private static void RequestClose()
     {
-        if (StayOpen)
+        if (StayOpen || !AutoExit)
         {
-            Evidence.Log("CLOSE_DEFERRED stayopen");
+            Evidence.Log($"CLOSE_DEFERRED {(StayOpen ? "stayopen" : "interactive")}");
             return;
         }
         var window = ReactorApp.PrimaryWindow;
@@ -330,6 +358,27 @@ public sealed class ProbeRoot : Component
         catch (Exception ex)
         {
             Evidence.Log($"CLOSE_THROW {Evidence.Flatten(ex)}");
+        }
+    }
+
+    /// <summary>
+    /// 调试面板"关闭窗口"按钮：无视 AutoExit 直接请求关窗（按钮点击是合法关闭时机，
+    /// 不像 timer tick 处在窗口自身事件派发中会被平台拒绝）。
+    /// </summary>
+    private static void RequestCloseForce(Action<string> status)
+    {
+        var window = ReactorApp.PrimaryWindow;
+        if (window is null) { status("PrimaryWindow=null"); return; }
+        Evidence.Log($"FORCE_CLOSE_REQUEST id={window.Id} windows={ReactorApp.Windows.Count}");
+        try
+        {
+            window.Close();
+            status("已请求关闭窗口");
+        }
+        catch (Exception ex)
+        {
+            Evidence.Log($"FORCE_CLOSE_THROW {Evidence.Flatten(ex)}");
+            status("关闭失败：" + ex.Message);
         }
     }
 }

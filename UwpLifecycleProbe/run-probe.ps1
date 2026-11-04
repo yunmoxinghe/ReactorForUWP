@@ -5,7 +5,12 @@
 #
 # 用法：
 #   powershell -ExecutionPolicy Bypass -File UwpLifecycleProbe\run-probe.ps1
+#       → 默认交互模式：窗口常驻，可点调试按钮（不自动退出）
+#   powershell -ExecutionPolicy Bypass -File UwpLifecycleProbe\run-probe.ps1 -AutoExit
+#       → 回归模式：时间线跑完自动关窗退出，判定含子树卸载/关窗/进程退出
 #   powershell -ExecutionPolicy Bypass -File UwpLifecycleProbe\run-probe.ps1 -SkipBuild
+#   powershell -ExecutionPolicy Bypass -File UwpLifecycleProbe\run-probe.ps1 -DebugAuto
+#       → 自动调试模式：挂载后自动跑 5 个调试动作并退出（CI 用）
 param(
     [ValidateSet('x64', 'arm64')]
     [string]$Platform = 'x64',
@@ -29,7 +34,11 @@ param(
     # 自动调试：写 debugauto.flag，挂载后把 5 个调试动作（Dump HWND / SetTitle /
     # Resize / FullScreen / CompactOverlay）依次跑一遍并写证据日志，便于无界面环境验证
     # 新桥接的 CoreWindow/ApplicationView API 真的执行了。
-    [switch]$DebugAuto
+    [switch]$DebugAuto,
+    # 自动退出（回归模式）：写 autoclose.flag，时间线跑完主动关窗并退出进程。
+    # 不传此开关时探针默认常驻（交互调试用），方便点调试按钮看效果。
+    # -DebugAuto 隐含自动退出，无需重复传。
+    [switch]$AutoExit
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -199,6 +208,14 @@ if ($DebugAuto) {
     Remove-Item $debugAutoPath -Force
 }
 
+$autoExitPath = Join-Path $probeLocalState 'autoclose.flag'
+if ($AutoExit) {
+    Set-Content -Path $autoExitPath -Value 'autoclose' -Encoding utf8
+    Write-Host '==> 自动退出模式（autoclose.flag 已写，时间线跑完自关）'
+} elseif (Test-Path $autoExitPath) {
+    Remove-Item $autoExitPath -Force
+}
+
 # ---- 5. 激活（IApplicationActivationManager，AUMID = PackageFamilyName!AppId）----
 Write-Host "==> activate $($pkg.PackageFamilyName)!App"
 Add-Type -Namespace Win32Probe -Name AppLauncher -MemberDefinition @'
@@ -237,29 +254,44 @@ if ($Activate -eq 'protocol') {
     Write-Host "==> ActivateApplication: $actResult"
 }
 
-# ---- 6. 轮询：看到 PROCESS_EXIT（或进程消失）就算跑完 ----
-$deadline = (Get-Date).AddSeconds(40)
-$exited = $false
-while ((Get-Date) -lt $deadline) {
-    if (Test-Path $tempLog) {
-        $content = Get-Content $tempLog -Raw -ErrorAction SilentlyContinue
-        if ($content -match 'PROCESS_EXIT') { $exited = $true; break }
+# ---- 6. 轮询 ----
+# 交互模式（默认，未传 -AutoExit/-DebugAuto）：探针常驻，不要求退出。等首帧证据
+# 落盘（最多 ~10s）即归档判定，不强制杀进程。
+# 回归模式（-AutoExit/-DebugAuto）：看到 PROCESS_EXIT（或进程消失）就算跑完，超时则强杀。
+$interactive = -not ($AutoExit -or $DebugAuto)
+if ($interactive) {
+    Write-Host '==> 交互模式：探针常驻，等待首帧证据（不强制退出）'
+    $dl = (Get-Date).AddSeconds(10)
+    while ((Get-Date) -lt $dl) {
+        if ((Test-Path $tempLog) -and ((Get-Content $tempLog -Raw -ErrorAction SilentlyContinue) -match 'ROOT_RENDER#1')) { break }
+        Start-Sleep -Milliseconds 300
     }
-    if (-not (Get-Process -Name $exeName -ErrorAction SilentlyContinue) -and (Test-Path $tempLog)) {
-        # 进程已经没了：再等 1.5s 让 PROCESS_EXIT 落盘（ProcessExit 在退出过程中触发）。
-        Start-Sleep -Milliseconds 1500
-        break
-    }
-    Start-Sleep -Milliseconds 300
-}
-
-$running = Get-Process -Name $exeName -ErrorAction SilentlyContinue
-$processGone = $true
-if ($running) {
-    Write-Host '==> 超时未自退出，终止进程'
-    $running | Stop-Process -Force -ErrorAction SilentlyContinue
-    $processGone = $false
     $exited = $false
+    $processGone = $false
+} else {
+    $deadline = (Get-Date).AddSeconds(40)
+    $exited = $false
+    while ((Get-Date) -lt $deadline) {
+        if (Test-Path $tempLog) {
+            $content = Get-Content $tempLog -Raw -ErrorAction SilentlyContinue
+            if ($content -match 'PROCESS_EXIT') { $exited = $true; break }
+        }
+        if (-not (Get-Process -Name $exeName -ErrorAction SilentlyContinue) -and (Test-Path $tempLog)) {
+            # 进程已经没了：再等 1.5s 让 PROCESS_EXIT 落盘（ProcessExit 在退出过程中触发）。
+            Start-Sleep -Milliseconds 1500
+            break
+        }
+        Start-Sleep -Milliseconds 300
+    }
+
+    $running = Get-Process -Name $exeName -ErrorAction SilentlyContinue
+    $processGone = $true
+    if ($running) {
+        Write-Host '==> 超时未自退出，终止进程'
+        $running | Stop-Process -Force -ErrorAction SilentlyContinue
+        $processGone = $false
+        $exited = $false
+    }
 }
 
 # ---- 7. 归档 + 判定 ----
@@ -284,12 +316,15 @@ $checks = [ordered]@{
     # 之前误改成 CoreDispatcher 时这条断言没有对应证据。
     '跨线程调度回 UI 线程'       = Has 'DQ_ENQUEUE landed=True onUiThread=True'
     '状态更新'                = Has 'STATE_SET tick='
-    '子树卸载 cleanup'        = Has 'CHILD_CLEANUP'
-    '卸载后无强引用'           = Has 'GC_PROBE childAlive=False'
-    '窗口关闭事件'             = Has 'EVT_WINDOW_CLOSED'
+    # 以下三项属于"自动退出时间线"的收尾证据：交互常驻模式下时间线不摘子树、不关窗，
+    # 不会触发，故交互模式判为 N/A（通过），只有 -AutoExit/-DebugAuto 才纳入判定。
+    '子树卸载 cleanup'        = if ($interactive) { $true } else { Has 'CHILD_CLEANUP' }
+    '卸载后无强引用'           = if ($interactive) { $true } else { Has 'GC_PROBE childAlive=False' }
+    '窗口关闭事件'             = if ($interactive) { $true } else { Has 'EVT_WINDOW_CLOSED' }
     # 进程干净退出：进程确实没了，并且平台侧留下过"事件循环正在关闭"的信号。
     # 不要求 CLR 的 PROCESS_EXIT——UWP 的退出走平台路径，托管收尾可能整段被跳过。
-    '进程干净退出'             = ($processGone -and (Has 'APP_EXITING|PROCESS_EXIT'))
+    # 交互模式（常驻）下此判据不适用，直接视为通过（窗口本就该一直开着）。
+    '进程干净退出'             = if ($interactive) { $true } else { ($processGone -and (Has 'APP_EXITING|PROCESS_EXIT')) }
     '无未处理异常'             = -not (Has 'APPDOMAIN_UNHANDLED|MAIN_THROW|UNOBSERVED_TASK')
 }
 
