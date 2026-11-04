@@ -183,3 +183,60 @@ public enum ShutdownPolicy
     /// <summary>Surfaces close, but the process keeps running until <see cref="ReactorApp.Exit"/> is called.</summary>
     Explicit,
 }
+
+/// <summary>
+/// UWP 系统标题栏 12 个颜色槽的快照，对应
+/// <c>Windows.UI.ViewManagement.ApplicationViewTitleBar</c>（WinUI 3
+/// <c>AppWindow.TitleBar</c> 各颜色属性的 UWP 等价物）。
+/// </summary>
+/// <remarks>
+/// <para>每个槽都是可空的：<c>null</c> 表示"交回系统默认颜色"——这正是 UWP 的
+/// 重置方式（属性底层是 <c>IReference&lt;Color&gt;</c>，写 null 即恢复默认）。</para>
+/// <para>微软文档建议：只要设置了任一颜色，就把 12 个槽全部设一遍，否则用户
+/// 自定义的强调色会和未设置的槽拼出意外组合。因此本类型按"整组读写"设计，
+/// <see cref="ReactorWindow.TitleBarColors"/> 的 setter 会一次写全 12 个槽。</para>
+/// <para>关闭按钮的 hover/pressed 背景由系统强制接管，写进去也不会生效。
+/// 只有 4 个按钮背景槽（<c>ButtonBackgroundColor</c> / <c>ButtonHoverBackgroundColor</c> /
+/// <c>ButtonPressedBackgroundColor</c> / <c>ButtonInactiveBackgroundColor</c>）在
+/// <c>ExtendViewIntoTitleBar=true</c> 时支持透明（alpha 被保留）；其余槽（含全部前景槽）
+/// 一律忽略 alpha，且扩展态为 false 时所有槽的 alpha 都会被忽略。
+/// 依据：Microsoft Learn《Title bar customization - UWP applications》。</para>
+/// </remarks>
+public readonly record struct WindowTitleBarColors(
+    global::Windows.UI.Color? BackgroundColor = null,
+    global::Windows.UI.Color? ForegroundColor = null,
+    global::Windows.UI.Color? ButtonBackgroundColor = null,
+    global::Windows.UI.Color? ButtonForegroundColor = null,
+    global::Windows.UI.Color? ButtonHoverBackgroundColor = null,
+    global::Windows.UI.Color? ButtonHoverForegroundColor = null,
+    global::Windows.UI.Color? ButtonPressedBackgroundColor = null,
+    global::Windows.UI.Color? ButtonPressedForegroundColor = null,
+    global::Windows.UI.Color? InactiveBackgroundColor = null,
+    global::Windows.UI.Color? InactiveForegroundColor = null,
+    global::Windows.UI.Color? ButtonInactiveBackgroundColor = null,
+    global::Windows.UI.Color? ButtonInactiveForegroundColor = null)
+{
+    /// <summary>全部槽为 <c>null</c>：把标题栏颜色交回系统默认。</summary>
+    public static WindowTitleBarColors SystemDefault => default;
+}
+
+/// <summary>
+/// UWP 窗口几何 + 标题栏拖拽区布局度量的一次性快照。
+/// </summary>
+/// <remarks>
+/// <para><see cref="Bounds"/> 来自 <c>Windows.UI.Xaml.Window.Bounds</c>，
+/// <see cref="VisibleBounds"/> 来自 <c>ApplicationView.VisibleBounds</c>
+/// （Win32 <c>GetWindowRect</c> / <c>GetClientRect</c> 的 UWP 等价物，DIP 单位）。
+/// <para><see cref="Height"/> / <see cref="SystemOverlayLeftInset"/> /
+/// <see cref="SystemOverlayRightInset"/> / <see cref="IsVisible"/> 来自
+/// <c>CoreApplicationViewTitleBar</c>（WinUI 3 <c>AppWindowTitleBar.Height</c> /
+/// <c>LeftInset</c> / <c>RightInset</c> 的 UWP 等价物）。扩展标题栏后，自定义
+/// 拖拽区必须避开这两个 inset，否则会被系统Caption按钮区域吞掉输入。</para>
+/// </remarks>
+public readonly record struct WindowTitleBarMetrics(
+    double Height = 0,
+    double SystemOverlayLeftInset = 0,
+    double SystemOverlayRightInset = 0,
+    bool IsVisible = false,
+    global::Windows.Foundation.Rect Bounds = default,
+    global::Windows.Foundation.Rect VisibleBounds = default);

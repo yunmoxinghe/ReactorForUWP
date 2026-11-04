@@ -137,11 +137,13 @@ public sealed class ProbeRoot : Component
         });
 
         // 自动调试模式：启动参数含 "debugauto"（run-probe.ps1 -DebugAuto 经 ActivateApplication
-        // 传入）时，挂载后把 5 个调试动作依次跑一遍并写进证据日志（无界面环境验证新桥接 API
-        // 真的执行了）。DebugAuto 由 HookAppLifecycle 从启动参数落到静态位，此处不再读盘。
+        // 传入）时，挂载后把全量桥接动作依次跑一遍并写进证据日志（无界面环境验证新桥接 API
+        // 真的执行了）；末尾再挂一个 1.5s 延迟的布局度量复采。DebugAuto 由
+        // HookAppLifecycle 从启动参数落到静态位，此处不再读盘。
         UseEffect(() =>
         {
             if (!DebugAuto) return () => { };
+            DispatcherTimer? lateTimer = null;
             try
             {
                 Evidence.Log("DBG_AUTO_BEGIN");
@@ -150,10 +152,30 @@ public sealed class ProbeRoot : Component
                 ProbeDebug.Resize(s => Evidence.Log("DBG_AUTO_STATUS " + s));
                 ProbeDebug.SetPresenter(PresenterKind.FullScreen, s => Evidence.Log("DBG_AUTO_STATUS " + s));
                 ProbeDebug.SetPresenter(PresenterKind.CompactOverlay, s => Evidence.Log("DBG_AUTO_STATUS " + s));
+                ProbeDebug.RestorePresenter(s => Evidence.Log("DBG_AUTO_STATUS " + s));
+                ProbeDebug.SetExtendTitleBar(true, s => Evidence.Log("DBG_AUTO_STATUS " + s));
+                ProbeDebug.SetTitleBarColors(s => Evidence.Log("DBG_AUTO_STATUS " + s));
+                ProbeDebug.DumpMetrics(s => Evidence.Log("DBG_AUTO_STATUS " + s));
+                ProbeDebug.SubscribeMetrics(s => Evidence.Log("DBG_AUTO_STATUS " + s));
+                ProbeDebug.SetExtendTitleBar(false, s => Evidence.Log("DBG_AUTO_STATUS " + s));
+                ProbeDebug.ResetTitleBarColors(s => Evidence.Log("DBG_AUTO_STATUS " + s));
+                ProbeDebug.ProbeTitleBarTheme(s => Evidence.Log("DBG_AUTO_STATUS " + s));
+                ProbeDebug.ProbePreferredLaunch(s => Evidence.Log("DBG_AUTO_STATUS " + s));
                 Evidence.Log("DBG_AUTO_END");
+
+                // 首采（挂载瞬间）CoreApplicationViewTitleBar 的 Height/inset 全是 0，
+                // 分不清是"API 不可用"还是"布局还没算出来"。延迟 1.5s 复采一次，
+                // 两次读数都留在证据里，不拿首采的 PASS 冒充度量已验证。
+                lateTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
+                lateTimer.Tick += (_, _) =>
+                {
+                    lateTimer.Stop();
+                    ProbeDebug.DumpMetricsLate(s => Evidence.Log("DBG_AUTO_STATUS " + s));
+                };
+                lateTimer.Start();
             }
             catch (Exception ex) { Evidence.Log($"DBG_AUTO_THROW {Evidence.Flatten(ex)}"); }
-            return () => { };
+            return () => lateTimer?.Stop();
         });
 
         return VStack(12,
@@ -174,6 +196,17 @@ public sealed class ProbeRoot : Component
                         Button("Resize 640×480", () => ProbeDebug.Resize(setDebugStatus)),
                         Button("FullScreen", () => ProbeDebug.SetPresenter(PresenterKind.FullScreen, setDebugStatus)),
                         Button("CompactOverlay", () => ProbeDebug.SetPresenter(PresenterKind.CompactOverlay, setDebugStatus)),
+                        Button("还原窗口", () => ProbeDebug.RestorePresenter(setDebugStatus))),
+                    HStack(8,
+                        Button("扩展标题栏", () => ProbeDebug.SetExtendTitleBar(true, setDebugStatus)),
+                        Button("收起标题栏", () => ProbeDebug.SetExtendTitleBar(false, setDebugStatus)),
+                        Button("标题栏配色", () => ProbeDebug.SetTitleBarColors(setDebugStatus)),
+                        Button("颜色重置", () => ProbeDebug.ResetTitleBarColors(setDebugStatus)),
+                        Button("主题配色", () => ProbeDebug.ProbeTitleBarTheme(setDebugStatus))),
+                    HStack(8,
+                        Button("几何度量", () => ProbeDebug.DumpMetrics(setDebugStatus)),
+                        Button("订阅度量事件", () => ProbeDebug.SubscribeMetrics(setDebugStatus)),
+                        Button("启动几何", () => ProbeDebug.ProbePreferredLaunch(setDebugStatus)),
                         Button("关闭窗口", () => RequestCloseForce(setDebugStatus))))));
     }
 

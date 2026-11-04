@@ -10,7 +10,7 @@
 #       → 回归模式：时间线跑完自动关窗退出，判定含子树卸载/关窗/进程退出
 #   powershell -ExecutionPolicy Bypass -File UwpLifecycleProbe\run-probe.ps1 -SkipBuild
 #   powershell -ExecutionPolicy Bypass -File UwpLifecycleProbe\run-probe.ps1 -DebugAuto
-#       → 自动调试模式：挂载后自动跑 5 个调试动作并退出（CI 用）
+#       → 自动调试模式：挂载后自动跑全量桥接 API 调试动作并退出（CI 用）
 param(
     [ValidateSet('x64', 'arm64')]
     [string]$Platform = 'x64',
@@ -31,9 +31,10 @@ param(
     # 诊断：写 stayopen.flag，探针不自退，便于真机抓帧（抓完用 -ResetStayOpen 清掉）。
     [switch]$StayOpen,
     [switch]$ResetStayOpen,
-    # 自动调试：写 debugauto.flag，挂载后把 5 个调试动作（Dump HWND / SetTitle /
-    # Resize / FullScreen / CompactOverlay）依次跑一遍并写证据日志，便于无界面环境验证
-    # 新桥接的 CoreWindow/ApplicationView API 真的执行了。
+    # 自动调试：启动参数 'debugauto'，挂载后把全量桥接动作（Dump HWND / SetTitle /
+    # Resize / FullScreen / CompactOverlay / 还原演示者 / 扩展标题栏 / 12 色槽标题栏 /
+    # 几何度量 / 度量事件 / 颜色重置 / 启动几何）依次跑一遍并写证据日志，
+    # 便于无界面环境验证新桥接的 CoreWindow/ApplicationView API 真的执行了。
     [switch]$DebugAuto,
     # 自动退出（回归模式）：写 autoclose.flag，时间线跑完主动关窗并退出进程。
     # 不传此开关时探针默认常驻（交互调试用），方便点调试按钮看效果。
@@ -334,13 +335,25 @@ if ($Activate -eq 'protocol') {
 $checks['框架生命周期事件已挂载'] = Has 'REACTOR_LIFECYCLE_EVENTS_HOOKED'
 
 if ($DebugAuto) {
-    # 自动调试模式的判据：5 个调试动作都被驱动、且新桥接的 CoreWindow/ApplicationView
-    # API 真的执行了（证据里出现对应日志），没有 DBG_AUTO_THROW。
-    $checks['调试: DumpHWND 已跑']   = Has 'DBG_AUTO_STATUS 已 dump HWND'
-    $checks['调试: SetTitle 已跑']   = Has 'DBG_AUTO_STATUS SetTitle'
-    $checks['调试: Resize 已跑']     = Has 'DBG_AUTO_STATUS SetSize'
-    $checks['调试: Presenter 已跑']  = Has 'DBG_AUTO_STATUS Update Presenter='
-    $checks['调试: 无异常']          = -not (Has 'DBG_AUTO_THROW')
+    # 自动调试模式的判据：全量桥接动作都被驱动、且新桥接的 CoreWindow/ApplicationView
+    # API 真的执行了（证据里出现对应日志），没有任何 DBG_*_THROW。
+    $checks['调试: DumpHWND 已跑']        = Has 'DBG_AUTO_STATUS 已 dump HWND'
+    $checks['调试: SetTitle 已跑']        = Has 'DBG_AUTO_STATUS SetTitle'
+    $checks['调试: Resize 已跑']          = Has 'DBG_AUTO_STATUS SetSize'
+    $checks['调试: Presenter 已跑']       = Has 'DBG_AUTO_STATUS Update Presenter='
+    $checks['调试: 还原演示者已跑']        = Has 'DBG_RESTORE_PRESENTER kind=Overlapped'
+    $checks['调试: 扩展标题栏已跑']        = Has 'DBG_EXTEND_TITLEBAR extend=True'
+    # 12 个槽各用互不相同的颜色写入再逐槽读回：不只是"日志里有这一行"，
+    # 而是要求 12/12 全对且没有任何一个槽标 MISMATCH（能抓出位置错位）。
+    $checks['调试: 12 色槽逐槽比对全对']   = Has 'DBG_TITLEBAR_SLOTS tag=roundtrip matched=12/12'
+    $checks['调试: 无配色串槽']            = -not (Has 'DBG_TITLEBAR_SLOT .*MISMATCH')
+    $checks['调试: Dark 主题翻译 12/12']   = Has 'DBG_TITLEBAR_SLOTS tag=theme-dark matched=12/12'
+    $checks['调试: 扩展态透明分支 12/12']  = Has 'DBG_TITLEBAR_SLOTS tag=theme-dark-extended matched=12/12'
+    $checks['调试: 标题栏颜色已重置']      = Has 'DBG_TITLEBAR_COLORS_RESET nulls='
+    $checks['调试: 几何度量已读']          = Has 'DBG_METRICS bounds='
+    $checks['调试: 度量事件已订阅']        = Has 'DBG_METRICS_EVENT_SUBSCRIBED'
+    $checks['调试: 启动几何往返已跑']      = Has 'DBG_PREFERRED_LAUNCH before='
+    $checks['调试: 无异常']               = -not (Has 'DBG_[A-Z_]+THROW')
 }
 
 if ($MultiView) {

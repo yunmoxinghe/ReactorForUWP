@@ -85,6 +85,8 @@ public sealed partial class ReactorWindow : IDisposable
     // UWP 移植：WinUI3 AppWindow 在 UWP 不存在；UwpWindowOps 是本文件内的最小
     // Win32 shim（位置/大小/显隐），保持既有调用点形状不变。
     private readonly UwpWindowOps _appWindow;
+    // 暴露桥接层，供探针/调试入口直接驱动 UWP 等价 API（扩展标题栏、关闭等）。
+    internal UwpWindowOps WindowOps => _appWindow;
     // UWP 桥接：窗口级标准 API 句柄。标题/尺寸/演示者改走它，不再碰 CoreWindow 子 HWND 的样式位。
     private readonly ApplicationView? _appView;
     private readonly ReactorHost _host;
@@ -303,6 +305,38 @@ public sealed partial class ReactorWindow : IDisposable
     public Window NativeWindow => _window;
 
     private global::Windows.ApplicationModel.Core.CoreApplicationViewTitleBar? _coreTitleBar;
+    // 标题栏颜色主题桥接的基线：Reactor 首次写入前抓一份，主题声明撤回时恢复
+    // （保持 issue #1297 的"撤销声明要还原"语义）。
+    private WindowTitleBarColors? _titleBarColorsBaseline;
+    // 应用显式调过 TitleBarColors setter 后，主题推导不再覆盖应用的选择。
+    private bool _titleBarColorsExplicit;
+    // LayoutMetricsChanged 是否已挂上（Dispose 时按需退订）。
+    private bool _titleBarMetricsSubscribed;
+
+    /// <summary>
+    /// 当前视图的 <c>CoreApplicationViewTitleBar</c>。UWP 里这个类型没有
+    /// <c>GetForCurrentView</c>（winmd 实证），唯一入口是
+    /// <c>CoreApplication.GetCurrentView().TitleBar</c>；非打包/设计时环境取不到时
+    /// 返回 null，所有桥接点按 no-op 降级。
+    /// </summary>
+    private global::Windows.ApplicationModel.Core.CoreApplicationViewTitleBar? CoreTitleBar
+    {
+        get
+        {
+            if (_coreTitleBar is not null) return _coreTitleBar;
+            try
+            {
+                _coreTitleBar = global::Windows.ApplicationModel.Core
+                    .CoreApplication.GetCurrentView().TitleBar;
+            }
+            catch (Exception ex)
+            {
+                DiagnosticLog.SwallowedError(LogCategory.Hosting, "ReactorWindow.CoreTitleBar", ex);
+                return null;
+            }
+            return _coreTitleBar;
+        }
+    }
 
     /// <summary>
     /// UWP 移植：Window.ExtendsContentIntoTitleBar（WinUI 专属）对应
@@ -313,13 +347,7 @@ public sealed partial class ReactorWindow : IDisposable
     {
         get
         {
-            try
-            {
-                // 引用修正：CoreApplicationViewTitleBar 没有 GetForCurrentView（winmd 实证），
-                // 等价入口是 CoreApplication.GetCurrentView().TitleBar。
-                return (_coreTitleBar ??= global::Windows.ApplicationModel.Core
-                    .CoreApplication.GetCurrentView().TitleBar).ExtendViewIntoTitleBar;
-            }
+            try { return CoreTitleBar?.ExtendViewIntoTitleBar ?? false; }
             catch (Exception ex)
             {
                 DiagnosticLog.SwallowedError(LogCategory.Hosting, "ReactorWindow.ExtendsContentIntoTitleBar.get", ex);
@@ -330,8 +358,7 @@ public sealed partial class ReactorWindow : IDisposable
         {
             try
             {
-                (_coreTitleBar ??= global::Windows.ApplicationModel.Core
-                    .CoreApplication.GetCurrentView().TitleBar).ExtendViewIntoTitleBar = value;
+                if (CoreTitleBar is { } ctb) ctb.ExtendViewIntoTitleBar = value;
             }
             catch (Exception ex)
             {
@@ -521,6 +548,14 @@ public sealed partial class ReactorWindow : IDisposable
     /// </summary>
     public event EventHandler<WindowZOrderChangedEventArgs>? ZOrderChanged;
 
+    /// <summary>
+    /// UWP 桥接：当前视图标题栏布局度量变化时触发（<c>CoreApplicationViewTitleBar.LayoutMetricsChanged</c>，
+    /// 最常见触发是窗口移到不同 DPI 的显示器）。参数里同时带上窗口几何，
+    /// 订阅者可据此重新计算自定义拖拽区该避开的系统 inset。
+    /// 这是 WinUI 3 <c>AppWindowTitleBar</c> 的 LeftInset/RightInset/Height 的 UWP 等价通知。
+    /// </summary>
+    public event EventHandler<WindowTitleBarMetrics>? TitleBarLayoutMetricsChanged;
+
     // ── construction ──────────────────────────────────────────────────
 
     /// <summary>
@@ -612,6 +647,22 @@ public sealed partial class ReactorWindow : IDisposable
         // 位置/状态变化改由 WM_WINDOWPOSCHANGED 驱动（见 OnWindowPosChanged），
         // 用户点 X 的 Closing 拦截为平台降级（不触发公开 Closing 事件）。
         _window.Closed += OnNativeClosed;
+
+        // UWP 桥接：把 CoreApplicationViewTitleBar.LayoutMetricsChanged 转出来，
+        // 供自定义标题栏按系统 inset 调整拖拽区（WinUI 3 里对应 AppWindowTitleBar
+        // 的 LeftInset/RightInset/Height）。构造期订阅（UI 线程、窗口仍存活），Dispose 退订。
+        try
+        {
+            if (CoreTitleBar is { } ctb)
+            {
+                ctb.LayoutMetricsChanged += OnTitleBarLayoutMetricsChanged;
+                _titleBarMetricsSubscribed = true;
+            }
+        }
+        catch (Exception ex)
+        {
+            DiagnosticLog.SwallowedError(LogCategory.Hosting, "ReactorWindow.LayoutMetricsChanged.subscribe", ex);
+        }
 
         // Snapshot initial state and position from the realized presenter.
         _stateValue = (int)ResolveCurrentState();
@@ -732,13 +783,17 @@ public sealed partial class ReactorWindow : IDisposable
             switch (spec.Presenter)
             {
                 case PresenterKind.FullScreen:
-                    _ = _appView?.TryEnterFullScreenMode();
+                    _appWindow.EnterFullScreen();
                     break;
                 case PresenterKind.CompactOverlay:
-                    _ = _appView?.TryEnterViewModeAsync(
-                        global::Windows.UI.ViewManagement.ApplicationViewMode.CompactOverlay);
+                    _appWindow.EnterCompactOverlay();
                     break;
                 default:
+                    // UWP 桥接：切回 Overlapped 必须显式撤销前面两种视图模式，否则
+                    // FullScreen / CompactOverlay 会"粘"在窗口上（WinUI 3 里
+                    // SetPresenter(Overlapped) 自带这层撤销）。构造期（默认 Overlapped、
+                    // 从未请求过非默认模式）是纯 no-op。
+                    _appWindow.RestoreDefaultPresenter();
                     ApplyWindowStyle(spec);
                     break;
             }
@@ -1999,15 +2054,16 @@ public sealed partial class ReactorWindow : IDisposable
     }
 
     /// <summary>
-    /// Writes the resolved caption theme onto <c>AppWindow.TitleBar.PreferredTheme</c>.
-    /// (issue #1297)
+    /// Writes the resolved caption theme onto the UWP system title bar
+    /// (<c>ApplicationViewTitleBar</c> 的 12 个颜色槽)。UWP 没有
+    /// <c>AppWindow.TitleBar.PreferredTheme</c>，颜色就是它的等价物。(issue #1297)
     /// <para>
     /// Resolution mirrors the caption height: an explicit
     /// <see cref="WindowSpec.TitleBarTheme"/> wins, otherwise the mounted
     /// <c>TitleBar(...)</c> element's declaration applies. With neither declared
-    /// Reactor writes nothing — an app that sets <c>PreferredTheme</c> imperatively
-    /// keeps ownership — except to return a value Reactor applied to the one the
-    /// caption had before Reactor first wrote it.
+    /// Reactor writes nothing — an app that sets <see cref="TitleBarColors"/> itself
+    /// keeps ownership — except to return the colors Reactor applied to the ones the
+    /// caption had before Reactor first wrote them.
     /// </para>
     /// </summary>
     private void ApplyTitleBarTheme()
@@ -2015,15 +2071,75 @@ public sealed partial class ReactorWindow : IDisposable
         if (_disposed || !_titleBarThemeReady) return;
 
         var resolved = _specTitleBarTheme ?? CurrentElementTitleBarTheme();
-
-        // UWP 移植：AppWindow.TitleBar.PreferredTheme（WinAppSDK 专属）在 UWP 不存在。
-        // 解析与状态簿记保留（_appliedTitleBarTheme），原生写入降级为空转。
         _appliedTitleBarTheme = resolved;
+
+        // UWP 桥接：AppWindow.TitleBar.PreferredTheme（WinAppSDK 专属）在 UWP 不存在，
+        // 它的等价物是 ApplicationViewTitleBar 的 12 个颜色槽 —— 把 Light/Dark
+        // 主题翻译成一整套显式颜色，UseDefaultAppMode/Legacy 则交回系统默认。
+        // 这样 spec.TitleBarTheme 与 TitleBarElement.PreferredTheme 在 UWP 下真正生效，
+        // 不再只是状态簿记。
+        //
+        // 优先级：应用显式设过 TitleBarColors 后主题推导不再插手（应用的选择赢）。
+        // 无声明且 Reactor 从未写过时不写任何颜色，保留"应用自己管"的所有权语义。
+        if (_titleBarColorsExplicit) return;
+
+        var themed = ThemeToTitleBarColors(resolved, ExtendsContentIntoTitleBar);
+        if (themed is { } colors)
+        {
+            // 首次接管前抓一份基线，声明撤回时好还原（issue #1297）。
+            _titleBarColorsBaseline ??= _appWindow.TitleBarColors;
+            _appWindow.TitleBarColors = colors;
+        }
+        else if (_titleBarColorsBaseline is { } baseline)
+        {
+            _appWindow.TitleBarColors = baseline;
+            _titleBarColorsBaseline = null;
+        }
     }
 
-    // UWP 移植：TryResolveCaptionTheme / ToNativeTitleBarTheme 依赖 WinUI3 的
-    // Microsoft.UI.Windowing.TitleBarTheme（原生标题栏主题枚举），在 UWP 不存在；
-    // 其原生写入职责已由 ApplyTitleBarTheme 降级为纯状态簿记（见上方），故两个方法一并移除。
+    /// <summary>
+    /// 把声明式标题栏主题翻译成 UWP 的一整套颜色；返回 <c>null</c> 表示"不接管"
+    /// （无声明，交还所有权），与 <see cref="WindowTitleBarColors.SystemDefault"/>
+    /// （交回系统默认颜色）语义不同。
+    /// </summary>
+    internal static WindowTitleBarColors? ThemeToTitleBarColors(WindowTitleBarTheme? theme, bool extended) => theme switch
+    {
+        WindowTitleBarTheme.Light => ForTitleBarTheme(dark: false, extended),
+        WindowTitleBarTheme.Dark => ForTitleBarTheme(dark: true, extended),
+        WindowTitleBarTheme.Legacy or WindowTitleBarTheme.UseDefaultAppMode
+            => WindowTitleBarColors.SystemDefault,
+        _ => null,
+    };
+
+    private static WindowTitleBarColors ForTitleBarTheme(bool dark, bool extended)
+    {
+        static global::Windows.UI.Color Rgb(byte r, byte g, byte b)
+            => global::Windows.UI.Color.FromArgb(255, r, g, b);
+
+        var bg = dark ? Rgb(32, 32, 32) : Rgb(243, 243, 243);
+        var fg = dark ? Rgb(243, 243, 243) : Rgb(32, 32, 32);
+        var dim = dark ? Rgb(160, 160, 160) : Rgb(120, 120, 120);
+        var hover = dark ? Rgb(60, 60, 60) : Rgb(225, 225, 225);
+        var pressed = dark ? Rgb(80, 80, 80) : Rgb(205, 205, 205);
+        // 微软文档：只有 4 个按钮背景槽在 ExtendViewIntoTitleBar=true 时保留 alpha，
+        // 非扩展态下所有槽的 alpha 一律被忽略。因此非扩展态不能用 Transparent
+        // （#00FFFFFF 会被当成不透明白，Dark 主题的标题栏按钮会冒出白块），
+        // 改回标题栏同色；扩展态才让内容透出来。
+        var buttonBg = extended ? global::Windows.UI.Colors.Transparent : bg;
+        return new WindowTitleBarColors(
+            BackgroundColor: bg,
+            ForegroundColor: fg,
+            ButtonBackgroundColor: buttonBg,
+            ButtonForegroundColor: fg,
+            ButtonHoverBackgroundColor: hover,
+            ButtonHoverForegroundColor: fg,
+            ButtonPressedBackgroundColor: pressed,
+            ButtonPressedForegroundColor: fg,
+            InactiveBackgroundColor: bg,
+            InactiveForegroundColor: dim,
+            ButtonInactiveBackgroundColor: buttonBg,
+            ButtonInactiveForegroundColor: dim);
+    }
 
     /// <summary>
     /// Withdraws the caption-height contribution when the bar that supplied it is the one
@@ -2691,19 +2807,25 @@ public sealed partial class ReactorWindow : IDisposable
     {
         if (_disposed || _nativeCloseRequested) return;
         _nativeCloseRequested = true;
+
+        // UWP 硬限制：平台禁止程序关闭应用主窗口（`Window.Close()` 抛
+        // InvalidOperationException「Closing main window is not allowed.」0x8000000E）。
+        // "关主窗口"在 UWP 里语义就是"退出应用"——所以主窗口直接走退出流水线，
+        // 不再依赖 `Window.Close()` 抛异常再捕获的脆弱路径（用户指出"关闭窗口的api接的不对"）。
+        // 仅当本窗口是主窗口时如此；非主窗口（理论上多视图次视图）仍走原生 Window.Close()。
+        if (ReferenceEquals(this, ReactorApp.PrimaryWindow))
+        {
+            OnNativeClosed(_window, EventArgs.Empty);
+            ReactorApp.ExitForRefusedMainWindowClose(_id);
+            return;
+        }
+
         try { _window.Close(); }
         catch (COMException ex) when (HResults.IsTeardownReentry(ex.HResult))
         { DiagnosticLog.SwallowedError(LogCategory.Hosting, "ReactorWindow.Close", ex); }
         catch (InvalidOperationException ex) when (ex.HResult == UwpMainWindowCloseRefused)
         {
-            // P3(UWP) —— 平台的硬限制：UWP 不允许应用主窗口被程序关闭，
-            // `Window.Close()` 抛 InvalidOperationException("Closing main window is not allowed.")。
-            // 在 UWP 里"关主窗口"的语义就是"退出应用"，所以这里把关闭流水线就地补完
-            // （Closed 事件 → 从拓扑摘除 → 关停策略 → Dispose），再请求事件循环退出。
-            //
-            // 顺序不能反：UnregisterWindow 里的 EvaluateShutdownPolicy 是进程寿命的唯一
-            // 决策点，先跑它，ShutdownPolicy.Explicit 之类的策略才有机会生效；随后
-            // 无论如何都要退出——主窗口还留在屏幕上，UWP 没有"无窗口继续运行"这条路。
+            // 兜底：万一走到这里（例如主窗口判定为空），仍按"关主窗口=退出应用"收尾。
             DiagnosticLog.SwallowedError(LogCategory.Hosting, "ReactorWindow.Close (UWP main window)", ex);
             OnNativeClosed(_window, EventArgs.Empty);
             ReactorApp.ExitForRefusedMainWindowClose(_id);
@@ -2878,6 +3000,125 @@ public sealed partial class ReactorWindow : IDisposable
         try { if (_appView is { } av) av.Title = value; }
         catch (COMException ex) when (HResults.IsTeardownReentry(ex.HResult))
         { DiagnosticLog.SwallowedError(LogCategory.Hosting, "ReactorWindow.SetTitle", ex); }
+    }
+
+    /// <summary>桥接 UWP 扩展标题栏 API（AppWindow.TitleBar.ExtendsContentIntoTitleBar 的 UWP 等价）。</summary>
+    public void SetExtendViewIntoTitleBar(bool value)
+    {
+        ThreadAffinity.ThrowIfNotOnUIThread(nameof(SetExtendViewIntoTitleBar));
+        if (_disposed) return;
+        _appWindow.ExtendViewIntoTitleBar = value;
+        // 扩展态决定按钮背景能否用透明色（非扩展态 alpha 被平台忽略）。切换后必须
+        // 让主题推导重算一次，否则公开入口直接切换时按钮背景会停留在上一态的颜色。
+        ApplyTitleBarTheme();
+    }
+
+    /// <summary>
+    /// 把某个 UI 元素声明为自定义标题栏的拖拽/系统菜单区域
+    /// （<c>Windows.UI.Xaml.Window.SetTitleBar</c>）。必须先
+    /// <see cref="SetExtendViewIntoTitleBar"/><c>(true)</c> 才会生效。
+    /// </summary>
+    public void SetTitleBar(UIElement titleBar)
+    {
+        ArgumentNullException.ThrowIfNull(titleBar);
+        ThreadAffinity.ThrowIfNotOnUIThread(nameof(SetTitleBar));
+        if (_disposed) return;
+        _appWindow.SetTitleBar(titleBar);
+    }
+
+    /// <summary>
+    /// UWP 桥接：系统标题栏的 12 个颜色槽（<c>ApplicationViewTitleBar</c>），
+    /// 对应 WinUI 3 <c>AppWindow.TitleBar</c> 的各颜色属性。
+    /// </summary>
+    /// <remarks>
+    /// <para>setter 一次写全 12 个槽：<c>null</c> 表示该槽交回系统默认颜色。设过之后
+    /// 声明式 <see cref="WindowSpec.TitleBarTheme"/> 不再覆盖应用的选择；调
+    /// <see cref="ResetTitleBarColors"/> 可交还主题/系统接管。</para>
+    /// <para>关闭按钮的 hover/pressed 背景由系统强制接管，写入不生效。</para>
+    /// </remarks>
+    public WindowTitleBarColors TitleBarColors
+    {
+        get => _disposed ? WindowTitleBarColors.SystemDefault : _appWindow.TitleBarColors;
+        set
+        {
+            ThreadAffinity.ThrowIfNotOnUIThread("set_TitleBarColors");
+            if (_disposed) return;
+            _titleBarColorsExplicit = true;
+            _appWindow.TitleBarColors = value;
+        }
+    }
+
+    /// <summary>把标题栏颜色交回主题推导 / 系统默认，并撤销应用的显式接管。</summary>
+    public void ResetTitleBarColors()
+    {
+        ThreadAffinity.ThrowIfNotOnUIThread(nameof(ResetTitleBarColors));
+        if (_disposed) return;
+        _titleBarColorsExplicit = false;
+        _appWindow.TitleBarColors = _titleBarColorsBaseline ?? WindowTitleBarColors.SystemDefault;
+        _titleBarColorsBaseline = null;
+        // 若 spec/元素仍声明了主题，立刻把主题色重新套回去。
+        ApplyTitleBarTheme();
+    }
+
+    /// <summary>
+    /// UWP 桥接：窗口几何（<c>Windows.UI.Xaml.Window.Bounds</c> /
+    /// <c>ApplicationView.VisibleBounds</c>）+ 标题栏拖拽区布局度量
+    /// （<c>CoreApplicationViewTitleBar.Height</c> /
+    /// <c>SystemOverlayLeftInset</c> / <c>SystemOverlayRightInset</c>）。
+    /// </summary>
+    public WindowTitleBarMetrics TitleBarMetrics => _appWindow.Metrics;
+
+    /// <summary>
+    /// UWP 桥接：启动几何（<c>ApplicationView.PreferredLaunchViewSize</c> +
+    /// <c>PreferredLaunchWindowingMode</c>），静态设置，须在首个窗口
+    /// <c>Activate()</c> 之前调用（通常在 OnLaunched 早期）。
+    /// </summary>
+    public static void SetPreferredLaunchSize(double width, double height)
+    {
+        if (!(width > 0) || !(height > 0))
+            throw new ArgumentOutOfRangeException(nameof(width), "Width and height must be positive.");
+        try
+        {
+            ApplicationView.PreferredLaunchWindowingMode =
+                ApplicationViewWindowingMode.PreferredLaunchViewSize;
+            ApplicationView.PreferredLaunchViewSize =
+                new global::Windows.Foundation.Size(width, height);
+        }
+        catch (Exception ex)
+        {
+            DiagnosticLog.SwallowedError(LogCategory.Hosting, "ReactorWindow.SetPreferredLaunchSize", ex);
+        }
+    }
+
+    /// <summary>读回当前进程的下次启动几何与其窗口化模式。</summary>
+    public static (double Width, double Height, ApplicationViewWindowingMode Mode) GetPreferredLaunch()
+    {
+        try
+        {
+            var size = ApplicationView.PreferredLaunchViewSize;
+            return (size.Width, size.Height, ApplicationView.PreferredLaunchWindowingMode);
+        }
+        catch (Exception ex)
+        {
+            DiagnosticLog.SwallowedError(LogCategory.Hosting, "ReactorWindow.GetPreferredLaunch", ex);
+            return (0, 0, ApplicationViewWindowingMode.Auto);
+        }
+    }
+
+    /// <summary>撤销启动几何声明，交回 Windows 自动选择窗口尺寸。</summary>
+    public static void ResetPreferredLaunch()
+    {
+        try { ApplicationView.PreferredLaunchWindowingMode = ApplicationViewWindowingMode.Auto; }
+        catch (Exception ex)
+        {
+            DiagnosticLog.SwallowedError(LogCategory.Hosting, "ReactorWindow.ResetPreferredLaunch", ex);
+        }
+    }
+
+    private void OnTitleBarLayoutMetricsChanged(
+        global::Windows.ApplicationModel.Core.CoreApplicationViewTitleBar sender, object args)
+    {
+        TitleBarLayoutMetricsChanged?.Invoke(this, _appWindow.Metrics);
     }
 
     /// <summary>Set or clear the width/height aspect lock used during interactive resize.</summary>
@@ -3426,6 +3667,21 @@ public sealed partial class ReactorWindow : IDisposable
         // UWP 移植：AppWindow.Changed / Closing 无对应订阅，退订点已删。
         try { _window.Closed -= OnNativeClosed; }
         catch (COMException ex) when (HResults.IsTeardownReentry(ex.HResult)) { /* expected during teardown */ }
+        // UWP 桥接：退订构造期挂上的 CoreApplicationViewTitleBar.LayoutMetricsChanged，
+        // 否则已释放的 ReactorWindow 会被 WinRT 事件源一直强引用住。
+        if (_titleBarMetricsSubscribed)
+        {
+            _titleBarMetricsSubscribed = false;
+            try
+            {
+                if (CoreTitleBar is { } ctb)
+                    ctb.LayoutMetricsChanged -= OnTitleBarLayoutMetricsChanged;
+            }
+            catch (Exception ex)
+            {
+                DiagnosticLog.SwallowedError(LogCategory.Hosting, "ReactorWindow.LayoutMetricsChanged.unsubscribe", ex);
+            }
+        }
 
         // Cleanup chain: nested try/finally so all four disposes run even if
         // one throws, while the first exception still propagates. ReactorHost
@@ -3674,7 +3930,10 @@ public sealed partial class ReactorWindow : IDisposable
     /// 保持既有 40+ 调用点形状不变；Changed/Closing 事件、Presenter、TitleBar、
     /// SetIcon、IsShownInSwitchers、Id 在 UWP 无对应物，调用点已分别降级/删除。
     /// </summary>
-    private sealed class UwpWindowOps
+    // internal：ReactorWindow.WindowOps 是 internal 属性，暴露的类型不得低于属性本身
+    // （CS0053）。类型本身仍是实现细节，跨程序集不可见；对外的公开入口是 ReactorWindow
+    // 上那组 public 桥接方法。
+    internal sealed class UwpWindowOps
     {
         private readonly ReactorWindow _owner;
         private readonly nint _hwnd;
@@ -3730,5 +3989,206 @@ public sealed partial class ReactorWindow : IDisposable
 
         // UWP 窗口由 Window.Activate 显示，无需显式 Show。
         public void Show() { }
+
+        // 扩展标题栏（AppWindow.TitleBar.ExtendsContentIntoTitleBar 的 UWP 等价）：
+        // CoreApplicationViewTitleBar.ExtendViewIntoTitleBar。此前"画假窗口"修复只桥了
+        // Title/Resize/FullScreen/CompactOverlay，漏掉了这条（用户指出"没接扩展标题栏api"）。
+        // 直接复用宿主的 ExtendsContentIntoTitleBar（它已正确写
+        // CoreApplication.GetCurrentView().TitleBar.ExtendViewIntoTitleBar）。
+        public bool ExtendViewIntoTitleBar
+        {
+            get => _owner.ExtendsContentIntoTitleBar;
+            set => _owner.ExtendsContentIntoTitleBar = value;
+        }
+
+        // 设定自定义标题栏的可拖拽/系统菜单区域：Windows.UI.Xaml.Window.SetTitleBar。
+        // 必须先 ExtendViewIntoTitleBar=true 才能生效（UWP 行为，已由上方属性保证）。
+        public void SetTitleBar(global::Windows.UI.Xaml.UIElement titleBar)
+        {
+            // 用宿主已绑定的 Window 而不是 Window.Current：两者在单视图下相同，但
+            // 宿主在构造期就固定了对象，多视图/激活链重入时不会拿错视图的 Window。
+            try { _owner._window.SetTitleBar(titleBar); }
+            catch (Exception ex) { DiagnosticLog.SwallowedError(LogCategory.Hosting, "UwpWindowOps.SetTitleBar", ex); }
+        }
+
+        /// <summary>
+        /// UWP 桥接：WinUI 3 <c>AppWindow.TitleBar</c> 的各颜色属性 →
+        /// <c>ApplicationView.GetForCurrentView().TitleBar</c>（ApplicationViewTitleBar）。
+        /// 移动/平板等没有系统标题栏的设备上该对象为 null，读写按 no-op 降级。
+        /// </summary>
+        private global::Windows.UI.ViewManagement.ApplicationViewTitleBar? NativeTitleBar
+        {
+            get
+            {
+                try { return _appView?.TitleBar; }
+                catch (Exception ex)
+                {
+                    DiagnosticLog.SwallowedError(LogCategory.Hosting, "UwpWindowOps.NativeTitleBar", ex);
+                    return null;
+                }
+            }
+        }
+
+        public WindowTitleBarColors TitleBarColors
+        {
+            get
+            {
+                if (NativeTitleBar is not { } tb) return WindowTitleBarColors.SystemDefault;
+                try
+                {
+                    return new WindowTitleBarColors(
+                        tb.BackgroundColor,
+                        tb.ForegroundColor,
+                        tb.ButtonBackgroundColor,
+                        tb.ButtonForegroundColor,
+                        tb.ButtonHoverBackgroundColor,
+                        tb.ButtonHoverForegroundColor,
+                        tb.ButtonPressedBackgroundColor,
+                        tb.ButtonPressedForegroundColor,
+                        tb.InactiveBackgroundColor,
+                        tb.InactiveForegroundColor,
+                        tb.ButtonInactiveBackgroundColor,
+                        tb.ButtonInactiveForegroundColor);
+                }
+                catch (Exception ex)
+                {
+                    DiagnosticLog.SwallowedError(LogCategory.Hosting, "UwpWindowOps.TitleBarColors.get", ex);
+                    return WindowTitleBarColors.SystemDefault;
+                }
+            }
+            set
+            {
+                if (NativeTitleBar is not { } tb) return;
+                try
+                {
+                    // 一次写全 12 个槽：微软文档要求设了任一颜色就把全部槽显式设一遍，
+                    // 否则用户强调色会和未设置的槽拼出意外组合。null 即"交回系统默认"。
+                    tb.BackgroundColor = value.BackgroundColor;
+                    tb.ForegroundColor = value.ForegroundColor;
+                    tb.ButtonBackgroundColor = value.ButtonBackgroundColor;
+                    tb.ButtonForegroundColor = value.ButtonForegroundColor;
+                    tb.ButtonHoverBackgroundColor = value.ButtonHoverBackgroundColor;
+                    tb.ButtonHoverForegroundColor = value.ButtonHoverForegroundColor;
+                    tb.ButtonPressedBackgroundColor = value.ButtonPressedBackgroundColor;
+                    tb.ButtonPressedForegroundColor = value.ButtonPressedForegroundColor;
+                    tb.InactiveBackgroundColor = value.InactiveBackgroundColor;
+                    tb.InactiveForegroundColor = value.InactiveForegroundColor;
+                    tb.ButtonInactiveBackgroundColor = value.ButtonInactiveBackgroundColor;
+                    tb.ButtonInactiveForegroundColor = value.ButtonInactiveForegroundColor;
+                }
+                catch (Exception ex)
+                {
+                    DiagnosticLog.SwallowedError(LogCategory.Hosting, "UwpWindowOps.TitleBarColors.set", ex);
+                }
+            }
+        }
+
+        /// <summary>
+        /// UWP 桥接：窗口几何（Window.Bounds / ApplicationView.VisibleBounds，Win32
+        /// GetWindowRect / GetClientRect 的等价物）+ 自定义拖拽区布局度量
+        /// （CoreApplicationViewTitleBar.Height / SystemOverlayLeftInset /
+        /// SystemOverlayRightInset / IsVisible）。
+        /// </summary>
+        public WindowTitleBarMetrics Metrics
+        {
+            get
+            {
+                var bounds = default(global::Windows.Foundation.Rect);
+                var visibleBounds = default(global::Windows.Foundation.Rect);
+                try
+                {
+                    // UWP 实证：ApplicationView 只有 VisibleBounds，窗口边界是
+                    // Windows.UI.Xaml.Window.Bounds（CoreWindow.Bounds 的 XAML 投影）。
+                    bounds = _owner._window.Bounds;
+                    if (_appView is { } av) visibleBounds = av.VisibleBounds;
+                }
+                catch (Exception ex)
+                {
+                    DiagnosticLog.SwallowedError(LogCategory.Hosting, "UwpWindowOps.Metrics.bounds", ex);
+                }
+
+                double height = 0, leftInset = 0, rightInset = 0;
+                bool isVisible = false;
+                try
+                {
+                    if (_owner.CoreTitleBar is { } ctb)
+                    {
+                        height = ctb.Height;
+                        leftInset = ctb.SystemOverlayLeftInset;
+                        rightInset = ctb.SystemOverlayRightInset;
+                        isVisible = ctb.IsVisible;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    DiagnosticLog.SwallowedError(LogCategory.Hosting, "UwpWindowOps.Metrics.titleBar", ex);
+                }
+                return new WindowTitleBarMetrics(
+                    height, leftInset, rightInset, isVisible, bounds, visibleBounds);
+            }
+        }
+
+        /// <summary>
+        /// 是否经 Reactor 请求过非默认视图模式。构造期默认为 false，因此
+        /// <see cref="RestoreDefaultPresenter"/> 在默认 Overlapped 窗口上是纯 no-op；
+        /// 也避免把用户自己（不经 Reactor）切的模式强行改回来。
+        /// </summary>
+        private bool _nonDefaultPresenterRequested;
+
+        /// <summary>UWP 桥接：<c>SetPresenter(FullScreen)</c> → <c>TryEnterFullScreenMode</c>。</summary>
+        public void EnterFullScreen()
+        {
+            if (_appView is null) return;
+            _nonDefaultPresenterRequested = true;
+            try { _appView.TryEnterFullScreenMode(); }
+            catch (Exception ex)
+            {
+                DiagnosticLog.SwallowedError(LogCategory.Hosting, "UwpWindowOps.EnterFullScreen", ex);
+            }
+        }
+
+        /// <summary>UWP 桥接：<c>SetPresenter(CompactOverlay)</c> → <c>TryEnterViewModeAsync</c>。</summary>
+        public void EnterCompactOverlay()
+        {
+            if (_appView is null) return;
+            _nonDefaultPresenterRequested = true;
+            try
+            {
+                _ = _appView.TryEnterViewModeAsync(
+                    global::Windows.UI.ViewManagement.ApplicationViewMode.CompactOverlay);
+            }
+            catch (Exception ex)
+            {
+                DiagnosticLog.SwallowedError(LogCategory.Hosting, "UwpWindowOps.EnterCompactOverlay", ex);
+            }
+        }
+
+        /// <summary>
+        /// UWP 桥接：WinUI 3 <c>SetPresenter(Overlapped)</c> 隐含的"撤销"语义。
+        /// UWP 下切回普通窗口必须显式 <c>ExitFullScreenMode()</c> /
+        /// <c>TryEnterViewModeAsync(Default)</c>，否则前一种视图模式会粘住。
+        /// </summary>
+        /// <remarks>
+        /// 不能用 <c>_appView.ViewMode == CompactOverlay</c> 当守卫：进入 CompactOverlay
+        /// 是异步请求，紧接着（实测 6ms）切回 Overlapped 时 ViewMode 仍是 Default，
+        /// 守卫会误判"无需还原"直接跳过 —— 2026-11-04 探针实测首采 800x600、
+        /// 1.5s 后窗口却变成 320x180.67（CompactOverlay 粘住）。改为按"是否请求过"
+        /// 无条件发一次 Default，让平台按请求顺序收敛到默认模式。
+        /// </remarks>
+        public void RestoreDefaultPresenter()
+        {
+            if (_appView is null || !_nonDefaultPresenterRequested) return;
+            _nonDefaultPresenterRequested = false;
+            try
+            {
+                if (_appView.IsFullScreenMode) _appView.ExitFullScreenMode();
+                _ = _appView.TryEnterViewModeAsync(
+                    global::Windows.UI.ViewManagement.ApplicationViewMode.Default);
+            }
+            catch (Exception ex)
+            {
+                DiagnosticLog.SwallowedError(LogCategory.Hosting, "UwpWindowOps.RestoreDefaultPresenter", ex);
+            }
+        }
     }
 }

@@ -89,4 +89,368 @@ internal static class ProbeDebug
             status?.Invoke("Presenter 失败：" + ex.Message);
         }
     }
+
+    /// <summary>
+    /// 验证"还原演示者"桥接：<c>Update(Presenter=Overlapped)</c> 必须显式撤销
+    /// <c>ExitFullScreenMode</c> / <c>TryEnterViewModeAsync(Default)</c>，
+    /// 否则 UWP 会把 FullScreen / CompactOverlay 粘在窗口上。
+    /// </summary>
+    internal static void RestorePresenter(Action<string>? status)
+    {
+        try
+        {
+            var w = ReactorApp.PrimaryWindow;
+            if (w is null) { status?.Invoke("PrimaryWindow=null"); return; }
+            w.Update(w.Spec with { Presenter = PresenterKind.Overlapped });
+            Evidence.Log("DBG_RESTORE_PRESENTER kind=Overlapped");
+            status?.Invoke("Update Presenter=Overlapped（还原）");
+        }
+        catch (Exception ex)
+        {
+            Evidence.Log($"DBG_RESTORE_PRESENTER_THROW {Evidence.Flatten(ex)}");
+            status?.Invoke("还原失败：" + ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// 验证扩展标题栏桥接：走 <c>CoreApplicationViewTitleBar.ExtendViewIntoTitleBar</c>
+    /// （不再依赖 Win32 样式位）。参数为 true 时把内容铺进标题栏区域。
+    /// </summary>
+    internal static void SetExtendTitleBar(bool extend, Action<string>? status)
+    {
+        try
+        {
+            var w = ReactorApp.PrimaryWindow;
+            if (w is null) { status?.Invoke("PrimaryWindow=null"); return; }
+            w.SetExtendViewIntoTitleBar(extend);
+            Evidence.Log($"DBG_EXTEND_TITLEBAR extend={extend}");
+            status?.Invoke("ExtendViewIntoTitleBar=" + extend);
+        }
+        catch (Exception ex)
+        {
+            Evidence.Log($"DBG_EXTEND_TITLEBAR_THROW {Evidence.Flatten(ex)}");
+            status?.Invoke("ExtendTitleBar 失败：" + ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// 验证标题栏颜色桥接：一次写全 12 个槽（<c>ApplicationViewTitleBar</c>），
+    /// 再读回 getter 比对 —— 写不进去或读不回来都会在证据里露出来。
+    /// </summary>
+    /// <remarks>
+    /// 没有单独测 <c>ReactorWindow.SetTitleBar(UIElement)</c>：那个入口由框架
+    /// <c>Element.RegisterWithWindow</c> 在挂载 TitleBar 控件时驱动，探针若拿一个
+    /// 不在可视化树里的 detached 元素去覆盖，会把真机的拖拽热区弄坏。此处不冒充验证。
+    /// </remarks>
+    internal static void SetTitleBarColors(Action<string>? status)
+    {
+        try
+        {
+            var w = ReactorApp.PrimaryWindow;
+            if (w is null) { status?.Invoke("PrimaryWindow=null"); return; }
+
+            // 12 个槽各用互不相同的、完全不透明的颜色。早先的版本把多个槽都设成
+            // White / Transparent —— 一旦 getter 的位置构造或 setter 的命名赋值发生
+            // 错位，读回来还是 White，故障会被完全掩盖。这里每槽一个唯一值，
+            // 任何交换/漏写/串槽都会逐槽比对露出来。
+            // 不用透明色：非扩展态平台会忽略 alpha（微软文档），无法确定读回值。
+            static Windows.UI.Color C(byte r, byte g, byte b)
+                => Windows.UI.Color.FromArgb(255, r, g, b);
+            var expected = new WindowTitleBarColors(
+                BackgroundColor: C(0x10, 0x20, 0x30),
+                ForegroundColor: C(0x21, 0x31, 0x41),
+                ButtonBackgroundColor: C(0x32, 0x42, 0x52),
+                ButtonForegroundColor: C(0x43, 0x53, 0x63),
+                ButtonHoverBackgroundColor: C(0x54, 0x64, 0x74),
+                ButtonHoverForegroundColor: C(0x65, 0x75, 0x85),
+                ButtonPressedBackgroundColor: C(0x76, 0x86, 0x96),
+                ButtonPressedForegroundColor: C(0x87, 0x97, 0xA7),
+                InactiveBackgroundColor: C(0x98, 0xA8, 0xB8),
+                InactiveForegroundColor: C(0xA9, 0xB9, 0xC9),
+                ButtonInactiveBackgroundColor: C(0xBA, 0xCA, 0xDA),
+                ButtonInactiveForegroundColor: C(0xCB, 0xDB, 0xEB));
+
+            w.TitleBarColors = expected;
+            var read = w.TitleBarColors;
+            var ok = CompareSlots(expected, read, "roundtrip");
+            Evidence.Log($"DBG_TITLEBAR_COLORS set=12 readBack matched={ok}/12");
+            if (ok != 12) Evidence.Log("DBG_TITLEBAR_COLORS_MISMATCH");
+            status?.Invoke($"标题栏 12 色槽逐槽比对 {ok}/12");
+        }
+        catch (Exception ex)
+        {
+            Evidence.Log($"DBG_TITLEBAR_COLORS_THROW {Evidence.Flatten(ex)}");
+            status?.Invoke("标题栏配色失败：" + ex.Message);
+        }
+    }
+
+    /// <summary>验证 <c>ResetTitleBarColors</c>：交回主题推导 / 系统默认，并逐槽读回确认。</summary>
+    internal static void ResetTitleBarColors(Action<string>? status)
+    {
+        try
+        {
+            var w = ReactorApp.PrimaryWindow;
+            if (w is null) { status?.Invoke("PrimaryWindow=null"); return; }
+            w.ResetTitleBarColors();
+            var read = w.TitleBarColors;
+            int nulls = 0;
+            foreach (var (name, value) in Slots(read))
+            {
+                if (value is null) nulls++;
+                Evidence.Log($"DBG_TITLEBAR_RESET_SLOT slot={name} value={Fmt(value)}");
+            }
+            // 不硬断言 12 槽全 null：ResetTitleBarColors 末尾会重新套声明式主题，
+            // 若窗口真的声明了 TitleBarTheme，此时应该读回主题色而不是系统默认。
+            Evidence.Log($"DBG_TITLEBAR_COLORS_RESET nulls={nulls}/12");
+            status?.Invoke($"标题栏颜色已重置（{nulls}/12 槽交回系统默认）");
+        }
+        catch (Exception ex)
+        {
+            Evidence.Log($"DBG_TITLEBAR_COLORS_RESET_THROW {Evidence.Flatten(ex)}");
+            status?.Invoke("颜色重置失败：" + ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// 验证声明式主题 → 12 色槽的翻译表：把 <c>Spec.TitleBarTheme</c> 设成 Dark，
+    /// 走真实的 <c>Update → ApplyTitleBarTheme → UwpWindowOps.TitleBarColors.set</c>
+    /// 链路，再把读回值与 <c>ForTitleBarTheme(dark:true, extended:false)</c> 的
+    /// 预期调色板逐槽比对。这能抓出"翻译表里某个命名实参填错槽"这类错误。
+    /// </summary>
+    internal static void ProbeTitleBarTheme(Action<string>? status)
+    {
+        try
+        {
+            var w = ReactorApp.PrimaryWindow;
+            if (w is null) { status?.Invoke("PrimaryWindow=null"); return; }
+
+            // 主题推导会在应用显式设过颜色时让位（应用选择赢），先交还接管；
+            // 同时固定非扩展态，令按钮背景走不透明的 bg 分支，预期值才是确定的。
+            w.ResetTitleBarColors();
+            w.SetExtendViewIntoTitleBar(false);
+            var before = w.Spec.TitleBarTheme;
+            var beforeExt = w.Spec.ExtendsContentIntoTitleBar;
+            w.Update(w.Spec with { TitleBarTheme = WindowTitleBarTheme.Dark });
+
+            static Windows.UI.Color C(byte v) => Windows.UI.Color.FromArgb(255, v, v, v);
+            var expected = new WindowTitleBarColors(
+                BackgroundColor: C(32),               // bg
+                ForegroundColor: C(243),              // fg
+                ButtonBackgroundColor: C(32),         // 非扩展态 = bg（不能用透明）
+                ButtonForegroundColor: C(243),        // fg
+                ButtonHoverBackgroundColor: C(60),    // hover
+                ButtonHoverForegroundColor: C(243),   // fg
+                ButtonPressedBackgroundColor: C(80),  // pressed
+                ButtonPressedForegroundColor: C(243), // fg
+                InactiveBackgroundColor: C(32),       // bg
+                InactiveForegroundColor: C(160),      // dim
+                ButtonInactiveBackgroundColor: C(32), // 非扩展态 = bg
+                ButtonInactiveForegroundColor: C(160)); // dim
+
+            var ok = CompareSlots(expected, w.TitleBarColors, "theme-dark");
+            Evidence.Log($"DBG_TITLEBAR_THEME matched={ok}/12");
+            if (ok != 12) Evidence.Log("DBG_TITLEBAR_THEME_MISMATCH");
+
+            // 扩展态对照：ExtendViewIntoTitleBar=true 时按钮背景才允许透明。
+            // 主题表里只有 ButtonBackgroundColor / ButtonInactiveBackgroundColor
+            // 取自 buttonBg；hover/pressed 两个槽故意保持不透明以保留交互反馈。
+            // 这一路同时验证 SetExtendViewIntoTitleBar → ApplyTitleBarTheme 的重算。
+            w.Update(w.Spec with { ExtendsContentIntoTitleBar = true });
+            var extExpected = expected with
+            {
+                ButtonBackgroundColor = Windows.UI.Colors.Transparent,
+                ButtonInactiveBackgroundColor = Windows.UI.Colors.Transparent,
+            };
+            var extOk = CompareSlots(extExpected, w.TitleBarColors, "theme-dark-extended");
+            Evidence.Log($"DBG_TITLEBAR_THEME_EXTENDED matched={extOk}/12");
+            if (extOk != 12) Evidence.Log("DBG_TITLEBAR_THEME_EXTENDED_MISMATCH");
+
+            // 还原声明与扩展态，避免把探针留在 Dark + 扩展态下影响后续动作。
+            w.Update(w.Spec with
+            {
+                ExtendsContentIntoTitleBar = beforeExt,
+                TitleBarTheme = before,
+            });
+            w.SetExtendViewIntoTitleBar(false);
+            status?.Invoke($"Dark 主题 {ok}/12，扩展态 {extOk}/12");
+        }
+        catch (Exception ex)
+        {
+            Evidence.Log($"DBG_TITLEBAR_THEME_THROW {Evidence.Flatten(ex)}");
+            status?.Invoke("主题配色验证失败：" + ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// 验证窗口几何 + 拖拽区布局度量：<c>Window.Bounds</c> /
+    /// <c>ApplicationView.VisibleBounds</c> / <c>CoreApplicationViewTitleBar</c> 的
+    /// Height、SystemOverlayLeftInset、SystemOverlayRightInset、IsVisible。
+    /// </summary>
+    internal static void DumpMetrics(Action<string>? status)
+    {
+        try
+        {
+            var w = ReactorApp.PrimaryWindow;
+            if (w is null) { status?.Invoke("PrimaryWindow=null"); return; }
+            var m = w.TitleBarMetrics;
+            Evidence.Log(
+                $"DBG_METRICS bounds={m.Bounds.Width}x{m.Bounds.Height} " +
+                $"visibleBounds={m.VisibleBounds.Width}x{m.VisibleBounds.Height} " +
+                $"height={m.Height} leftInset={m.SystemOverlayLeftInset} " +
+                $"rightInset={m.SystemOverlayRightInset} isVisible={m.IsVisible}");
+            status?.Invoke($"几何 {m.Bounds.Width}×{m.Bounds.Height}，标题栏高 {m.Height}");
+        }
+        catch (Exception ex)
+        {
+            Evidence.Log($"DBG_METRICS_THROW {Evidence.Flatten(ex)}");
+            status?.Invoke("度量失败：" + ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// 延迟复采：挂载瞬间 <c>CoreApplicationViewTitleBar</c> 的布局度量可能还没准备好
+    /// （实测 2026-11-04 首采 height=0 / isVisible=False）。1.5s 后再读一次，
+    /// 用来区分"API 在此环境不可用"与"只是采样太早"。
+    /// </summary>
+    internal static void DumpMetricsLate(Action<string>? status)
+    {
+        try
+        {
+            var w = ReactorApp.PrimaryWindow;
+            if (w is null) { status?.Invoke("PrimaryWindow=null"); return; }
+            var m = w.TitleBarMetrics;
+            // 顺带读回实际视图模式：首采时 FullScreen/CompactOverlay 的异步切换还在途，
+            // 只有延迟读数才能判定 RestoreDefaultPresenter 是否真的把窗口还原成 Overlapped。
+            string viewMode;
+            try
+            {
+                var av = Windows.UI.ViewManagement.ApplicationView.GetForCurrentView();
+                viewMode = $"mode={av.ViewMode} isFullScreen={av.IsFullScreenMode}";
+            }
+            catch (Exception ex) { viewMode = "mode=THROW " + Evidence.Flatten(ex); }
+            Evidence.Log(
+                $"DBG_METRICS_LATE bounds={m.Bounds.Width}x{m.Bounds.Height} " +
+                $"visibleBounds={m.VisibleBounds.Width}x{m.VisibleBounds.Height} " +
+                $"height={m.Height} leftInset={m.SystemOverlayLeftInset} " +
+                $"rightInset={m.SystemOverlayRightInset} isVisible={m.IsVisible} {viewMode}");
+
+            // 对照采样：CoreApplicationViewTitleBar 的 Height/inset 在默认态恒为 0，
+            // 再在 ExtendViewIntoTitleBar=true 下读一次，区分"该环境本就没有系统覆盖区"
+            // 与"Reactor 读错了对象/时机"。读完立刻翻回 false，不改动探针最终状态。
+            try
+            {
+                w.SetExtendViewIntoTitleBar(true);
+                var ext = w.TitleBarMetrics;
+                Evidence.Log(
+                    $"DBG_METRICS_EXTENDED height={ext.Height} " +
+                    $"leftInset={ext.SystemOverlayLeftInset} " +
+                    $"rightInset={ext.SystemOverlayRightInset} isVisible={ext.IsVisible} " +
+                    $"bounds={ext.Bounds.Width}x{ext.Bounds.Height}");
+                w.SetExtendViewIntoTitleBar(false);
+            }
+            catch (Exception ex) { Evidence.Log($"DBG_METRICS_EXTENDED_THROW {Evidence.Flatten(ex)}"); }
+
+            status?.Invoke($"延迟复采：标题栏高 {m.Height}，{viewMode}");
+        }
+        catch (Exception ex)
+        {
+            Evidence.Log($"DBG_METRICS_LATE_THROW {Evidence.Flatten(ex)}");
+            status?.Invoke("延迟复采失败：" + ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// 订阅 <c>TitleBarLayoutMetricsChanged</c>（底层是
+    /// <c>CoreApplicationViewTitleBar.LayoutMetricsChanged</c>）。此处只验证订阅可达；
+    /// 事件是否触发取决于用户是否改窗口/DPI，探针不冒充已触发。
+    /// </summary>
+    internal static void SubscribeMetrics(Action<string>? status)
+    {
+        try
+        {
+            var w = ReactorApp.PrimaryWindow;
+            if (w is null) { status?.Invoke("PrimaryWindow=null"); return; }
+            w.TitleBarLayoutMetricsChanged += (_, m) =>
+                Evidence.Log($"DBG_METRICS_EVENT height={m.Height} leftInset={m.SystemOverlayLeftInset}");
+            Evidence.Log("DBG_METRICS_EVENT_SUBSCRIBED");
+            status?.Invoke("已订阅标题栏布局度量变化事件");
+        }
+        catch (Exception ex)
+        {
+            Evidence.Log($"DBG_METRICS_EVENT_SUBSCRIBE_THROW {Evidence.Flatten(ex)}");
+            status?.Invoke("订阅失败：" + ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// 验证启动几何：<c>SetPreferredLaunchSize</c> / <c>GetPreferredLaunch</c> /
+    /// <c>ResetPreferredLaunch</c> 的往返读写。注意这三个是进程级静态设置，
+    /// 只对**下一次**窗口激活生效；窗口已起来时跑只验证读写，不改当前窗口外观。
+    /// </summary>
+    internal static void ProbePreferredLaunch(Action<string>? status)
+    {
+        try
+        {
+            var before = ReactorWindow.GetPreferredLaunch();
+            ReactorWindow.SetPreferredLaunchSize(800, 600);
+            var after = ReactorWindow.GetPreferredLaunch();
+            ReactorWindow.ResetPreferredLaunch();
+            var reset = ReactorWindow.GetPreferredLaunch();
+            Evidence.Log(
+                $"DBG_PREFERRED_LAUNCH before={before.Width}x{before.Height}/{before.Mode} " +
+                $"after={after.Width}x{after.Height}/{after.Mode} " +
+                $"reset={reset.Width}x{reset.Height}/{reset.Mode}");
+            status?.Invoke("启动几何 set/get/reset 往返完成");
+        }
+        catch (Exception ex)
+        {
+            Evidence.Log($"DBG_PREFERRED_LAUNCH_THROW {Evidence.Flatten(ex)}");
+            status?.Invoke("启动几何失败：" + ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// 把 12 色槽按 <c>WindowTitleBarColors</c> 的声明顺序展开成具名序列。
+    /// 顺序即 UWP <c>ApplicationViewTitleBar</c> 的槽位顺序，逐槽比对时
+    /// 名字跟值一起写进证据，错位时一眼能看出是哪个槽串了。
+    /// </summary>
+    private static (string Name, Windows.UI.Color? Value)[] Slots(WindowTitleBarColors c) =>
+        new (string, Windows.UI.Color?)[]
+        {
+            ("BackgroundColor", c.BackgroundColor),
+            ("ForegroundColor", c.ForegroundColor),
+            ("ButtonBackgroundColor", c.ButtonBackgroundColor),
+            ("ButtonForegroundColor", c.ButtonForegroundColor),
+            ("ButtonHoverBackgroundColor", c.ButtonHoverBackgroundColor),
+            ("ButtonHoverForegroundColor", c.ButtonHoverForegroundColor),
+            ("ButtonPressedBackgroundColor", c.ButtonPressedBackgroundColor),
+            ("ButtonPressedForegroundColor", c.ButtonPressedForegroundColor),
+            ("InactiveBackgroundColor", c.InactiveBackgroundColor),
+            ("InactiveForegroundColor", c.InactiveForegroundColor),
+            ("ButtonInactiveBackgroundColor", c.ButtonInactiveBackgroundColor),
+            ("ButtonInactiveForegroundColor", c.ButtonInactiveForegroundColor),
+        };
+
+    private static int CompareSlots(WindowTitleBarColors expected, WindowTitleBarColors actual, string tag)
+    {
+        var e = Slots(expected);
+        var a = Slots(actual);
+        int ok = 0;
+        for (int i = 0; i < e.Length; i++)
+        {
+            // 用格式化字符串比较四个字节：WinRT 的 Windows.UI.Color 是投影结构，
+            // 不依赖它是否实现 == 运算符。
+            var match = Fmt(e[i].Value) == Fmt(a[i].Value);
+            if (match) ok++;
+            Evidence.Log(
+                $"DBG_TITLEBAR_SLOT tag={tag} slot={e[i].Name} " +
+                $"expected={Fmt(e[i].Value)} actual={Fmt(a[i].Value)} " +
+                $"{(match ? "OK" : "MISMATCH")}");
+        }
+        Evidence.Log($"DBG_TITLEBAR_SLOTS tag={tag} matched={ok}/{e.Length}");
+        return ok;
+    }
+
+    private static string Fmt(Windows.UI.Color? color) =>
+        color is { } c ? $"#{c.A:X2}{c.R:X2}{c.G:X2}{c.B:X2}" : "null";
 }
