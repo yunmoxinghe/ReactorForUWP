@@ -5,6 +5,7 @@ using Microsoft.UI.Reactor.Hosting;
 using Microsoft.UI.Reactor.Hosting.Messaging;
 using Microsoft.UI.Reactor.Hosting.Persistence;
 using Windows.UI.Core;
+using Windows.UI.ViewManagement;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Controls.Primitives;
@@ -70,11 +71,22 @@ public sealed partial class ReactorWindow : IDisposable
 #pragma warning restore CS0649
     internal static int BeginDragMovePostCountForTests;
 
+    // 记录已上报一次的"UWP 不支持"操作，避免每次调用刷屏（见 BLOCKERS.md）。
+    private static readonly global::System.Collections.Generic.HashSet<string> _uwpUnsupportedReported = new();
+    private static void ReportUwpUnsupported(string op)
+    {
+        if (_uwpUnsupportedReported.Add(op))
+            DiagnosticLog.Warning(LogCategory.Hosting, "ReactorWindow.UwpUnsupported",
+                $"{op}: UWP 无 CoreWindow/ApplicationView 等价 API，已降级为 no-op（见 BLOCKERS.md）。");
+    }
+
     private readonly string _id;
     private readonly Window _window;
     // UWP 移植：WinUI3 AppWindow 在 UWP 不存在；UwpWindowOps 是本文件内的最小
     // Win32 shim（位置/大小/显隐），保持既有调用点形状不变。
     private readonly UwpWindowOps _appWindow;
+    // UWP 桥接：窗口级标准 API 句柄。标题/尺寸/演示者改走它，不再碰 CoreWindow 子 HWND 的样式位。
+    private readonly ApplicationView? _appView;
     private readonly ReactorHost _host;
     private readonly nint _hwnd;
     // 该窗口所属视图的 UI 队列（多视图下每个窗口一条）；跨视图调用要排回这条线程。
@@ -539,6 +551,13 @@ public sealed partial class ReactorWindow : IDisposable
         // UWP 没有 IWindowNative：HWND 只能从 CoreWindow 的 ICoreWindowInterop 取，
         // 见 UwpWindowInterop 的注释（WinUI 3 的 WindowNative 在这里必抛 InvalidCastException）。
         _hwnd = UwpWindowInterop.GetHwnd(_window);
+        // UWP 桥接：捕获本视图 ApplicationView，标题/尺寸/演示者改走它而非 CoreWindow 子 HWND 的样式位。
+        try { _appView = ApplicationView.GetForCurrentView(); }
+        catch (Exception ex)
+        {
+            DiagnosticLog.SwallowedError(LogCategory.Hosting, "ReactorWindow.ApplicationView", ex);
+            _appView = null;
+        }
         if (!s_boundHwnds.TryAdd(_hwnd, 0))
         {
             throw new InvalidOperationException(
@@ -550,9 +569,9 @@ public sealed partial class ReactorWindow : IDisposable
         // 这条线程。多视图下每个窗口一条，主视图那条即 ReactorApp.UIDispatcher。
         _viewQueue = Windows.System.DispatcherQueue.GetForCurrentThread();
         // UWP 移植：AppWindow → Win32 shim（见 UwpWindowOps）。
-        _appWindow = new UwpWindowOps(_window, _hwnd);
-        // UWP Window 无 Title 属性：标题走 Win32 SetWindowText。
-        NativeShell.SetWindowText(_hwnd, spec.Title);
+        _appWindow = new UwpWindowOps(this, _hwnd, _appView);
+        // UWP Window 无 Title 属性：标题走 ApplicationView.Title（不再用 Win32 SetWindowText 改子 HWND）。
+        if (_appView is { } av) av.Title = spec.Title;
 
         if (spec.Embed is { } embed)
         {
@@ -694,7 +713,7 @@ public sealed partial class ReactorWindow : IDisposable
 
     private void ApplyChrome(WindowSpec spec, bool isInitial)
     {
-        try { NativeShell.SetWindowText(_hwnd, spec.Title); }
+        try { if (_appView is { } av) av.Title = spec.Title; }
         catch (COMException ex) when (HResults.IsTeardownReentry(ex.HResult))
         {
             DiagnosticLog.SwallowedError(LogCategory.Hosting, "ReactorWindow.Title.set", ex);
@@ -707,18 +726,22 @@ public sealed partial class ReactorWindow : IDisposable
         // alwaysOnTop) only apply to OverlappedPresenter.
         if (topLevelChromeAllowed)
         {
-            // UWP 移植：AppWindow.SetPresenter / IsShownInSwitchers 在 UWP 不存在。
-            // FullScreen/CompactOverlay 两种 presenter 降级为不可用（仅告警，窗口
-            // 维持 Overlapped Win32 样式）；Alt-Tab 可见性由 WS_EX_TOOLWINDOW
-            // 样式位覆盖（见 ApplyWindowStyle 的 ToolWindow 分支）。
-            if (spec.Presenter is PresenterKind.FullScreen or PresenterKind.CompactOverlay)
+            // UWP 桥接：AppWindow.SetPresenter 在 UWP 不存在，但 FullScreen / CompactOverlay
+            // 两种演示者有标准等价物 —— ApplicationView 的视图模式。Overlapped 走原样式位逻辑
+            // （UWP 下该逻辑已降级为 no-op，见 ApplyWindowStyleBits）。
+            switch (spec.Presenter)
             {
-                DiagnosticLog.Warning(
-                    LogCategory.Hosting,
-                    "ReactorWindow.Presenter",
-                    $"PresenterKind.{spec.Presenter} is not supported on UWP; the window keeps overlapped chrome.");
+                case PresenterKind.FullScreen:
+                    _ = _appView?.TryEnterFullScreenMode();
+                    break;
+                case PresenterKind.CompactOverlay:
+                    _ = _appView?.TryEnterViewModeAsync(
+                        global::Windows.UI.ViewManagement.ApplicationViewMode.CompactOverlay);
+                    break;
+                default:
+                    ApplyWindowStyle(spec);
+                    break;
             }
-            ApplyWindowStyle(spec);
         }
 
         if (spec.Embed is null)
@@ -995,83 +1018,36 @@ public sealed partial class ReactorWindow : IDisposable
 
     private void ApplyWindowStyleBits(long remove, long add)
     {
-        long bits = (long)NativeShell.GetWindowLongPtr(_hwnd, NativeShell.GWL_STYLE);
-        long updated = (bits & ~remove) | add;
-        if (updated == bits) return;
-        _ = NativeShell.SetWindowLongPtr(_hwnd, NativeShell.GWL_STYLE, (nint)updated);
-        _ = NativeShell.SetWindowPos(_hwnd, 0, 0, 0, 0, 0,
-            NativeShell.SWP_NOMOVE | NativeShell.SWP_NOSIZE | NativeShell.SWP_NOZORDER
-            | NativeShell.SWP_NOACTIVATE | NativeShell.SWP_FRAMECHANGED);
+        // UWP 桥接：CoreWindow 子 HWND 不支持设置 WS_* 样式位，直接改它会在框架窗口内
+        // 造出可独立改大小的无边框黑块（即"假窗口"表象）。UWP 无等价 API，降级 no-op。
+        ReportUwpUnsupported(nameof(ApplyWindowStyleBits));
     }
 
     private void ApplyExtendedStyleBits(long remove, long add)
     {
-        long bits = (long)NativeShell.GetWindowLongPtr(_hwnd, NativeShell.GWL_EXSTYLE);
-        long updated = (bits & ~remove) | add;
-        if (updated == bits) return;
-        _ = NativeShell.SetWindowLongPtr(_hwnd, NativeShell.GWL_EXSTYLE, (nint)updated);
-        // Ex-style changes (e.g. WS_EX_TOOLWINDOW) don't repaint the
-        // non-client area until SetWindowPos is called with SWP_FRAMECHANGED.
-        // Without this, toggling Style between Default and ToolWindow shows
-        // no visible chrome change until the next user resize / focus.
-        _ = NativeShell.SetWindowPos(_hwnd, 0, 0, 0, 0, 0,
-            NativeShell.SWP_NOMOVE | NativeShell.SWP_NOSIZE | NativeShell.SWP_NOZORDER
-            | NativeShell.SWP_NOACTIVATE | NativeShell.SWP_FRAMECHANGED);
+        // UWP 桥接：CoreWindow 子 HWND 不支持设置扩展样式位（WS_EX_TOOLWINDOW 等），
+        // 直接改它会在框架窗口内造出"假窗口"表象。UWP 无等价 API，降级 no-op。
+        ReportUwpUnsupported(nameof(ApplyExtendedStyleBits));
     }
 
     private void ApplyCornerStyle(WindowCornerStyle style)
     {
-        int preference = style switch
-        {
-            WindowCornerStyle.Square => Hosting.DwmInterop.DWMWCP_DONOTROUND,
-            WindowCornerStyle.Rounded => Hosting.DwmInterop.DWMWCP_ROUND,
-            WindowCornerStyle.RoundedSmall => Hosting.DwmInterop.DWMWCP_ROUNDSMALL,
-            _ => Hosting.DwmInterop.DWMWCP_DEFAULT,
-        };
-        _ = Hosting.DwmInterop.DwmSetWindowAttribute(
-            _hwnd,
-            Hosting.DwmInterop.DWMWA_WINDOW_CORNER_PREFERENCE,
-            ref preference,
-            sizeof(int));
+        // UWP 桥接：DwmSetWindowAttribute 圆角偏好在 UWP 不可用，降级 no-op。
+        ReportUwpUnsupported(nameof(ApplyCornerStyle));
     }
 
     private void ApplyWindowLevel(WindowLevel level)
     {
-        nint insertAfter = level switch
-        {
-            WindowLevel.AlwaysOnTop => HWND_TOPMOST,
-            WindowLevel.Floating => HWND_TOP,
-            _ => HWND_NOTOPMOST,
-        };
-        _ = NativeShell.SetWindowPos(_hwnd, insertAfter, 0, 0, 0, 0,
-            NativeShell.SWP_NOMOVE | NativeShell.SWP_NOSIZE | NativeShell.SWP_NOACTIVATE);
+        // UWP 桥接：UWP 无 z-order / 置顶 API（HWND 层级由系统托管），降级 no-op。
+        ReportUwpUnsupported(nameof(ApplyWindowLevel));
     }
 
     internal static int TaskbarVisibilityCycleCountForTests;
 
     private void ApplyTaskbarVisibility(WindowSpec spec, bool isInitial)
     {
-        bool showInTaskbar = spec.Owner is null && EffectiveShowInTaskbar(spec);
-        long bits = (long)NativeShell.GetWindowLongPtr(_hwnd, NativeShell.GWL_EXSTYLE);
-        long updated = showInTaskbar
-            ? (bits | NativeShell.WS_EX_APPWINDOW) & ~NativeShell.WS_EX_TOOLWINDOW
-            : (bits | NativeShell.WS_EX_TOOLWINDOW) & ~NativeShell.WS_EX_APPWINDOW;
-        if (updated == bits) return;
-
-        _ = NativeShell.SetWindowLongPtr(_hwnd, NativeShell.GWL_EXSTYLE, (nint)updated);
-        if (!isInitial && IsVisible)
-        {
-            bool wasActive = IsActive;
-            Interlocked.Increment(ref TaskbarVisibilityCycleCountForTests);
-            _ = NativeShell.ShowWindow(_hwnd, NativeShell.SW_HIDE);
-            _ = NativeShell.ShowWindow(_hwnd, NativeShell.SW_SHOW);
-            if (wasActive)
-            {
-                try { _window.Activate(); }
-                catch (COMException ex) when (HResults.IsTeardownReentry(ex.HResult))
-                { DiagnosticLog.SwallowedError(LogCategory.Hosting, "ReactorWindow.TaskbarVisibility.Activate", ex); }
-            }
-        }
+        // UWP 桥接：WS_EX_TOOLWINDOW/APPWINDOW 在 UWP 无等价物（Alt-Tab 可见性由系统托管），降级 no-op。
+        ReportUwpUnsupported(nameof(ApplyTaskbarVisibility));
     }
 
     /// <summary>Owner-window list snapshot. Copy-on-write under <see cref="_ownedLock"/>.</summary>
@@ -1352,7 +1328,8 @@ public sealed partial class ReactorWindow : IDisposable
         public static void SetOwner(nint child, nint owner)
         {
             if (child == 0 || owner == 0) return;
-            _ = SetWindowLongPtr(child, GWLP_HWNDPARENT, owner);
+            // UWP 桥接：UWP 无 owner-window 概念（GWLP_HWNDPARENT 在 CoreWindow 子 HWND 上无意义），降级 no-op。
+            ReactorWindow.ReportUwpUnsupported(nameof(SetOwner));
         }
     }
 
@@ -2898,7 +2875,7 @@ public sealed partial class ReactorWindow : IDisposable
         var prev = Volatile.Read(ref _spec);
         if (!string.Equals(prev.Title, value, StringComparison.Ordinal))
             Volatile.Write(ref _spec, prev with { Title = value });
-        try { NativeShell.SetWindowText(_hwnd, value); }
+        try { if (_appView is { } av) av.Title = value; }
         catch (COMException ex) when (HResults.IsTeardownReentry(ex.HResult))
         { DiagnosticLog.SwallowedError(LogCategory.Hosting, "ReactorWindow.SetTitle", ex); }
     }
@@ -3132,35 +3109,9 @@ public sealed partial class ReactorWindow : IDisposable
         // checked — the Win32 LWA_ALPHA byte is [0..255].
         if (opacity < 0.0) opacity = 0.0;
         if (opacity > 1.0) opacity = 1.0;
-
-        var current = NativeOpacity.GetWindowLongPtr(_hwnd, NativeOpacity.GWL_EXSTYLE);
-        bool isLayered = ((long)current & NativeOpacity.WS_EX_LAYERED) != 0;
-
-        if (opacity >= 1.0)
-        {
-            // Strip WS_EX_LAYERED so the compositor fast-path is restored.
-            // Also strip WS_EX_TRANSPARENT — that style is only meaningful
-            // on layered windows, so leaving it set after un-layering would
-            // wedge the window in an inconsistent extended-style state.
-            // Mirror IgnorePointerInput=false into _spec so Update() diffs
-            // see the live state.
-            long currentBits = (long)current;
-            long strippedBits = currentBits & ~(NativeOpacity.WS_EX_LAYERED | NativeOpacity.WS_EX_TRANSPARENT);
-            if (strippedBits != currentBits)
-                _ = NativeOpacity.SetWindowLongPtr(_hwnd, NativeOpacity.GWL_EXSTYLE, (nint)strippedBits);
-            var prevSpec = Volatile.Read(ref _spec);
-            if (prevSpec.IgnorePointerInput)
-                Volatile.Write(ref _spec, prevSpec with { IgnorePointerInput = false });
-            return;
-        }
-
-        if (!isLayered)
-        {
-            nint withLayered = (nint)((long)current | NativeOpacity.WS_EX_LAYERED);
-            _ = NativeOpacity.SetWindowLongPtr(_hwnd, NativeOpacity.GWL_EXSTYLE, withLayered);
-        }
-        byte alpha = (byte)Math.Round(opacity * 255.0);
-        _ = NativeOpacity.SetLayeredWindowAttributes(_hwnd, 0, alpha, NativeOpacity.LWA_ALPHA);
+        // UWP 桥接：WS_EX_LAYERED / SetLayeredWindowAttributes 在 UWP 无等价物，
+        // 窗口透明度无法在运行时设置（仅 manifest/Acrylic 背景可近似）。降级 no-op。
+        ReportUwpUnsupported(nameof(SetOpacity));
     }
 
     /// <summary>
@@ -3174,17 +3125,12 @@ public sealed partial class ReactorWindow : IDisposable
     {
         ThreadAffinity.ThrowIfNotOnUIThread(nameof(SetNoActivate));
         if (_disposed) return;
-        var current = NativeOpacity.GetWindowLongPtr(_hwnd, NativeOpacity.GWL_EXSTYLE);
-        long bits = (long)current;
-        long updated = noActivate
-            ? bits | NativeOpacity.WS_EX_NOACTIVATE
-            : bits & ~NativeOpacity.WS_EX_NOACTIVATE;
-        if (updated != bits)
-            _ = NativeOpacity.SetWindowLongPtr(_hwnd, NativeOpacity.GWL_EXSTYLE, (nint)updated);
         // Mirror into _spec so Update() diffs see the live value.
         var prev = Volatile.Read(ref _spec);
         if (prev.NoActivate != noActivate)
             Volatile.Write(ref _spec, prev with { NoActivate = noActivate });
+        // UWP 桥接：WS_EX_NOACTIVATE 在 UWP 无等价物，降级 no-op。
+        ReportUwpUnsupported(nameof(SetNoActivate));
     }
 
     /// <summary>
@@ -3205,40 +3151,12 @@ public sealed partial class ReactorWindow : IDisposable
     {
         ThreadAffinity.ThrowIfNotOnUIThread(nameof(SetIgnorePointerInput));
         if (_disposed) return;
-        var current = NativeOpacity.GetWindowLongPtr(_hwnd, NativeOpacity.GWL_EXSTYLE);
-        long bits = (long)current;
-
-        // Enabling transparent on a non-layered window is a silent no-op at
-        // the OS level — reject up front rather than leave the caller with
-        // a flag that doesn't do anything.
-        if (ignore && (bits & NativeOpacity.WS_EX_LAYERED) == 0)
-            throw new InvalidOperationException(
-                "SetIgnorePointerInput(true) requires the window to be layered. " +
-                "Call SetOpacity with a value < 1.0 first.");
-
-        long updated = ignore
-            ? bits | NativeOpacity.WS_EX_TRANSPARENT
-            : bits & ~NativeOpacity.WS_EX_TRANSPARENT;
-        if (updated != bits)
-        {
-            _ = NativeOpacity.SetWindowLongPtr(_hwnd, NativeOpacity.GWL_EXSTYLE, (nint)updated);
-            // SetWindowLong's frame-style changes are cached until
-            // SetWindowPos with SWP_FRAMECHANGED runs (MSDN: "Certain
-            // window data is cached, so changes you make using
-            // SetWindowLong will not take effect until you call the
-            // SetWindowPos function"). Without this, WS_EX_TRANSPARENT
-            // may be set in the bits but the OS hit-test routing still
-            // treats the window as opaque — explaining why the docked
-            // tab drag worked (new window, no cache yet) but the
-            // floating tab drag didn't reliably (cached opaque state).
-            _ = NativeOpacity.SetWindowPos(_hwnd, nint.Zero, 0, 0, 0, 0,
-                NativeOpacity.SWP_NOMOVE | NativeOpacity.SWP_NOSIZE
-                | NativeOpacity.SWP_NOZORDER | NativeOpacity.SWP_NOACTIVATE
-                | NativeOpacity.SWP_FRAMECHANGED);
-        }
+        // Mirror into _spec so Update() diffs see the live value.
         var prev = Volatile.Read(ref _spec);
         if (prev.IgnorePointerInput != ignore)
             Volatile.Write(ref _spec, prev with { IgnorePointerInput = ignore });
+        // UWP 桥接：WS_EX_TRANSPARENT 在 UWP 无等价物（无法让鼠标穿透到下层窗口），降级 no-op。
+        ReportUwpUnsupported(nameof(SetIgnorePointerInput));
     }
 
     private static class NativeShell
@@ -3758,15 +3676,18 @@ public sealed partial class ReactorWindow : IDisposable
     /// </summary>
     private sealed class UwpWindowOps
     {
-        private readonly Window _window;
+        private readonly ReactorWindow _owner;
         private readonly nint _hwnd;
+        private readonly ApplicationView? _appView;
 
-        public UwpWindowOps(Window window, nint hwnd)
+        public UwpWindowOps(ReactorWindow owner, nint hwnd, ApplicationView? appView)
         {
-            _window = window;
+            _owner = owner;
             _hwnd = hwnd;
+            _appView = appView;
         }
 
+        // 位置/尺寸只读：直接读 CoreWindow 子 HWND 的矩形（只读，不改变样式位，安全）。
         public global::Windows.Graphics.PointInt32 Position
         {
             get
@@ -3789,16 +3710,25 @@ public sealed partial class ReactorWindow : IDisposable
             }
         }
 
-        public void Move(global::Windows.Graphics.PointInt32 point)
-            => NativeShell.SetWindowPos(_hwnd, 0, point.X, point.Y, 0, 0,
-                NativeShell.SWP_NOSIZE | NativeShell.SWP_NOZORDER | NativeShell.SWP_NOACTIVATE);
-
+        // UWP 桥接：尺寸改走 ApplicationView.TryResizeView（DIP 单位，best-effort；
+        // 系统可能因最小尺寸/多视图约束忽略请求）。不再用 SetWindowPos 改 CoreWindow 子 HWND。
         public void Resize(global::Windows.Graphics.SizeInt32 size)
-            => NativeShell.SetWindowPos(_hwnd, 0, 0, 0, size.Width, size.Height,
-                NativeShell.SWP_NOMOVE | NativeShell.SWP_NOZORDER | NativeShell.SWP_NOACTIVATE);
+        {
+            if (_appView is null) return;
+            double dpi = _owner._dpi == 0 ? 96.0 : _owner._dpi;
+            var dip = new global::Windows.Foundation.Size(size.Width * 96.0 / dpi, size.Height * 96.0 / dpi);
+            try { _appView.TryResizeView(dip); }
+            catch (Exception ex) { DiagnosticLog.SwallowedError(LogCategory.Hosting, "UwpWindowOps.Resize", ex); }
+        }
 
-        public void Hide() => NativeShell.ShowWindow(_hwnd, NativeShell.SW_HIDE);
+        // BLOCKED：UWP 无运行时设置窗口位置的 API（CoreWindow.Bounds 只读）。
+        public void Move(global::Windows.Graphics.PointInt32 point)
+            => ReportUwpUnsupported(nameof(Move));
 
-        public void Show() => NativeShell.ShowWindow(_hwnd, NativeShell.SW_SHOW);
+        // BLOCKED：UWP 无隐藏窗口 API（只能关闭视图）。
+        public void Hide() => ReportUwpUnsupported(nameof(Hide));
+
+        // UWP 窗口由 Window.Activate 显示，无需显式 Show。
+        public void Show() { }
     }
 }
