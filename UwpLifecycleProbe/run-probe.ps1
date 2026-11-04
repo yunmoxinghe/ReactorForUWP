@@ -200,20 +200,15 @@ if ($ResetStayOpen) {
     Remove-Item $stayOpenPath -Force
 }
 
-$debugAutoPath = Join-Path $probeLocalState 'debugauto.flag'
-if ($DebugAuto) {
-    Set-Content -Path $debugAutoPath -Value 'debugauto' -Encoding utf8
-    Write-Host '==> 自动调试模式（debugauto.flag 已写，挂载后自动跑调试动作）'
-} elseif (Test-Path $debugAutoPath) {
-    Remove-Item $debugAutoPath -Force
-}
-
-$autoExitPath = Join-Path $probeLocalState 'autoclose.flag'
-if ($AutoExit) {
-    Set-Content -Path $autoExitPath -Value 'autoclose' -Encoding utf8
-    Write-Host '==> 自动退出模式（autoclose.flag 已写，时间线跑完自关）'
-} elseif (Test-Path $autoExitPath) {
-    Remove-Item $autoExitPath -Force
+# 自动退出 / 自动调试模式改为"启动参数"传入（不再写 LocalState 持久 flag）：
+# 开始菜单点开 = 无参 = 常驻；run-probe.ps1 -AutoExit / -DebugAuto 才经
+# IApplicationActivationManager.ActivateApplication 的 arguments 触发。这样残留 flag
+# 不会牵连开始菜单启动（历史 flag 由 Program.Main 启动时清掉）。
+$activationArgs = $null
+if ($AutoExit) { $activationArgs = 'autoexit' }
+elseif ($DebugAuto) { $activationArgs = 'debugauto' }
+if ($activationArgs) {
+    Write-Host "==> 启动参数（交互模式由参数控制）: '$activationArgs'"
 }
 
 # ---- 5. 激活（IApplicationActivationManager，AUMID = PackageFamilyName!AppId）----
@@ -231,11 +226,11 @@ interface IApplicationActivationManager {
 [ComImport, Guid("45BA127D-10A8-46EA-8AB7-56EA9078943C")]
 class ApplicationActivationManager {}
 
-public static string Activate(string aumid) {
+public static string Activate(string aumid, string arguments) {
     var mgr = (IApplicationActivationManager)new ApplicationActivationManager();
     uint pid;
     try {
-        int hr = mgr.ActivateApplication(aumid, null, 0, out pid);
+        int hr = mgr.ActivateApplication(aumid, arguments, 0, out pid);
         return string.Format("hr=0x{0:X8} pid={1}", hr, pid);
     } catch (System.Runtime.InteropServices.COMException ex) {
         return string.Format("hr=0x{0:X8} pid=0", ex.ErrorCode);
@@ -250,8 +245,8 @@ if ($Activate -eq 'protocol') {
     Start-Process 'reactorlifecycle:probe'
     $actResult = 'protocol'
 } else {
-    $actResult = [Win32Probe.AppLauncher]::Activate($aumid)
-    Write-Host "==> ActivateApplication: $actResult"
+    $actResult = [Win32Probe.AppLauncher]::Activate($aumid, $activationArgs)
+    Write-Host "==> ActivateApplication(args='$activationArgs'): $actResult"
 }
 
 # ---- 6. 轮询 ----

@@ -32,11 +32,15 @@ public sealed class ProbeRoot : Component
     public static bool StayOpen;
 
     /// <summary>
-    /// 自动退出模式：LocalState\autoclose.flag 或 debugauto.flag 存在时，时间线跑完主动
-    /// 关窗（CI / 回归用）。否则默认常驻（交互调试用），窗口不会自己关 —— 这样真机点
-    /// 调试按钮时窗口一直开着，不用再赶 1.5s 的自动退出。
+    /// 自动退出模式：启动参数含 "autoexit"（run-probe.ps1 -AutoExit 经 ActivateApplication
+    /// 传入）时，时间线跑完主动关窗（CI / 回归用）。否则默认常驻（交互调试用），窗口不会
+    /// 自己关 —— 这样从开始菜单点开（无参）永远常驻，不会闪退。不再依赖 LocalState 里的
+    /// 持久 flag 文件（那类文件会跨启动残留，牵连开始菜单启动）。
     /// </summary>
     public static bool AutoExit;
+
+    /// <summary>自动调试模式：启动参数含 "debugauto" 时挂载后自动跑 5 个调试动作。</summary>
+    public static bool DebugAuto;
 
     /// <summary>第一视图的线程，供第二视图做对照。</summary>
     public static int PrimaryThread { get; private set; }
@@ -132,24 +136,21 @@ public sealed class ProbeRoot : Component
             };
         });
 
-        // 自动调试模式：LocalState\debugauto.flag 存在时，挂载后把 5 个调试动作
-        // 依次跑一遍并写进证据日志（无界面环境下验证新桥接 API 真的执行了）。
-        // 默认关闭，不影响手动点击路径。
+        // 自动调试模式：启动参数含 "debugauto"（run-probe.ps1 -DebugAuto 经 ActivateApplication
+        // 传入）时，挂载后把 5 个调试动作依次跑一遍并写进证据日志（无界面环境验证新桥接 API
+        // 真的执行了）。DebugAuto 由 HookAppLifecycle 从启动参数落到静态位，此处不再读盘。
         UseEffect(() =>
         {
+            if (!DebugAuto) return () => { };
             try
             {
-                var local = Windows.Storage.ApplicationData.Current.LocalFolder.Path;
-                if (System.IO.File.Exists(System.IO.Path.Combine(local, "debugauto.flag")))
-                {
-                    Evidence.Log("DBG_AUTO_BEGIN");
-                    ProbeDebug.DumpHwnd(s => Evidence.Log("DBG_AUTO_STATUS " + s));
-                    ProbeDebug.SetTitle(s => Evidence.Log("DBG_AUTO_STATUS " + s));
-                    ProbeDebug.Resize(s => Evidence.Log("DBG_AUTO_STATUS " + s));
-                    ProbeDebug.SetPresenter(PresenterKind.FullScreen, s => Evidence.Log("DBG_AUTO_STATUS " + s));
-                    ProbeDebug.SetPresenter(PresenterKind.CompactOverlay, s => Evidence.Log("DBG_AUTO_STATUS " + s));
-                    Evidence.Log("DBG_AUTO_END");
-                }
+                Evidence.Log("DBG_AUTO_BEGIN");
+                ProbeDebug.DumpHwnd(s => Evidence.Log("DBG_AUTO_STATUS " + s));
+                ProbeDebug.SetTitle(s => Evidence.Log("DBG_AUTO_STATUS " + s));
+                ProbeDebug.Resize(s => Evidence.Log("DBG_AUTO_STATUS " + s));
+                ProbeDebug.SetPresenter(PresenterKind.FullScreen, s => Evidence.Log("DBG_AUTO_STATUS " + s));
+                ProbeDebug.SetPresenter(PresenterKind.CompactOverlay, s => Evidence.Log("DBG_AUTO_STATUS " + s));
+                Evidence.Log("DBG_AUTO_END");
             }
             catch (Exception ex) { Evidence.Log($"DBG_AUTO_THROW {Evidence.Flatten(ex)}"); }
             return () => { };
@@ -186,14 +187,22 @@ public sealed class ProbeRoot : Component
         {
             try
             {
+                // 窗口模式一律由启动参数决定（run-probe.ps1 通过
+                // IApplicationActivationManager.ActivateApplication 的 arguments 传入，
+                // 框架经 ParseLaunchActivation 落到 ReactorApp.AppContext.LaunchActivation.Arguments）。
+                // 不再读 LocalState 里的 autoclose.flag / debugauto.flag —— 那两个是持久文件，
+                // 某次 -AutoExit / -DebugAuto 跑完若没清掉，之后从开始菜单点开仍会读到、
+                // 走自动退出而闪退。改为启动参数后：开始菜单（无参）= 常驻，永不闪退；
+                // CI / 调试用参数才触发自动退出。残留 flag 由 Program.Main 启动时清掉。
                 var local = Windows.Storage.ApplicationData.Current.LocalFolder.Path;
+                var launchArgs = ReactorApp.AppContext?.LaunchActivation?.Arguments ?? "";
+                AutoExit = launchArgs.Contains("autoexit") || launchArgs.Contains("debugauto");
+                DebugAuto = launchArgs.Contains("debugauto");
+                // stayopen.flag 仍是可选手动开关（无参启动默认即常驻，此标志仅用于显式覆盖）。
                 StayOpen = System.IO.File.Exists(System.IO.Path.Combine(local, "stayopen.flag"));
-                Evidence.Log($"STAYOPEN flag={StayOpen}");
-                AutoExit = System.IO.File.Exists(System.IO.Path.Combine(local, "autoclose.flag"))
-                        || System.IO.File.Exists(System.IO.Path.Combine(local, "debugauto.flag"));
-                Evidence.Log($"AUTOEXIT flag={AutoExit}");
+                Evidence.Log($"MODE_WINDOW args='{launchArgs}' autoExit={AutoExit} debugAuto={DebugAuto} stayOpen={StayOpen}");
             }
-            catch (Exception ex) { Evidence.Log($"STAYOPEN_READ_FAIL {Evidence.Flatten(ex)}"); }
+            catch (Exception ex) { Evidence.Log($"MODE_WINDOW_THROW {Evidence.Flatten(ex)}"); }
 
             if (Application.Current is { } app)
             {

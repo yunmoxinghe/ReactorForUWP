@@ -44,6 +44,22 @@ public static class Program
             $"MAIN thread={Environment.CurrentManagedThreadId} " +
             $"apartment={Thread.CurrentThread.GetApartmentState()} args={args?.Length ?? 0}");
 
+        // 清理历史上可能残留的"自动退出类"flag 文件（autoclose.flag / debugauto.flag）。
+        // 这两类是持久化的 LocalState 文件：若某次 -AutoExit / -DebugAuto 跑完没清掉，
+        // 之后从开始菜单点开（无参）仍会读到并走自动退出而闪退。现在窗口模式改由启动
+        // 参数决定（见 ProbeRoot.HookAppLifecycle），这两个文件不再参与决策，这里顺手
+        // 清掉，保证无参启动恒为常驻、永不闪退。放最早期，连 Run 崩了也能先清干净。
+        try
+        {
+            var local = Windows.Storage.ApplicationData.Current.LocalFolder.Path;
+            foreach (var f in new[] { "autoclose.flag", "debugauto.flag" })
+            {
+                var p = System.IO.Path.Combine(local, f);
+                if (System.IO.File.Exists(p)) System.IO.File.Delete(p);
+            }
+        }
+        catch { /* 清不掉也不影响本次启动（模式改由启动参数决定） */ }
+
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
             Evidence.Log($"APPDOMAIN_UNHANDLED isTerminating={e.IsTerminating} {Evidence.Flatten(e.ExceptionObject as Exception)}");
         AppDomain.CurrentDomain.ProcessExit += (_, _) =>
@@ -130,8 +146,9 @@ public static class Program
         }
         catch (Exception ex)
         {
+            // 启动/运行期异常：先落日志再干净退出（不再向上抛），避免 UWP 的
+            // Windows Error Reporting 弹"应用已停止工作"窗口——开始菜单点开时尤其要稳。
             Evidence.Log($"MAIN_THROW {Evidence.Flatten(ex)}");
-            throw;
         }
     }
 }
