@@ -36,7 +36,8 @@ param(
     # 几何度量 / 度量事件 / 颜色重置 / 启动几何）依次跑一遍并写证据日志，
     # 便于无界面环境验证新桥接的 CoreWindow/ApplicationView API 真的执行了。
     [switch]$DebugAuto,
-    # 自动退出（回归模式）：写 autoclose.flag，时间线跑完主动关窗并退出进程。
+    # 自动退出（回归模式）：启动参数 'autoexit'，时间线跑完请求关窗；进程寿命由
+    # UWP 平台接管（挂起 / 按需终止），app 不主动 Exit。
     # 不传此开关时探针默认常驻（交互调试用），方便点调试按钮看效果。
     # -DebugAuto 隐含自动退出，无需重复传。
     [switch]$AutoExit
@@ -253,7 +254,13 @@ if ($Activate -eq 'protocol') {
 # ---- 6. 轮询 ----
 # 交互模式（默认，未传 -AutoExit/-DebugAuto）：探针常驻，不要求退出。等首帧证据
 # 落盘（最多 ~10s）即归档判定，不强制杀进程。
-# 回归模式（-AutoExit/-DebugAuto）：看到 PROCESS_EXIT（或进程消失）就算跑完，超时则强杀。
+# 回归模式（-AutoExit/-DebugAuto）：以"关窗链收尾证据"为完成信号，而不是"进程消失"。
+# UWP 里用户关窗后由平台先挂起、按需终止，进程是否消失不由 app 决定；早期版本等
+# PROCESS_EXIT / 进程消失，并把 APP_EXITING（其实是 app 主动 Exit 自杀的信号）当成
+# "干净退出"证据，属于放水（见 ADAPTATION-LOG / B-006）。
+# 判定与轮询都以包内 LocalState 日志为准（宿主 %TEMP% 那份常因目录不存在拿不到）。
+# 必须在交互/回归分支之外定义：第 7 节归档两种模式都要用它。
+$localLog = Join-Path $env:LOCALAPPDATA "Packages\$($pkg.PackageFamilyName)\LocalState\lifecycle.log"
 $interactive = -not ($AutoExit -or $DebugAuto)
 if ($interactive) {
     Write-Host '==> 交互模式：探针常驻，等待首帧证据（不强制退出）'
@@ -262,39 +269,38 @@ if ($interactive) {
         if ((Test-Path $tempLog) -and ((Get-Content $tempLog -Raw -ErrorAction SilentlyContinue) -match 'ROOT_RENDER#1')) { break }
         Start-Sleep -Milliseconds 300
     }
-    $exited = $false
-    $processGone = $false
 } else {
     $deadline = (Get-Date).AddSeconds(40)
-    $exited = $false
+    $chainDone = $false
     while ((Get-Date) -lt $deadline) {
-        if (Test-Path $tempLog) {
-            $content = Get-Content $tempLog -Raw -ErrorAction SilentlyContinue
-            if ($content -match 'PROCESS_EXIT') { $exited = $true; break }
-        }
-        if (-not (Get-Process -Name $exeName -ErrorAction SilentlyContinue) -and (Test-Path $tempLog)) {
-            # 进程已经没了：再等 1.5s 让 PROCESS_EXIT 落盘（ProcessExit 在退出过程中触发）。
-            Start-Sleep -Milliseconds 1500
-            break
+        $src = if (Test-Path $localLog) { $localLog } elseif (Test-Path $tempLog) { $tempLog } else { $null }
+        if ($src) {
+            $content = Get-Content $src -Raw -ErrorAction SilentlyContinue
+            if ($content -match 'EVT_WINDOW_CLOSED' -and $content -match 'ROOT_CLEANUP') {
+                $chainDone = $true; break
+            }
         }
         Start-Sleep -Milliseconds 300
     }
 
+    # 收尾证据已齐但进程还在 = 平台保留挂起进程（UWP 正常行为），由脚手架清理，
+    # 不判 FAIL、也不把它说成 app 崩溃。证据不齐才真是卡死，判 FAIL。
     $running = Get-Process -Name $exeName -ErrorAction SilentlyContinue
-    $processGone = $true
     if ($running) {
-        Write-Host '==> 超时未自退出，终止进程'
+        if ($chainDone) {
+            Write-Host '==> 关窗链已收尾；进程仍挂起（UWP 平台未立即终止，属正常）。脚手架清理，非 app 崩溃'
+        } else {
+            Write-Host '==> 超时且关窗链未收尾，判定 FAIL；脚手架清理残留进程'
+        }
         $running | Stop-Process -Force -ErrorAction SilentlyContinue
-        $processGone = $false
-        $exited = $false
     }
 }
 
 # ---- 7. 归档 + 判定 ----
-# 判定口径：**以包内 LocalState 的日志为准**。UWP 应用的 Path.GetTempPath() 落在
-# %LOCALAPPDATA%\Packages\<pfn>\TempState，不是宿主进程的 %TEMP%；Evidence 两边都写，
-# 但宿主这边常因目录不存在而拿不到，早期版本因此一直在判定空文件（全项 FAIL）。
-$localLog = Join-Path $env:LOCALAPPDATA "Packages\$($pkg.PackageFamilyName)\LocalState\lifecycle.log"
+# 判定口径：**以包内 LocalState 的日志为准**（$localLog 已在第 6 节定义）。UWP 应用的
+# Path.GetTempPath() 落在 %LOCALAPPDATA%\Packages\<pfn>\TempState，不是宿主进程的
+# %TEMP%；Evidence 两边都写，但宿主这边常因目录不存在而拿不到，早期版本因此一直在
+# 判定空文件（全项 FAIL）。
 $runLog = Join-Path $outDir 'lifecycle-run.log'
 if (Test-Path $localLog) { Copy-Item $localLog $runLog -Force }
 elseif (Test-Path $tempLog) { Copy-Item $tempLog $runLog -Force }
@@ -317,10 +323,11 @@ $checks = [ordered]@{
     '子树卸载 cleanup'        = if ($interactive) { $true } else { Has 'CHILD_CLEANUP' }
     '卸载后无强引用'           = if ($interactive) { $true } else { Has 'GC_PROBE childAlive=False' }
     '窗口关闭事件'             = if ($interactive) { $true } else { Has 'EVT_WINDOW_CLOSED' }
-    # 进程干净退出：进程确实没了，并且平台侧留下过"事件循环正在关闭"的信号。
-    # 不要求 CLR 的 PROCESS_EXIT——UWP 的退出走平台路径，托管收尾可能整段被跳过。
+    # 关窗链完整收尾：平台挂起信号 + 窗口已注销 + 托管收尾跑完。
+    # 不再要求"进程消失"（UWP 平台按需终止挂起应用，进程存活不是错误），也不再把
+    # APP_EXITING 当证据 —— 那是 app 主动 Application.Exit() 的自杀信号，不是干净退出。
     # 交互模式（常驻）下此判据不适用，直接视为通过（窗口本就该一直开着）。
-    '进程干净退出'             = if ($interactive) { $true } else { ($processGone -and (Has 'APP_EXITING|PROCESS_EXIT')) }
+    '关窗链完整收尾'           = if ($interactive) { $true } else { (Has 'APP_SUSPENDING') -and (Has 'EVT_WINDOW_CLOSED') -and (Has 'ROOT_CLEANUP') }
     '无未处理异常'             = -not (Has 'APPDOMAIN_UNHANDLED|MAIN_THROW|UNOBSERVED_TASK')
 }
 
@@ -361,6 +368,9 @@ if ($DebugAuto) {
     $checks['调试: 关闭链 Cancel 守住窗口'] = Has 'DBG_CLOSE_CHAIN_CANCEL fired=1 reason=AppClosed keptWindow=True closedCount=0'
     $checks['调试: 关闭链走主视图合并分支'] = Has 'DBG_CLOSE_CHAIN_FINAL .*terminateFlag=True'
     $checks['调试: 关闭链事件不重复']       = Has 'DBG_CLOSE_CHAIN_FINAL closingCount=2 closedCount=1 reason=AppClosed'
+    # UWP 进程寿命由平台接管：框架不得在关窗链里主动 Application.Exit()/CoreApplication.Exit()。
+    # CoreApplication.Exiting 就是那次自杀的信号，出现即说明又退回 Win32 式"关窗=杀进程"。
+    $checks['调试: 应用未主动 Exit 自杀']     = -not (Has 'APP_EXITING CoreApplication.Exiting')
     $checks['调试: 无异常']               = -not (Has 'DBG_[A-Z_]+THROW')
 }
 

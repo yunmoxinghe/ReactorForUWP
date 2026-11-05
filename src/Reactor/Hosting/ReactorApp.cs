@@ -1281,9 +1281,37 @@ public static partial class ReactorApp
         }
     }
 
+    /// <summary>
+    /// End of a surface-close shutdown. On UWP the platform, not the app, owns
+    /// process lifetime: <c>CloseNativeWindowOnce</c> has already consolidated
+    /// the primary view and written
+    /// <c>ApplicationView.TerminateAppOnFinalViewClose</c> from
+    /// <see cref="ShutdownPolicy"/>, so Windows suspends the app and terminates
+    /// it when it needs the resources. Calling <c>Application.Exit()</c> here
+    /// short-circuits that path: <c>CoreApplication.Exiting</c> fires in the
+    /// middle of the close chain and managed teardown is truncated (no
+    /// <c>ProcessExit</c>, no <c>Run()</c> return), which looks exactly like a
+    /// crash-exit. Measured on the loose-registered probe: with the explicit
+    /// Exit removed the platform still ends the process, and the evidence log
+    /// reaches ROOT_CLEANUP / TIMER_CLEANUP instead of stopping at APP_EXITING.
+    /// Keep the managed fallback only when the platform flag is off (e.g. the
+    /// last secondary view closed, or the flag could not be written) — otherwise
+    /// the event loop would pump forever with no surfaces left.
+    /// </summary>
     private static void SafeExit()
     {
         PrepareOpenWindowsForExit();
+
+        try
+        {
+            if (global::Windows.UI.ViewManagement.ApplicationView.TerminateAppOnFinalViewClose)
+                return; // 平台接管：不主动杀自己
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            global::System.Diagnostics.Debug.WriteLine($"[Reactor] TerminateAppOnFinalViewClose read failed: {ex.Message}");
+        }
+
         RequestEventLoopExit();
     }
 
