@@ -82,8 +82,10 @@ public sealed partial class ReactorWindow : IDisposable
 
     private readonly string _id;
     private readonly Window _window;
-    // UWP 移植：WinUI3 AppWindow 在 UWP 不存在；UwpWindowOps 是本文件内的最小
-    // Win32 shim（位置/大小/显隐），保持既有调用点形状不变。
+    // UWP 移植：WinUI 3 AppWindow 在 UWP 不存在。UwpWindowOps 是标准
+    // ApplicationView / CoreWindow / Xaml.Window API 的桥接层（只有位置与尺寸的
+    // 读侧还用只读 Win32 调用）；无等价物的操作在其中降级为 no-op，保持既有
+    // 调用点形状不变。
     private readonly UwpWindowOps _appWindow;
     // 暴露桥接层，供探针/调试入口直接驱动 UWP 等价 API（扩展标题栏、关闭等）。
     internal UwpWindowOps WindowOps => _appWindow;
@@ -371,7 +373,12 @@ public sealed partial class ReactorWindow : IDisposable
         {
             try
             {
-                if (CoreTitleBar is { } ctb) ctb.ExtendViewIntoTitleBar = value;
+                // 无变化短路：ApplyChrome 对任何 spec 变化都会重放一次扩展态，而
+                // ExtendViewIntoTitleBar 的写入会让平台重建标题栏布局（系统覆盖层
+                // 显隐 + LayoutMetricsChanged），即使值没变也可能抖一帧。读侧是
+                // 纯 WinRT get，用它挡掉无谓写入。
+                if (CoreTitleBar is { } ctb && ctb.ExtendViewIntoTitleBar != value)
+                    ctb.ExtendViewIntoTitleBar = value;
             }
             catch (Exception ex)
             {
@@ -569,6 +576,25 @@ public sealed partial class ReactorWindow : IDisposable
     /// </summary>
     public event EventHandler<WindowTitleBarMetrics>? TitleBarLayoutMetricsChanged;
 
+    /// <summary>
+    /// UWP 桥接：<c>ApplicationView.VisibleBoundsChanged</c>。系统 UI（状态栏/应用栏）
+    /// 显隐导致可见区变化时转发，参数带当前几何快照。WinUI 3 侧对应
+    /// <c>AppWindow.Changed</c> 里的几何变更通知。
+    /// </summary>
+    public event EventHandler<WindowTitleBarMetrics>? VisibleBoundsChanged;
+
+    /// <summary>
+    /// UWP 桥接：<c>Windows.UI.Xaml.Window.VisibilityChanged</c>。参数是平台给出的
+    /// 可见性真值。注意：框架的 <see cref="IsVisible"/> 仍由 Activate/Hide/Show 与
+    /// 窗口消息驱动（UWP 的 Hide/Show 是 no-op），这里提供的是平台权威信号，
+    /// 不覆写框架簿记，避免把"请求隐藏"和"平台真的隐藏了"混为一谈。
+    /// </summary>
+    public event EventHandler<bool>? VisibilityChanged;
+
+    // 构造期订阅标记，Dispose 时按标记退订（WinRT 事件源会强引用订阅者）。
+    private bool _appViewVisibleBoundsSubscribed;
+    private bool _windowVisibilitySubscribed;
+
     // ── construction ──────────────────────────────────────────────────
 
     /// <summary>
@@ -616,7 +642,7 @@ public sealed partial class ReactorWindow : IDisposable
         // 该窗口所属视图的 DispatcherQueue：跨视图调用（Close / 后续窗口操作）要先排回
         // 这条线程。多视图下每个窗口一条，主视图那条即 ReactorApp.UIDispatcher。
         _viewQueue = Windows.System.DispatcherQueue.GetForCurrentThread();
-        // UWP 移植：AppWindow → Win32 shim（见 UwpWindowOps）。
+        // UWP 移植：WinUI3 AppWindow → UWP 标准 API 桥接层（见 UwpWindowOps）。
         _appWindow = new UwpWindowOps(this, _hwnd, _appView);
         // UWP Window 无 Title 属性：标题走 ApplicationView.Title（不再用 Win32 SetWindowText 改子 HWND）。
         if (_appView is { } av) av.Title = spec.Title;
@@ -656,8 +682,11 @@ public sealed partial class ReactorWindow : IDisposable
 
         _window.Activated += OnNativeActivated;
         _window.SizeChanged += OnNativeSizeChanged;
-        // UWP 移植：AppWindow.Changed / AppWindow.Closing 在 UWP 不存在，无对应订阅；
-        // 位置/状态变化改由 WM_WINDOWPOSCHANGED 驱动（见 OnWindowPosChanged）。
+        // UWP 移植：WinUI 3 的 AppWindow.Changed / AppWindow.Closing 在 UWP 不存在，
+        // 但平台仍有对应的分散信号 —— Window.VisibilityChanged / Window.Activated /
+        // Window.SizeChanged、ApplicationView.VisibleBoundsChanged / Consolidated，
+        // 下面逐个订阅并转发；位置/状态变化另由 WM_WINDOWPOSCHANGED 驱动
+        // （见 OnWindowPosChanged）。
         // 用户点 X 的关闭信号来自 ApplicationView.Consolidated（"用户执行关闭手势"
         // 或从最近使用列表移除时触发），不是 Window.Closed：主视图点 X 只是被平台
         // 隐藏(consolidate)，Window 实例并未销毁，Window.Closed 不会为此触发。
@@ -689,6 +718,31 @@ public sealed partial class ReactorWindow : IDisposable
         catch (Exception ex)
         {
             DiagnosticLog.SwallowedError(LogCategory.Hosting, "ReactorWindow.LayoutMetricsChanged.subscribe", ex);
+        }
+
+        // UWP 桥接：VisibleBoundsChanged（系统 UI 显隐改变可见区）与
+        // Window.VisibilityChanged（平台可见性真值）。两者都是构造期订阅、
+        // Dispose 退订，否则 WinRT 事件源会一直强引用已释放的 ReactorWindow。
+        try
+        {
+            if (_appView is { } viewForBounds)
+            {
+                viewForBounds.VisibleBoundsChanged += OnAppViewVisibleBoundsChanged;
+                _appViewVisibleBoundsSubscribed = true;
+            }
+        }
+        catch (Exception ex)
+        {
+            DiagnosticLog.SwallowedError(LogCategory.Hosting, "ReactorWindow.ApplicationView.VisibleBoundsChanged.subscribe", ex);
+        }
+        try
+        {
+            _window.VisibilityChanged += OnNativeVisibilityChanged;
+            _windowVisibilitySubscribed = true;
+        }
+        catch (Exception ex)
+        {
+            DiagnosticLog.SwallowedError(LogCategory.Hosting, "ReactorWindow.Window.VisibilityChanged.subscribe", ex);
         }
 
         // Snapshot initial state and position from the realized presenter.
@@ -863,6 +917,15 @@ public sealed partial class ReactorWindow : IDisposable
             _specTitleBarTheme = spec.TitleBarTheme;
             ApplyTitleBarTheme();
         }
+
+        // UWP 桥接：WindowSpec.MinWidth/MinHeight 的平台等价物是
+        // ApplicationView.SetPreferredMinSize(Size)，单位是有效像素(DIP)。构造期
+        // ApplyChrome 在 Window.Activate() 之前跑，符合文档要求；Update 时机在
+        // Activate 之后，平台可能忽略。MaxWidth/MaxHeight 在 UWP 无等价物，
+        // 仍保留原 WM_GETMINMAXINFO 路径（B-004 已判定该路径对 CoreWindow 子 HWND
+        // 不可靠，按 no-op 处理）。最小尺寸无读侧 API，见 B-008。
+        if (spec.Embed is null)
+            _appWindow.SetPreferredMinSize(spec.MinWidth ?? 0, spec.MinHeight ?? 0);
 
         // Sizing — DIP -> physical at the current per-window DPI. (spec 036 §5.1)
         // Reactor only overrides the axes the spec declares: with both null it
@@ -2094,7 +2157,12 @@ public sealed partial class ReactorWindow : IDisposable
     /// caption had before Reactor first wrote them.
     /// </para>
     /// </summary>
-    private void ApplyTitleBarTheme()
+    /// <param name="resetBaseline">
+    /// <see cref="ResetTitleBarColors"/> 传入的还原目标。旧实现先写一次基线/系统默认、
+    /// 再让本方法写主题色，屏幕上会多出"默认色"的一帧；传入后本方法一次算出终态，
+    /// 只写一次。其余调用点传 <c>null</c>，行为不变。
+    /// </param>
+    private void ApplyTitleBarTheme(WindowTitleBarColors? resetBaseline = null)
     {
         if (_disposed || !_titleBarThemeReady) return;
 
@@ -2115,13 +2183,22 @@ public sealed partial class ReactorWindow : IDisposable
         if (themed is { } colors)
         {
             // 首次接管前抓一份基线，声明撤回时好还原（issue #1297）。
-            _titleBarColorsBaseline ??= _appWindow.TitleBarColors;
+            // Reset 路径已经把基线取出来传进来，直接复用它，避免再去读一次
+            // 此刻仍挂在窗口上的"应用显式色"当成基线。
+            _titleBarColorsBaseline ??= resetBaseline ?? _appWindow.TitleBarColors;
             _appWindow.TitleBarColors = colors;
         }
         else if (_titleBarColorsBaseline is { } baseline)
         {
             _appWindow.TitleBarColors = baseline;
             _titleBarColorsBaseline = null;
+        }
+        else if (resetBaseline is { } fallback)
+        {
+            // Reset 且无主题声明：一次写回基线/系统默认即为终态。旧实现在这里
+            // 之前已经写过一次同样的值，第二帧由 ApplyTitleBarTheme 补上主题色；
+            // 现在两条路径都收敛到单次写入。
+            _appWindow.TitleBarColors = fallback;
         }
     }
 
@@ -3081,11 +3158,10 @@ public sealed partial class ReactorWindow : IDisposable
     /// skipping the DIP round-trip performed by <see cref="SetPosition"/>.
     /// </summary>
     /// <remarks>
-    /// UWP 移植：WinUI 3 的 <c>AppWindow.Move(PointInt32)</c> 在 UWP 没有对应物，
-    /// 这里用同一套 Win32 <c>SetWindowPos</c> 通道（<c>UwpWindowOps</c>）复刻其语义。
-    /// 调用方需要绕过 DIP 换算时使用本方法——典型场景是刚创建、尚未收到
-    /// <c>WM_DPICHANGED</c> 的 NoActivate 浮窗：此时窗口自身的 DPI 仍是 96，
-    /// <see cref="SetPosition"/> 内部的 DIP→物理换算会用错比例尺。
+    /// UWP 移植：WinUI 3 的 <c>AppWindow.Move(PointInt32)</c> 在 UWP <b>无等价 API</b>，
+    /// <c>UwpWindowOps.Move</c> 已降级为一次性告警 no-op（B-004）。保留本入口只是
+    /// 维持调用点形状；物理像素坐标同样不会生效，调用方不要依赖它定位窗口。
+    /// 可用替代：<c>WindowSpec.StartPosition</c> / <c>CenterOnScreen()</c> 的启动定位。
     /// </remarks>
     [UIThreadOnly]
     public void SetPositionPhysical(int x, int y)
@@ -3104,8 +3180,9 @@ public sealed partial class ReactorWindow : IDisposable
     /// <summary>Set the window caption text.</summary>
     /// <remarks>
     /// UWP 移植：<c>Windows.UI.Xaml.Window</c> 没有 <c>Title</c> 属性（WinUI 3 经由
-    /// <c>AppWindow.Title</c> 设置），这里走 Win32 <c>SetWindowText</c>，与构造期
-    /// <c>ApplyChrome</c> 的写法一致。同步写回 <see cref="Spec"/>，避免后续
+    /// <c>AppWindow.Title</c> 设置），这里走 <c>ApplicationView.Title</c>，与构造期
+    /// <c>ApplyChrome</c> 的写法一致；不再用 Win32 <c>SetWindowText</c> 改 CoreWindow
+    /// 子 HWND。同步写回 <see cref="Spec"/>，避免后续
     /// <c>Update</c>/<c>ApplyChrome</c> 用旧标题覆盖本次设置。
     /// </remarks>
     [UIThreadOnly]
@@ -3192,11 +3269,26 @@ public sealed partial class ReactorWindow : IDisposable
         ThreadAffinity.ThrowIfNotOnUIThread(nameof(ResetTitleBarColors));
         if (_disposed) return;
         _titleBarColorsExplicit = false;
-        _appWindow.TitleBarColors = _titleBarColorsBaseline ?? WindowTitleBarColors.SystemDefault;
+
+        // 一次算出终态再写。旧实现先写 baseline/系统默认（标题栏闪回默认色一帧），
+        // 再让 ApplyTitleBarTheme 写主题色（第二帧），观感就是"改个色闪两下"。
+        // 基线在这里取出并清空，交给 ApplyTitleBarTheme(resetBaseline) 决定：
+        // 有主题声明 → 拿它当新基线、只写一次主题色；无声明 → 直接写回它。
+        var baseline = _titleBarColorsBaseline;
         _titleBarColorsBaseline = null;
-        // 若 spec/元素仍声明了主题，立刻把主题色重新套回去。
-        ApplyTitleBarTheme();
+        if (!_titleBarThemeReady)
+        {
+            _appWindow.TitleBarColors = baseline ?? WindowTitleBarColors.SystemDefault;
+            return;
+        }
+        ApplyTitleBarTheme(resetBaseline: baseline ?? WindowTitleBarColors.SystemDefault);
     }
+
+    /// <summary>
+    /// 诊断累计值：本窗口对 <c>ApplicationViewTitleBar</c> 颜色槽的**实际写入**次数。
+    /// 只有值真正变化的槽才计数；用于量化"一次逻辑改色被拆成几次平台写入"。
+    /// </summary>
+    public long TitleBarColorSlotWrites => _appWindow.ColorSlotWrites;
 
     /// <summary>
     /// UWP 桥接：窗口几何（<c>Windows.UI.Xaml.Window.Bounds</c> /
@@ -3205,6 +3297,112 @@ public sealed partial class ReactorWindow : IDisposable
     /// <c>SystemOverlayLeftInset</c> / <c>SystemOverlayRightInset</c>）。
     /// </summary>
     public WindowTitleBarMetrics TitleBarMetrics => _appWindow.Metrics;
+
+    /// <summary>
+    /// UWP 桥接：<c>ApplicationView</c> 只读状态 + <c>Window.Visible</c> 的一次性快照。
+    /// UWP 没有 WinUI 3 <c>AppWindow.Changed</c> 那种统一通知，需要时主动读；
+    /// 变更通知见 <see cref="VisibleBoundsChanged"/> / <see cref="VisibilityChanged"/>。
+    /// </summary>
+    public WindowViewState ViewState => _disposed ? default : _appWindow.ViewState;
+
+    /// <summary>平台权威可见性（<c>Windows.UI.Xaml.Window.Visible</c>），区别于框架簿记 <see cref="IsVisible"/>。</summary>
+    public bool NativeWindowVisible
+    {
+        get
+        {
+            if (_disposed) return false;
+            try { return _window.Visible; }
+            catch (COMException ex) when (HResults.IsTeardownReentry(ex.HResult))
+            {
+                DiagnosticLog.SwallowedError(LogCategory.Hosting, "ReactorWindow.NativeWindowVisible", ex);
+                return false;
+            }
+        }
+    }
+
+    /// <summary>能力探测：当前设备是否支持指定视图模式（例如 <c>CompactOverlay</c>）。</summary>
+    public bool IsViewModeSupported(ApplicationViewMode mode) => _appWindow.IsViewModeSupported(mode);
+
+    /// <summary>
+    /// 命令式设置窗口最小尺寸（DIP）。平台会夹到 192x48..500x500 有效像素，
+    /// 且无读侧 API —— 调用成功不等于系统已接受，见 B-008。声明式
+    /// <c>WindowSpec.MinWidth/MinHeight</c> 会在构造期 / <c>Update</c> 时自动调用它。
+    /// </summary>
+    [UIThreadOnly]
+    public void SetPreferredMinSize(double width, double height)
+    {
+        ThreadAffinity.ThrowIfNotOnUIThread(nameof(SetPreferredMinSize));
+        if (_disposed) return;
+        if (width < 0 || height < 0)
+            throw new ArgumentOutOfRangeException(nameof(width), "Minimum size must be non-negative; (0,0) resets to system default.");
+        _appWindow.SetPreferredMinSize(width, height);
+    }
+
+    /// <summary>撤销最小尺寸声明，交回系统默认。</summary>
+    [UIThreadOnly]
+    public void ResetPreferredMinSize()
+    {
+        ThreadAffinity.ThrowIfNotOnUIThread(nameof(ResetPreferredMinSize));
+        if (_disposed) return;
+        _appWindow.ResetPreferredMinSize();
+    }
+
+    /// <summary>UWP 平台能力：本窗口是否允许被截图/录屏（WinUI 3 <c>AppWindow</c> 无对应属性）。</summary>
+    public bool IsScreenCaptureEnabled
+    {
+        get => _disposed || _appWindow.IsScreenCaptureEnabled;
+        set
+        {
+            ThreadAffinity.ThrowIfNotOnUIThread("set_IsScreenCaptureEnabled");
+            if (_disposed) return;
+            _appWindow.IsScreenCaptureEnabled = value;
+        }
+    }
+
+    /// <summary>视图持久化标识（<c>ApplicationView.PersistedStateId</c>），对应 <c>WindowSpec.PersistenceId</c>。</summary>
+    public string PersistedStateId
+    {
+        get => _disposed ? string.Empty : _appWindow.PersistedStateId;
+        set
+        {
+            ThreadAffinity.ThrowIfNotOnUIThread("set_PersistedStateId");
+            if (_disposed) return;
+            _appWindow.PersistedStateId = value ?? string.Empty;
+        }
+    }
+
+    /// <summary>布局边界模式：<c>UseVisible</c>（默认）/ <c>UseCoreWindow</c>。</summary>
+    public ApplicationViewBoundsMode DesiredBoundsMode
+    {
+        get => _disposed ? default : _appWindow.DesiredBoundsMode;
+        set
+        {
+            ThreadAffinity.ThrowIfNotOnUIThread("set_DesiredBoundsMode");
+            if (_disposed) return;
+            _appWindow.DesiredBoundsMode = value;
+        }
+    }
+
+    /// <summary>全屏时系统边缘手势覆盖层策略（<c>Standard</c> / <c>Minimal</c>）。</summary>
+    public FullScreenSystemOverlayMode FullScreenSystemOverlayMode
+    {
+        get => _disposed ? default : _appWindow.FullScreenSystemOverlayMode;
+        set
+        {
+            ThreadAffinity.ThrowIfNotOnUIThread("set_FullScreenSystemOverlayMode");
+            if (_disposed) return;
+            _appWindow.FullScreenSystemOverlayMode = value;
+        }
+    }
+
+    /// <summary>全屏时重新显示标准系统 UI（标题栏等）。</summary>
+    [UIThreadOnly]
+    public void ShowStandardSystemOverlays()
+    {
+        ThreadAffinity.ThrowIfNotOnUIThread(nameof(ShowStandardSystemOverlays));
+        if (_disposed) return;
+        _appWindow.ShowStandardSystemOverlays();
+    }
 
     /// <summary>
     /// UWP 桥接：启动几何（<c>ApplicationView.PreferredLaunchViewSize</c> +
@@ -3257,6 +3455,20 @@ public sealed partial class ReactorWindow : IDisposable
         global::Windows.ApplicationModel.Core.CoreApplicationViewTitleBar sender, object args)
     {
         TitleBarLayoutMetricsChanged?.Invoke(this, _appWindow.Metrics);
+    }
+
+    private void OnAppViewVisibleBoundsChanged(
+        global::Windows.UI.ViewManagement.ApplicationView sender, object args)
+    {
+        // VisibleBounds 变化时把当前几何快照一并转给订阅者，省一次跨对象读取。
+        VisibleBoundsChanged?.Invoke(this, _appWindow.Metrics);
+    }
+
+    private void OnNativeVisibilityChanged(object sender, global::Windows.UI.Core.VisibilityChangedEventArgs args)
+    {
+        // 只转发平台真值，不覆写 IsVisible 簿记：UWP 的 Hide()/Show() 是 no-op，
+        // 框架那两位表达的是"应用请求过什么"，与"平台实际是否可见"不是一回事。
+        VisibilityChanged?.Invoke(this, args.Visible);
     }
 
     /// <summary>Set or clear the width/height aspect lock used during interactive resize.</summary>
@@ -3835,6 +4047,28 @@ public sealed partial class ReactorWindow : IDisposable
             }
         }
 
+        if (_appViewVisibleBoundsSubscribed)
+        {
+            _appViewVisibleBoundsSubscribed = false;
+            try
+            {
+                if (_appView is { } avb) avb.VisibleBoundsChanged -= OnAppViewVisibleBoundsChanged;
+            }
+            catch (Exception ex)
+            {
+                DiagnosticLog.SwallowedError(LogCategory.Hosting, "ReactorWindow.ApplicationView.VisibleBoundsChanged.unsubscribe", ex);
+            }
+        }
+        if (_windowVisibilitySubscribed)
+        {
+            _windowVisibilitySubscribed = false;
+            try { _window.VisibilityChanged -= OnNativeVisibilityChanged; }
+            catch (Exception ex)
+            {
+                DiagnosticLog.SwallowedError(LogCategory.Hosting, "ReactorWindow.Window.VisibilityChanged.unsubscribe", ex);
+            }
+        }
+
         // Cleanup chain: nested try/finally so all four disposes run even if
         // one throws, while the first exception still propagates. ReactorHost
         // and _persistedScope both have idempotent Dispose; double-dispose
@@ -4218,20 +4452,49 @@ public sealed partial class ReactorWindow : IDisposable
                 if (NativeTitleBar is not { } tb) return;
                 try
                 {
-                    // 一次写全 12 个槽：微软文档要求设了任一颜色就把全部槽显式设一遍，
-                    // 否则用户强调色会和未设置的槽拼出意外组合。null 即"交回系统默认"。
-                    tb.BackgroundColor = value.BackgroundColor;
-                    tb.ForegroundColor = value.ForegroundColor;
-                    tb.ButtonBackgroundColor = value.ButtonBackgroundColor;
-                    tb.ButtonForegroundColor = value.ButtonForegroundColor;
-                    tb.ButtonHoverBackgroundColor = value.ButtonHoverBackgroundColor;
-                    tb.ButtonHoverForegroundColor = value.ButtonHoverForegroundColor;
-                    tb.ButtonPressedBackgroundColor = value.ButtonPressedBackgroundColor;
-                    tb.ButtonPressedForegroundColor = value.ButtonPressedForegroundColor;
-                    tb.InactiveBackgroundColor = value.InactiveBackgroundColor;
-                    tb.InactiveForegroundColor = value.InactiveForegroundColor;
-                    tb.ButtonInactiveBackgroundColor = value.ButtonInactiveBackgroundColor;
-                    tb.ButtonInactiveForegroundColor = value.ButtonInactiveForegroundColor;
+                    // 只写真正变化的槽。ApplicationViewTitleBar 的每个属性 setter 都是
+                    // 一次独立的 WinRT 调用，UWP 没有批量/事务 API；无条件写满 12 槽
+                    // 会让一次逻辑改色在屏幕上留下最多 12 个半新半旧的中间帧，
+                    // 观感就是"改色时闪好几下"。读侧不触发重绘，用 12 次 get
+                    // 换掉大量无谓的 set 是划算的。
+                    //
+                    // 微软文档要求"设了任一颜色就把全部槽显式设一遍"，指的是**终态**
+                    // 12 槽都要有确定值（避免用户强调色和未设置的槽拼出意外组合）；
+                    // 命中 Same 的槽本来就已经是目标值，跳过写入不改变终态。
+                    //
+                    // 顺序：先写平时不可见的 hover / pressed / inactive 槽，最后写
+                    // 常显的背景 / 前景 / 按钮槽。即便平台仍产生了中间帧，也先落在
+                    // 不可见槽上，不会先出现"新背景 + 旧前景"这种反差帧。
+                    static bool Same(global::Windows.UI.Color? a, global::Windows.UI.Color? b)
+                        => a is { } x && b is { } y ? x.Equals(y) : a is null && b is null;
+
+                    // ── 不可见槽优先 ────────────────────────────────────────
+                    if (!Same(tb.ButtonHoverBackgroundColor, value.ButtonHoverBackgroundColor))
+                    { tb.ButtonHoverBackgroundColor = value.ButtonHoverBackgroundColor; ColorSlotWrites++; }
+                    if (!Same(tb.ButtonHoverForegroundColor, value.ButtonHoverForegroundColor))
+                    { tb.ButtonHoverForegroundColor = value.ButtonHoverForegroundColor; ColorSlotWrites++; }
+                    if (!Same(tb.ButtonPressedBackgroundColor, value.ButtonPressedBackgroundColor))
+                    { tb.ButtonPressedBackgroundColor = value.ButtonPressedBackgroundColor; ColorSlotWrites++; }
+                    if (!Same(tb.ButtonPressedForegroundColor, value.ButtonPressedForegroundColor))
+                    { tb.ButtonPressedForegroundColor = value.ButtonPressedForegroundColor; ColorSlotWrites++; }
+                    if (!Same(tb.InactiveBackgroundColor, value.InactiveBackgroundColor))
+                    { tb.InactiveBackgroundColor = value.InactiveBackgroundColor; ColorSlotWrites++; }
+                    if (!Same(tb.InactiveForegroundColor, value.InactiveForegroundColor))
+                    { tb.InactiveForegroundColor = value.InactiveForegroundColor; ColorSlotWrites++; }
+                    if (!Same(tb.ButtonInactiveBackgroundColor, value.ButtonInactiveBackgroundColor))
+                    { tb.ButtonInactiveBackgroundColor = value.ButtonInactiveBackgroundColor; ColorSlotWrites++; }
+                    if (!Same(tb.ButtonInactiveForegroundColor, value.ButtonInactiveForegroundColor))
+                    { tb.ButtonInactiveForegroundColor = value.ButtonInactiveForegroundColor; ColorSlotWrites++; }
+
+                    // ── 常显槽最后 ──────────────────────────────────────────
+                    if (!Same(tb.BackgroundColor, value.BackgroundColor))
+                    { tb.BackgroundColor = value.BackgroundColor; ColorSlotWrites++; }
+                    if (!Same(tb.ForegroundColor, value.ForegroundColor))
+                    { tb.ForegroundColor = value.ForegroundColor; ColorSlotWrites++; }
+                    if (!Same(tb.ButtonBackgroundColor, value.ButtonBackgroundColor))
+                    { tb.ButtonBackgroundColor = value.ButtonBackgroundColor; ColorSlotWrites++; }
+                    if (!Same(tb.ButtonForegroundColor, value.ButtonForegroundColor))
+                    { tb.ButtonForegroundColor = value.ButtonForegroundColor; ColorSlotWrites++; }
                 }
                 catch (Exception ex)
                 {
@@ -4239,6 +4502,12 @@ public sealed partial class ReactorWindow : IDisposable
                 }
             }
         }
+
+        /// <summary>
+        /// 诊断累计值：本窗口对 <c>ApplicationViewTitleBar</c> 颜色槽的**实际写入**
+        /// 次数（diff 命中的槽不计）。供探针量化"一次改色被拆成几帧"，不参与业务逻辑。
+        /// </summary>
+        internal long ColorSlotWrites { get; private set; }
 
         /// <summary>
         /// UWP 桥接：窗口几何（<c>Window.Bounds</c> = 客户区，语义近
@@ -4347,6 +4616,202 @@ public sealed partial class ReactorWindow : IDisposable
             catch (Exception ex)
             {
                 DiagnosticLog.SwallowedError(LogCategory.Hosting, "UwpWindowOps.RestoreDefaultPresenter", ex);
+            }
+        }
+
+        /// <summary>
+        /// 声明式 <c>WindowSpec.MinWidth/MinHeight</c> 的 UWP 等价物：
+        /// <c>ApplicationView.SetPreferredMinSize</c>（单位是有效像素，即 DIP）。
+        /// </summary>
+        /// <remarks>
+        /// 平台约束（Microsoft Learn）：下限 192x48、上限 500x500，越界自动夹到范围内；
+        /// 传 (0,0) 恢复系统默认；只对当前视图生效、不跨进程重启持久化；文档要求
+        /// 在 <c>Window.Activate()</c> 之前设置（构造期 ApplyChrome 正是此时机，
+        /// <c>Update</c> 时机在 Activate 之后，可能被系统忽略）。
+        /// <b>该 API 没有读侧</b>：无法验证系统是否真的接受，只能验证调用成功，见 B-008。
+        /// </remarks>
+        public void SetPreferredMinSize(double widthDip, double heightDip)
+        {
+            if (_appView is null) return;
+            try
+            {
+                _appView.SetPreferredMinSize(
+                    new global::Windows.Foundation.Size(widthDip, heightDip));
+            }
+            catch (Exception ex)
+            {
+                DiagnosticLog.SwallowedError(LogCategory.Hosting, "UwpWindowOps.SetPreferredMinSize", ex);
+            }
+        }
+
+        /// <summary>撤销最小尺寸声明，交回系统默认。</summary>
+        public void ResetPreferredMinSize() => SetPreferredMinSize(0, 0);
+
+        /// <summary>
+        /// 能力探测：<c>ApplicationView.IsViewModeSupported</c>。UWP 上 CompactOverlay
+        /// 并非所有设备都支持，盲目 <c>TryEnterViewModeAsync</c> 会静默失败；
+        /// 调用方应先问一次。
+        /// </summary>
+        public bool IsViewModeSupported(global::Windows.UI.ViewManagement.ApplicationViewMode mode)
+        {
+            if (_appView is null) return false;
+            try { return _appView.IsViewModeSupported(mode); }
+            catch (Exception ex)
+            {
+                DiagnosticLog.SwallowedError(LogCategory.Hosting, "UwpWindowOps.IsViewModeSupported", ex);
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// UWP 平台能力（WinUI 3 <c>AppWindow</c> 无对应属性）：禁止/恢复本窗口被截图、
+        /// 录屏或投屏捕获。可读写，探针用 true→false→true 往返验证。
+        /// </summary>
+        public bool IsScreenCaptureEnabled
+        {
+            get
+            {
+                if (_appView is null) return true;
+                try { return _appView.IsScreenCaptureEnabled; }
+                catch (Exception ex)
+                {
+                    DiagnosticLog.SwallowedError(LogCategory.Hosting, "UwpWindowOps.IsScreenCaptureEnabled.get", ex);
+                    return true;
+                }
+            }
+            set
+            {
+                if (_appView is null) return;
+                try { _appView.IsScreenCaptureEnabled = value; }
+                catch (Exception ex)
+                {
+                    DiagnosticLog.SwallowedError(LogCategory.Hosting, "UwpWindowOps.IsScreenCaptureEnabled.set", ex);
+                }
+            }
+        }
+
+        /// <summary>
+        /// 视图持久化标识：<c>ApplicationView.PersistedStateId</c>，对应 WinUI 3
+        /// <c>AppWindow.PersistedStateId</c> / 框架 <c>WindowSpec.PersistenceId</c>。
+        /// 平台据此保存/恢复视图状态，不等于框架自己的布局持久化。
+        /// </summary>
+        public string PersistedStateId
+        {
+            get
+            {
+                if (_appView is null) return string.Empty;
+                try { return _appView.PersistedStateId ?? string.Empty; }
+                catch (Exception ex)
+                {
+                    DiagnosticLog.SwallowedError(LogCategory.Hosting, "UwpWindowOps.PersistedStateId.get", ex);
+                    return string.Empty;
+                }
+            }
+            set
+            {
+                if (_appView is null) return;
+                try { _appView.PersistedStateId = value; }
+                catch (Exception ex)
+                {
+                    DiagnosticLog.SwallowedError(LogCategory.Hosting, "UwpWindowOps.PersistedStateId.set", ex);
+                }
+            }
+        }
+
+        /// <summary>布局边界模式：<c>UseVisible</c>（可见区，默认）/ <c>UseCoreWindow</c>（整个客户区）。</summary>
+        public global::Windows.UI.ViewManagement.ApplicationViewBoundsMode DesiredBoundsMode
+        {
+            get
+            {
+                if (_appView is null) return default;
+                try { return _appView.DesiredBoundsMode; }
+                catch (Exception ex)
+                {
+                    DiagnosticLog.SwallowedError(LogCategory.Hosting, "UwpWindowOps.DesiredBoundsMode.get", ex);
+                    return default;
+                }
+            }
+            set
+            {
+                if (_appView is null) return;
+                try { _appView.SetDesiredBoundsMode(value); }
+                catch (Exception ex)
+                {
+                    DiagnosticLog.SwallowedError(LogCategory.Hosting, "UwpWindowOps.DesiredBoundsMode.set", ex);
+                }
+            }
+        }
+
+        /// <summary>
+        /// 全屏时系统边缘手势覆盖层策略：<c>Standard</c> / <c>Minimal</c>。
+        /// 对应 WinUI 3 <c>FullScreenPresenter</c> 的覆盖层行为。
+        /// </summary>
+        public global::Windows.UI.ViewManagement.FullScreenSystemOverlayMode FullScreenSystemOverlayMode
+        {
+            get
+            {
+                if (_appView is null) return default;
+                try { return _appView.FullScreenSystemOverlayMode; }
+                catch (Exception ex)
+                {
+                    DiagnosticLog.SwallowedError(LogCategory.Hosting, "UwpWindowOps.FullScreenSystemOverlayMode.get", ex);
+                    return default;
+                }
+            }
+            set
+            {
+                if (_appView is null) return;
+                try { _appView.FullScreenSystemOverlayMode = value; }
+                catch (Exception ex)
+                {
+                    DiagnosticLog.SwallowedError(LogCategory.Hosting, "UwpWindowOps.FullScreenSystemOverlayMode.set", ex);
+                }
+            }
+        }
+
+        /// <summary>全屏时重新显示标准系统 UI（标题栏等）。</summary>
+        public void ShowStandardSystemOverlays()
+        {
+            if (_appView is null) return;
+            try { _appView.ShowStandardSystemOverlays(); }
+            catch (Exception ex)
+            {
+                DiagnosticLog.SwallowedError(LogCategory.Hosting, "UwpWindowOps.ShowStandardSystemOverlays", ex);
+            }
+        }
+
+        /// <summary>
+        /// 一次性读出 <c>ApplicationView</c> 的只读状态 + <c>Window.Visible</c>。
+        /// UWP 没有 WinUI 3 <c>AppWindow.Changed</c> 那种统一变更通知，
+        /// 所以状态以快照形式提供，变化通知由 <c>VisibleBoundsChanged</c> /
+        /// <c>VisibilityChanged</c> 两个平台事件分别转发。
+        /// </summary>
+        public WindowViewState ViewState
+        {
+            get
+            {
+                if (_appView is not { } av) return default;
+                try
+                {
+                    return new WindowViewState(
+                        av.Id,
+                        av.ViewMode,
+                        av.IsFullScreenMode,
+                        av.Orientation,
+                        av.AdjacentToLeftDisplayEdge,
+                        av.AdjacentToRightDisplayEdge,
+                        av.IsOnLockScreen,
+                        av.DesiredBoundsMode,
+                        _owner._window.Visible,
+                        av.IsScreenCaptureEnabled,
+                        av.PersistedStateId ?? string.Empty,
+                        av.VisibleBounds);
+                }
+                catch (Exception ex)
+                {
+                    DiagnosticLog.SwallowedError(LogCategory.Hosting, "UwpWindowOps.ViewState", ex);
+                    return default;
+                }
             }
         }
     }

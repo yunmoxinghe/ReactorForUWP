@@ -161,7 +161,9 @@ public sealed class ProbeRoot : Component
                 ProbeDebug.ResetTitleBarColors(s => Evidence.Log("DBG_AUTO_STATUS " + s));
                 ProbeDebug.ProbeExtendOwnership(s => Evidence.Log("DBG_AUTO_STATUS " + s));
                 ProbeDebug.ProbeTitleBarTheme(s => Evidence.Log("DBG_AUTO_STATUS " + s));
+                ProbeDebug.ProbeColorTiming(s => Evidence.Log("DBG_AUTO_STATUS " + s));
                 ProbeDebug.ProbePreferredLaunch(s => Evidence.Log("DBG_AUTO_STATUS " + s));
+                ProbeDebug.ProbeRemainingWindowApis(s => Evidence.Log("DBG_AUTO_STATUS " + s));
                 // 放在最后一步：Cancel 演练只否决一次 Close()，随后 tick 6 的正式关闭
                 // 会补上第二次，用来核对事件计数与关闭理由不串味。
                 ProbeDebug.ProbeCloseChain(s => Evidence.Log("DBG_AUTO_STATUS " + s));
@@ -212,8 +214,10 @@ public sealed class ProbeRoot : Component
                         Button("订阅度量事件", () => ProbeDebug.SubscribeMetrics(setDebugStatus)),
                         Button("启动几何", () => ProbeDebug.ProbePreferredLaunch(setDebugStatus)),
                         Button("扩展所有权", () => ProbeDebug.ProbeExtendOwnership(setDebugStatus)),
+                        Button("剩余窗口 API", () => ProbeDebug.ProbeRemainingWindowApis(setDebugStatus)),
                         Button("关闭链演练", () => ProbeDebug.ProbeCloseChain(setDebugStatus))),
                     HStack(8,
+                        Button("改色时序", () => ProbeDebug.ProbeColorTiming(setDebugStatus)),
                         Button("关闭窗口", () => RequestCloseForce(setDebugStatus))))));
     }
 

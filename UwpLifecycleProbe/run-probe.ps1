@@ -368,6 +368,23 @@ if ($DebugAuto) {
     $checks['调试: 关闭链 Cancel 守住窗口'] = Has 'DBG_CLOSE_CHAIN_CANCEL fired=1 reason=AppClosed keptWindow=True closedCount=0'
     $checks['调试: 关闭链走主视图合并分支'] = Has 'DBG_CLOSE_CHAIN_FINAL .*terminateFlag=True'
     $checks['调试: 关闭链事件不重复']       = Has 'DBG_CLOSE_CHAIN_FINAL closingCount=2 closedCount=1 reason=AppClosed'
+    # 剩余窗口 API：ApplicationView 只读状态 / 能力探测 / 往返写入 / 两个平台变更事件。
+    # minSizeCalled=True 只证明 SetPreferredMinSize 调用成功 —— UWP 没有读侧 API
+    # （B-008），不冒充"读回验证"。两个 EVT 判据是真实到达，不只是订阅成功。
+    $checks['调试: 窗口只读状态已读']        = Has 'DBG_WINDOW_APIS_STATE id='
+    $checks['调试: 剩余 API 往返还原']        = Has 'DBG_WINDOW_APIS_ROUNDTRIP .*restored=True'
+    $checks['调试: 最小尺寸已调用']           = Has 'DBG_WINDOW_APIS_MISC .*minSizeCalled=True'
+    $checks['调试: 平台变更事件已订阅']        = Has 'DBG_WINDOW_APIS_EVENTS subscribed=2/2'
+    $checks['调试: VisibleBoundsChanged 已触发'] = Has 'DBG_WINDOW_APIS_EVT visibleBounds='
+    $checks['调试: VisibilityChanged 已触发'] = Has 'DBG_WINDOW_APIS_EVT visibility='
+    # 改色时序：用框架的槽写入计数硬证"一次逻辑改色被拆成几帧"。旧实现每个入口
+    # 都无条件全量写 12 槽（重复设色 / 无关 Update / 扩展态切换各 12，Reset 两帧 24）；
+    # diff + 合并后应为 set=12 repeat=0 update=0 reset=12 extend=2 total=26。
+    $checks['调试: 重复设色零平台写入']      = Has 'DBG_COLOR_TIMING .*repeat=0 '
+    $checks['调试: 无关 Update 零平台写入']  = Has 'DBG_COLOR_TIMING .*update=0 '
+    $checks['调试: Reset 无默认色中间帧']    = Has 'DBG_COLOR_TIMING .*reset=12 '
+    $checks['调试: 扩展态仅重算 2 槽']       = Has 'DBG_COLOR_TIMING .*extend=2 '
+    $checks['调试: 改色总写入收敛']          = Has 'DBG_COLOR_TIMING set=12 repeat=0 update=0 reset=12 extend=2 total=26'
     # UWP 进程寿命由平台接管：框架不得在关窗链里主动 Application.Exit()/CoreApplication.Exit()。
     # CoreApplication.Exiting 就是那次自杀的信号，出现即说明又退回 Win32 式"关窗=杀进程"。
     $checks['调试: 应用未主动 Exit 自杀']     = -not (Has 'APP_EXITING CoreApplication.Exiting')

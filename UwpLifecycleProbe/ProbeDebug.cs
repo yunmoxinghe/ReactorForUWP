@@ -573,6 +573,181 @@ internal static class ProbeDebug
         }
     }
 
+    /// <summary>
+    /// 复核「窗口 API 是否全接」：对上一轮遗漏的 <c>ApplicationView</c> /
+    /// <c>Window</c> 成员做真实读写往返，而不是只看"日志里有没有这一行"。
+    /// <c>SetPreferredMinSize</c> 平台无读侧，只证明调用成功，单独标注
+    /// <c>readback=none</c>；两个变更事件只证明订阅成功，不冒充事件到达。
+    /// </summary>
+    internal static void ProbeRemainingWindowApis(Action<string>? status)
+    {
+        try
+        {
+            var w = ReactorApp.PrimaryWindow;
+            if (w is null) { status?.Invoke("PrimaryWindow=null"); return; }
+
+            // ① 只读状态快照：ApplicationView 的 Id/模式/朝向/边界 + Window.Visible。
+            var st = w.ViewState;
+            Evidence.Log(
+                $"DBG_WINDOW_APIS_STATE id={st.Id} mode={st.ViewMode} fullScreen={st.IsFullScreenMode} " +
+                $"orientation={st.Orientation} left={st.AdjacentToLeftDisplayEdge} right={st.AdjacentToRightDisplayEdge} " +
+                $"lockScreen={st.IsOnLockScreen} boundsMode={st.DesiredBoundsMode} " +
+                $"windowVisible={st.WindowVisible} nativeVisible={w.NativeWindowVisible} " +
+                $"capture={st.IsScreenCaptureEnabled} persisted='{st.PersistedStateId}' " +
+                $"visibleBounds={st.VisibleBounds.Width}x{st.VisibleBounds.Height}");
+
+            // ② 四个可读写属性：原值 → 写入 → 读回 → 还原 → 读回。
+            // 每一项都要求"写后读回等于写入值"且"还原后等于原值"，避免放水。
+            var capBefore = w.IsScreenCaptureEnabled;
+            w.IsScreenCaptureEnabled = false;
+            var capAfter = w.IsScreenCaptureEnabled;
+            w.IsScreenCaptureEnabled = capBefore;
+            bool capRestored = w.IsScreenCaptureEnabled == capBefore;
+
+            const string pid = "reactor-probe-window-state";
+            var pidBefore = w.PersistedStateId;
+            w.PersistedStateId = pid;
+            var pidAfter = w.PersistedStateId;
+            w.PersistedStateId = pidBefore;
+            bool pidRestored = w.PersistedStateId == pidBefore;
+
+            var dbBefore = w.DesiredBoundsMode;
+            var dbTarget = dbBefore == ApplicationViewBoundsMode.UseCoreWindow
+                ? ApplicationViewBoundsMode.UseVisible : ApplicationViewBoundsMode.UseCoreWindow;
+            w.DesiredBoundsMode = dbTarget;
+            var dbAfter = w.DesiredBoundsMode;
+            w.DesiredBoundsMode = dbBefore;
+            bool dbRestored = w.DesiredBoundsMode == dbBefore;
+
+            var ovBefore = w.FullScreenSystemOverlayMode;
+            var ovTarget = ovBefore == FullScreenSystemOverlayMode.Minimal
+                ? FullScreenSystemOverlayMode.Standard : FullScreenSystemOverlayMode.Minimal;
+            w.FullScreenSystemOverlayMode = ovTarget;
+            var ovAfter = w.FullScreenSystemOverlayMode;
+            w.FullScreenSystemOverlayMode = ovBefore;
+            bool ovRestored = w.FullScreenSystemOverlayMode == ovBefore;
+
+            Evidence.Log(
+                $"DBG_WINDOW_APIS_ROUNDTRIP capture={(!capAfter && capRestored)} " +
+                $"capBefore={capBefore} capWritten={capAfter} " +
+                $"persisted={(pidAfter == pid && pidRestored)} pidWritten='{pidAfter}' " +
+                $"bounds={(dbAfter == dbTarget && dbRestored)} boundsWritten={dbAfter} " +
+                $"overlay={(ovAfter == ovTarget && ovRestored)} overlayWritten={ovAfter} " +
+                $"restored={capRestored && pidRestored && dbRestored && ovRestored}");
+
+            // ③ 无读侧 API + 能力探测 + 全屏系统 UI。
+            w.SetPreferredMinSize(320, 240);
+            w.ResetPreferredMinSize();
+            var compactSupported = w.IsViewModeSupported(ApplicationViewMode.CompactOverlay);
+            var defaultSupported = w.IsViewModeSupported(ApplicationViewMode.Default);
+            w.ShowStandardSystemOverlays();
+            Evidence.Log(
+                $"DBG_WINDOW_APIS_MISC minSizeCalled=True readback=none " +
+                $"compactOverlaySupported={compactSupported} defaultSupported={defaultSupported} " +
+                $"showStandardSystemOverlaysCalled=True");
+
+            // ④ 两个平台变更事件。首轮以为"松散注册环境不能自造系统 UI 显隐，
+            // 只能验订阅"，实测跑到这一步时前面 Resize/Presenter 动作已经让
+            // VisibleBoundsChanged 连续到达、Window.Visible 也翻到 True，所以
+            // 订阅与触发都能在证据里看到（见 DBG_WINDOW_APIS_EVT）。这里只挂钩子，
+            // 事件是异步到达的，判据在归档时对整份日志做全文匹配。
+            int subs = 0;
+            w.VisibleBoundsChanged += (_, m) =>
+                Evidence.Log($"DBG_WINDOW_APIS_EVT visibleBounds={m.VisibleBounds.Width}x{m.VisibleBounds.Height}");
+            subs++;
+            w.VisibilityChanged += (_, visible) =>
+                Evidence.Log($"DBG_WINDOW_APIS_EVT visibility={visible}");
+            subs++;
+            Evidence.Log($"DBG_WINDOW_APIS_EVENTS subscribed={subs}/2 note=subscribe-only");
+            status?.Invoke("剩余窗口 API 往返复核完成");
+        }
+        catch (Exception ex)
+        {
+            Evidence.Log($"DBG_WINDOW_APIS_THROW {Evidence.Flatten(ex)}");
+            status?.Invoke("剩余窗口 API 复核失败：" + ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// 量化"改色时序"：用框架的 <c>TitleBarColorSlotWrites</c> 计数，逐段测一次
+    /// 逻辑改色被拆成几次平台写入。刻意在"窗口声明 Dark 主题"的场景下跑 ——
+    /// 旧版 <c>ResetTitleBarColors</c> 会先写 baseline 再写主题色（24 次），
+    /// 修好后只写一次主题色（12 次），读数可直接证伪，不靠肉眼判断闪没闪。
+    /// </summary>
+    internal static void ProbeColorTiming(Action<string>? status)
+    {
+        try
+        {
+            var w = ReactorApp.PrimaryWindow;
+            if (w is null) { status?.Invoke("PrimaryWindow=null"); return; }
+
+            var savedTitle = w.Spec.Title;
+            var savedTheme = w.Spec.TitleBarTheme;
+            var savedExtend = w.Spec.ExtendsContentIntoTitleBar;
+
+            static Windows.UI.Color C(byte v) => Windows.UI.Color.FromArgb(255, v, v, v);
+            var probeColors = new WindowTitleBarColors(
+                BackgroundColor: C(0x11),
+                ForegroundColor: C(0x22),
+                ButtonBackgroundColor: C(0x33),
+                ButtonForegroundColor: C(0x44),
+                ButtonHoverBackgroundColor: C(0x55),
+                ButtonHoverForegroundColor: C(0x66),
+                ButtonPressedBackgroundColor: C(0x77),
+                ButtonPressedForegroundColor: C(0x88),
+                InactiveBackgroundColor: C(0x99),
+                InactiveForegroundColor: C(0xAA),
+                ButtonInactiveBackgroundColor: C(0xBB),
+                ButtonInactiveForegroundColor: C(0xCC));
+
+            // 建立场景：Dark 主题声明 + 非扩展态，颜色是平台推导出的 Dark 调色板。
+            w.ResetTitleBarColors();
+            w.SetExtendViewIntoTitleBar(false);
+            w.Update(w.Spec with { TitleBarTheme = WindowTitleBarTheme.Dark });
+
+            long t0 = w.TitleBarColorSlotWrites;
+            w.TitleBarColors = probeColors;                 // 基准：12 槽全变
+            long setWrites = w.TitleBarColorSlotWrites - t0;
+
+            long t1 = w.TitleBarColorSlotWrites;
+            w.TitleBarColors = probeColors;                 // 重复设同色 → 期望 0
+            long repeatWrites = w.TitleBarColorSlotWrites - t1;
+
+            long t2 = w.TitleBarColorSlotWrites;
+            w.Update(w.Spec with { Title = savedTitle + "·t" }); // 无关 spec 变化 → 期望 0
+            long updateWrites = w.TitleBarColorSlotWrites - t2;
+
+            long t3 = w.TitleBarColorSlotWrites;
+            w.ResetTitleBarColors();                        // 旧实现 24 次，新实现 12 次
+            long resetWrites = w.TitleBarColorSlotWrites - t3;
+
+            long t4 = w.TitleBarColorSlotWrites;
+            w.SetExtendViewIntoTitleBar(true);              // 只有 2 个按钮背景槽该变
+            long extendWrites = w.TitleBarColorSlotWrites - t4;
+
+            Evidence.Log(
+                $"DBG_COLOR_TIMING set={setWrites} repeat={repeatWrites} " +
+                $"update={updateWrites} reset={resetWrites} extend={extendWrites} " +
+                $"total={setWrites + repeatWrites + updateWrites + resetWrites + extendWrites}");
+
+            // 还原现场，别把后续动作留在 Dark + 扩展态 + 自定义色下。
+            w.SetExtendViewIntoTitleBar(false);
+            w.ResetTitleBarColors();
+            w.Update(w.Spec with
+            {
+                Title = savedTitle,
+                TitleBarTheme = savedTheme,
+                ExtendsContentIntoTitleBar = savedExtend,
+            });
+            status?.Invoke($"改色写入 设色={setWrites} 重复={repeatWrites} 无关Update={updateWrites} 重置={resetWrites} 扩展态={extendWrites}");
+        }
+        catch (Exception ex)
+        {
+            Evidence.Log($"DBG_COLOR_TIMING_THROW {Evidence.Flatten(ex)}");
+            status?.Invoke("改色时序验证失败：" + ex.Message);
+        }
+    }
+
     private static string BoolFmt(bool? value) => value is { } v ? v.ToString() : "null";
 
     private static string Fmt(Windows.UI.Color? color) =>

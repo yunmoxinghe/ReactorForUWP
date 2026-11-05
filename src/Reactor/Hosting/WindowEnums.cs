@@ -245,3 +245,29 @@ public readonly record struct WindowTitleBarMetrics(
     bool IsVisible = false,
     global::Windows.Foundation.Rect Bounds = default,
     global::Windows.Foundation.Rect VisibleBounds = default);
+
+/// <summary>
+/// UWP 窗口级只读状态的一次性快照（<c>ApplicationView</c> + <c>Windows.UI.Xaml.Window.Visible</c>）。
+/// WinUI 3 侧这些信息散在 <c>AppWindow.Id</c> / <c>AppWindow.Presenter</c> /
+/// <c>AppWindow.IsVisible</c> / <c>AppWindow.Changed</c> 上，UWP 没有统一的
+/// <c>Changed</c> 事件，所以由框架在需要时主动取一次快照。
+/// </summary>
+/// <remarks>
+/// <para><see cref="IsScreenCaptureEnabled"/> 是 UWP <c>ApplicationView</c> 独有开关
+/// （WinUI 3 <c>AppWindow</c> 无对应属性），不是"桥接"而是平台能力暴露。</para>
+/// <para><see cref="DesiredBoundsMode"/> 决定框架用 <c>UseVisible</c>（可见区，默认）
+/// 还是 <c>UseCoreWindow</c>（整个客户区）做布局边界。</para>
+/// </remarks>
+public readonly record struct WindowViewState(
+    int Id = 0,
+    global::Windows.UI.ViewManagement.ApplicationViewMode ViewMode = default,
+    bool IsFullScreenMode = false,
+    global::Windows.UI.ViewManagement.ApplicationViewOrientation Orientation = default,
+    bool AdjacentToLeftDisplayEdge = false,
+    bool AdjacentToRightDisplayEdge = false,
+    bool IsOnLockScreen = false,
+    global::Windows.UI.ViewManagement.ApplicationViewBoundsMode DesiredBoundsMode = default,
+    bool WindowVisible = false,
+    bool IsScreenCaptureEnabled = true,
+    string PersistedStateId = "",
+    global::Windows.Foundation.Rect VisibleBounds = default);
