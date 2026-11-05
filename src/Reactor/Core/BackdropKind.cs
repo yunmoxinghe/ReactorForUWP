@@ -11,10 +11,19 @@ namespace Microsoft.UI.Reactor.Core;
 /// <remarks>
 /// Spec 033 §6. UWP 移植：Mica 由 WinUI 2 的
 /// <c>Microsoft.UI.Xaml.Controls.BackdropMaterial</c> 提供，要求 Windows 11
-/// (build 22000+)；在 Windows 10 上该控件自身回退为纯色。Acrylic 由
-/// <see cref="AcrylicBrush"/> 提供，<see cref="AcrylicBackgroundSource"/> 决定采样
-/// 窗口背后（HostBackdrop）还是应用内（Backdrop）。两者都由平台处理主题切换、
-/// 高对比度、透明效果关闭与省电模式的降级，框架不重写回退阶梯。
+/// (build 22000+)；在 Windows 10 上该控件自身回退为纯色。
+/// <para>
+/// <b>本枚举是窗口级材质选择器</b>。UWP 的窗口级 Acrylic 只有
+/// <c>AcrylicBackgroundSource.HostBackdrop</c>（采样窗口背后的桌面/其他窗口）一支，
+/// 即 <see cref="BackdropKind.DesktopAcrylic"/>。另一支
+/// <c>AcrylicBackgroundSource.Backdrop</c> 采样的是<b>应用内 XAML 内容</b>，官方
+/// 归为「in-app acrylic」，用于 Flyout / NavigationView / 内容面板等 XAML 元素的
+/// <c>Background</c>，不是窗口背景材质；把它挂在窗口根上等于让窗口采样自己的内容，
+/// 语义错误。因此本枚举不再提供该选项，应用内亚克力请直接给 XAML 元素设
+/// <c>AcrylicBrush { BackgroundSource = Backdrop }</c> 或
+/// <c>SystemControlAcrylicElementBrush</c> 主题资源。
+/// </para>
+/// 主题切换、高对比度、透明效果关闭与省电模式的降级都由平台处理，框架不重写回退阶梯。
 /// </remarks>
 public enum BackdropKind
 {
@@ -27,13 +36,16 @@ public enum BackdropKind
     /// <summary>Mica (alt). The same material with a slightly different luminance/tint balance.</summary>
     MicaAlt,
 
-    /// <summary>Desktop Acrylic (translucent blur). Best for transient surfaces — flyouts, dialogs.</summary>
+    /// <summary>
+    /// Desktop Acrylic (window backdrop). BackdropMaterial 之外的窗口级亚克力：
+    /// <c>AcrylicBackgroundSource.HostBackdrop</c>，采样窗口背后的桌面与其他窗口。
+    /// 适合瞬态表面，也适合窗口整体背景。
+    /// </summary>
     DesktopAcrylic,
 
-    /// <summary>Acrylic (thin variant). Subtler blur than <see cref="DesktopAcrylic"/>.</summary>
-    AcrylicThin,
-
-    /// <summary>Transparent backdrop. UWP 无对应物；降级为无背景并记诊断日志。</summary>
+    /// <summary>
+    /// Transparent backdrop. UWP 无对应物；降级为无背景并记诊断日志。
+    /// </summary>
     Transparent,
 }
 

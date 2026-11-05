@@ -7,10 +7,15 @@ namespace Microsoft.UI.Reactor;
 /// Declarative backdrop-material modifier (spec 033 §6). Applied to a
 /// Reactor root element, the modifier instructs the hosting Reactor host to
 /// apply the corresponding material on its owning window: WinUI 2
-/// <c>BackdropMaterial</c> (Mica) or an <see cref="AcrylicBrush"/> with the
-/// appropriate <see cref="AcrylicBackgroundSource"/>.
+/// <c>BackdropMaterial</c> (Mica) or a window-level <see cref="AcrylicBrush"/>
+/// with <c>AcrylicBackgroundSource.HostBackdrop</c>.
 /// </summary>
 /// <remarks>
+/// <para>
+/// <b>窗口级专用</b>：应用内亚克力（<c>AcrylicBackgroundSource.Backdrop</c>）采样的是
+/// XAML 内容，属于元素级画刷，请直接给具体 XAML 元素的 <c>Background</c> 赋值，
+/// 不要走这个 modifier，也不要塞进 <c>Backdrop</c> 的工厂重载里当窗口材质用。
+/// </para>
 /// <para>
 /// When applied inside a <c>ReactorHostControl</c> that does not own its window
 /// (e.g. embedded in an existing XAML page), the modifier is a no-op and emits a

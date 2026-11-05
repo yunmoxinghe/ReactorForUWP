@@ -213,7 +213,7 @@ internal sealed class BackdropApplier
     /// UWP 移植：SystemBackdrop 家族（Mica/DesktopAcrylicBackdrop 等）是
     /// Windows App SDK 专属，UWP 包内不存在；降级为：
     ///   - Mica / MicaAlt → null（UWP 无窗口级 Mica，no-op，平台做不到）
-    ///   - DesktopAcrylic / AcrylicThin → AcrylicBrush（UWP 应用级亚克力；UWP 无 DesktopAcrylicBrush 名）
+    ///   - DesktopAcrylic → AcrylicBrush（窗口级 HostBackdrop；应用内亚克力属 XAML 元素级，不在窗口材质里）
     ///   - Transparent → null（不支持）
     /// </remarks>
     internal static Brush? Materialize(BackdropKind? kind) => kind switch
@@ -223,7 +223,6 @@ internal sealed class BackdropApplier
         BackdropKind.Mica => null,
         BackdropKind.MicaAlt => null,
         BackdropKind.DesktopAcrylic => new AcrylicBrush(),
-        BackdropKind.AcrylicThin => new AcrylicBrush(),
         BackdropKind.Transparent => TransparentUnsupported(),
         _ => null,
     };

@@ -360,7 +360,7 @@ if ($DebugAuto) {
     $checks['调试: Dark 主题翻译 12/12']   = Has 'DBG_TITLEBAR_SLOTS tag=theme-dark matched=12/12'
     $checks['调试: 扩展态透明分支 12/12']  = Has 'DBG_TITLEBAR_SLOTS tag=theme-dark-extended matched=12/12'
     $checks['调试: 命令式态不被 Update 覆盖'] = Has 'DBG_EXTEND_OWNERSHIP .*held=True'
-    $checks['调试: 标题栏颜色已重置']      = Has 'DBG_TITLEBAR_COLORS_RESET nulls='
+    $checks['调试: 标题栏颜色按官方 API 重置']  = Has 'DBG_TITLEBAR_COLORS_RESET nulls=12/12 allNull=True'
     $checks['调试: 几何度量已读']          = Has 'DBG_METRICS bounds='
     $checks['调试: 度量事件已订阅']        = Has 'DBG_METRICS_EVENT_SUBSCRIBED'
     $checks['调试: 启动几何往返已跑']      = Has 'DBG_PREFERRED_LAUNCH before='
@@ -381,34 +381,36 @@ if ($DebugAuto) {
     $checks['调试: VisibleBoundsChanged 已触发'] = Has 'DBG_WINDOW_APIS_EVT visibleBounds='
     $checks['调试: VisibilityChanged 已触发'] = Has 'DBG_WINDOW_APIS_EVT visibility='
     $checks['调试: 标题栏显隐事件已触发']    = Has 'DBG_WINDOW_APIS_EVT titleBarVisible='
-    # 改色时序：一次逻辑改色 = 一次整组提交，且这一次提交写齐全部 12 槽。
-    # UWP 没有批量颜色 API（B-009），物理上仍是 12 次属性 set；用两条读数交叉
-    # 证明"既是一次、也是全部"：只数写入次数会被"分两次各写 6 槽"蒙混过去，
-    # 只数提交次数会被"一次只写 2 槽"蒙混过去。终态不变的动作两条都必须是 0。
-    $checks['调试: 重复设色零平台写入']      = (Has 'DBG_COLOR_TIMING .*repeat=0 ') -and (Has 'DBG_COLOR_TIMING_COMMITS .*repeat=0 ')
-    $checks['调试: 无关 Update 零平台写入']  = (Has 'DBG_COLOR_TIMING .*update=0 ') -and (Has 'DBG_COLOR_TIMING_COMMITS .*update=0 ')
-    $checks['调试: 单次提交写齐 12 槽']      = Has 'DBG_COLOR_TIMING set=12 repeat=0 update=0 reset=12 extend=12 total=36'
-    $checks['调试: 每个改色动作仅 1 次提交']  = Has 'DBG_COLOR_TIMING_COMMITS set=1 repeat=0 update=0 reset=1 extend=1 total=3'
-    $checks['调试: 提交数与写入数严格对应']    = (Has 'DBG_COLOR_TIMING .*total=36') -and (Has 'DBG_COLOR_TIMING_COMMITS .*total=3')
-    # 材质桥接：Mica 走 WinUI 2 BackdropMaterial 附加属性（只接受 Control，故内容根
-    # 被包进 ContentControl 且宿主背景必须透明）；Acrylic 两支分别要求
-    # HostBackdrop / Backdrop，不能像迁移初版那样共用一个空构造画刷。
-    # MicaAlt 在 UWP 没有对应变体，只断言它确实落到 Mica，降级登记在 BLOCKERS，
-    # 不冒充实现了 BaseAlt。视觉出图/Win10 回退仍需真机抓帧，不在本判据内。
-    $checks['调试: 系统亚克力资源两支正确']   = Has 'DBG_BACKDROP_RESOURCES window=AcrylicBrush/src=HostBackdrop element=AcrylicBrush/src=Backdrop'
+    # 标题栏配色（重写）：主判据是**直接读平台** ApplicationViewTitleBar 的 12 个原生
+    # 属性逐槽比对，不再拿框架自报的计数器当"改对了"的证据。每个动作都必须 12/12
+    # 全对；官方还原（无 ResetToDefault）要求 12 槽全 null；计数器只用来交叉验证
+    # 「一次逻辑改色 = 一次整组提交 12 槽」以及全局不变量 writes == 12 * commits，
+    # 后者能抓出分批写 / 漏写 / 半套还原。
+    $checks['调试: 设色整组读回 12/12']         = Has 'DBG_TB_COMMIT_SET matched=12/12 nulls=0/12 writes=12 commits=1'
+    $checks['调试: 重复设色零写入且值不变']     = Has 'DBG_TB_COMMIT_REPEAT matched=12/12 nulls=0/12 writes=0 commits=0'
+    $checks['调试: 无关 Update 零写入且值不变'] = Has 'DBG_TB_COMMIT_UPDATE matched=12/12 nulls=0/12 writes=0 commits=0'
+    $checks['调试: Reset 走官方全 null 还原']   = Has 'DBG_TB_COMMIT_RESET matched=12/12 nulls=12/12 writes=12 commits=1'
+    $checks['调试: 完整还原标题栏 12 槽']       = Has 'DBG_TB_COMMIT_FULL_RESET matched=12/12 nulls=12/12 writes=12 commits=1'
+    $checks['调试: 完整还原撤销扩展与主题']     = Has 'DBG_TB_COMMIT_FULL_RESET_STATE extend=False specExtend=False specTheme=null'
+    $checks['调试: 每次提交恒写齐 12 槽']       = Has 'DBG_TB_INVARIANT .*ratioOk=True'
+    # 窗口级材质只接 Mica 与 HostBackdrop 亚克力。应用内亚克力（Backdrop 源）是
+    # XAML 元素级画刷，枚举项已删除，窗口根背景上出现即判违规。
+    $checks['调试: 窗口亚克力资源为 HostBackdrop'] = Has 'DBG_BACKDROP_RESOURCES window=AcrylicBrush/src=HostBackdrop enumHasAcrylicThin=False'
+    $checks['调试: 应用内亚克力枚举项已删除']      = -not (Has 'ACRYLIC_THIN|enumHasAcrylicThin=True|BackdropKind\.AcrylicThin')
+    $checks['调试: 应用内亚克力未用于窗口']        = -not (Has 'DBG_BACKDROP_VIOLATION_')
     # hostBg 不能断言为 null：实测 BackdropMaterial 置位后 WinUI 2 会自己往宿主写
     # 一个 SolidColorBrush/#00000000（alpha=0）的透明画刷。要求「透明」而不是「null」，
     # 既符合官方 "the background must be transparent"，也不钉死平台实现细节。
     $checks['调试: Mica 附加属性与透明宿主']  = (Has 'DBG_BACKDROP_MICA .*micaAttached=True hostBg=(null|SolidColorBrush/#00[0-9A-F]{6}/op=1)') -and (Has 'DBG_BACKDROP_MICA .*windowStable=True rootRestored=True')
     $checks['调试: 重复设 Mica 不重建宿主']   = Has 'DBG_BACKDROP_MICA_REPEAT hostStable=True'
-    $checks['调试: 桌面亚克力为 HostBackdrop'] = Has 'DBG_BACKDROP_DESKTOP_ACRYLIC .*micaAttached=False .*source=HostBackdrop'
-    $checks['调试: 应用内亚克力为 Backdrop']  = Has 'DBG_BACKDROP_ACRYLIC_THIN .*micaAttached=False .*source=Backdrop'
+    $checks['调试: 桌面亚克力为 HostBackdrop'] = Has 'DBG_BACKDROP_DESKTOP_ACRYLIC .*micaAttached=False .*source=HostBackdrop .*inAppAcrylicAtWindow=False'
     $checks['调试: MicaAlt 降级落到 Mica']    = Has 'DBG_BACKDROP_MICA_ALT .*micaAttached=True'
     $checks['调试: 清除材质撤销宿主与画刷']   = Has 'DBG_BACKDROP_NONE .*micaAttached=False .*brush=null'
     $checks['调试: 材质现场已还原']           = Has 'DBG_BACKDROP_RESTORED'
     # 遮挡/丢内容回归：稳态下宿主模板已应用、命中链里仍能点到 Button；
     # 反复切换材质后真实内容根必须还是启动时的 root0（宿主不能套宿主）。
-    $checks['调试: Mica 稳态内容可见可命中']  = (Has 'DBG_BACKDROP_STEADY .*tree=count=[1-9]') -and (Has 'DBG_BACKDROP_STEADY .*hit=count=[1-9].*Button')
+    # 命中链跟第一个真实 Button 的中心走，不再固定取窗口中心（resize 后中心是空白区）。
+    $checks['调试: Mica 稳态内容可见可命中']  = (Has 'DBG_BACKDROP_STEADY .*tree=count=[1-9]') -and (Has 'DBG_BACKDROP_STEADY .*buttons=[1-9]') -and (Has 'DBG_BACKDROP_STEADY .*hit=count=[1-9].*Button')
     $checks['调试: 反复切材质内容根不丢']    = (Has 'DBG_BACKDROP_STRESS_MICA .*rootRestored=True') -and (Has 'DBG_BACKDROP_STRESS_NONE .*rootRestored=True')
     $checks['调试: 材质切换不抛内容根异常']  = -not (Has 'STACK .*BackdropApplier')
     # 稳定根：Window.Content 只有一个所有者，跨任意帧 / 任意材质切换引用不变；

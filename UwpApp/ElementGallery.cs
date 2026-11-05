@@ -221,8 +221,7 @@ public sealed class ElementGallery : Component
             (BackdropKind.None, "无"),
             (BackdropKind.Mica, "云母"),
             (BackdropKind.MicaAlt, "云母Alt"),
-            (BackdropKind.DesktopAcrylic, "亚克力"),
-            (BackdropKind.AcrylicThin, "亚克力Thin"),
+            (BackdropKind.DesktopAcrylic, "亚克力（窗口级 HostBackdrop）"),
         };
 
         var buttons = new Element?[options.Length];

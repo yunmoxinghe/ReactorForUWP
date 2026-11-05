@@ -26,11 +26,8 @@ public enum BackdropKind
     /// <summary>Mica (alt). The same material with a slightly different luminance/tint balance.</summary>
     MicaAlt,
 
-    /// <summary>Desktop Acrylic (translucent blur). Best for transient surfaces — flyouts, dialogs.</summary>
+    /// <summary>Desktop Acrylic (window-level, HostBackdrop).</summary>
     DesktopAcrylic,
-
-    /// <summary>Acrylic (thin variant). Subtler blur than <see cref="DesktopAcrylic"/>.</summary>
-    AcrylicThin,
 
     /// <summary>
     /// Transparent backdrop. Requires Windows App SDK support; unsupported platforms fall back to no backdrop.

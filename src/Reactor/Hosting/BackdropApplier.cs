@@ -23,8 +23,13 @@ namespace Microsoft.UI.Reactor.Hosting;
 /// UWP 移植：WinUI3 的窗口级 <c>Window.SystemBackdrop</c> 在 UWP 不存在。官方 UWP
 /// 入口是 WinUI 2 的 <c>Microsoft.UI.Xaml.Controls.BackdropMaterial</c>（Mica，
 /// Win11 22000+；Win10 由控件自身回退纯色），以及 <see cref="AcrylicBrush"/> 的
-/// <c>BackgroundSource</c>（HostBackdrop / Backdrop）。前者是附加属性、只能挂在
+/// <c>BackgroundSource = HostBackdrop</c>（窗口级亚克力）。前者是附加属性、只能挂在
 /// <see cref="Control"/> 上且要求内容背景透明；后者是普通画刷。
+/// <para>
+/// <b>不接应用内亚克力</b>：<c>AcrylicBackgroundSource.Backdrop</c> 采样应用内 XAML
+/// 内容，是给 Flyout / NavigationView 这类 XAML 元素的 <c>Background</c> 用的，不是
+/// 窗口背景材质。本 applier 只服务窗口，故只保留 HostBackdrop 一支。
+/// </para>
 /// <para>
 /// 2026-11-05 所有权修正：<see cref="ReactorHost"/> 每次 render 都会写
 /// <c>Window.Content</c>。早先的实现为了让 Mica 附加属性有 Control 宿主，在每帧
@@ -293,9 +298,10 @@ internal sealed class BackdropApplier
     /// UWP 移植映射（2026-11-05 按 Microsoft Learn 复核）：
     /// <list type="bullet">
     /// <item>Mica / MicaAlt → <c>BackdropMaterial.ApplyToRootOrPageBackground</c>；此处返回 null。</item>
-    /// <item>DesktopAcrylic → HostBackdrop 亚克力（采样窗口背后的桌面/其他窗口）。</item>
-    /// <item>AcrylicThin → Backdrop 亚克力（应用内亚克力，采样应用内容）。</item>
+    /// <item>DesktopAcrylic → <c>SystemControlAcrylicWindowBrush</c>（HostBackdrop，窗口级亚克力）。</item>
     /// <item>Transparent → UWP 无对应物，保留警告并降级为无背景。</item>
+    /// <item>应用内亚克力（Backdrop 源）不属于窗口材质，已从 <see cref="BackdropKind"/>
+    /// 删除；XAML 元素要用请自己设 <c>AcrylicBrush</c>。</item>
     /// </list>
     /// </remarks>
     internal static Brush? Materialize(BackdropKind? kind) => kind switch
@@ -303,44 +309,37 @@ internal sealed class BackdropApplier
         null or BackdropKind.None => null,
         BackdropKind.Mica => null,
         BackdropKind.MicaAlt => null,
-        BackdropKind.DesktopAcrylic => CreateAcrylicBrush(hostBackdrop: true),
-        BackdropKind.AcrylicThin => CreateAcrylicBrush(hostBackdrop: false),
+        BackdropKind.DesktopAcrylic => CreateWindowAcrylicBrush(),
         BackdropKind.Transparent => TransparentUnsupported(),
         _ => null,
     };
 
-    // UWP 系统自带的亚克力主题资源：Window = HostBackdrop（桌面亚克力），
-    // Element = Backdrop（应用内亚克力）。它们自带 Light/Dark/HighContrast 三套
-    // 字典，并随「透明效果关闭 / 省电模式 / 低端硬件」自动回退纯色，比手写 tint 更
-    // 贴近官方推荐做法（见 Microsoft Learn《Acrylic material》）。资源缺失时才退化到
-    // 代码构造，且只设 BackgroundSource，不编造 tint 配方。
+    // UWP 系统自带的窗口级亚克力主题资源（HostBackdrop）。它自带
+    // Light/Dark/HighContrast 三套字典，并随「透明效果关闭 / 省电模式 / 低端硬件」
+    // 自动回退纯色，比手写 tint 更贴近官方推荐做法（Microsoft Learn《Acrylic
+    // material》）。资源缺失时才退化到代码构造，且只设 HostBackdrop，不编造 tint 配方。
     private const string WindowAcrylicResourceKey = "SystemControlAcrylicWindowBrush";
-    private const string ElementAcrylicResourceKey = "SystemControlAcrylicElementBrush";
 
-    internal static Brush CreateAcrylicBrush(bool hostBackdrop)
+    /// <summary>只构造窗口级（HostBackdrop）亚克力画刷，不产生 Backdrop 源的画刷。</summary>
+    internal static Brush CreateWindowAcrylicBrush()
     {
-        string key = hostBackdrop ? WindowAcrylicResourceKey : ElementAcrylicResourceKey;
         try
         {
             var resources = Application.Current?.Resources;
-            if (resources is not null && resources.ContainsKey(key) && resources[key] is Brush themed)
+            if (resources is not null && resources.ContainsKey(WindowAcrylicResourceKey)
+                && resources[WindowAcrylicResourceKey] is Brush themed)
             {
-                Debug.WriteLine($"[Reactor] Acrylic theme resource used: {key} -> {themed.GetType().Name}");
+                Debug.WriteLine($"[Reactor] Acrylic theme resource used: {WindowAcrylicResourceKey} -> {themed.GetType().Name}");
                 return themed;
             }
-            Debug.WriteLine($"[Reactor] Acrylic theme resource '{key}' unavailable; using default-tint AcrylicBrush.");
+            Debug.WriteLine($"[Reactor] Acrylic theme resource '{WindowAcrylicResourceKey}' unavailable; using default-tint AcrylicBrush.");
         }
         catch (global::System.Exception ex)
         {
-            Debug.WriteLine($"[Reactor] Acrylic theme resource lookup failed for '{key}': {ex.GetType().Name}: {ex.Message}");
+            Debug.WriteLine($"[Reactor] Acrylic theme resource lookup failed for '{WindowAcrylicResourceKey}': {ex.GetType().Name}: {ex.Message}");
         }
 
-        return new AcrylicBrush
-        {
-            BackgroundSource = hostBackdrop
-                ? AcrylicBackgroundSource.HostBackdrop
-                : AcrylicBackgroundSource.Backdrop,
-        };
+        return new AcrylicBrush { BackgroundSource = AcrylicBackgroundSource.HostBackdrop };
     }
 
     /// <summary>

@@ -217,7 +217,13 @@ public readonly record struct WindowTitleBarColors(
     global::Windows.UI.Color? ButtonInactiveBackgroundColor = null,
     global::Windows.UI.Color? ButtonInactiveForegroundColor = null)
 {
-    /// <summary>全部槽为 <c>null</c>：把标题栏颜色交回系统默认。</summary>
+    /// <summary>
+    /// 全部槽为 <c>null</c>：把标题栏颜色交回系统默认。
+    /// 这是 UWP 的<b>官方还原 API</b> —— Microsoft Learn《Title bar customization》
+    /// "Setting a color property to <c>null</c> resets it to the default system color."
+    /// <c>ApplicationViewTitleBar</c> 没有任何方法（无 <c>ResetToDefault</c>），因此
+    /// 还原只能是把 12 个属性整组置 null，见 <c>ReactorWindow.ResetTitleBarColors</c>。
+    /// </summary>
     public static WindowTitleBarColors SystemDefault => default;
 }
 

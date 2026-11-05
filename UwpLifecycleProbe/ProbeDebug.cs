@@ -186,7 +186,11 @@ internal static class ProbeDebug
         }
     }
 
-    /// <summary>验证 <c>ResetTitleBarColors</c>：交回主题推导 / 系统默认，并逐槽读回确认。</summary>
+    /// <summary>
+    /// 验证 <c>ResetTitleBarColors</c> 走的是官方还原：UWP 没有 ResetToDefault，
+    /// 正确做法是把 12 个颜色属性整组置 <c>null</c>。旧版写回缓存 baseline，
+    /// 可能把一套陈旧自定义色重新贴上标题栏，这里直接读平台 12 槽硬断言全 null。
+    /// </summary>
     internal static void ResetTitleBarColors(Action<string>? status)
     {
         try
@@ -194,17 +198,24 @@ internal static class ProbeDebug
             var w = ReactorApp.PrimaryWindow;
             if (w is null) { status?.Invoke("PrimaryWindow=null"); return; }
             w.ResetTitleBarColors();
-            var read = w.TitleBarColors;
+
+            // 直接读平台对象，不经过框架 getter。
+            var tb = ApplicationView.GetForCurrentView().TitleBar;
+            var read = new WindowTitleBarColors(
+                tb.BackgroundColor, tb.ForegroundColor,
+                tb.ButtonBackgroundColor, tb.ButtonForegroundColor,
+                tb.ButtonHoverBackgroundColor, tb.ButtonHoverForegroundColor,
+                tb.ButtonPressedBackgroundColor, tb.ButtonPressedForegroundColor,
+                tb.InactiveBackgroundColor, tb.InactiveForegroundColor,
+                tb.ButtonInactiveBackgroundColor, tb.ButtonInactiveForegroundColor);
             int nulls = 0;
             foreach (var (name, value) in Slots(read))
             {
                 if (value is null) nulls++;
                 Evidence.Log($"DBG_TITLEBAR_RESET_SLOT slot={name} value={Fmt(value)}");
             }
-            // 不硬断言 12 槽全 null：ResetTitleBarColors 末尾会重新套声明式主题，
-            // 若窗口真的声明了 TitleBarTheme，此时应该读回主题色而不是系统默认。
-            Evidence.Log($"DBG_TITLEBAR_COLORS_RESET nulls={nulls}/12");
-            status?.Invoke($"标题栏颜色已重置（{nulls}/12 槽交回系统默认）");
+            Evidence.Log($"DBG_TITLEBAR_COLORS_RESET nulls={nulls}/12 allNull={nulls == 12}");
+            status?.Invoke($"标题栏颜色已按官方 API 还原（{nulls}/12 槽为 null）");
         }
         catch (Exception ex)
         {
@@ -677,24 +688,27 @@ internal static class ProbeDebug
     }
 
     /// <summary>
-    /// 量化"改色时序"：用框架的 <c>TitleBarColorSlotWrites</c> 计数，逐段测一次
-    /// 逻辑改色被拆成几次平台写入。刻意在"窗口声明 Dark 主题"的场景下跑 ——
-    /// 旧版 <c>ResetTitleBarColors</c> 会先写 baseline 再写主题色（24 次），
-    /// 修好后只写一次主题色（12 次），读数可直接证伪，不靠肉眼判断闪没闪。
+    /// 标题栏配色检查（重写）。旧版只数框架自报的 <c>ColorSlotWrites</c> /
+    /// <c>ColorCommits</c>：这两个计数器由框架写完 12 槽后自己 +1，属于自证，抓不到
+    /// 「某个槽值写错 / 漏写 / 还原只写半套 / 没用官方 null 还原」这类错误。
+    /// <para>
+    /// 现在<b>主判据直接读平台</b>：<c>ApplicationView.GetForCurrentView().TitleBar</c>
+    /// 的 12 个原生属性，每个动作之后逐槽与期望终态比对（12/12 才算过），并单独统计
+    /// null 槽数验证官方还原。计数器退为辅助，交叉验证「一次逻辑改色 = 一次整组提交
+    /// 12 槽」以及全局不变量 <c>writes == 12 * commits</c>：任何分批写、漏写、写错值
+    /// 都会让等式或 12/12 读回露馅。
+    /// </para>
     /// </summary>
-    internal static void ProbeColorTiming(Action<string>? status)
+    internal static void ProbeTitleBarColorCommit(Action<string>? status)
     {
         try
         {
             var w = ReactorApp.PrimaryWindow;
             if (w is null) { status?.Invoke("PrimaryWindow=null"); return; }
 
-            var savedTitle = w.Spec.Title;
-            var savedTheme = w.Spec.TitleBarTheme;
-            var savedExtend = w.Spec.ExtendsContentIntoTitleBar;
-
+            var savedSpec = w.Spec;
             static Windows.UI.Color C(byte v) => Windows.UI.Color.FromArgb(255, v, v, v);
-            var probeColors = new WindowTitleBarColors(
+            var probe = new WindowTitleBarColors(
                 BackgroundColor: C(0x11),
                 ForegroundColor: C(0x22),
                 ButtonBackgroundColor: C(0x33),
@@ -707,66 +721,81 @@ internal static class ProbeDebug
                 InactiveForegroundColor: C(0xAA),
                 ButtonInactiveBackgroundColor: C(0xBB),
                 ButtonInactiveForegroundColor: C(0xCC));
+            // 官方还原目标：12 槽全 null。ApplicationViewTitleBar 没有 ResetToDefault，
+            // "Setting a color property to null resets it to the default system color."
+            var systemDefault = WindowTitleBarColors.SystemDefault;
 
-            // 建立场景：Dark 主题声明 + 非扩展态，颜色是平台推导出的 Dark 调色板。
-            w.ResetTitleBarColors();
-            w.SetExtendViewIntoTitleBar(false);
-            w.Update(w.Spec with { TitleBarTheme = WindowTitleBarTheme.Dark });
-
-            // 一次改完所有颜色：每个真正改色的动作应只产生 1 次提交，这一次提交
-            // 一次写齐 12 槽；终态不变的动作 0 提交 0 写入。两条读数合起来才能
-            // 证明"一次 + 所有颜色"，只数写入次数会被"分两次各写 6 槽"蒙混过去。
-            long t0 = w.TitleBarColorSlotWrites, c0 = w.TitleBarColorCommits;
-            w.TitleBarColors = probeColors;                 // 基准：12 槽全变
-            long setWrites = w.TitleBarColorSlotWrites - t0;
-            long setCommits = w.TitleBarColorCommits - c0;
-
-            long t1 = w.TitleBarColorSlotWrites, c1 = w.TitleBarColorCommits;
-            w.TitleBarColors = probeColors;                 // 重复设同色 → 期望 0
-            long repeatWrites = w.TitleBarColorSlotWrites - t1;
-            long repeatCommits = w.TitleBarColorCommits - c1;
-
-            long t2 = w.TitleBarColorSlotWrites, c2 = w.TitleBarColorCommits;
-            w.Update(w.Spec with { Title = savedTitle + "·t" }); // 无关 spec 变化 → 期望 0
-            long updateWrites = w.TitleBarColorSlotWrites - t2;
-            long updateCommits = w.TitleBarColorCommits - c2;
-
-            long t3 = w.TitleBarColorSlotWrites, c3 = w.TitleBarColorCommits;
-            w.ResetTitleBarColors();                        // 回主题色，一次提交写齐 12 槽
-            long resetWrites = w.TitleBarColorSlotWrites - t3;
-            long resetCommits = w.TitleBarColorCommits - c3;
-
-            long t4 = w.TitleBarColorSlotWrites, c4 = w.TitleBarColorCommits;
-            w.SetExtendViewIntoTitleBar(true);              // 按钮背景转透明，一次提交写齐 12 槽
-            long extendWrites = w.TitleBarColorSlotWrites - t4;
-            long extendCommits = w.TitleBarColorCommits - c4;
-
-            Evidence.Log(
-                $"DBG_COLOR_TIMING set={setWrites} repeat={repeatWrites} " +
-                $"update={updateWrites} reset={resetWrites} extend={extendWrites} " +
-                $"total={setWrites + repeatWrites + updateWrites + resetWrites + extendWrites}");
-            Evidence.Log(
-                $"DBG_COLOR_TIMING_COMMITS set={setCommits} repeat={repeatCommits} " +
-                $"update={updateCommits} reset={resetCommits} extend={extendCommits} " +
-                $"total={setCommits + repeatCommits + updateCommits + resetCommits + extendCommits}");
-
-            // 还原现场，别把后续动作留在 Dark + 扩展态 + 自定义色下。
-            w.SetExtendViewIntoTitleBar(false);
-            w.ResetTitleBarColors();
-            w.Update(w.Spec with
+            // 不经过 ReactorWindow.TitleBarColors getter：直接读平台对象，
+            // 连框架自己的读侧实现错位也能抓出来。
+            static WindowTitleBarColors ReadNative()
             {
-                Title = savedTitle,
-                TitleBarTheme = savedTheme,
-                ExtendsContentIntoTitleBar = savedExtend,
-            });
-            status?.Invoke($"改色提交 设色={setWrites}槽/{setCommits}次 重复={repeatWrites}槽/{repeatCommits}次 " +
-                           $"无关Update={updateWrites}槽/{updateCommits}次 重置={resetWrites}槽/{resetCommits}次 " +
-                           $"扩展态={extendWrites}槽/{extendCommits}次");
+                var tb = ApplicationView.GetForCurrentView().TitleBar;
+                return new WindowTitleBarColors(
+                    tb.BackgroundColor, tb.ForegroundColor,
+                    tb.ButtonBackgroundColor, tb.ButtonForegroundColor,
+                    tb.ButtonHoverBackgroundColor, tb.ButtonHoverForegroundColor,
+                    tb.ButtonPressedBackgroundColor, tb.ButtonPressedForegroundColor,
+                    tb.InactiveBackgroundColor, tb.InactiveForegroundColor,
+                    tb.ButtonInactiveBackgroundColor, tb.ButtonInactiveForegroundColor);
+            }
+
+            static int CountNulls(WindowTitleBarColors c)
+            {
+                int n = 0;
+                foreach (var (_, value) in Slots(c)) if (value is null) n++;
+                return n;
+            }
+
+            void Step(string tag, Action action, WindowTitleBarColors expected)
+            {
+                long w0 = w.TitleBarColorSlotWrites, c0 = w.TitleBarColorCommits;
+                action();
+                long writes = w.TitleBarColorSlotWrites - w0;
+                long commits = w.TitleBarColorCommits - c0;
+                var native = ReadNative();
+                int matched = CompareSlots(expected, native, "commit-" + tag);
+                Evidence.Log(
+                    $"DBG_TB_COMMIT_{tag} matched={matched}/12 nulls={CountNulls(native)}/12 " +
+                    $"writes={writes} commits={commits}");
+            }
+
+            // 建立确定场景：无声明式主题 + 非扩展态 + 颜色已交回系统默认。
+            w.Update(savedSpec with { TitleBarTheme = null, ExtendsContentIntoTitleBar = false });
+            w.SetExtendViewIntoTitleBar(false);
+            w.ResetTitleBarColors();
+            Evidence.Log($"DBG_TB_COMMIT_BASE nulls={CountNulls(ReadNative())}/12");
+
+            Step("SET", () => w.TitleBarColors = probe, probe);            // 12 槽一次全变
+            Step("REPEAT", () => w.TitleBarColors = probe, probe);         // 终态相同 → 0 写入
+            Step("UPDATE", () => w.Update(w.Spec with { Title = savedSpec.Title + "·t" }), probe);
+            Step("RESET", () => w.ResetTitleBarColors(), systemDefault);   // 官方 12 槽全 null
+
+            // 完整还原：先重新铺一套自定义色并打开扩展态，再走 ResetTitleBar()，
+            // 这样 FULL_RESET 的 12 次写入是一次真实的整组提交，不是短路出来的 0。
+            w.TitleBarColors = probe;
+            w.SetExtendViewIntoTitleBar(true);
+            Step("FULL_RESET", () => w.ResetTitleBar(), systemDefault);
+            var core = Windows.ApplicationModel.Core.CoreApplication.GetCurrentView().TitleBar;
+            Evidence.Log(
+                $"DBG_TB_COMMIT_FULL_RESET_STATE extend={core.ExtendViewIntoTitleBar} " +
+                $"specExtend={w.Spec.ExtendsContentIntoTitleBar?.ToString() ?? "null"} " +
+                $"specTheme={w.Spec.TitleBarTheme?.ToString() ?? "null"}");
+            // SetTitleBar(null) 没有读侧 API，拖拽区只能由上面三个可观测状态间接证明。
+
+            long totalWrites = w.TitleBarColorSlotWrites;
+            long totalCommits = w.TitleBarColorCommits;
+            Evidence.Log(
+                $"DBG_TB_INVARIANT writes={totalWrites} commits={totalCommits} " +
+                $"ratioOk={totalWrites == 12 * totalCommits}");
+
+            w.Update(savedSpec);
+            Evidence.Log("DBG_TB_COMMIT_RESTORED");
+            status?.Invoke($"标题栏配色：设色/还原 12/12 逐槽读回，writes={totalWrites} commits={totalCommits}");
         }
         catch (Exception ex)
         {
-            Evidence.Log($"DBG_COLOR_TIMING_THROW {Evidence.Flatten(ex)}");
-            status?.Invoke("改色时序验证失败：" + ex.Message);
+            Evidence.Log($"DBG_TB_COMMIT_THROW {Evidence.Flatten(ex)}");
+            status?.Invoke("标题栏配色检查失败：" + ex.Message);
         }
     }
 
@@ -776,8 +805,10 @@ internal static class ProbeDebug
         color is { } c ? $"#{c.A:X2}{c.R:X2}{c.G:X2}{c.B:X2}" : "null";
 
     /// <summary>
-    /// 材质桥接自检：依次应用 Mica / DesktopAcrylic / AcrylicThin / MicaAlt / None，
+    /// 材质桥接自检：依次应用 Mica / DesktopAcrylic / MicaAlt / None，
     /// 每一步读回窗口内容根、WinUI 2 附加属性、背景画刷类型与 BackgroundSource。
+    /// 窗口级材质只允许 Mica 与 HostBackdrop 亚克力；应用内亚克力（Backdrop 源）
+    /// 属于 XAML 元素级，若出现在窗口根背景上即判失败。
     /// 只证明「API 真被调用、状态真落上」，不冒充「肉眼看到了材质」——
     /// 合成器是否出图、Win11 / Win10 的视觉差异需真机抓帧复核。
     /// </summary>
@@ -807,6 +838,8 @@ internal static class ProbeDebug
             LogTitleBarMica("BASE");
 
             var resources = Windows.UI.Xaml.Application.Current?.Resources;
+            // 只核实窗口级资源。SystemControlAcrylicElementBrush 是 XAML 元素级画刷，
+            // 不再作为窗口材质的合法来源出现在框架里（连枚举项都已删除）。
             string DescribeResource(string key)
             {
                 var value = resources is not null && resources.ContainsKey(key) ? resources[key] : null;
@@ -817,7 +850,8 @@ internal static class ProbeDebug
             }
             Evidence.Log(
                 $"DBG_BACKDROP_RESOURCES window={DescribeResource("SystemControlAcrylicWindowBrush")} " +
-                $"element={DescribeResource("SystemControlAcrylicElementBrush")}");
+                $"enumHasAcrylicThin={Enum.IsDefined(typeof(BackdropKind), "AcrylicThin")} " +
+                $"kinds={string.Join(",", Enum.GetNames(typeof(BackdropKind)))}");
 
             void Capture(string tag)
             {
@@ -837,6 +871,9 @@ internal static class ProbeDebug
                 };
                 var hostBg = cc?.Background;
                 var acrylic = bg as Windows.UI.Xaml.Media.AcrylicBrush;
+                // 负向检查：窗口根背景绝不能是 Backdrop 源（应用内亚克力）。
+                bool inAppAcrylicAtWindow = acrylic is not null
+                    && acrylic.BackgroundSource == Windows.UI.Xaml.Media.AcrylicBackgroundSource.Backdrop;
                 // WinUI 2 的 BackdropMaterial 会按主题/版本/设备状态自行往宿主写
                 // 中性色画刷，所以不能只记类型名：把 alpha 与 Opacity 一起落盘，
                 // 才能分清「透明占位」和「Win10/省电回退的不透明底色」。
@@ -883,7 +920,10 @@ internal static class ProbeDebug
                     $"rootRestored={ReferenceEquals(root, root0)} " +
                     $"brush={bg?.GetType().Name ?? "null"} " +
                     $"source={(acrylic is null ? "n/a" : acrylic.BackgroundSource.ToString())} " +
+                    $"inAppAcrylicAtWindow={inAppAcrylicAtWindow} " +
                     $"childVisual={childVisual} tree={tree} size={size} hit={hit}");
+                if (inAppAcrylicAtWindow)
+                    Evidence.Log($"DBG_BACKDROP_VIOLATION_{tag} in-app acrylic must not be used on a window");
             }
 
             w.Backdrop = BackdropChoice.Of(BackdropKind.Mica);
@@ -895,9 +935,6 @@ internal static class ProbeDebug
 
             w.Backdrop = BackdropChoice.Of(BackdropKind.DesktopAcrylic);
             Capture("DESKTOP_ACRYLIC");
-
-            w.Backdrop = BackdropChoice.Of(BackdropKind.AcrylicThin);
-            Capture("ACRYLIC_THIN");
 
             w.Backdrop = BackdropChoice.Of(BackdropKind.MicaAlt);
             Capture("MICA_ALT");
@@ -913,7 +950,7 @@ internal static class ProbeDebug
             {
                 w.Backdrop = BackdropChoice.Of(BackdropKind.Mica);
                 w.Backdrop = BackdropChoice.Of(BackdropKind.DesktopAcrylic);
-                w.Backdrop = BackdropChoice.Of(BackdropKind.AcrylicThin);
+                w.Backdrop = BackdropChoice.Of(BackdropKind.MicaAlt);
                 w.Backdrop = null;
             }
             w.Backdrop = BackdropChoice.Of(BackdropKind.Mica);
@@ -960,6 +997,52 @@ internal static class ProbeDebug
     }
 
     /// <summary>
+    /// 稳健的内容链检查：数可视树里的 Button / TextBlock，并用<b>第一个真实 Button
+    /// 的实际中心点</b>做命中测试。旧版固定取窗口中心 —— 640x480 时恰好压在按钮上，
+    /// 前面的 resize 探针把窗口放大到 1265x680 后中心落在空白区，于是
+    /// <c>hit=count=0</c> 假 FAIL，而 <c>buttons=23</c> 说明内容根本没丢。
+    /// 判据不该依赖窗口尺寸和内容排布，改为跟着元素自己走。
+    /// </summary>
+    private static string InspectContent(Windows.UI.Xaml.UIElement target,
+        out int buttons, out int texts, out int total)
+    {
+        // out 参数不能直接被局部函数捕获（CS1628），先用局部变量统计再一次性写出。
+        int nButtons = 0, nTexts = 0, nTotal = 0;
+        Windows.UI.Xaml.Controls.Button? first = null;
+        void Walk(Windows.UI.Xaml.DependencyObject? node, int depth)
+        {
+            if (node is null || depth > 24 || nTotal > 400) return;
+            nTotal++;
+            if (node is Windows.UI.Xaml.Controls.Button b) { nButtons++; first ??= b; }
+            if (node is Windows.UI.Xaml.Controls.TextBlock) nTexts++;
+            int n = Windows.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(node);
+            for (int i = 0; i < n; i++)
+                Walk(Windows.UI.Xaml.Media.VisualTreeHelper.GetChild(node, i), depth + 1);
+        }
+        Walk(target, 0);
+        buttons = nButtons; texts = nTexts; total = nTotal;
+
+        var rootVisual = Windows.UI.Xaml.Window.Current?.Content as Windows.UI.Xaml.UIElement;
+        if (first is not { } btn || btn.ActualWidth <= 0 || btn.ActualHeight <= 0 || rootVisual is null)
+            return "count=0[]";
+        try
+        {
+            var pt = btn.TransformToVisual(rootVisual).TransformPoint(
+                new Windows.Foundation.Point(btn.ActualWidth / 2, btn.ActualHeight / 2));
+            var hits = Windows.UI.Xaml.Media.VisualTreeHelper.FindElementsInHostCoordinates(pt, target);
+            int k = 0;
+            var names = new System.Collections.Generic.List<string>();
+            foreach (var h in hits)
+            {
+                k++;
+                if (names.Count < 6) names.Add(h.GetType().Name);
+            }
+            return $"count={k}[{string.Join(",", names)}]";
+        }
+        catch (Exception ex) { return "throw:" + ex.GetType().Name; }
+    }
+
+    /// <summary>
     /// 一次真实「点击 → 状态更新 → ReactorHost 重渲染」之后的内容链快照。
     /// 统计可视树里的 Button/TextBlock 数量与命中链，用来区分「内容真的没了」
     /// 和「只是换了个根实例」。
@@ -973,37 +1056,8 @@ internal static class ProbeDebug
         var inner = cc?.Content as Windows.UI.Xaml.UIElement;
         var target = inner ?? content;
 
-        int buttons = 0, texts = 0, total = 0;
-        void Walk(Windows.UI.Xaml.DependencyObject? node, int depth)
-        {
-            if (node is null || depth > 24 || total > 400) return;
-            total++;
-            if (node is Windows.UI.Xaml.Controls.Button) buttons++;
-            if (node is Windows.UI.Xaml.Controls.TextBlock) texts++;
-            int n = Windows.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(node);
-            for (int i = 0; i < n; i++)
-                Walk(Windows.UI.Xaml.Media.VisualTreeHelper.GetChild(node, i), depth + 1);
-        }
-        Walk(target, 0);
-
+        string hit = InspectContent(target!, out int buttons, out int texts, out int total);
         var fe = target as Windows.UI.Xaml.FrameworkElement;
-        string hit = "n/a";
-        try
-        {
-            var hits = Windows.UI.Xaml.Media.VisualTreeHelper.FindElementsInHostCoordinates(
-                new Windows.Foundation.Point(Math.Max(1, (fe?.ActualWidth ?? 0) / 2), Math.Max(1, (fe?.ActualHeight ?? 0) / 2)),
-                target!);
-            int k = 0;
-            var names = new System.Collections.Generic.List<string>();
-            foreach (var h in hits)
-            {
-                if (k++ >= 4) break;
-                names.Add(h.GetType().Name);
-            }
-            hit = $"count={k}[{string.Join(",", names)}]";
-        }
-        catch (Exception ex) { hit = "throw:" + ex.GetType().Name; }
-
         return $"content={content?.GetType().Name ?? "null"} attached={attached} " +
                $"inner={inner?.GetType().Name ?? "null"} buttons={buttons} texts={texts} total={total} " +
                $"size={fe?.ActualWidth:F0}x{fe?.ActualHeight:F0} hit={hit} " +
@@ -1042,6 +1096,7 @@ internal static class ProbeDebug
                     var cc = win.Content as Windows.UI.Xaml.Controls.ContentControl;
                     var root = (cc?.Content ?? win.Content) as Windows.UI.Xaml.FrameworkElement;
                     string childVisual = "n/a", tree = "n/a", size = "n/a", hit = "n/a";
+                    int buttons = 0, texts = 0, total = 0;
                     if (cc is not null)
                     {
                         var cv = Windows.UI.Xaml.Hosting.ElementCompositionPreview.GetElementChildVisual(cc);
@@ -1052,20 +1107,14 @@ internal static class ProbeDebug
                             names.Add(Windows.UI.Xaml.Media.VisualTreeHelper.GetChild(cc, i).GetType().Name);
                         tree = $"count={n}[{string.Join(",", names)}]";
                         size = $"host={cc.ActualWidth:F0}x{cc.ActualHeight:F0} root={root?.ActualWidth:F0}x{root?.ActualHeight:F0}";
-                        var hits = Windows.UI.Xaml.Media.VisualTreeHelper.FindElementsInHostCoordinates(
-                            new Windows.Foundation.Point(Math.Max(1, cc.ActualWidth / 2), Math.Max(1, cc.ActualHeight / 2)), cc);
-                        int k = 0;
-                        var hitNames = new System.Collections.Generic.List<string>();
-                        foreach (var h in hits)
-                        {
-                            if (k++ >= 6) break;
-                            hitNames.Add(h.GetType().Name);
-                        }
-                        hit = $"count={k}[{string.Join(",", hitNames)}]";
+                        // 跟第一个真实按钮走，不再固定取窗口中心（resize 后中心会是空白区）。
+                        hit = InspectContent((root as Windows.UI.Xaml.UIElement) ?? cc,
+                            out buttons, out texts, out total);
                     }
                     Evidence.Log(
                         $"DBG_BACKDROP_STEADY content={win.Content?.GetType().Name ?? "null"} " +
-                        $"childVisual={childVisual} tree={tree} size={size} hit={hit}");
+                        $"childVisual={childVisual} tree={tree} size={size} " +
+                        $"buttons={buttons} texts={texts} total={total} hit={hit}");
 
                     // 复现用户反馈的「点一下内容就没了」：调试按钮的 onClick 写 debugStatus
                     // → 状态更新 → ReactorHost 重渲染 → 重写 Window.Content。等一个布局

@@ -307,9 +307,11 @@ public sealed partial class ReactorWindow : IDisposable
     public Window NativeWindow => _window;
 
     private global::Windows.ApplicationModel.Core.CoreApplicationViewTitleBar? _coreTitleBar;
-    // 标题栏颜色主题桥接的基线：Reactor 首次写入前抓一份，主题声明撤回时恢复
-    // （保持 issue #1297 的"撤销声明要还原"语义）。
-    private WindowTitleBarColors? _titleBarColorsBaseline;
+    // 框架是否已经往 ApplicationViewTitleBar 写过颜色。只用于「声明撤回时按官方
+    // API 还原」：无声明且框架从未写过时不插手，保留应用自己设的颜色所有权。
+    // 不再缓存 baseline —— UWP 的颜色还原没有"读回旧值再写回"的 API，官方语义是
+    // 把每个颜色属性置 null（见 ResetTitleBarColors 注释）。
+    private bool _titleBarColorsOwnedByReactor;
     // 应用显式调过 TitleBarColors setter 后，主题推导不再覆盖应用的选择。
     private bool _titleBarColorsExplicit;
     // CoreApplicationViewTitleBar 的两个事件（LayoutMetricsChanged /
@@ -2171,18 +2173,21 @@ public sealed partial class ReactorWindow : IDisposable
     /// <para>
     /// Resolution mirrors the caption height: an explicit
     /// <see cref="WindowSpec.TitleBarTheme"/> wins, otherwise the mounted
-    /// <c>TitleBar(...)</c> element's declaration applies. With neither declared
-    /// Reactor writes nothing — an app that sets <see cref="TitleBarColors"/> itself
-    /// keeps ownership — except to return the colors Reactor applied to the ones the
-    /// caption had before Reactor first wrote them.
+    /// <c>TitleBar(...)</c> element's declaration applies.
+    /// </para>
+    /// <para>
+    /// <b>一次改色只算一次终态、只提交一次</b>：全方法最多一次
+    /// <see cref="CommitTitleBarColors"/>，由 <c>UwpWindowOps.TitleBarColors.set</c>
+    /// 在一个同步块里写齐 12 槽（终态相同则整体短路、0 写入）。旧实现有三条分支
+    /// 各自提交、还会把缓存 baseline 写回去，既不是官方还原、也可能在同一次调用链
+    /// 里出现两个中间帧。
     /// </para>
     /// </summary>
-    /// <param name="resetBaseline">
-    /// <see cref="ResetTitleBarColors"/> 传入的还原目标。旧实现先写一次基线/系统默认、
-    /// 再让本方法写主题色，屏幕上会多出"默认色"的一帧；传入后本方法一次算出终态，
-    /// 只写一次。其余调用点传 <c>null</c>，行为不变。
+    /// <param name="forceRestore">
+    /// <see cref="ResetTitleBarColors"/> 传 <c>true</c>：即便当前没有主题声明，也要按
+    /// 官方 API 把 12 槽全部置 <c>null</c> 交回系统默认。普通重放传 <c>false</c>。
     /// </param>
-    private void ApplyTitleBarTheme(WindowTitleBarColors? resetBaseline = null)
+    private void ApplyTitleBarTheme(bool forceRestore = false)
     {
         if (_disposed || !_titleBarThemeReady) return;
 
@@ -2196,30 +2201,24 @@ public sealed partial class ReactorWindow : IDisposable
         // 交回系统默认，才真正由平台接管。语义差异已登记 BLOCKERS。
         //
         // 优先级：应用显式设过 TitleBarColors 后主题推导不再插手（应用的选择赢）。
-        // 无声明且 Reactor 从未写过时不写任何颜色，保留"应用自己管"的所有权语义。
         if (_titleBarColorsExplicit) return;
 
         var themed = ThemeToTitleBarColors(resolved, ExtendsContentIntoTitleBar);
-        if (themed is { } colors)
+        WindowTitleBarColors? terminal = themed;
+        if (themed is null && (forceRestore || _titleBarColorsOwnedByReactor))
         {
-            // 首次接管前抓一份基线，声明撤回时好还原（issue #1297）。
-            // Reset 路径已经把基线取出来传进来，直接复用它，避免再去读一次
-            // 此刻仍挂在窗口上的"应用显式色"当成基线。
-            _titleBarColorsBaseline ??= resetBaseline ?? _appWindow.TitleBarColors;
-            CommitTitleBarColors(colors);
+            // 声明撤回 / Reset：官方还原。Microsoft Learn《Title bar customization》
+            // "Setting a color property to null resets it to the default system color."
+            // UWP 的 ApplicationViewTitleBar 只有 12 个属性、没有任何方法（无
+            // ResetToDefault），所以「全 null 一次写齐」就是唯一正确的还原 API 用法。
+            terminal = WindowTitleBarColors.SystemDefault;
         }
-        else if (_titleBarColorsBaseline is { } baseline)
-        {
-            CommitTitleBarColors(baseline);
-            _titleBarColorsBaseline = null;
-        }
-        else if (resetBaseline is { } fallback)
-        {
-            // Reset 且无主题声明：一次写回基线/系统默认即为终态。旧实现在这里
-            // 之前已经写过一次同样的值，第二帧由 ApplyTitleBarTheme 补上主题色；
-            // 现在两条路径都收敛到单次写入。
-            CommitTitleBarColors(fallback);
-        }
+
+        // 无声明、框架也从未写过：不插手，保留应用自己设的颜色。
+        if (terminal is not { } colors) return;
+
+        _titleBarColorsOwnedByReactor = themed is not null;
+        CommitTitleBarColors(colors);
     }
 
     /// <summary>
@@ -3253,9 +3252,14 @@ public sealed partial class ReactorWindow : IDisposable
     /// 子元素，须以更高 z-order 叠放在它之上；拖拽区元素本身要可命中测试
     /// （例如 Grid 需设 <c>Background="Transparent"</c>）。</para>
     /// </remarks>
-    public void SetTitleBar(UIElement titleBar)
+    /// <para>传 <c>null</c> 是官方的拖拽区还原入口：Microsoft Learn《Title bar
+    /// customization》"You can also pass <c>null</c> as the parameter to
+    /// SetTitleBar and set ExtendViewIntoTitleBar to <c>false</c> to revert to the
+    /// default system title bar"。完整还原请直接调 <see cref="ResetTitleBar"/>，
+    /// 它会一次做完三件事（撤拖拽区 / 关扩展 / 颜色交回系统默认）。</para>
+    /// </remarks>
+    public void SetTitleBar(UIElement? titleBar)
     {
-        ArgumentNullException.ThrowIfNull(titleBar);
         ThreadAffinity.ThrowIfNotOnUIThread(nameof(SetTitleBar));
         if (_disposed) return;
         _appWindow.SetTitleBar(titleBar);
@@ -3306,25 +3310,78 @@ public sealed partial class ReactorWindow : IDisposable
         }
     }
 
-    /// <summary>把标题栏颜色交回主题推导 / 系统默认，并撤销应用的显式接管。</summary>
+    /// <summary>
+    /// 把标题栏颜色交回系统默认，并撤销应用的显式接管。
+    /// </summary>
+    /// <remarks>
+    /// <b>官方 UWP 还原 API</b>（Microsoft Learn《Title bar customization - UWP applications》
+    /// 与《ApplicationViewTitleBar Class》成员页核实，2026-11-05）：
+    /// <list type="bullet">
+    /// <item><c>ApplicationViewTitleBar</c> 只有 12 个可读写颜色属性、<b>没有任何方法</b>，
+    /// 不存在 <c>ResetToDefault()</c> —— 那是 Windows App SDK / WinUI 3 的
+    /// <c>AppWindowTitleBar.ResetToDefault()</c>，UWP 里调不到。</item>
+    /// <item>"Setting a color property to <c>null</c> resets it to the default system
+    /// color." → 颜色还原就是把 12 个槽全部置 <c>null</c>，即
+    /// <see cref="WindowTitleBarColors.SystemDefault"/>。</item>
+    /// <item>"If you set any title bar color, we recommend that you explicitly set all
+    /// the colors." → 一次整组写齐，不留半个旧值。</item>
+    /// </list>
+    /// 旧实现写回的是启动时缓存的 baseline（可能是应用自己的自定义色），既不是官方
+    /// 还原、也可能把陈旧的调色板重新贴回标题栏；且 baseline 分支与主题分支各自提交，
+    /// 一次 Reset 可能落两个中间帧。现在只算一次终态、只做一次整组提交。
+    /// 若窗口仍声明了 <c>TitleBarTheme</c>，终态按声明的主题调色板（框架仍在接管）；
+    /// 否则就是 12 槽全 null 的系统默认。
+    /// </remarks>
     public void ResetTitleBarColors()
     {
         ThreadAffinity.ThrowIfNotOnUIThread(nameof(ResetTitleBarColors));
         if (_disposed) return;
         _titleBarColorsExplicit = false;
 
-        // 一次算出终态再写。旧实现先写 baseline/系统默认（标题栏闪回默认色一帧），
-        // 再让 ApplyTitleBarTheme 写主题色（第二帧），观感就是"改个色闪两下"。
-        // 基线在这里取出并清空，交给 ApplyTitleBarTheme(resetBaseline) 决定：
-        // 有主题声明 → 拿它当新基线、只写一次主题色；无声明 → 直接写回它。
-        var baseline = _titleBarColorsBaseline;
-        _titleBarColorsBaseline = null;
         if (!_titleBarThemeReady)
         {
-            CommitTitleBarColors(baseline ?? WindowTitleBarColors.SystemDefault);
+            _titleBarColorsOwnedByReactor = false;
+            CommitTitleBarColors(WindowTitleBarColors.SystemDefault);
             return;
         }
-        ApplyTitleBarTheme(resetBaseline: baseline ?? WindowTitleBarColors.SystemDefault);
+        ApplyTitleBarTheme(forceRestore: true);
+    }
+
+    /// <summary>
+    /// 按官方步骤把整个标题栏还原成<b>系统默认标题栏</b>（不只是颜色）。
+    /// Microsoft Learn《Title bar customization》：
+    /// "You can also pass <c>null</c> as the parameter to SetTitleBar and set
+    /// ExtendViewIntoTitleBar to <c>false</c> to revert to the default system title bar."
+    /// </summary>
+    /// <remarks>
+    /// 三件事一次做完：撤掉自定义拖拽区、关闭内容扩展、把 12 个颜色槽全部置
+    /// <c>null</c>。颜色仍然只走 <see cref="CommitTitleBarColors"/> 的<b>单次</b>整组
+    /// 提交 —— 这里刻意不调 <see cref="SetExtendViewIntoTitleBar"/>（它会触发一次
+    /// <c>ApplyTitleBarTheme</c>，导致颜色被提交两次），而是直接写平台属性与 spec。
+    /// 调用方若挂载过 <c>TitleBar(...)</c> 元素，应先卸载它，否则下一次 render 的
+    /// <c>RegisterWithWindow</c> 会重新把扩展态和拖拽区装回去。
+    /// </remarks>
+    public void ResetTitleBar()
+    {
+        ThreadAffinity.ThrowIfNotOnUIThread(nameof(ResetTitleBar));
+        if (_disposed) return;
+
+        _appWindow.SetTitleBar(null);
+        _appWindow.ExtendViewIntoTitleBar = false;
+        var prev = Volatile.Read(ref _spec);
+        if (prev.ExtendsContentIntoTitleBar != false || prev.TitleBarTheme is not null)
+            Volatile.Write(ref _spec, prev with
+            {
+                ExtendsContentIntoTitleBar = false,
+                TitleBarTheme = null,
+            });
+        _specTitleBarTheme = null;
+        _titleBarThemeDeclarations.Clear();
+        _appliedTitleBarTheme = null;
+
+        _titleBarColorsExplicit = false;
+        _titleBarColorsOwnedByReactor = false;
+        CommitTitleBarColors(WindowTitleBarColors.SystemDefault);
     }
 
     /// <summary>
@@ -4461,7 +4518,10 @@ public sealed partial class ReactorWindow : IDisposable
         // 显式置 true；公开入口 ReactorWindow.SetTitleBar 由调用方自行确保。
         // 另注：调用后系统接管该 UIElement 及其子树的指针输入，应用不再收到这些
         // 元素的 pointer input；交互式控件不能作为它的子元素（须以更高 z-order 叠放）。
-        public void SetTitleBar(global::Windows.UI.Xaml.UIElement titleBar)
+        // 另注：传 null 是官方的拖拽区还原入口（ResetTitleBar 走这条），不是错误用法。
+        // 调用后系统接管该 UIElement 及其子树的指针输入，应用不再收到这些
+        // 元素的 pointer input；交互式控件不能作为它的子元素（须以更高 z-order 叠放）。
+        public void SetTitleBar(global::Windows.UI.Xaml.UIElement? titleBar)
         {
             // 用宿主已绑定的 Window 而不是 Window.Current：两者在单视图下相同，但
             // 宿主在构造期就固定了对象，多视图/激活链重入时不会拿错视图的 Window。
@@ -4531,7 +4591,9 @@ public sealed partial class ReactorWindow : IDisposable
                     // 连续写齐，屏幕上不再出现"第一批槽 + 第二批槽"或"默认色中间
                     // 帧 + 主题色终帧"两个阶段。官方原文 "we recommend that you
                     // explicitly set all the colors" 也正好要求整组显式设齐，避免
-                    // 用户强调色与未设置的槽拼出意外组合。
+                    // 用户强调色与未设置的槽拼出意外组合；还原同理：官方没有
+                    // ResetToDefault，"Setting a color property to null resets it to
+                    // the default system color"，所以全 null 也走这一条整组提交。
                     //
                     // 顺序：先写平时不可见的 hover / pressed / inactive 槽，最后写
                     // 常显的背景 / 前景 / 按钮槽。即便平台仍把 12 次写入画成中间帧，
