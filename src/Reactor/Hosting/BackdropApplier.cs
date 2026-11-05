@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Microsoft.UI.Reactor.Core;
+using Windows.UI;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Media;
@@ -37,13 +38,25 @@ namespace Microsoft.UI.Reactor.Hosting;
 /// 点击触发的状态更新必然再撞一次，内容树会被吞掉（用户反馈「点一下内容就没了」）。
 /// 现在改为一次性建立稳定根，<c>Window.Content</c> 在本 applier 生命周期内只写一次：
 /// <code>
-/// Window.Content = ContentControl(_root，挂 Mica 附加属性，Background=null)
-///   └─ Border(_slot，交给 ReactorHost.ContentTarget)
+/// Window.Content = ContentControl(_root，挂 Mica 附加属性，材质画刷也写这里)
+///   └─ Border(_slot，恒透明，交给 ReactorHost.ContentTarget)
 ///        └─ Reactor 内容（每帧只写 _slot.Child）
 /// </code>
-/// 材质切换只改 <c>_root</c> 的附加属性或 <c>_slot.Background</c>，结构永不变化；
+/// 材质切换只改 <c>_root</c> 的附加属性或 <c>_root.Background</c>，结构永不变化；
 /// 撤销/Reset 也不拆容器。这是用框架自带的 <c>ContentTarget</c> 机制消除竞态，
 /// 没有重设计 Reconciler，也没有引入 HWND / DWM 互操作。
+/// </para>
+/// <para>
+/// <b>2026-11-05 二次修正（对照 UWP-Blank-Template + WinUI 2 官方源码）</b>：
+/// 官方 <c>dev/Materials/Backdrop/BackdropMaterial.cpp</c> 证实，附加属性置 true 时
+/// <c>BackdropMaterialState</c> 会<b>接管同一个 Control 的 Background 属性</b>（有
+/// MicaController 时写透明刷，Win10/回退时写不透明主题色，并在主题/高对比度变化时重写）；
+/// 置 false 时 <c>Dispose()</c> <b>不还原</b> Background。因此 Mica 与 Acrylic 必须写在
+/// <b>同一个 Control</b> 上，且顺序固定：Mica = 先清自己写的刷再 Set(true)，
+/// Acrylic = 先 Set(false) 释放所有权再写刷。早先把画刷写到子级 <c>_slot</c>，
+/// 会让 WinUI 残留的回退刷留在 <c>_root</c>，Win10/高对比度下双重着色。
+/// 同时缓存并复用单个 AcrylicBrush（模板做法）：切换不换对象、主题变化只原地改
+/// TintColor/FallbackColor，避免每次重建合成效果产生空帧。
 /// </para>
 /// </remarks>
 internal sealed class BackdropApplier
@@ -84,10 +97,17 @@ internal sealed class BackdropApplier
     private BackdropChoice? _windowDefault;
 
     // 稳定根：_root 只赋值一次，_slot 是 ReactorHost 唯一的内容目标。
+    // 材质（Mica 附加属性 + 材质画刷）全部落在 _root 这一个 Control 上；
+    // _slot 生命周期内恒透明，保证 Mica 能透过内容区显示。
     private ContentControl? _root;
     private Border? _slot;
     private global::System.Action<Border?>? _setContentTarget;
-    private bool _micaAttached;
+
+    // 复用的窗口级亚克力画刷。模板的做法：切换材质不重建画刷对象，
+    // 主题变化时只原地改 TintColor/FallbackColor，避免合成效果重建产生空帧。
+    private AcrylicBrush? _acrylicBrush;
+    // 主题资源刷是平台共享实例，不能改它的 TintColor；只有退化自建的才能原地改。
+    private bool _acrylicBrushOwned;
 
     // 只清理由本 applier 写上去的背景，不替应用擦掉它自己声明的 Background。
     private Brush? _appliedBrush;
@@ -138,6 +158,9 @@ internal sealed class BackdropApplier
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             VerticalContentAlignment = VerticalAlignment.Stretch,
         };
+        // 主题变化时原地更新自建亚克力画刷，不重建对象（模板做法）。
+        // Mica 附加属性置位时 Background 归 WinUI 所有，handler 会自行跳过。
+        _root.ActualThemeChanged += OnRootActualThemeChanged;
 
         // 唯一一次写 Window.Content。之后任何 render / 材质切换都不再碰它。
         _window.Content = _root;
@@ -202,7 +225,10 @@ internal sealed class BackdropApplier
             {
                 backdrop = nextFactory is not null
                     ? nextFactory()
-                    : Materialize(nextKind);
+                    // 内置桌面亚克力走缓存实例：反复切换不重建画刷对象。
+                    : nextKind == BackdropKind.DesktopAcrylic
+                        ? GetOrCreateAcrylicBrush()
+                        : Materialize(nextKind);
             }
             catch (global::System.Exception ex)
             {
@@ -226,11 +252,15 @@ internal sealed class BackdropApplier
                     // MicaKind.BaseAlt 的对应物。不伪造 tint，明确记为降级。
                     Debug.WriteLine("[Reactor] BackdropKind.MicaAlt has no UWP counterpart; applying Mica (alt variant unavailable).");
                 }
-                SetMica(true);
+                // 顺序按官方语义：先把应用自己写的画刷从 _root 上摘掉，
+                // 再挂 Mica —— 挂上之后 _root.Background 即归 WinUI 2 所有。
                 ClearOwnBackground();
+                SetMica(true);
             }
             else
             {
+                // 先摘附加属性释放 Background 所有权（Dispose 不会还原它），
+                // 再由应用把材质画刷写回同一个 Control。
                 SetMica(false);
                 bool applied = ApplyBackground(CurrentRoot(), backdrop);
                 _appliedBrush = applied ? backdrop : null;
@@ -270,8 +300,11 @@ internal sealed class BackdropApplier
 
         if (canTouchWindow)
         {
-            SetMica(false);
-            try { ApplyBackground(CurrentRoot(), null); }
+            try
+            {
+                SetMica(false);
+                ApplyBackground(CurrentRoot(), null);
+            }
             catch (global::System.Exception ex)
                 when (ex is global::System.ObjectDisposedException
                     or global::System.InvalidOperationException
@@ -321,7 +354,13 @@ internal sealed class BackdropApplier
     private const string WindowAcrylicResourceKey = "SystemControlAcrylicWindowBrush";
 
     /// <summary>只构造窗口级（HostBackdrop）亚克力画刷，不产生 Backdrop 源的画刷。</summary>
-    internal static Brush CreateWindowAcrylicBrush()
+    internal static Brush CreateWindowAcrylicBrush() => CreateWindowAcrylicBrush(out _);
+
+    /// <param name="owned">
+    /// <c>true</c> 表示退化自建的画刷，可以由本 applier 原地改 TintColor；
+    /// <c>false</c> 表示取到的是平台主题资源里的共享实例，禁止改动。
+    /// </param>
+    internal static Brush CreateWindowAcrylicBrush(out bool owned)
     {
         try
         {
@@ -330,6 +369,7 @@ internal sealed class BackdropApplier
                 && resources[WindowAcrylicResourceKey] is Brush themed)
             {
                 Debug.WriteLine($"[Reactor] Acrylic theme resource used: {WindowAcrylicResourceKey} -> {themed.GetType().Name}");
+                owned = false;
                 return themed;
             }
             Debug.WriteLine($"[Reactor] Acrylic theme resource '{WindowAcrylicResourceKey}' unavailable; using default-tint AcrylicBrush.");
@@ -339,30 +379,88 @@ internal sealed class BackdropApplier
             Debug.WriteLine($"[Reactor] Acrylic theme resource lookup failed for '{WindowAcrylicResourceKey}': {ex.GetType().Name}: {ex.Message}");
         }
 
-        return new AcrylicBrush { BackgroundSource = AcrylicBackgroundSource.HostBackdrop };
+        var tint = AcrylicTintFor(ElementTheme.Default);
+        owned = true;
+        return new AcrylicBrush
+        {
+            BackgroundSource = AcrylicBackgroundSource.HostBackdrop,
+            TintColor = tint,
+            TintOpacity = 0.8,
+            FallbackColor = tint,
+        };
     }
 
     /// <summary>
     /// Toggles the WinUI 2 Mica attached property on the stable root. Pure
-    /// property write — never re-parents anything.
+    /// property write — never re-parents anything. The attached property is the
+    /// single source of truth: WinUI owns it and can change it, so we read it
+    /// back instead of keeping a private bool that can drift out of sync.
     /// </summary>
     private void SetMica(bool value)
     {
-        if (_root is null || _micaAttached == value) return;
+        if (_root is null) return;
+        if (MuxControls.BackdropMaterial.GetApplyToRootOrPageBackground(_root) == value) return;
         MuxControls.BackdropMaterial.SetApplyToRootOrPageBackground(_root, value);
-        _micaAttached = value;
     }
 
-    /// <summary>内容根恒为 _slot：材质与 Reactor 内容共用同一个稳定容器。</summary>
-    private FrameworkElement? CurrentRoot() => _slot;
+    /// <summary>
+    /// 材质宿主恒为 <c>_root</c>：Mica 附加属性和材质画刷必须落在同一个
+    /// <see cref="Control"/> 上（WinUI 2 会接管该 Control 的 Background 所有权）。
+    /// 内容槽 <c>_slot</c> 恒透明，只承载 Reactor 内容。
+    /// </summary>
+    private FrameworkElement? CurrentRoot() => _root;
 
     /// <summary>只清理由本 applier 写上去的背景，绝不擦掉应用自己声明的 Background。</summary>
     private void ClearOwnBackground()
     {
-        if (_slot is null || _appliedBrush is null) return;
-        if (TryGetBackground(_slot, out var current) && ReferenceEquals(current, _appliedBrush))
-            SetBackground(_slot, null);
+        if (_root is null || _appliedBrush is null) return;
+        if (TryGetBackground(_root, out var current) && ReferenceEquals(current, _appliedBrush))
+            SetBackground(_root, null);
         _appliedBrush = null;
+    }
+
+    /// <summary>
+    /// 复用的窗口级亚克力画刷。模板做法：切换材质不重建画刷对象，只在主题变化时
+    /// 原地改 TintColor/FallbackColor，避免合成效果重建产生空帧。
+    /// 主题资源刷是平台共享实例，不能改它的 TintColor；只有退化自建的才标记 owned。
+    /// </summary>
+    private Brush GetOrCreateAcrylicBrush()
+    {
+        if (_acrylicBrush is not null) return _acrylicBrush;
+        var created = CreateWindowAcrylicBrush(out bool owned);
+        if (created is AcrylicBrush ab)
+        {
+            _acrylicBrush = ab;
+            _acrylicBrushOwned = owned;
+        }
+        return created;
+    }
+
+    /// <summary>主题变化时只原地改自建画刷的两个属性，不换对象、不动可视树。</summary>
+    private void OnRootActualThemeChanged(FrameworkElement sender, object args)
+    {
+        if (_root is null || _acrylicBrush is null || !_acrylicBrushOwned) return;
+        // Mica 置位时 Background 归 WinUI 2 所有，别去改它写的刷。
+        if (MuxControls.BackdropMaterial.GetApplyToRootOrPageBackground(_root)) return;
+        if (!ReferenceEquals(_root.Background, _acrylicBrush)) return;
+        var tint = AcrylicTintFor(sender.ActualTheme);
+        _acrylicBrush.TintColor = tint;
+        _acrylicBrush.FallbackColor = tint;
+    }
+
+    private static Color AcrylicTintFor(ElementTheme theme)
+    {
+        bool dark = theme switch
+        {
+            ElementTheme.Dark => true,
+            ElementTheme.Light => false,
+            _ => Application.Current?.RequestedTheme == ApplicationTheme.Dark,
+        };
+        // 与 UWP-Blank-Template 的 Acrylic 配方一致：首帧就有不透明 Fallback，
+        // 合成效果未就绪 / Win10 回退 / 关透明效果 / 高对比度时不会闪黑或闪白。
+        return dark
+            ? Color.FromArgb(255, 32, 32, 32)
+            : Color.FromArgb(255, 243, 243, 243);
     }
 
     // UWP 的 Window 没有 SystemBackdrop 属性；背景只能落在内容控件上。

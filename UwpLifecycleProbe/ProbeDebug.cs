@@ -585,11 +585,48 @@ internal static class ProbeDebug
         }
     }
 
+    private static int s_windowEventsSubscribed;
+
+    /// <summary>
+    /// 平台变更事件（<c>VisibleBoundsChanged</c> / <c>VisibilityChanged</c> /
+    /// <c>TitleBarVisibilityChanged</c>）在窗口激活与全屏切换时只发一次，到达时机
+    /// 完全由平台决定。原实现在 DebugAuto 末尾的 <see cref="ProbeRemainingWindowApis"/>
+    /// 才挂钩：前序动作耗时一变（如材质自检多了两次重渲染），订阅就被推到信号之后，
+    /// 出现「subscribed=3/3 但 visibility / titleBarVisible 两行从未落盘」的假 FAIL
+    /// （2026-11-05 连续两轮复现）。现在挂载后第一时间订阅，判据不变、不放宽。幂等。
+    /// </summary>
+    internal static void SubscribeWindowEventsEarly()
+    {
+        if (s_windowEventsSubscribed != 0) return;
+        try
+        {
+            var w = ReactorApp.PrimaryWindow;
+            if (w is null) { Evidence.Log("DBG_WINDOW_APIS_EARLY_SKIP primaryWindow=null"); return; }
+            int subs = 0;
+            w.VisibleBoundsChanged += (_, m) =>
+                Evidence.Log($"DBG_WINDOW_APIS_EVT visibleBounds={m.VisibleBounds.Width}x{m.VisibleBounds.Height}");
+            subs++;
+            w.VisibilityChanged += (_, visible) =>
+                Evidence.Log($"DBG_WINDOW_APIS_EVT visibility={visible}");
+            subs++;
+            w.TitleBarVisibilityChanged += (_, visible) =>
+                Evidence.Log($"DBG_WINDOW_APIS_EVT titleBarVisible={visible}");
+            subs++;
+            s_windowEventsSubscribed = subs;
+            Evidence.Log($"DBG_WINDOW_APIS_EARLY subscribed={subs}/3");
+        }
+        catch (Exception ex)
+        {
+            Evidence.Log($"DBG_WINDOW_APIS_EARLY_THROW {Evidence.Flatten(ex)}");
+        }
+    }
+
     /// <summary>
     /// 复核「窗口 API 是否全接」：对上一轮遗漏的 <c>ApplicationView</c> /
     /// <c>Window</c> 成员做真实读写往返，而不是只看"日志里有没有这一行"。
     /// <c>SetPreferredMinSize</c> 平台无读侧，只证明调用成功，单独标注
-    /// <c>readback=none</c>；两个变更事件只证明订阅成功，不冒充事件到达。
+    /// <c>readback=none</c>；三个变更事件由 <see cref="SubscribeWindowEventsEarly"/>
+    /// 在挂载后第一时间订阅，判据要求它们的 EVT 行真实落盘。
     /// </summary>
     internal static void ProbeRemainingWindowApis(Action<string>? status)
     {
@@ -658,26 +695,12 @@ internal static class ProbeDebug
                 $"compactOverlaySupported={compactSupported} defaultSupported={defaultSupported} " +
                 $"showStandardSystemOverlaysCalled=True");
 
-            // ④ 三个平台变更事件。首轮以为"松散注册环境不能自造系统 UI 显隐，
-            // 只能验订阅"，实测跑到这一步时前面 Resize/Presenter 动作已经让
-            // VisibleBoundsChanged 连续到达、Window.Visible 也翻到 True，所以
-            // 订阅与触发都能在证据里看到（见 DBG_WINDOW_APIS_EVT）。这里只挂钩子，
-            // 事件是异步到达的，判据在归档时对整份日志做全文匹配。
-            // TitleBarVisibilityChanged 订阅发生在 DebugAuto 末尾，但前面
-            // Resize/Presenter 引起的标题栏显隐变化会异步到达，实测
-            // DBG_WINDOW_APIS_EVT titleBarVisible=True 有落盘，因此订阅与触发
-            // 都进判据；它是平台异步信号，多轮回归需复核是否稳定到达。
-            int subs = 0;
-            w.VisibleBoundsChanged += (_, m) =>
-                Evidence.Log($"DBG_WINDOW_APIS_EVT visibleBounds={m.VisibleBounds.Width}x{m.VisibleBounds.Height}");
-            subs++;
-            w.VisibilityChanged += (_, visible) =>
-                Evidence.Log($"DBG_WINDOW_APIS_EVT visibility={visible}");
-            subs++;
-            w.TitleBarVisibilityChanged += (_, visible) =>
-                Evidence.Log($"DBG_WINDOW_APIS_EVT titleBarVisible={visible}");
-            subs++;
-            Evidence.Log($"DBG_WINDOW_APIS_EVENTS subscribed={subs}/3 note=see-EVT-lines");
+            // ④ 三个平台变更事件的钩子已在 DebugAuto 挂载后第一时间挂好
+            // （SubscribeWindowEventsEarly）。这里只补一次幂等订阅（调试按钮单独
+            // 触发本方法时也能生效）并核对订阅数，不再把订阅时机押在末尾。
+            SubscribeWindowEventsEarly();
+            Evidence.Log(
+                $"DBG_WINDOW_APIS_EVENTS subscribed={s_windowEventsSubscribed}/3 note=see-EVT-lines");
             status?.Invoke("剩余窗口 API 往返复核完成");
         }
         catch (Exception ex)
@@ -862,14 +885,19 @@ internal static class ProbeDebug
                 // 窗口根恒为稳定 ContentControl；内容槽恒为 cc.Content（Mica 是否
                 // 附加都不改变结构），不能再按 attached 反推内容位置。
                 var root = (cc?.Content ?? content) as Windows.UI.Xaml.FrameworkElement;
-                Windows.UI.Xaml.Media.Brush? bg = root switch
+                // 2026-11-05 所有权修正后：Mica 附加属性与材质画刷都写在宿主
+                // ContentControl 上（WinUI 2 接管它的 Background）；内容槽 Border
+                // 恒透明。旧实现把画刷写在内容槽，读侧必须跟着改到宿主，否则
+                // 会把「材质确实落在宿主」误判成 brush=null。
+                Windows.UI.Xaml.Media.Brush? bg = cc?.Background;
+                Windows.UI.Xaml.Media.Brush? slotBg = root switch
                 {
                     Windows.UI.Xaml.Controls.Border b => b.Background,
                     Windows.UI.Xaml.Controls.Panel p => p.Background,
                     Windows.UI.Xaml.Controls.Control c => c.Background,
                     _ => null,
                 };
-                var hostBg = cc?.Background;
+                var hostBg = bg;
                 var acrylic = bg as Windows.UI.Xaml.Media.AcrylicBrush;
                 // 负向检查：窗口根背景绝不能是 Backdrop 源（应用内亚克力）。
                 bool inAppAcrylicAtWindow = acrylic is not null
@@ -919,6 +947,7 @@ internal static class ProbeDebug
                     $"windowStable={ReferenceEquals(content, windowRoot0)} " +
                     $"rootRestored={ReferenceEquals(root, root0)} " +
                     $"brush={bg?.GetType().Name ?? "null"} " +
+                    $"slotBg={slotBg?.GetType().Name ?? "null"} " +
                     $"source={(acrylic is null ? "n/a" : acrylic.BackgroundSource.ToString())} " +
                     $"inAppAcrylicAtWindow={inAppAcrylicAtWindow} " +
                     $"childVisual={childVisual} tree={tree} size={size} hit={hit}");
@@ -935,6 +964,8 @@ internal static class ProbeDebug
 
             w.Backdrop = BackdropChoice.Of(BackdropKind.DesktopAcrylic);
             Capture("DESKTOP_ACRYLIC");
+            // 记下本次的画刷引用，压力段结束后再取一次，验证「切换不重建画刷对象」。
+            var acrylicBrush0 = (win.Content as Windows.UI.Xaml.Controls.ContentControl)?.Background;
 
             w.Backdrop = BackdropChoice.Of(BackdropKind.MicaAlt);
             Capture("MICA_ALT");
@@ -957,6 +988,15 @@ internal static class ProbeDebug
             Capture("STRESS_MICA");
             w.Backdrop = null;
             Capture("STRESS_NONE");
+
+            // 模板的关键做法：亚克力画刷对象跨任意次材质切换复用，主题变化只改
+            // TintColor/FallbackColor。重建画刷对象会让合成效果重新初始化，产生空帧。
+            w.Backdrop = BackdropChoice.Of(BackdropKind.DesktopAcrylic);
+            var acrylicBrush1 = (win.Content as Windows.UI.Xaml.Controls.ContentControl)?.Background;
+            Evidence.Log(
+                $"DBG_BACKDROP_BRUSH_REUSE same={ReferenceEquals(acrylicBrush0, acrylicBrush1)} " +
+                $"first={acrylicBrush0?.GetType().Name ?? "null"} last={acrylicBrush1?.GetType().Name ?? "null"}");
+            w.Backdrop = null;
 
             w.Backdrop = saved;
             Evidence.Log("DBG_BACKDROP_RESTORED");

@@ -158,6 +158,9 @@ public sealed class ProbeRoot : Component
             try
             {
                 Evidence.Log("DBG_AUTO_BEGIN");
+                // 平台变更事件是一次性异步信号，必须在任何会改变窗口状态的动作之前挂钩。
+                // 详见 ProbeDebug.SubscribeWindowEventsEarly 的注释。
+                ProbeDebug.SubscribeWindowEventsEarly();
                 ProbeDebug.DumpHwnd(s => Evidence.Log("DBG_AUTO_STATUS " + s));
                 ProbeDebug.SetTitle(s => Evidence.Log("DBG_AUTO_STATUS " + s));
                 ProbeDebug.Resize(s => Evidence.Log("DBG_AUTO_STATUS " + s));

@@ -407,6 +407,12 @@ if ($DebugAuto) {
     $checks['调试: MicaAlt 降级落到 Mica']    = Has 'DBG_BACKDROP_MICA_ALT .*micaAttached=True'
     $checks['调试: 清除材质撤销宿主与画刷']   = Has 'DBG_BACKDROP_NONE .*micaAttached=False .*brush=null'
     $checks['调试: 材质现场已还原']           = Has 'DBG_BACKDROP_RESTORED'
+    # 2026-11-05 所有权修正：Mica 附加属性与材质画刷必须同落在宿主 Control
+    # （WinUI 2 接管它的 Background），内容槽 Border 恒透明；亚克力画刷对象跨
+    # 任意次切换复用，避免重建合成效果产生空帧。
+    $checks['调试: 材质画刷落在宿主而非内容槽'] = (Has 'DBG_BACKDROP_DESKTOP_ACRYLIC .*brush=AcrylicBrush') -and (Has 'DBG_BACKDROP_MICA .*slotBg=null') -and (Has 'DBG_BACKDROP_DESKTOP_ACRYLIC .*slotBg=null') -and (Has 'DBG_BACKDROP_NONE .*slotBg=null')
+    $checks['调试: 内容槽跨所有材质恒透明']     = -not (Has 'DBG_BACKDROP_[A-Z_]+ .*slotBg=(?!null)')
+    $checks['调试: 亚克力画刷跨切换复用']       = Has 'DBG_BACKDROP_BRUSH_REUSE same=True'
     # 遮挡/丢内容回归：稳态下宿主模板已应用、命中链里仍能点到 Button；
     # 反复切换材质后真实内容根必须还是启动时的 root0（宿主不能套宿主）。
     # 命中链跟第一个真实 Button 的中心走，不再固定取窗口中心（resize 后中心是空白区）。
