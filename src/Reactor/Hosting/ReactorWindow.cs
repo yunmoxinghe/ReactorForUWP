@@ -312,7 +312,8 @@ public sealed partial class ReactorWindow : IDisposable
     private WindowTitleBarColors? _titleBarColorsBaseline;
     // 应用显式调过 TitleBarColors setter 后，主题推导不再覆盖应用的选择。
     private bool _titleBarColorsExplicit;
-    // LayoutMetricsChanged 是否已挂上（Dispose 时按需退订）。
+    // CoreApplicationViewTitleBar 的两个事件（LayoutMetricsChanged /
+    // IsVisibleChanged）是否已挂上，Dispose 时按需退订。
     private bool _titleBarMetricsSubscribed;
     // ApplicationView.Consolidated 订阅标记。UWP 里"用户点 X / Alt+F4"的关闭信号是
     // 这个事件（视图从 shell 隐藏），不是 Window.Closed —— 后者只在 Window 实例真的
@@ -577,6 +578,16 @@ public sealed partial class ReactorWindow : IDisposable
     public event EventHandler<WindowTitleBarMetrics>? TitleBarLayoutMetricsChanged;
 
     /// <summary>
+    /// UWP 桥接：<c>CoreApplicationViewTitleBar.IsVisibleChanged</c>。系统标题栏本身
+    /// 的显隐变化时转发，参数取 <c>CoreApplicationViewTitleBar.IsVisible</c> 的真值。
+    /// 官方《Title bar customization》Full customization 示例明确订阅此事件（例如
+    /// 全屏模式下系统标题栏被唤出时），用于让自定义标题栏重排。
+    /// 注意与 <see cref="VisibilityChanged"/> 区分：那个是**窗口**的可见性，
+    /// 这个是**标题栏**的可见性，两者不是一回事。
+    /// </summary>
+    public event EventHandler<bool>? TitleBarVisibilityChanged;
+
+    /// <summary>
     /// UWP 桥接：<c>ApplicationView.VisibleBoundsChanged</c>。系统 UI（状态栏/应用栏）
     /// 显隐导致可见区变化时转发，参数带当前几何快照。WinUI 3 侧对应
     /// <c>AppWindow.Changed</c> 里的几何变更通知。
@@ -712,6 +723,10 @@ public sealed partial class ReactorWindow : IDisposable
             if (CoreTitleBar is { } ctb)
             {
                 ctb.LayoutMetricsChanged += OnTitleBarLayoutMetricsChanged;
+                // 官方《Title bar customization》Full customization 示例明确订阅：
+                // 全屏等场景下系统标题栏被唤出/隐藏时 IsVisible 会变，自定义标题栏
+                // 需据此重排。此前全仓零引用，是上一轮窗口 API 盘点的漏网项。
+                ctb.IsVisibleChanged += OnTitleBarVisibilityChanged;
                 _titleBarMetricsSubscribed = true;
             }
         }
@@ -3457,6 +3472,12 @@ public sealed partial class ReactorWindow : IDisposable
         TitleBarLayoutMetricsChanged?.Invoke(this, _appWindow.Metrics);
     }
 
+    private void OnTitleBarVisibilityChanged(
+        global::Windows.ApplicationModel.Core.CoreApplicationViewTitleBar sender, object args)
+    {
+        TitleBarVisibilityChanged?.Invoke(this, sender.IsVisible);
+    }
+
     private void OnAppViewVisibleBoundsChanged(
         global::Windows.UI.ViewManagement.ApplicationView sender, object args)
     {
@@ -4039,7 +4060,10 @@ public sealed partial class ReactorWindow : IDisposable
             try
             {
                 if (CoreTitleBar is { } ctb)
+                {
                     ctb.LayoutMetricsChanged -= OnTitleBarLayoutMetricsChanged;
+                    ctb.IsVisibleChanged -= OnTitleBarVisibilityChanged;
+                }
             }
             catch (Exception ex)
             {
@@ -4458,9 +4482,11 @@ public sealed partial class ReactorWindow : IDisposable
                     // 观感就是"改色时闪好几下"。读侧不触发重绘，用 12 次 get
                     // 换掉大量无谓的 set 是划算的。
                     //
-                    // 微软文档要求"设了任一颜色就把全部槽显式设一遍"，指的是**终态**
-                    // 12 槽都要有确定值（避免用户强调色和未设置的槽拼出意外组合）；
-                    // 命中 Same 的槽本来就已经是目标值，跳过写入不改变终态。
+                    // 微软文档原文是 "we recommend that you explicitly set all the
+                    // colors"（建议，不是强制要求）：设了任一颜色就把 12 槽都设一遍，
+                    // 避免用户自定义强调色和未设置的槽拼出意外组合。这里保证的是
+                    // **终态** 12 槽都有确定值 —— 命中 Same 的槽本来就是目标值，
+                    // 跳过写入不改变终态，也就不违背这条建议。
                     //
                     // 顺序：先写平时不可见的 hover / pressed / inactive 槽，最后写
                     // 常显的背景 / 前景 / 按钮槽。即便平台仍产生了中间帧，也先落在

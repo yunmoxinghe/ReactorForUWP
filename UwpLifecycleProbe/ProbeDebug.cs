@@ -646,11 +646,15 @@ internal static class ProbeDebug
                 $"compactOverlaySupported={compactSupported} defaultSupported={defaultSupported} " +
                 $"showStandardSystemOverlaysCalled=True");
 
-            // ④ 两个平台变更事件。首轮以为"松散注册环境不能自造系统 UI 显隐，
+            // ④ 三个平台变更事件。首轮以为"松散注册环境不能自造系统 UI 显隐，
             // 只能验订阅"，实测跑到这一步时前面 Resize/Presenter 动作已经让
             // VisibleBoundsChanged 连续到达、Window.Visible 也翻到 True，所以
             // 订阅与触发都能在证据里看到（见 DBG_WINDOW_APIS_EVT）。这里只挂钩子，
             // 事件是异步到达的，判据在归档时对整份日志做全文匹配。
+            // TitleBarVisibilityChanged 订阅发生在 DebugAuto 末尾，但前面
+            // Resize/Presenter 引起的标题栏显隐变化会异步到达，实测
+            // DBG_WINDOW_APIS_EVT titleBarVisible=True 有落盘，因此订阅与触发
+            // 都进判据；它是平台异步信号，多轮回归需复核是否稳定到达。
             int subs = 0;
             w.VisibleBoundsChanged += (_, m) =>
                 Evidence.Log($"DBG_WINDOW_APIS_EVT visibleBounds={m.VisibleBounds.Width}x{m.VisibleBounds.Height}");
@@ -658,7 +662,10 @@ internal static class ProbeDebug
             w.VisibilityChanged += (_, visible) =>
                 Evidence.Log($"DBG_WINDOW_APIS_EVT visibility={visible}");
             subs++;
-            Evidence.Log($"DBG_WINDOW_APIS_EVENTS subscribed={subs}/2 note=subscribe-only");
+            w.TitleBarVisibilityChanged += (_, visible) =>
+                Evidence.Log($"DBG_WINDOW_APIS_EVT titleBarVisible={visible}");
+            subs++;
+            Evidence.Log($"DBG_WINDOW_APIS_EVENTS subscribed={subs}/3 note=see-EVT-lines");
             status?.Invoke("剩余窗口 API 往返复核完成");
         }
         catch (Exception ex)

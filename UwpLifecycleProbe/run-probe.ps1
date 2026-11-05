@@ -374,9 +374,10 @@ if ($DebugAuto) {
     $checks['调试: 窗口只读状态已读']        = Has 'DBG_WINDOW_APIS_STATE id='
     $checks['调试: 剩余 API 往返还原']        = Has 'DBG_WINDOW_APIS_ROUNDTRIP .*restored=True'
     $checks['调试: 最小尺寸已调用']           = Has 'DBG_WINDOW_APIS_MISC .*minSizeCalled=True'
-    $checks['调试: 平台变更事件已订阅']        = Has 'DBG_WINDOW_APIS_EVENTS subscribed=2/2'
+    $checks['调试: 平台变更事件已订阅']        = Has 'DBG_WINDOW_APIS_EVENTS subscribed=3/3'
     $checks['调试: VisibleBoundsChanged 已触发'] = Has 'DBG_WINDOW_APIS_EVT visibleBounds='
     $checks['调试: VisibilityChanged 已触发'] = Has 'DBG_WINDOW_APIS_EVT visibility='
+    $checks['调试: 标题栏显隐事件已触发']    = Has 'DBG_WINDOW_APIS_EVT titleBarVisible='
     # 改色时序：用框架的槽写入计数硬证"一次逻辑改色被拆成几帧"。旧实现每个入口
     # 都无条件全量写 12 槽（重复设色 / 无关 Update / 扩展态切换各 12，Reset 两帧 24）；
     # diff + 合并后应为 set=12 repeat=0 update=0 reset=12 extend=2 total=26。

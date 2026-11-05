@@ -193,8 +193,9 @@ public enum ShutdownPolicy
 /// <para>每个槽都是可空的：<c>null</c> 表示"交回系统默认颜色"——这正是 UWP 的
 /// 重置方式（属性底层是 <c>IReference&lt;Color&gt;</c>，写 null 即恢复默认）。</para>
 /// <para>微软文档建议：只要设置了任一颜色，就把 12 个槽全部设一遍，否则用户
-/// 自定义的强调色会和未设置的槽拼出意外组合。因此本类型按"整组读写"设计，
-/// <see cref="ReactorWindow.TitleBarColors"/> 的 setter 会一次写全 12 个槽。</para>
+/// 自定义的强调色会和未设置的槽拼出意外组合。因此本类型按"整组读写"设计：
+/// <see cref="ReactorWindow.TitleBarColors"/> 的 setter 保证终态 12 槽都有确定值，
+/// 但只实际写入与当前值不同的槽（见 <c>UwpWindowOps.TitleBarColors.set</c> 的 diff）。</para>
 /// <para>关闭按钮的 hover/pressed 背景由系统强制接管，写进去也不会生效。
 /// 只有 4 个按钮背景槽（<c>ButtonBackgroundColor</c> / <c>ButtonHoverBackgroundColor</c> /
 /// <c>ButtonPressedBackgroundColor</c> / <c>ButtonInactiveBackgroundColor</c>）在
