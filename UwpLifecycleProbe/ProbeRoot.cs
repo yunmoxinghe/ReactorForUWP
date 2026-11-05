@@ -45,6 +45,14 @@ public sealed class ProbeRoot : Component
     /// <summary>第一视图的线程，供第二视图做对照。</summary>
     public static int PrimaryThread { get; private set; }
 
+    /// <summary>
+    /// 供自动探针模拟「点击任意调试按钮」：调试按钮的 onClick 都会写 debugStatus，
+    /// 状态更新会触发 ReactorHost 重渲染并重写 Window.Content。用户反馈的
+    /// 「点一下内容就没了」必须走这条真实链路才能复现，光切材质不够。
+    /// 每次 Render 重新绑定到当轮的 setter（上一轮的 setter 已失效）。
+    /// </summary>
+    internal static Action? ForceStateChange;
+
     public override Element Render()
     {
         var render = Interlocked.Increment(ref s_renderCount);
@@ -57,6 +65,9 @@ public sealed class ProbeRoot : Component
         var (tick, setTick) = UseState(0);
         var (showChild, setShowChild) = UseState(true);
         var (debugStatus, setDebugStatus) = UseState("调试面板：窗口默认常驻，可直接点按钮；回归/CI 用 run-probe.ps1 -AutoExit");
+
+        // 每次 render 绑到本轮的 setter：自动探针调用它等价于用户点了任意调试按钮。
+        ForceStateChange = () => setDebugStatus("click-probe@" + DateTime.UtcNow.Ticks);
 
         // 空依赖：只在挂载时跑一次、卸载时跑 cleanup。这等价于"组件生命周期"的
         // 两个端点，与 WinUI 3 下的行为必须完全一致。

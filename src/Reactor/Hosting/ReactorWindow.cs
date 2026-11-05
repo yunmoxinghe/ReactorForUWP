@@ -682,6 +682,11 @@ public sealed partial class ReactorWindow : IDisposable
         // even if the root tree doesn't carry a BackdropChoice modifier.
         // (spec 036 §3.3)
         _host.BackdropApplier.SetWindowDefault(spec.Backdrop);
+        // UWP 移植：Window.Content 只允许一个所有者。这里在首次 render 之前把窗口根
+        // 固定成「ContentControl(Mica 宿主) → Border(内容槽)」，并把 Border 交给
+        // ReactorHost.ContentTarget；此后每帧只写 Border.Child，材质切换只改属性。
+        // 避免 ReactorHost 每帧重写 Window.Content 与 Mica 宿主互抢（点击丢内容树）。
+        _host.BackdropApplier.InstallStableRoot(b => _host.ContentTarget = b);
         // Issue #1291 — seed the per-host error handler before the first render.
         _host.RenderErrorHandler = spec.RenderErrorHandler;
 

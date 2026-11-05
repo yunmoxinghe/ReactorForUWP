@@ -25,28 +25,36 @@ namespace Microsoft.UI.Reactor.Hosting;
 /// Win11 22000+；Win10 由控件自身回退纯色），以及 <see cref="AcrylicBrush"/> 的
 /// <c>BackgroundSource</c>（HostBackdrop / Backdrop）。前者是附加属性、只能挂在
 /// <see cref="Control"/> 上且要求内容背景透明；后者是普通画刷。
+/// <para>
+/// 2026-11-05 所有权修正：<see cref="ReactorHost"/> 每次 render 都会写
+/// <c>Window.Content</c>。早先的实现为了让 Mica 附加属性有 Control 宿主，在每帧
+/// render 末尾再把一层 ContentControl「抢回」窗口根 —— 两个所有者争同一个槽位，
+/// 点击触发的状态更新必然再撞一次，内容树会被吞掉（用户反馈「点一下内容就没了」）。
+/// 现在改为一次性建立稳定根，<c>Window.Content</c> 在本 applier 生命周期内只写一次：
+/// <code>
+/// Window.Content = ContentControl(_root，挂 Mica 附加属性，Background=null)
+///   └─ Border(_slot，交给 ReactorHost.ContentTarget)
+///        └─ Reactor 内容（每帧只写 _slot.Child）
+/// </code>
+/// 材质切换只改 <c>_root</c> 的附加属性或 <c>_slot.Background</c>，结构永不变化；
+/// 撤销/Reset 也不拆容器。这是用框架自带的 <c>ContentTarget</c> 机制消除竞态，
+/// 没有重设计 Reconciler，也没有引入 HWND / DWM 互操作。
+/// </para>
 /// </remarks>
 internal sealed class BackdropApplier
 {
     // Windows whose native surface has been torn down (Window.Closed has fired).
-    // Writing Window.SystemBackdrop on such a window faults with an
-    // ACCESS_VIOLATION (0xC0000005) deep in the WinUI backdrop interop — an
-    // unmanaged fault no try/catch can trap — and the WinUI backdrop machinery
-    // is global, so the corruption takes down later windows in the same process
-    // too. A window can outlive its native surface in two ways that reach a
-    // BackdropApplier: an app-driven Application.Exit() that tears down every
-    // open window mid-process, and a test harness that reuses one Window object
-    // across many hosts. Tracked process-wide (keyed weakly on the Window so a
-    // genuinely collected window doesn't leak) and consulted before every
-    // background write. (issue #647)
+    // Writing a backdrop on such a window faults deep in the WinUI backdrop
+    // interop — an unmanaged fault no try/catch can trap — and the WinUI backdrop
+    // machinery is global, so the corruption takes down later windows in the same
+    // process too. Tracked process-wide (keyed weakly on the Window) and consulted
+    // before every background write. (issue #647)
     private static readonly global::System.Runtime.CompilerServices.ConditionalWeakTable<Window, object> s_closedWindows = new();
     private static readonly object s_closedMarker = new();
 
     /// <summary>
     /// Record that <paramref name="window"/>'s native surface has been torn down
-    /// (its <c>Closed</c> event fired), so no <see cref="BackdropApplier"/> — including
-    /// one created later for a reused window — writes a backdrop on it
-    /// again. Idempotent. (issue #647)
+    /// (its <c>Closed</c> event fired). Idempotent. (issue #647)
     /// </summary>
     internal static void MarkWindowClosed(Window? window)
     {
@@ -70,19 +78,11 @@ internal sealed class BackdropApplier
     // Backdrop modifier through the root component.
     private BackdropChoice? _windowDefault;
 
-    // UWP 移植：Mica 的宿主。ReactorHost 每次内容根变化时直接写
-    // Window.Content，会把它顶掉；Apply 在每次 render pass 末尾被调用，因此这里
-    // 只做引用级的宿主结构校验并在必要时重挂（不重新物化材质）。
-    private ContentControl? _micaHost;
-    private bool _micaApplied;
-
-    // 标记「本 applier 造的宿主」。ReactorHost 每次 render 都会重写 Window.Content，
-    // 切材质时窗口上可能残留上一轮的宿主；没有标记就无法区分它和应用自己的
-    // ContentControl，容易把宿主再塞进另一个宿主的 Content（0x80070057 + 内容树丢失）。
-    private static readonly object s_micaHostMarker = new();
-
-    private static bool IsMicaHost(UIElement? element)
-        => element is ContentControl cc && ReferenceEquals(cc.Tag, s_micaHostMarker);
+    // 稳定根：_root 只赋值一次，_slot 是 ReactorHost 唯一的内容目标。
+    private ContentControl? _root;
+    private Border? _slot;
+    private global::System.Action<Border?>? _setContentTarget;
+    private bool _micaAttached;
 
     // 只清理由本 applier 写上去的背景，不替应用擦掉它自己声明的 Background。
     private Brush? _appliedBrush;
@@ -106,6 +106,37 @@ internal sealed class BackdropApplier
     internal void SetWindowDefault(BackdropChoice? choice)
     {
         _windowDefault = choice;
+    }
+
+    /// <summary>
+    /// Installs the window's stable content root exactly once and hands the inner
+    /// <see cref="Border"/> to <see cref="ReactorHost.ContentTarget"/>. Must run
+    /// before the first render (called from the <see cref="ReactorWindow"/>
+    /// constructor). From this point on <c>Window.Content</c> is owned solely by
+    /// this applier and <see cref="ReactorHost"/> writes only <c>_slot.Child</c>.
+    /// </summary>
+    internal void InstallStableRoot(global::System.Action<Border?> setContentTarget)
+    {
+        if (_window is null || _root is not null) return;
+        _setContentTarget = setContentTarget;
+
+        _slot = new Border
+        {
+            Background = null,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch,
+        };
+        _root = new ContentControl
+        {
+            Content = _slot,
+            Background = null,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            VerticalContentAlignment = VerticalAlignment.Stretch,
+        };
+
+        // 唯一一次写 Window.Content。之后任何 render / 材质切换都不再碰它。
+        _window.Content = _root;
+        setContentTarget(_slot);
     }
 
     /// <summary>True when this applier has a real owning window to mutate.</summary>
@@ -141,15 +172,20 @@ internal sealed class BackdropApplier
         if (WindowSurfaceGone)
             return false;
 
+        // 未接线的宿主（例如外部直接 new ReactorHost 而不经 ReactorWindow）不偷偷
+        // 抢窗口根：那会重新引入两个所有者的竞态。如实记一行并让本次 apply no-op。
+        if (_root is null)
+        {
+            Debug.WriteLine("[Reactor] Backdrop stable root not installed; apply ignored. Call InstallStableRoot before the first render.");
+            return false;
+        }
+
         var nextKind = choice?.Kind;
         var nextFactory = choice?.Factory;
 
-        // Mica 生效期间，ReactorHost 换内容根会重写 Window.Content，把宿主顶掉。
-        // 每帧做一次引用级检查；宿主被顶掉时本次不能短路，要把材质重新挂回去。
-        bool hostReinstalled = _micaApplied && EnsureMicaHost();
-
         // No change since last apply — bail out before touching the window.
-        if (_hasApplied && !hostReinstalled && nextKind == _lastKind && ReferenceEquals(nextFactory, _lastFactory))
+        // 稳定根之后不再需要「宿主是否被顶掉」的检查：它不可能被顶掉。
+        if (_hasApplied && nextKind == _lastKind && ReferenceEquals(nextFactory, _lastFactory))
             return false;
 
         bool wantsMica = nextKind is BackdropKind.Mica or BackdropKind.MicaAlt;
@@ -185,12 +221,12 @@ internal sealed class BackdropApplier
                     // MicaKind.BaseAlt 的对应物。不伪造 tint，明确记为降级。
                     Debug.WriteLine("[Reactor] BackdropKind.MicaAlt has no UWP counterpart; applying Mica (alt variant unavailable).");
                 }
-                EnsureMicaHost();
+                SetMica(true);
                 ClearOwnBackground();
             }
             else
             {
-                ReleaseMicaHost(restoreContent: true);
+                SetMica(false);
                 bool applied = ApplyBackground(CurrentRoot(), backdrop);
                 _appliedBrush = applied ? backdrop : null;
             }
@@ -213,15 +249,10 @@ internal sealed class BackdropApplier
     /// <summary>
     /// Clears the backdrop and resets internal state. Called by the host on dispose
     /// so subsequent non-Reactor hosts on the same window see a clean slate.
+    /// The stable root is deliberately NOT torn down: removing it would hand
+    /// Window.Content ownership back to the per-render path and reintroduce the
+    /// content-loss race this applier exists to prevent.
     /// </summary>
-    /// <param name="windowClosed">
-    /// When <c>true</c> the owning window has already been closed/destroyed. The
-    /// background write is then skipped (in addition to the
-    /// process-wide closed-window guard).
-    /// Clearing the backdrop on a window that is going away is pointless anyway.
-    /// The internal last-applied state is still reset so a reused applier starts
-    /// clean. (issue #647)
-    /// </param>
     public void Reset(bool windowClosed = false)
     {
         bool canTouchWindow = !windowClosed && !WindowSurfaceGone;
@@ -232,11 +263,9 @@ internal sealed class BackdropApplier
             return;
         }
 
-        // 先撤销 Mica 附加属性（窗口已毁时只清本地引用，不再碰 Window.Content）。
-        ReleaseMicaHost(restoreContent: canTouchWindow);
-
         if (canTouchWindow)
         {
+            SetMica(false);
             try { ApplyBackground(CurrentRoot(), null); }
             catch (global::System.Exception ex)
                 when (ex is global::System.ObjectDisposedException
@@ -315,119 +344,25 @@ internal sealed class BackdropApplier
     }
 
     /// <summary>
-    /// Ensures a stable <see cref="ContentControl"/> root carrying the WinUI 2 Mica
-    /// attached property. Returns true when the host had to be created or re-attached
-    /// (i.e. the content root moved).
+    /// Toggles the WinUI 2 Mica attached property on the stable root. Pure
+    /// property write — never re-parents anything.
     /// </summary>
-    /// <remarks>
-    /// <para>The WinUI 2 <c>BackdropMaterial.SetApplyToRootOrPageBackground</c>
-    /// accessor takes a <c>Windows.UI.Xaml.Controls.Control</c>; a Reactor root is
-    /// normally a <see cref="Panel"/>, so the attached property cannot be set on it.
-    /// A ContentControl wrapper is the smallest XAML-level shape that both hosts the
-    /// whole content region and satisfies the API. No HWND / DWM interop is used.</para>
-    /// <para>Official guidance: "do not also set the Background property on the UI
-    /// content. The background must be transparent so the backdrop material shows
-    /// through." The wrapper's Background is therefore left null, and
-    /// <see cref="ClearOwnBackground"/> only removes a brush this applier wrote.</para>
-    /// </remarks>
-    private bool EnsureMicaHost()
+    private void SetMica(bool value)
     {
-        if (_window is null) return false;
-        if (_micaHost is not null && ReferenceEquals(_window.Content, _micaHost))
-            return false;
-
-        var content = _window.Content;
-        // 窗口上挂着我们造的旧宿主（ReactorHost 换根顶掉了本轮宿主，或上一轮
-        // ReleaseMicaHost 没走还原分支）：先把它里面的真实 UI 内容取出来。
-        // 绝不把 ContentControl 塞进另一个 ContentControl.Content —— 那会抛
-        // ArgumentException(0x80070057)，并把整棵内容树吞掉（用户看到按钮全没了）。
-        if (!ReferenceEquals(content, _micaHost) && IsMicaHost(content))
-        {
-            var stale = (ContentControl)content;
-            content = stale.Content as UIElement;
-            stale.Content = null;
-        }
-        // 兜底：自引用无论如何都不允许。
-        if (ReferenceEquals(content, _micaHost)) return false;
-
-        // Detach before re-parenting: WinUI throws "Element already has a logical
-        // parent" otherwise.
-        _window.Content = null;
-
-        if (_micaHost is null)
-        {
-            _micaHost = new ContentControl
-            {
-                Tag = s_micaHostMarker,
-                HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                VerticalContentAlignment = VerticalAlignment.Stretch,
-                Background = null,
-            };
-        }
-        else
-        {
-            _micaHost.Content = null;
-        }
-
-        if (!_micaApplied)
-        {
-            MuxControls.BackdropMaterial.SetApplyToRootOrPageBackground(_micaHost, true);
-            _micaApplied = true;
-        }
-
-        _micaHost.Content = content;
-        _window.Content = _micaHost;
-        return true;
+        if (_root is null || _micaAttached == value) return;
+        MuxControls.BackdropMaterial.SetApplyToRootOrPageBackground(_root, value);
+        _micaAttached = value;
     }
 
-    private void ReleaseMicaHost(bool restoreContent)
-    {
-        var host = _micaHost;
-        if (host is null) return;
-
-        if (_micaApplied)
-        {
-            try { MuxControls.BackdropMaterial.SetApplyToRootOrPageBackground(host, false); }
-            catch (global::System.Exception ex)
-            {
-                Debug.WriteLine($"[Reactor] BackdropMaterial detach failed: {ex.GetType().Name}: {ex.Message}");
-            }
-            _micaApplied = false;
-        }
-
-        var current = _window?.Content;
-        var inner = host.Content as UIElement;
-        host.Content = null;
-
-        if (restoreContent && _window is not null)
-        {
-            if (ReferenceEquals(current, host))
-                _window.Content = inner;                    // 常规：还原真实内容根
-            else if (IsMicaHost(current))
-                ((ContentControl)current).Content = inner;  // 后继宿主：把内容迁过去，别丢
-            // 否则 ReactorHost 已经把新根写进 Window.Content；宿主持有的旧根
-            // 按框架正常换根语义丢弃，绝不写回去覆盖新根。
-        }
-
-        _micaHost = null;
-    }
-
-    /// <summary>内容根：Mica 宿主在位时它在 host.Content 里，否则就是 Window.Content。</summary>
-    private FrameworkElement? CurrentRoot()
-    {
-        var content = _window?.Content;
-        if (_micaHost is not null && ReferenceEquals(content, _micaHost))
-            return _micaHost.Content as FrameworkElement;
-        return content as FrameworkElement;
-    }
+    /// <summary>内容根恒为 _slot：材质与 Reactor 内容共用同一个稳定容器。</summary>
+    private FrameworkElement? CurrentRoot() => _slot;
 
     /// <summary>只清理由本 applier 写上去的背景，绝不擦掉应用自己声明的 Background。</summary>
     private void ClearOwnBackground()
     {
-        var root = CurrentRoot();
-        if (root is null || _appliedBrush is null) return;
-        if (TryGetBackground(root, out var current) && ReferenceEquals(current, _appliedBrush))
-            SetBackground(root, null);
+        if (_slot is null || _appliedBrush is null) return;
+        if (TryGetBackground(_slot, out var current) && ReferenceEquals(current, _appliedBrush))
+            SetBackground(_slot, null);
         _appliedBrush = null;
     }
 

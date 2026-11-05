@@ -399,7 +399,7 @@ if ($DebugAuto) {
     # hostBg 不能断言为 null：实测 BackdropMaterial 置位后 WinUI 2 会自己往宿主写
     # 一个 SolidColorBrush/#00000000（alpha=0）的透明画刷。要求「透明」而不是「null」，
     # 既符合官方 "the background must be transparent"，也不钉死平台实现细节。
-    $checks['调试: Mica 附加属性与透明宿主']  = Has 'DBG_BACKDROP_MICA .*micaAttached=True hostBg=(null|SolidColorBrush/#00[0-9A-F]{6}/op=1) rootRestored=True'
+    $checks['调试: Mica 附加属性与透明宿主']  = (Has 'DBG_BACKDROP_MICA .*micaAttached=True hostBg=(null|SolidColorBrush/#00[0-9A-F]{6}/op=1)') -and (Has 'DBG_BACKDROP_MICA .*windowStable=True rootRestored=True')
     $checks['调试: 重复设 Mica 不重建宿主']   = Has 'DBG_BACKDROP_MICA_REPEAT hostStable=True'
     $checks['调试: 桌面亚克力为 HostBackdrop'] = Has 'DBG_BACKDROP_DESKTOP_ACRYLIC .*micaAttached=False .*source=HostBackdrop'
     $checks['调试: 应用内亚克力为 Backdrop']  = Has 'DBG_BACKDROP_ACRYLIC_THIN .*micaAttached=False .*source=Backdrop'
@@ -410,7 +410,12 @@ if ($DebugAuto) {
     # 反复切换材质后真实内容根必须还是启动时的 root0（宿主不能套宿主）。
     $checks['调试: Mica 稳态内容可见可命中']  = (Has 'DBG_BACKDROP_STEADY .*tree=count=[1-9]') -and (Has 'DBG_BACKDROP_STEADY .*hit=count=[1-9].*Button')
     $checks['调试: 反复切材质内容根不丢']    = (Has 'DBG_BACKDROP_STRESS_MICA .*rootRestored=True') -and (Has 'DBG_BACKDROP_STRESS_NONE .*rootRestored=True')
-    $checks['调试: 材质切换不抛内容根异常']  = -not (Has 'STACK .*BackdropApplier\.EnsureMicaHost')
+    $checks['调试: 材质切换不抛内容根异常']  = -not (Has 'STACK .*BackdropApplier')
+    # 稳定根：Window.Content 只有一个所有者，跨任意帧 / 任意材质切换引用不变；
+    # 真实点击（状态更新 → 重渲染）之后可视树里仍必须数得出 Button。
+    $checks['调试: 窗口根跨材质切换稳定']   = (Has 'DBG_BACKDROP_MICA .*windowStable=True') -and (Has 'DBG_BACKDROP_STRESS_NONE .*windowStable=True')
+    $checks['调试: 点击重渲染后内容仍在']    = (Has 'DBG_BACKDROP_CLICK .*buttons=[1-9]') -and (Has 'DBG_BACKDROP_CLICK .*windowStable=True') -and (Has 'DBG_BACKDROP_CLICK .*hit=count=[1-9].*Button')
+    $checks['调试: 标题栏 12 槽读数已落地'] = (Has 'DBG_TITLEBAR_MICA_BASE ') -and (Has 'DBG_TITLEBAR_MICA_MICA ')
     # UWP 进程寿命由平台接管：框架不得在关窗链里主动 Application.Exit()/CoreApplication.Exit()。
     # CoreApplication.Exiting 就是那次自杀的信号，出现即说明又退回 Win32 式"关窗=杀进程"。
     $checks['调试: 应用未主动 Exit 自杀']     = -not (Has 'APP_EXITING CoreApplication.Exiting')

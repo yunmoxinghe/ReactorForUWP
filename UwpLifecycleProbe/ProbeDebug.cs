@@ -795,10 +795,16 @@ internal static class ProbeDebug
             }
 
             var saved = w.Backdrop;
-            var root0 = win.Content;
+            // 稳定根结构：Window.Content 恒为 ContentControl，内容恒在它的 Content
+            // （Border 槽）里。root0 记内容槽，windowRoot0 记窗口根引用，两把尺子
+            // 分别验证「内容没丢」和「窗口根没被任何一帧顶掉」。
+            var windowRoot0 = win.Content;
+            var cc0 = windowRoot0 as Windows.UI.Xaml.Controls.ContentControl;
+            var root0 = (cc0?.Content ?? windowRoot0) as Windows.UI.Xaml.FrameworkElement;
             Evidence.Log(
                 $"DBG_BACKDROP_BASE root={root0?.GetType().Name ?? "null"} " +
                 $"saved={(saved is null ? "null" : saved.Kind?.ToString() ?? "factory")}");
+            LogTitleBarMica("BASE");
 
             var resources = Windows.UI.Xaml.Application.Current?.Resources;
             string DescribeResource(string key)
@@ -819,7 +825,9 @@ internal static class ProbeDebug
                 var cc = content as Windows.UI.Xaml.Controls.ContentControl;
                 bool attached = cc is not null
                     && Microsoft.UI.Xaml.Controls.BackdropMaterial.GetApplyToRootOrPageBackground(cc);
-                var root = (attached ? cc!.Content : content) as Windows.UI.Xaml.FrameworkElement;
+                // 窗口根恒为稳定 ContentControl；内容槽恒为 cc.Content（Mica 是否
+                // 附加都不改变结构），不能再按 attached 反推内容位置。
+                var root = (cc?.Content ?? content) as Windows.UI.Xaml.FrameworkElement;
                 Windows.UI.Xaml.Media.Brush? bg = root switch
                 {
                     Windows.UI.Xaml.Controls.Border b => b.Background,
@@ -871,6 +879,7 @@ internal static class ProbeDebug
                 Evidence.Log(
                     $"DBG_BACKDROP_{tag} content={content?.GetType().Name ?? "null"} " +
                     $"micaAttached={attached} hostBg={hostBgDesc} " +
+                    $"windowStable={ReferenceEquals(content, windowRoot0)} " +
                     $"rootRestored={ReferenceEquals(root, root0)} " +
                     $"brush={bg?.GetType().Name ?? "null"} " +
                     $"source={(acrylic is null ? "n/a" : acrylic.BackgroundSource.ToString())} " +
@@ -924,6 +933,84 @@ internal static class ProbeDebug
     }
 
     /// <summary>
+    /// 读回标题栏 12 槽 / 扩展态 / spec 声明。用于判定「默认云母」是不是被
+    /// <c>ApplyTitleBarTheme</c> 写的固定纯色盖住了：平台只有在颜色槽为 null
+    /// （系统默认）时才可能在标题栏区域绘制材质。
+    /// </summary>
+    private static void LogTitleBarMica(string tag)
+    {
+        try
+        {
+            var tb = ApplicationView.GetForCurrentView().TitleBar;
+            var core = Windows.ApplicationModel.Core.CoreApplication.GetCurrentView().TitleBar;
+            var w = ReactorApp.PrimaryWindow;
+            string C(Windows.UI.Color? c) => c is { } v ? $"#{v.A:X2}{v.R:X2}{v.G:X2}{v.B:X2}" : "null";
+            Evidence.Log(
+                $"DBG_TITLEBAR_MICA_{tag} extend={core.ExtendViewIntoTitleBar} " +
+                $"bg={C(tb.BackgroundColor)} fg={C(tb.ForegroundColor)} " +
+                $"btnBg={C(tb.ButtonBackgroundColor)} btnInactiveBg={C(tb.ButtonInactiveBackgroundColor)} " +
+                $"inactiveBg={C(tb.InactiveBackgroundColor)} " +
+                $"specTheme={w?.Spec.TitleBarTheme?.ToString() ?? "null"} " +
+                $"specBackdrop={(w?.Backdrop is null ? "null" : w.Backdrop.Kind?.ToString() ?? "factory")}");
+        }
+        catch (Exception ex)
+        {
+            Evidence.Log($"DBG_TITLEBAR_MICA_{tag}_THROW {Evidence.Flatten(ex)}");
+        }
+    }
+
+    /// <summary>
+    /// 一次真实「点击 → 状态更新 → ReactorHost 重渲染」之后的内容链快照。
+    /// 统计可视树里的 Button/TextBlock 数量与命中链，用来区分「内容真的没了」
+    /// 和「只是换了个根实例」。
+    /// </summary>
+    private static string DescribeAfterClick(Windows.UI.Xaml.Window win, Windows.UI.Xaml.UIElement? root0)
+    {
+        var content = win.Content;
+        var cc = content as Windows.UI.Xaml.Controls.ContentControl;
+        bool attached = cc is not null
+            && Microsoft.UI.Xaml.Controls.BackdropMaterial.GetApplyToRootOrPageBackground(cc);
+        var inner = cc?.Content as Windows.UI.Xaml.UIElement;
+        var target = inner ?? content;
+
+        int buttons = 0, texts = 0, total = 0;
+        void Walk(Windows.UI.Xaml.DependencyObject? node, int depth)
+        {
+            if (node is null || depth > 24 || total > 400) return;
+            total++;
+            if (node is Windows.UI.Xaml.Controls.Button) buttons++;
+            if (node is Windows.UI.Xaml.Controls.TextBlock) texts++;
+            int n = Windows.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(node);
+            for (int i = 0; i < n; i++)
+                Walk(Windows.UI.Xaml.Media.VisualTreeHelper.GetChild(node, i), depth + 1);
+        }
+        Walk(target, 0);
+
+        var fe = target as Windows.UI.Xaml.FrameworkElement;
+        string hit = "n/a";
+        try
+        {
+            var hits = Windows.UI.Xaml.Media.VisualTreeHelper.FindElementsInHostCoordinates(
+                new Windows.Foundation.Point(Math.Max(1, (fe?.ActualWidth ?? 0) / 2), Math.Max(1, (fe?.ActualHeight ?? 0) / 2)),
+                target!);
+            int k = 0;
+            var names = new System.Collections.Generic.List<string>();
+            foreach (var h in hits)
+            {
+                if (k++ >= 4) break;
+                names.Add(h.GetType().Name);
+            }
+            hit = $"count={k}[{string.Join(",", names)}]";
+        }
+        catch (Exception ex) { hit = "throw:" + ex.GetType().Name; }
+
+        return $"content={content?.GetType().Name ?? "null"} attached={attached} " +
+               $"inner={inner?.GetType().Name ?? "null"} buttons={buttons} texts={texts} total={total} " +
+               $"size={fe?.ActualWidth:F0}x{fe?.ActualHeight:F0} hit={hit} " +
+               $"windowStable={ReferenceEquals(content, root0)}";
+    }
+
+    /// <summary>
     /// 延迟取样 Mica 的<b>稳定态</b>。Capture() 是同步读数，此时新宿主还没进布局
     /// 周期（tree=count=0、size=0x0），不能作为「内容被盖住 / 没渲染」的证据。
     /// 这里切到 Mica 后等一个布局周期，把可视树、命中链、合成子视觉和尺寸再读一遍，
@@ -942,7 +1029,9 @@ internal static class ProbeDebug
             }
 
             var saved = w.Backdrop;
+            var root0 = win.Content;
             w.Backdrop = BackdropChoice.Of(BackdropKind.Mica);
+            LogTitleBarMica("MICA");
             Windows.UI.Xaml.DispatcherTimer? timer = null;
             timer = new Windows.UI.Xaml.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
             timer.Tick += (_, _) =>
@@ -977,18 +1066,35 @@ internal static class ProbeDebug
                     Evidence.Log(
                         $"DBG_BACKDROP_STEADY content={win.Content?.GetType().Name ?? "null"} " +
                         $"childVisual={childVisual} tree={tree} size={size} hit={hit}");
+
+                    // 复现用户反馈的「点一下内容就没了」：调试按钮的 onClick 写 debugStatus
+                    // → 状态更新 → ReactorHost 重渲染 → 重写 Window.Content。等一个布局
+                    // 周期后再读一次内容链，才能证明材质宿主扛得住真实点击。
+                    Evidence.Log("DBG_BACKDROP_CLICK_TRIGGER");
+                    ProbeRoot.ForceStateChange?.Invoke();
+                    var after = new Windows.UI.Xaml.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
+                    after.Tick += (_, _) =>
+                    {
+                        after.Stop();
+                        try { Evidence.Log("DBG_BACKDROP_CLICK " + DescribeAfterClick(win, root0)); }
+                        catch (Exception ex) { Evidence.Log($"DBG_BACKDROP_CLICK_THROW {Evidence.Flatten(ex)}"); }
+                        finally
+                        {
+                            if (ProbeRoot.StayOpen)
+                                Evidence.Log("DBG_BACKDROP_STEADY_HELD stayopen");
+                            else
+                            {
+                                w.Backdrop = saved;
+                                Evidence.Log("DBG_BACKDROP_STEADY_RESTORED");
+                            }
+                        }
+                    };
+                    after.Start();
                 }
                 catch (Exception ex)
                 {
                     Evidence.Log($"DBG_BACKDROP_STEADY_THROW {Evidence.Flatten(ex)}");
-                }
-                finally
-                {
-                    // -StayOpen 本来就是真机抓帧开关：这种跑法把窗口留在 Mica 态，
-                    // 便于对画面取证；正常回归仍还原，不影响后续判据。
-                    if (ProbeRoot.StayOpen)
-                        Evidence.Log("DBG_BACKDROP_STEADY_HELD stayopen");
-                    else
+                    if (!ProbeRoot.StayOpen)
                     {
                         w.Backdrop = saved;
                         Evidence.Log("DBG_BACKDROP_STEADY_RESTORED");
