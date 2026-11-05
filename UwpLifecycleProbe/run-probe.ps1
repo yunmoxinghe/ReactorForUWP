@@ -64,10 +64,13 @@ if (Test-Path $tempLog) { Remove-Item $tempLog -Force }
 #   · dotnet build 的产物是自包含输出目录（含 Reactor.dll / 原生桥 / .NET 运行时），
 #     松散注册足够跑，代价只是没有 AppxManifest.xml / resources.pri —— 下面第 2 步
 #     用源清单现生成一份，和 samples/run.ps1 的老路一致。
+#   · 编译用 -m:1 串行：默认的并发节点会让 csc 在本机反复 OOM / 崩溃
+#     （"Out of memory" / "Releasing the double mapped memory failed"），实测
+#     2026-11-05；这不是代码错误，串行即可稳定通过。
 if (-not $SkipBuild) {
-    Write-Host "==> dotnet build（Platform=$Platform RID=win-$Platform）"
+    Write-Host "==> dotnet build（Platform=$Platform RID=win-$Platform，串行）"
     dotnet build (Join-Path $projDir 'UwpLifecycleProbe.csproj') `
-        -p:Configuration=Debug "-p:Platform=$Platform" "-p:RuntimeIdentifier=win-$Platform" `
+        -m:1 -p:Configuration=Debug "-p:Platform=$Platform" "-p:RuntimeIdentifier=win-$Platform" `
         "-p:RuntimeIdentifiers=win-$Platform" -v:m 2>&1 |
         Tee-Object -FilePath (Join-Path $outDir 'build.log')
     if ($LASTEXITCODE -ne 0) { throw "构建失败（exit=$LASTEXITCODE），见 $outDir\build.log" }
@@ -378,14 +381,15 @@ if ($DebugAuto) {
     $checks['调试: VisibleBoundsChanged 已触发'] = Has 'DBG_WINDOW_APIS_EVT visibleBounds='
     $checks['调试: VisibilityChanged 已触发'] = Has 'DBG_WINDOW_APIS_EVT visibility='
     $checks['调试: 标题栏显隐事件已触发']    = Has 'DBG_WINDOW_APIS_EVT titleBarVisible='
-    # 改色时序：用框架的槽写入计数硬证"一次逻辑改色被拆成几帧"。旧实现每个入口
-    # 都无条件全量写 12 槽（重复设色 / 无关 Update / 扩展态切换各 12，Reset 两帧 24）；
-    # diff + 合并后应为 set=12 repeat=0 update=0 reset=12 extend=2 total=26。
-    $checks['调试: 重复设色零平台写入']      = Has 'DBG_COLOR_TIMING .*repeat=0 '
-    $checks['调试: 无关 Update 零平台写入']  = Has 'DBG_COLOR_TIMING .*update=0 '
-    $checks['调试: Reset 无默认色中间帧']    = Has 'DBG_COLOR_TIMING .*reset=12 '
-    $checks['调试: 扩展态仅重算 2 槽']       = Has 'DBG_COLOR_TIMING .*extend=2 '
-    $checks['调试: 改色总写入收敛']          = Has 'DBG_COLOR_TIMING set=12 repeat=0 update=0 reset=12 extend=2 total=26'
+    # 改色时序：一次逻辑改色 = 一次整组提交，且这一次提交写齐全部 12 槽。
+    # UWP 没有批量颜色 API（B-009），物理上仍是 12 次属性 set；用两条读数交叉
+    # 证明"既是一次、也是全部"：只数写入次数会被"分两次各写 6 槽"蒙混过去，
+    # 只数提交次数会被"一次只写 2 槽"蒙混过去。终态不变的动作两条都必须是 0。
+    $checks['调试: 重复设色零平台写入']      = (Has 'DBG_COLOR_TIMING .*repeat=0 ') -and (Has 'DBG_COLOR_TIMING_COMMITS .*repeat=0 ')
+    $checks['调试: 无关 Update 零平台写入']  = (Has 'DBG_COLOR_TIMING .*update=0 ') -and (Has 'DBG_COLOR_TIMING_COMMITS .*update=0 ')
+    $checks['调试: 单次提交写齐 12 槽']      = Has 'DBG_COLOR_TIMING set=12 repeat=0 update=0 reset=12 extend=12 total=36'
+    $checks['调试: 每个改色动作仅 1 次提交']  = Has 'DBG_COLOR_TIMING_COMMITS set=1 repeat=0 update=0 reset=1 extend=1 total=3'
+    $checks['调试: 提交数与写入数严格对应']    = (Has 'DBG_COLOR_TIMING .*total=36') -and (Has 'DBG_COLOR_TIMING_COMMITS .*total=3')
     # UWP 进程寿命由平台接管：框架不得在关窗链里主动 Application.Exit()/CoreApplication.Exit()。
     # CoreApplication.Exiting 就是那次自杀的信号，出现即说明又退回 Win32 式"关窗=杀进程"。
     $checks['调试: 应用未主动 Exit 自杀']     = -not (Has 'APP_EXITING CoreApplication.Exiting')

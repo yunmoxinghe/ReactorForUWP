@@ -712,30 +712,42 @@ internal static class ProbeDebug
             w.SetExtendViewIntoTitleBar(false);
             w.Update(w.Spec with { TitleBarTheme = WindowTitleBarTheme.Dark });
 
-            long t0 = w.TitleBarColorSlotWrites;
+            // 一次改完所有颜色：每个真正改色的动作应只产生 1 次提交，这一次提交
+            // 一次写齐 12 槽；终态不变的动作 0 提交 0 写入。两条读数合起来才能
+            // 证明"一次 + 所有颜色"，只数写入次数会被"分两次各写 6 槽"蒙混过去。
+            long t0 = w.TitleBarColorSlotWrites, c0 = w.TitleBarColorCommits;
             w.TitleBarColors = probeColors;                 // 基准：12 槽全变
             long setWrites = w.TitleBarColorSlotWrites - t0;
+            long setCommits = w.TitleBarColorCommits - c0;
 
-            long t1 = w.TitleBarColorSlotWrites;
+            long t1 = w.TitleBarColorSlotWrites, c1 = w.TitleBarColorCommits;
             w.TitleBarColors = probeColors;                 // 重复设同色 → 期望 0
             long repeatWrites = w.TitleBarColorSlotWrites - t1;
+            long repeatCommits = w.TitleBarColorCommits - c1;
 
-            long t2 = w.TitleBarColorSlotWrites;
+            long t2 = w.TitleBarColorSlotWrites, c2 = w.TitleBarColorCommits;
             w.Update(w.Spec with { Title = savedTitle + "·t" }); // 无关 spec 变化 → 期望 0
             long updateWrites = w.TitleBarColorSlotWrites - t2;
+            long updateCommits = w.TitleBarColorCommits - c2;
 
-            long t3 = w.TitleBarColorSlotWrites;
-            w.ResetTitleBarColors();                        // 旧实现 24 次，新实现 12 次
+            long t3 = w.TitleBarColorSlotWrites, c3 = w.TitleBarColorCommits;
+            w.ResetTitleBarColors();                        // 回主题色，一次提交写齐 12 槽
             long resetWrites = w.TitleBarColorSlotWrites - t3;
+            long resetCommits = w.TitleBarColorCommits - c3;
 
-            long t4 = w.TitleBarColorSlotWrites;
-            w.SetExtendViewIntoTitleBar(true);              // 只有 2 个按钮背景槽该变
+            long t4 = w.TitleBarColorSlotWrites, c4 = w.TitleBarColorCommits;
+            w.SetExtendViewIntoTitleBar(true);              // 按钮背景转透明，一次提交写齐 12 槽
             long extendWrites = w.TitleBarColorSlotWrites - t4;
+            long extendCommits = w.TitleBarColorCommits - c4;
 
             Evidence.Log(
                 $"DBG_COLOR_TIMING set={setWrites} repeat={repeatWrites} " +
                 $"update={updateWrites} reset={resetWrites} extend={extendWrites} " +
                 $"total={setWrites + repeatWrites + updateWrites + resetWrites + extendWrites}");
+            Evidence.Log(
+                $"DBG_COLOR_TIMING_COMMITS set={setCommits} repeat={repeatCommits} " +
+                $"update={updateCommits} reset={resetCommits} extend={extendCommits} " +
+                $"total={setCommits + repeatCommits + updateCommits + resetCommits + extendCommits}");
 
             // 还原现场，别把后续动作留在 Dark + 扩展态 + 自定义色下。
             w.SetExtendViewIntoTitleBar(false);
@@ -746,7 +758,9 @@ internal static class ProbeDebug
                 TitleBarTheme = savedTheme,
                 ExtendsContentIntoTitleBar = savedExtend,
             });
-            status?.Invoke($"改色写入 设色={setWrites} 重复={repeatWrites} 无关Update={updateWrites} 重置={resetWrites} 扩展态={extendWrites}");
+            status?.Invoke($"改色提交 设色={setWrites}槽/{setCommits}次 重复={repeatWrites}槽/{repeatCommits}次 " +
+                           $"无关Update={updateWrites}槽/{updateCommits}次 重置={resetWrites}槽/{resetCommits}次 " +
+                           $"扩展态={extendWrites}槽/{extendCommits}次");
         }
         catch (Exception ex)
         {

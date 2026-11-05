@@ -2201,11 +2201,11 @@ public sealed partial class ReactorWindow : IDisposable
             // Reset 路径已经把基线取出来传进来，直接复用它，避免再去读一次
             // 此刻仍挂在窗口上的"应用显式色"当成基线。
             _titleBarColorsBaseline ??= resetBaseline ?? _appWindow.TitleBarColors;
-            _appWindow.TitleBarColors = colors;
+            CommitTitleBarColors(colors);
         }
         else if (_titleBarColorsBaseline is { } baseline)
         {
-            _appWindow.TitleBarColors = baseline;
+            CommitTitleBarColors(baseline);
             _titleBarColorsBaseline = null;
         }
         else if (resetBaseline is { } fallback)
@@ -2213,7 +2213,7 @@ public sealed partial class ReactorWindow : IDisposable
             // Reset 且无主题声明：一次写回基线/系统默认即为终态。旧实现在这里
             // 之前已经写过一次同样的值，第二帧由 ApplyTitleBarTheme 补上主题色；
             // 现在两条路径都收敛到单次写入。
-            _appWindow.TitleBarColors = fallback;
+            CommitTitleBarColors(fallback);
         }
     }
 
@@ -3261,7 +3261,8 @@ public sealed partial class ReactorWindow : IDisposable
     /// 对应 WinUI 3 <c>AppWindow.TitleBar</c> 的各颜色属性。
     /// </summary>
     /// <remarks>
-    /// <para>setter 一次写全 12 个槽：<c>null</c> 表示该槽交回系统默认颜色。设过之后
+    /// <para>setter 一次提交写齐全 12 个槽（整组终态没变则整体短路、不碰平台）：
+    /// <c>null</c> 表示该槽交回系统默认颜色。设过之后
     /// 声明式 <see cref="WindowSpec.TitleBarTheme"/> 不再覆盖应用的选择；调
     /// <see cref="ResetTitleBarColors"/> 可交还主题/系统接管。</para>
     /// <para>关闭按钮的 hover/pressed 背景由系统强制接管，写入不生效。</para>
@@ -3274,7 +3275,7 @@ public sealed partial class ReactorWindow : IDisposable
             ThreadAffinity.ThrowIfNotOnUIThread("set_TitleBarColors");
             if (_disposed) return;
             _titleBarColorsExplicit = true;
-            _appWindow.TitleBarColors = value;
+            CommitTitleBarColors(value);
         }
     }
 
@@ -3293,17 +3294,32 @@ public sealed partial class ReactorWindow : IDisposable
         _titleBarColorsBaseline = null;
         if (!_titleBarThemeReady)
         {
-            _appWindow.TitleBarColors = baseline ?? WindowTitleBarColors.SystemDefault;
+            CommitTitleBarColors(baseline ?? WindowTitleBarColors.SystemDefault);
             return;
         }
         ApplyTitleBarTheme(resetBaseline: baseline ?? WindowTitleBarColors.SystemDefault);
     }
 
     /// <summary>
+    /// 标题栏颜色的**唯一提交点**。所有改色路径（显式设色 / 主题推导 / Reset /
+    /// 扩展态切换 / ApplyChrome 重放）都经这里，保证一次逻辑改色只有一次提交。
+    /// 整组终态交给 <c>UwpWindowOps</c>：读回 12 槽比对，相同则 0 写入，不同则
+    /// 一个同步块内一次写齐 12 槽。框架侧不做逐槽处理，也不分阶段补写。
+    /// </summary>
+    private void CommitTitleBarColors(WindowTitleBarColors colors)
+        => _appWindow.TitleBarColors = colors;
+
+    /// <summary>
     /// 诊断累计值：本窗口对 <c>ApplicationViewTitleBar</c> 颜色槽的**实际写入**次数。
-    /// 只有值真正变化的槽才计数；用于量化"一次逻辑改色被拆成几次平台写入"。
+    /// 一次提交固定写齐 12 槽；终态相同的调用被短路记 0。
     /// </summary>
     public long TitleBarColorSlotWrites => _appWindow.ColorSlotWrites;
+
+    /// <summary>
+    /// 诊断累计值：整组提交次数（每次提交一次写齐 12 槽，终态相同不计数）。
+    /// 用于证明"一次逻辑改色 = 一次提交"，不参与业务逻辑。
+    /// </summary>
+    public long TitleBarColorCommits => _appWindow.ColorCommits;
 
     /// <summary>
     /// UWP 桥接：窗口几何（<c>Windows.UI.Xaml.Window.Bounds</c> /
@@ -4476,51 +4492,58 @@ public sealed partial class ReactorWindow : IDisposable
                 if (NativeTitleBar is not { } tb) return;
                 try
                 {
-                    // 只写真正变化的槽。ApplicationViewTitleBar 的每个属性 setter 都是
-                    // 一次独立的 WinRT 调用，UWP 没有批量/事务 API；无条件写满 12 槽
-                    // 会让一次逻辑改色在屏幕上留下最多 12 个半新半旧的中间帧，
-                    // 观感就是"改色时闪好几下"。读侧不触发重绘，用 12 次 get
-                    // 换掉大量无谓的 set 是划算的。
+                    // 一次改完所有颜色：先把当前 12 槽整组读回，与目标完全相同就整组
+                    // 短路（重复设同色、ApplyChrome/Update 的重放都不碰平台，0 写入）；
+                    // 否则在**一个同步块内一次写齐全部 12 槽**，中途不插入任何其它
+                    // 逻辑、不分批、不分阶段补写。这就是"一次改完所有颜色"。
                     //
-                    // 微软文档原文是 "we recommend that you explicitly set all the
-                    // colors"（建议，不是强制要求）：设了任一颜色就把 12 槽都设一遍，
-                    // 避免用户自定义强调色和未设置的槽拼出意外组合。这里保证的是
-                    // **终态** 12 槽都有确定值 —— 命中 Same 的槽本来就是目标值，
-                    // 跳过写入不改变终态，也就不违背这条建议。
+                    // 平台下限（B-009，Microsoft Learn 成员页已核实）：
+                    // ApplicationViewTitleBar 只有 12 个各自独立的 WinRT 属性，
+                    // 没有 BeginUpdate/Deferral/批量 API，物理上仍是 12 次属性 set。
+                    // 这里的"一次"是**一次逻辑提交**：一次算终态、一次调用、一次
+                    // 连续写齐，屏幕上不再出现"第一批槽 + 第二批槽"或"默认色中间
+                    // 帧 + 主题色终帧"两个阶段。官方原文 "we recommend that you
+                    // explicitly set all the colors" 也正好要求整组显式设齐，避免
+                    // 用户强调色与未设置的槽拼出意外组合。
                     //
                     // 顺序：先写平时不可见的 hover / pressed / inactive 槽，最后写
-                    // 常显的背景 / 前景 / 按钮槽。即便平台仍产生了中间帧，也先落在
-                    // 不可见槽上，不会先出现"新背景 + 旧前景"这种反差帧。
-                    static bool Same(global::Windows.UI.Color? a, global::Windows.UI.Color? b)
-                        => a is { } x && b is { } y ? x.Equals(y) : a is null && b is null;
+                    // 常显的背景 / 前景 / 按钮槽。即便平台仍把 12 次写入画成中间帧，
+                    // 也先落在不可见槽上，不会先出现"新背景 + 旧前景"的反差帧。
+                    var current = new WindowTitleBarColors(
+                        tb.BackgroundColor,
+                        tb.ForegroundColor,
+                        tb.ButtonBackgroundColor,
+                        tb.ButtonForegroundColor,
+                        tb.ButtonHoverBackgroundColor,
+                        tb.ButtonHoverForegroundColor,
+                        tb.ButtonPressedBackgroundColor,
+                        tb.ButtonPressedForegroundColor,
+                        tb.InactiveBackgroundColor,
+                        tb.InactiveForegroundColor,
+                        tb.ButtonInactiveBackgroundColor,
+                        tb.ButtonInactiveForegroundColor);
 
-                    // ── 不可见槽优先 ────────────────────────────────────────
-                    if (!Same(tb.ButtonHoverBackgroundColor, value.ButtonHoverBackgroundColor))
-                    { tb.ButtonHoverBackgroundColor = value.ButtonHoverBackgroundColor; ColorSlotWrites++; }
-                    if (!Same(tb.ButtonHoverForegroundColor, value.ButtonHoverForegroundColor))
-                    { tb.ButtonHoverForegroundColor = value.ButtonHoverForegroundColor; ColorSlotWrites++; }
-                    if (!Same(tb.ButtonPressedBackgroundColor, value.ButtonPressedBackgroundColor))
-                    { tb.ButtonPressedBackgroundColor = value.ButtonPressedBackgroundColor; ColorSlotWrites++; }
-                    if (!Same(tb.ButtonPressedForegroundColor, value.ButtonPressedForegroundColor))
-                    { tb.ButtonPressedForegroundColor = value.ButtonPressedForegroundColor; ColorSlotWrites++; }
-                    if (!Same(tb.InactiveBackgroundColor, value.InactiveBackgroundColor))
-                    { tb.InactiveBackgroundColor = value.InactiveBackgroundColor; ColorSlotWrites++; }
-                    if (!Same(tb.InactiveForegroundColor, value.InactiveForegroundColor))
-                    { tb.InactiveForegroundColor = value.InactiveForegroundColor; ColorSlotWrites++; }
-                    if (!Same(tb.ButtonInactiveBackgroundColor, value.ButtonInactiveBackgroundColor))
-                    { tb.ButtonInactiveBackgroundColor = value.ButtonInactiveBackgroundColor; ColorSlotWrites++; }
-                    if (!Same(tb.ButtonInactiveForegroundColor, value.ButtonInactiveForegroundColor))
-                    { tb.ButtonInactiveForegroundColor = value.ButtonInactiveForegroundColor; ColorSlotWrites++; }
+                    if (WholeSame(current, value)) return;
+
+                    // ── 单次提交开始：不可见槽优先 ──────────────────────────
+                    tb.ButtonHoverBackgroundColor = value.ButtonHoverBackgroundColor;
+                    tb.ButtonHoverForegroundColor = value.ButtonHoverForegroundColor;
+                    tb.ButtonPressedBackgroundColor = value.ButtonPressedBackgroundColor;
+                    tb.ButtonPressedForegroundColor = value.ButtonPressedForegroundColor;
+                    tb.InactiveBackgroundColor = value.InactiveBackgroundColor;
+                    tb.InactiveForegroundColor = value.InactiveForegroundColor;
+                    tb.ButtonInactiveBackgroundColor = value.ButtonInactiveBackgroundColor;
+                    tb.ButtonInactiveForegroundColor = value.ButtonInactiveForegroundColor;
 
                     // ── 常显槽最后 ──────────────────────────────────────────
-                    if (!Same(tb.BackgroundColor, value.BackgroundColor))
-                    { tb.BackgroundColor = value.BackgroundColor; ColorSlotWrites++; }
-                    if (!Same(tb.ForegroundColor, value.ForegroundColor))
-                    { tb.ForegroundColor = value.ForegroundColor; ColorSlotWrites++; }
-                    if (!Same(tb.ButtonBackgroundColor, value.ButtonBackgroundColor))
-                    { tb.ButtonBackgroundColor = value.ButtonBackgroundColor; ColorSlotWrites++; }
-                    if (!Same(tb.ButtonForegroundColor, value.ButtonForegroundColor))
-                    { tb.ButtonForegroundColor = value.ButtonForegroundColor; ColorSlotWrites++; }
+                    tb.BackgroundColor = value.BackgroundColor;
+                    tb.ForegroundColor = value.ForegroundColor;
+                    tb.ButtonBackgroundColor = value.ButtonBackgroundColor;
+                    tb.ButtonForegroundColor = value.ButtonForegroundColor;
+                    // ── 单次提交结束 ────────────────────────────────────────
+
+                    ColorSlotWrites += 12;
+                    ColorCommits++;
                 }
                 catch (Exception ex)
                 {
@@ -4529,11 +4552,37 @@ public sealed partial class ReactorWindow : IDisposable
             }
         }
 
+        /// <summary>整组比较 12 槽；用于"终态没变就不提交"的短路，不参与颜色语义。</summary>
+        private static bool WholeSame(WindowTitleBarColors a, WindowTitleBarColors b)
+        {
+            static bool Same(global::Windows.UI.Color? x, global::Windows.UI.Color? y)
+                => x is { } p && y is { } q ? p.Equals(q) : x is null && y is null;
+
+            return Same(a.BackgroundColor, b.BackgroundColor)
+                && Same(a.ForegroundColor, b.ForegroundColor)
+                && Same(a.ButtonBackgroundColor, b.ButtonBackgroundColor)
+                && Same(a.ButtonForegroundColor, b.ButtonForegroundColor)
+                && Same(a.ButtonHoverBackgroundColor, b.ButtonHoverBackgroundColor)
+                && Same(a.ButtonHoverForegroundColor, b.ButtonHoverForegroundColor)
+                && Same(a.ButtonPressedBackgroundColor, b.ButtonPressedBackgroundColor)
+                && Same(a.ButtonPressedForegroundColor, b.ButtonPressedForegroundColor)
+                && Same(a.InactiveBackgroundColor, b.InactiveBackgroundColor)
+                && Same(a.InactiveForegroundColor, b.InactiveForegroundColor)
+                && Same(a.ButtonInactiveBackgroundColor, b.ButtonInactiveBackgroundColor)
+                && Same(a.ButtonInactiveForegroundColor, b.ButtonInactiveForegroundColor);
+        }
+
         /// <summary>
         /// 诊断累计值：本窗口对 <c>ApplicationViewTitleBar</c> 颜色槽的**实际写入**
-        /// 次数（diff 命中的槽不计）。供探针量化"一次改色被拆成几帧"，不参与业务逻辑。
+        /// 次数。一次提交固定写齐 12 槽，终态相同的提交记 0；用于量化改色次数。
         /// </summary>
         internal long ColorSlotWrites { get; private set; }
+
+        /// <summary>
+        /// 诊断累计值：整组提交的次数（每次提交一次写齐 12 槽）。终态相同的调用
+        /// 被短路，不计数。用于证明"一次逻辑改色 = 一次提交"，不参与业务逻辑。
+        /// </summary>
+        internal long ColorCommits { get; private set; }
 
         /// <summary>
         /// UWP 桥接：窗口几何（<c>Window.Bounds</c> = 客户区，语义近
