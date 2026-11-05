@@ -95,7 +95,22 @@ public static class Program
         // 进程级窗口账本：关闭链是"窗口 → 应用"的方向，只有在这里才能看到
         // UnregisterWindow 是否真的把窗口从拓扑里摘掉。
         ReactorApp.WindowOpened += (_, w) =>
+        {
             Evidence.Log($"EVT_WINDOW_OPENED id={w.Id} title='{w.Spec.Title}'");
+            HwndChain.Log("WINDOW_OPENED");
+            // 默认就显示桌面亚克力，便于直接验证「窗口根 ContentControl→Frame」修复：
+            // 之前 ContentControl 不绘制 Background，亚克力刷虽被赋值却永不显示，露出黑窗体；
+            // 换成 Frame 后亚克力应正常渲染为磨砂（而非纯黑空洞）。
+            try
+            {
+                w.Backdrop = BackdropChoice.Of(BackdropKind.DesktopAcrylic);
+                Evidence.Log("DBG_DEFAULT_BACKDROP DesktopAcrylic");
+            }
+            catch (Exception ex)
+            {
+                Evidence.Log($"DBG_DEFAULT_BACKDROP_THROW {ex.Message}");
+            }
+        };
         ReactorApp.WindowClosed += (_, w) =>
             Evidence.Log($"EVT_WINDOW_CLOSED id={w.Id} windowsLeft={ReactorApp.Windows.Count}");
 

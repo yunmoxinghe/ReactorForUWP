@@ -395,7 +395,15 @@ if ($DebugAuto) {
     $checks['调试: 每次提交恒写齐 12 槽']       = Has 'DBG_TB_INVARIANT .*ratioOk=True'
     # 窗口级材质只接 Mica 与 HostBackdrop 亚克力。应用内亚克力（Backdrop 源）是
     # XAML 元素级画刷，枚举项已删除，窗口根背景上出现即判违规。
-    $checks['调试: 窗口亚克力资源为 HostBackdrop'] = Has 'DBG_BACKDROP_RESOURCES window=AcrylicBrush/src=HostBackdrop enumHasAcrylicThin=False'
+    # 下面这条只验「平台主题资源基线」存在且是 HostBackdrop，不代表框架用它：
+    # 按 UWP-Blank-Template，框架必须自建画刷，见随后三条判据。
+    $checks['调试: 平台窗口亚克力资源基线为 HostBackdrop'] = Has 'DBG_BACKDROP_RESOURCES window=AcrylicBrush/src=HostBackdrop enumHasAcrylicThin=False'
+    # 模板配方：App.xaml.cs:118-129 自建 AcrylicBrush，HostBackdrop +
+    # 按主题 TintColor(#FF202020/#FFF3F3F3) + TintOpacity 0.8 + 同色 FallbackColor。
+    # 平台共享资源是 #FF1C1C1C/0.8/#FF1F1F1F，不可改、不随应用主题重解析。
+    $checks['调试: 亚克力用模板自建配方']      = Has 'DBG_BACKDROP_DESKTOP_ACRYLIC .*ownBrush=True .*templateRecipe=True .*tintMatchesTheme=True'
+    $checks['调试: 亚克力 tint 为模板主题色']   = Has 'DBG_BACKDROP_DESKTOP_ACRYLIC .*tint=#FF(202020|F3F3F3) tintOpacity=0\.80 fallback=#FF(202020|F3F3F3)'
+    $checks['调试: 亚克力稳态仍为模板配方']    = Has 'DBG_BACKDROP_ACRYLIC_SETTLED .*recipeOk=True'
     $checks['调试: 应用内亚克力枚举项已删除']      = -not (Has 'ACRYLIC_THIN|enumHasAcrylicThin=True|BackdropKind\.AcrylicThin')
     $checks['调试: 应用内亚克力未用于窗口']        = -not (Has 'DBG_BACKDROP_VIOLATION_')
     # hostBg 不能断言为 null：实测 BackdropMaterial 置位后 WinUI 2 会自己往宿主写

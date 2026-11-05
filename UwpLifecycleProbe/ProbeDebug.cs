@@ -871,10 +871,17 @@ internal static class ProbeDebug
                     : "n/a";
                 return $"{value?.GetType().Name ?? "missing"}/src={source}";
             }
+            // 透明效果开关与 app 主题决定了亚克力是合成出图还是直接回退纯色
+            // （Learn《Acrylic material》: 关透明 / 省电 / 低端硬件 / 窗口失活）。
+            string effects;
+            try { effects = new Windows.UI.ViewManagement.UISettings().AdvancedEffectsEnabled.ToString(); }
+            catch (Exception ex) { effects = "throw:" + ex.GetType().Name; }
             Evidence.Log(
                 $"DBG_BACKDROP_RESOURCES window={DescribeResource("SystemControlAcrylicWindowBrush")} " +
                 $"enumHasAcrylicThin={Enum.IsDefined(typeof(BackdropKind), "AcrylicThin")} " +
-                $"kinds={string.Join(",", Enum.GetNames(typeof(BackdropKind)))}");
+                $"kinds={string.Join(",", Enum.GetNames(typeof(BackdropKind)))} " +
+                $"advancedEffectsEnabled={effects} " +
+                $"appTheme={Windows.UI.Xaml.Application.Current?.RequestedTheme.ToString() ?? "null"}");
 
             void Capture(string tag)
             {
@@ -912,6 +919,55 @@ internal static class ProbeDebug
                         $"SolidColorBrush/#{s.Color.A:X2}{s.Color.R:X2}{s.Color.G:X2}{s.Color.B:X2}/op={s.Opacity}",
                     _ => hostBg.GetType().Name,
                 };
+                // 2026-11-05「亚克力变黑」排查：只记 AcrylicBrush 类型名分不清
+                // 「深色主题的正常 tint」和「合成失败回退成纯色」。把平台主题资源
+                // 画刷的实际配方与强制回退位一起落盘。WinUI 2 Dark 字典里
+                // SystemControlAcrylicWindowBrush = TintColor #FF1C1C1C /
+                // TintOpacity 0.8 / FallbackColor 深色（AcrylicBrush_rs3_themeresources.xaml:12-17）。
+                string acrylicDesc = acrylic is null ? "n/a" :
+                    $"tint=#{acrylic.TintColor.A:X2}{acrylic.TintColor.R:X2}{acrylic.TintColor.G:X2}{acrylic.TintColor.B:X2} " +
+                    $"tintOpacity={acrylic.TintOpacity:F2} " +
+                    $"lum={acrylic.TintLuminosityOpacity} " +
+                    $"fallback=#{acrylic.FallbackColor.A:X2}{acrylic.FallbackColor.R:X2}{acrylic.FallbackColor.G:X2}{acrylic.FallbackColor.B:X2} " +
+                    $"alwaysUseFallback={acrylic.AlwaysUseFallback}";
+                // 2026-11-06「按 UWP-Blank-Template 修正」的检查点。模板不取平台
+                // 共享主题资源 SystemControlAcrylicWindowBrush，而是自建 AcrylicBrush
+                // 并显式给 TintColor/TintOpacity=0.8/FallbackColor=TintColor。
+                // 平台共享刷是 WinUI 2 Dark 字典的 #FF1C1C1C/0.8/#FF1F1F1F，
+                // 既不能改 tint，也不随应用主题重解析。三项逐条读回，别只信类型名。
+                Windows.UI.Xaml.Media.Brush? sharedWindowAcrylic = null;
+                try
+                {
+                    var appRes = Windows.UI.Xaml.Application.Current?.Resources;
+                    if (appRes is not null && appRes.ContainsKey("SystemControlAcrylicWindowBrush"))
+                        sharedWindowAcrylic = appRes["SystemControlAcrylicWindowBrush"] as Windows.UI.Xaml.Media.Brush;
+                }
+                catch (Exception) { }
+
+                bool SameColor(Windows.UI.Color a, Windows.UI.Color b)
+                    => a.A == b.A && a.R == b.R && a.G == b.G && a.B == b.B;
+
+                string ownBrush = acrylic is null
+                    ? "n/a"
+                    : (!ReferenceEquals(acrylic, sharedWindowAcrylic)).ToString();
+                bool templateRecipe = acrylic is not null
+                    && acrylic.BackgroundSource == Windows.UI.Xaml.Media.AcrylicBackgroundSource.HostBackdrop
+                    // 与 UWP-Blank-Template 一致：TintOpacity=0.8、FallbackColor 与 TintColor 同色。
+                    && System.Math.Abs(acrylic.TintOpacity - 0.8) < 0.001
+                    && SameColor(acrylic.FallbackColor, acrylic.TintColor);
+                bool tintMatchesTheme = false;
+                if (acrylic is not null)
+                {
+                    var rootTheme = cc?.ActualTheme ?? Windows.UI.Xaml.ElementTheme.Default;
+                    bool isDark = rootTheme == Windows.UI.Xaml.ElementTheme.Dark
+                        || (rootTheme == Windows.UI.Xaml.ElementTheme.Default
+                            && Windows.UI.Xaml.Application.Current?.RequestedTheme == Windows.UI.Xaml.ApplicationTheme.Dark);
+                    var expected = isDark
+                        ? Windows.UI.Color.FromArgb(255, 32, 32, 32)
+                        : Windows.UI.Color.FromArgb(255, 243, 243, 243);
+                    tintMatchesTheme = SameColor(acrylic.TintColor, expected);
+                }
+
                 // 遮挡诊断：BackdropMaterial 若把合成视觉挂成 element child visual，
                 // 按 Learn 的语义它是「最后一个 child，在 z 序最上层」，会糊住内容。
                 // 同时落盘可视树层数与宿主/内容的实际尺寸，区分「盖住」和「挤没了」。
@@ -949,8 +1005,10 @@ internal static class ProbeDebug
                     $"brush={bg?.GetType().Name ?? "null"} " +
                     $"slotBg={slotBg?.GetType().Name ?? "null"} " +
                     $"source={(acrylic is null ? "n/a" : acrylic.BackgroundSource.ToString())} " +
+                    $"acrylic={acrylicDesc} " +
                     $"inAppAcrylicAtWindow={inAppAcrylicAtWindow} " +
-                    $"childVisual={childVisual} tree={tree} size={size} hit={hit}");
+                    $"childVisual={childVisual} tree={tree} size={size} hit={hit} " +
+                    $"ownBrush={ownBrush} templateRecipe={templateRecipe} tintMatchesTheme={tintMatchesTheme}");
                 if (inAppAcrylicAtWindow)
                     Evidence.Log($"DBG_BACKDROP_VIOLATION_{tag} in-app acrylic must not be used on a window");
             }
@@ -1110,6 +1168,42 @@ internal static class ProbeDebug
     /// 这里切到 Mica 后等一个布局周期，把可视树、命中链、合成子视觉和尺寸再读一遍，
     /// 随后自动还原，避免污染后续窗口 API 判据。
     /// </summary>
+    /// <summary>
+    /// 读回亚克力稳定态：宿主 Background 的实际类型 / 配方 / Mica 附加属性状态。
+    /// 只用于取证，不写任何状态。
+    /// </summary>
+    private static string DescribeAcrylicState(Windows.UI.Xaml.Window win)
+    {
+        var cc = win.Content as Windows.UI.Xaml.Controls.ContentControl;
+        var bg = cc?.Background;
+        string hostBg = bg switch
+        {
+            null => "null",
+            Windows.UI.Xaml.Media.SolidColorBrush s =>
+                $"SolidColorBrush/#{s.Color.A:X2}{s.Color.R:X2}{s.Color.G:X2}{s.Color.B:X2}/op={s.Opacity}",
+            _ => bg!.GetType().Name,
+        };
+        var ab = bg as Windows.UI.Xaml.Media.AcrylicBrush;
+        string recipe = ab is null ? "n/a" :
+            $"tint=#{ab.TintColor.A:X2}{ab.TintColor.R:X2}{ab.TintColor.G:X2}{ab.TintColor.B:X2} " +
+            $"tintOpacity={ab.TintOpacity:F2} " +
+            $"fallback=#{ab.FallbackColor.A:X2}{ab.FallbackColor.R:X2}{ab.FallbackColor.G:X2}{ab.FallbackColor.B:X2} " +
+            $"alwaysUseFallback={ab.AlwaysUseFallback}";
+        bool attached = cc is not null
+            && Microsoft.UI.Xaml.Controls.BackdropMaterial.GetApplyToRootOrPageBackground(cc);
+        // 稳态读回也要能区分「模板自建配方」和「平台共享资源 / 被 WinUI 覆盖」。
+        bool recipeOk = ab is not null
+            && ab.BackgroundSource == Windows.UI.Xaml.Media.AcrylicBackgroundSource.HostBackdrop
+            // 2026-11-06 四次修正：配方已从 0.8 深 tint 改为 0.5 + 显式 TintLuminosityOpacity。
+            && System.Math.Abs(ab.TintOpacity - 0.5) < 0.001
+            && ab.TintLuminosityOpacity is { } lum && System.Math.Abs(lum - 0.15) < 0.001
+            && ab.FallbackColor.A == ab.TintColor.A
+            && ab.FallbackColor.R == ab.TintColor.R
+            && ab.FallbackColor.G == ab.TintColor.G
+            && ab.FallbackColor.B == ab.TintColor.B;
+        return $"hostBg={hostBg} micaAttached={attached} acrylic={recipe} recipeOk={recipeOk}";
+    }
+
     internal static void ProbeMicaSteady(Action<string>? status)
     {
         try
@@ -1173,8 +1267,27 @@ internal static class ProbeDebug
                                 Evidence.Log("DBG_BACKDROP_STEADY_HELD stayopen");
                             else
                             {
-                                w.Backdrop = saved;
-                                Evidence.Log("DBG_BACKDROP_STEADY_RESTORED");
+                                // 2026-11-05「亚克力变黑」排查：Capture() 是切换后同步
+                                // 读数，看不到 WinUI 2 BackdropMaterialState 经
+                                // ColorValuesChanged / ActualThemeChanged 异步回写
+                                // target.Background 的结果（Dispose 不还原、且回调用
+                                // get_strong() 保活 state）。保持亚克力态再等一个短
+                                // 周期，读回宿主 Background 是否已被不透明回退刷
+                                // (#FF202020 = MicaController.sc_darkThemeColor) 覆盖。
+                                w.Backdrop = BackdropChoice.Of(BackdropKind.DesktopAcrylic);
+                                var settled = new Windows.UI.Xaml.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+                                settled.Tick += (_, _) =>
+                                {
+                                    settled.Stop();
+                                    try { Evidence.Log("DBG_BACKDROP_ACRYLIC_SETTLED " + DescribeAcrylicState(win)); }
+                                    catch (Exception ex) { Evidence.Log($"DBG_BACKDROP_ACRYLIC_SETTLED_THROW {Evidence.Flatten(ex)}"); }
+                                    finally
+                                    {
+                                        w.Backdrop = saved;
+                                        Evidence.Log("DBG_BACKDROP_STEADY_RESTORED");
+                                    }
+                                };
+                                settled.Start();
                             }
                         }
                     };

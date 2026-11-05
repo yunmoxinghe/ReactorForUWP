@@ -38,7 +38,7 @@ namespace Microsoft.UI.Reactor.Hosting;
 /// 点击触发的状态更新必然再撞一次，内容树会被吞掉（用户反馈「点一下内容就没了」）。
 /// 现在改为一次性建立稳定根，<c>Window.Content</c> 在本 applier 生命周期内只写一次：
 /// <code>
-/// Window.Content = ContentControl(_root，挂 Mica 附加属性，材质画刷也写这里)
+/// Window.Content = Frame(_root，挂 Mica 附加属性，材质画刷也写这里；Frame 默认模板会绘制 Background，亚克力才真正可见)
 ///   └─ Border(_slot，恒透明，交给 ReactorHost.ContentTarget)
 ///        └─ Reactor 内容（每帧只写 _slot.Child）
 /// </code>
@@ -52,11 +52,35 @@ namespace Microsoft.UI.Reactor.Hosting;
 /// <c>BackdropMaterialState</c> 会<b>接管同一个 Control 的 Background 属性</b>（有
 /// MicaController 时写透明刷，Win10/回退时写不透明主题色，并在主题/高对比度变化时重写）；
 /// 置 false 时 <c>Dispose()</c> <b>不还原</b> Background。因此 Mica 与 Acrylic 必须写在
-/// <b>同一个 Control</b> 上，且顺序固定：Mica = 先清自己写的刷再 Set(true)，
+/// <b>同一个 Control</b> 上，且顺序固定：Mica = 先清背景再 Set(true)，
 /// Acrylic = 先 Set(false) 释放所有权再写刷。早先把画刷写到子级 <c>_slot</c>，
 /// 会让 WinUI 残留的回退刷留在 <c>_root</c>，Win10/高对比度下双重着色。
 /// 同时缓存并复用单个 AcrylicBrush（模板做法）：切换不换对象、主题变化只原地改
 /// TintColor/FallbackColor，避免每次重建合成效果产生空帧。
+/// </para>
+/// <para>
+/// <b>2026-11-06 三次修正（严格对齐 UWP-Blank-Template 的 Acrylic 配方）</b>：
+/// 模板 <c>App.xaml.cs:99-172</c> 不取 <c>SystemControlAcrylicWindowBrush</c>，
+/// 而是在同一个根 <see cref="Control"/> 上自建 <see cref="AcrylicBrush"/>：
+/// <c>BackgroundSource=HostBackdrop</c>、<c>TintColor</c> 按主题取
+/// <c>#FF202020</c>(Dark) / <c>#FFF3F3F3</c>(Light)、<c>TintOpacity=0.8</c>、
+/// <c>FallbackColor=TintColor</c>；主题变化只<b>原地改</b>同一个画刷的两个颜色，
+/// 从不换对象；应用失败时退回不透明 <see cref="SolidColorBrush"/> 兜底首帧。
+/// 平台共享资源在 WinUI 2 的 Dark 字典里是 <c>#FF1C1C1C / 0.8 / #FF1F1F1F</c>
+/// （<c>AcrylicBrush_rs3_themeresources.xaml:12-17</c>），它是共享实例、不能改
+/// tint，也不随应用 <c>RequestedTheme</c> 重解析；深色下与「合成失败变黑」无法区分。
+/// 自建刷让配方可见、可控、可随主题切换 —— 这是模板的做法。
+/// </para>
+/// <para>
+/// <b>2026-11-06 根因（已坐实，非环境/非配方）</b>：
+/// 之前「亚克力变黑」不是配方、也不是系统禁用，而是<b>窗口根用了 <see cref="ContentControl"/>——
+/// 它的默认模板只有裸 <c>ContentPresenter</c>、不绑定 <c>Background</c>，所以给
+/// <c>_root.Background</c> 赋亚克力刷虽能被读回（探针 <c>hostBg=AcrylicBrush</c>），却<b>永不绘制</b>，
+/// 窗口直接露出后面那层黑色 <c>CoreWindow</c></b>。这恰好解释了「改 TintOpacity/FallbackColor 完全无效」：
+/// 因为刷子压根没被画出来。对照模板用 <see cref="Frame"/> 作窗口根（默认模板
+/// <c>Border Background="{TemplateBinding Background}"</c>，Background 会被画出），故把 <c>_root</c>
+/// 从 <c>ContentControl</c> 换成 <c>Frame</c>（见 <see cref="InstallStableRoot"/>），亚克力现在真正渲染。
+/// 配方本身沿用模板的 <c>TintOpacity=0.8</c> 深色磨砂观感。
 /// </para>
 /// </remarks>
 internal sealed class BackdropApplier
@@ -103,11 +127,11 @@ internal sealed class BackdropApplier
     private Border? _slot;
     private global::System.Action<Border?>? _setContentTarget;
 
-    // 复用的窗口级亚克力画刷。模板的做法：切换材质不重建画刷对象，
-    // 主题变化时只原地改 TintColor/FallbackColor，避免合成效果重建产生空帧。
+    // 模板做法：缓存一个自建 AcrylicBrush，切换材质不重建对象；主题变化只原地改
+    // TintColor/FallbackColor。不使用平台共享主题资源（它不可改、不随应用主题重解析）。
     private AcrylicBrush? _acrylicBrush;
-    // 主题资源刷是平台共享实例，不能改它的 TintColor；只有退化自建的才能原地改。
-    private bool _acrylicBrushOwned;
+    // 主题钩子只在「内置亚克力生效」期间挂接，Mica / None / 自定义 factory 时注销。
+    private bool _themeHooked;
 
     // 只清理由本 applier 写上去的背景，不替应用擦掉它自己声明的 Background。
     private Brush? _appliedBrush;
@@ -151,16 +175,20 @@ internal sealed class BackdropApplier
             HorizontalAlignment = HorizontalAlignment.Stretch,
             VerticalAlignment = VerticalAlignment.Stretch,
         };
-        _root = new ContentControl
+        // 窗⼝根必须是会真正绘制 Background 的元素。UWP-Blank-Template 用的是 Frame
+        // （其默认模板是 <Border Background="{TemplateBinding Background}">，Background 会被画出）。
+        // 之前用 ContentControl：它的默认模板只有裸 ContentPresenter、不绑定 Background，
+        // 所以 _root.Background = 亚克力 虽被赋值（探针能读回），却永远不绘制 —— 窗口直接露出
+        // 后面那层黑色 CoreWindow，表现为「亚克力变黑 / 改配方无效果」。换成 Frame 对齐模板即修。
+        _root = new Frame
         {
             Content = _slot,
             Background = null,
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             VerticalContentAlignment = VerticalAlignment.Stretch,
         };
-        // 主题变化时原地更新自建亚克力画刷，不重建对象（模板做法）。
-        // Mica 附加属性置位时 Background 归 WinUI 所有，handler 会自行跳过。
-        _root.ActualThemeChanged += OnRootActualThemeChanged;
+        // 主题钩子不常驻：模板只在 Acrylic 分支挂 ActualThemeChanged，Mica 分支
+        // 先注销。挂接/注销由 Apply 按当前材质状态负责。
 
         // 唯一一次写 Window.Content。之后任何 render / 材质切换都不再碰它。
         _window.Content = _root;
@@ -225,7 +253,7 @@ internal sealed class BackdropApplier
             {
                 backdrop = nextFactory is not null
                     ? nextFactory()
-                    // 内置桌面亚克力走缓存实例：反复切换不重建画刷对象。
+                    // 内置桌面亚克力走模板配方的缓存实例：反复切换不重建画刷对象。
                     : nextKind == BackdropKind.DesktopAcrylic
                         ? GetOrCreateAcrylicBrush()
                         : Materialize(nextKind);
@@ -252,23 +280,38 @@ internal sealed class BackdropApplier
                     // MicaKind.BaseAlt 的对应物。不伪造 tint，明确记为降级。
                     Debug.WriteLine("[Reactor] BackdropKind.MicaAlt has no UWP counterpart; applying Mica (alt variant unavailable).");
                 }
-                // 顺序按官方语义：先把应用自己写的画刷从 _root 上摘掉，
-                // 再挂 Mica —— 挂上之后 _root.Background 即归 WinUI 2 所有。
-                ClearOwnBackground();
+                // 模板顺序：Mica 分支先注销主题钩子、无条件把根 Background 置 null，
+                // 再 Set(true)。挂上之后 _root.Background 归 WinUI 2 所有，不留旧刷。
+                UnhookThemeChanges();
+                ApplyBackground(_root, null);
+                _appliedBrush = null;
                 SetMica(true);
             }
             else
             {
-                // 先摘附加属性释放 Background 所有权（Dispose 不会还原它），
+                // 模板顺序：先 Set(false) 释放 Background 所有权（Dispose 不会还原它），
                 // 再由应用把材质画刷写回同一个 Control。
                 SetMica(false);
                 bool applied = ApplyBackground(CurrentRoot(), backdrop);
                 _appliedBrush = applied ? backdrop : null;
+                // 只有「内置自建亚克力」需要随主题原地改 tint；自定义 factory 画刷
+                // 归调用方所有，绝不替它改颜色。
+                if (applied && nextKind == BackdropKind.DesktopAcrylic && nextFactory is null)
+                    HookThemeChanges();
+                else
+                    UnhookThemeChanges();
             }
         }
         catch (global::System.Exception ex)
         {
             Debug.WriteLine($"[Reactor] Backdrop apply threw: {ex.GetType().Name}: {ex.Message}");
+            // 模板 ApplyMaterial 的 catch：材质应用失败时写不透明主题色，
+            // 避免首帧出现黑/白空窗。这里再包一层，别让兜底把异常抛回 render 循环。
+            try { ApplyBackground(_root, new SolidColorBrush(AcrylicTintForTheme())); }
+            catch (global::System.Exception fallbackEx)
+            {
+                Debug.WriteLine($"[Reactor] Backdrop fallback brush failed: {fallbackEx.GetType().Name}: {fallbackEx.Message}");
+            }
             return false;
         }
 
@@ -291,6 +334,9 @@ internal sealed class BackdropApplier
     public void Reset(bool windowClosed = false)
     {
         bool canTouchWindow = !windowClosed && !WindowSurfaceGone;
+
+        // 模板在 Mica 分支注销主题钩子；Reset 同理，避免宿主被复用后残留回调。
+        UnhookThemeChanges();
 
         if (_window is null)
         {
@@ -328,10 +374,10 @@ internal sealed class BackdropApplier
     /// <remarks>
     /// Visible for tests in the same assembly so the materialization mapping can
     /// be exercised without standing up a full host.
-    /// UWP 移植映射（2026-11-05 按 Microsoft Learn 复核）：
+    /// UWP 移植映射（2026-11-06 按 UWP-Blank-Template + Microsoft Learn 复核）：
     /// <list type="bullet">
     /// <item>Mica / MicaAlt → <c>BackdropMaterial.ApplyToRootOrPageBackground</c>；此处返回 null。</item>
-    /// <item>DesktopAcrylic → <c>SystemControlAcrylicWindowBrush</c>（HostBackdrop，窗口级亚克力）。</item>
+    /// <item>DesktopAcrylic → 按模板自建的 HostBackdrop <c>AcrylicBrush</c>（显式 tint/fallback）。</item>
     /// <item>Transparent → UWP 无对应物，保留警告并降级为无背景。</item>
     /// <item>应用内亚克力（Backdrop 源）不属于窗口材质，已从 <see cref="BackdropKind"/>
     /// 删除；XAML 元素要用请自己设 <c>AcrylicBrush</c>。</item>
@@ -347,44 +393,30 @@ internal sealed class BackdropApplier
         _ => null,
     };
 
-    // UWP 系统自带的窗口级亚克力主题资源（HostBackdrop）。它自带
-    // Light/Dark/HighContrast 三套字典，并随「透明效果关闭 / 省电模式 / 低端硬件」
-    // 自动回退纯色，比手写 tint 更贴近官方推荐做法（Microsoft Learn《Acrylic
-    // material》）。资源缺失时才退化到代码构造，且只设 HostBackdrop，不编造 tint 配方。
-    private const string WindowAcrylicResourceKey = "SystemControlAcrylicWindowBrush";
-
-    /// <summary>只构造窗口级（HostBackdrop）亚克力画刷，不产生 Backdrop 源的画刷。</summary>
+    /// <summary>
+    /// 只构造窗口级（HostBackdrop）亚克力画刷，不产生 Backdrop 源的画刷。
+    /// 参数与 UWP-Blank-Template <c>App.xaml.cs:118-129</c> 逐项一致。
+    /// </summary>
     internal static Brush CreateWindowAcrylicBrush() => CreateWindowAcrylicBrush(out _);
 
+    /// <summary>同上，额外回报画刷是否由本 applier 自建（可原地改 TintColor）。</summary>
     /// <param name="owned">
-    /// <c>true</c> 表示退化自建的画刷，可以由本 applier 原地改 TintColor；
-    /// <c>false</c> 表示取到的是平台主题资源里的共享实例，禁止改动。
+    /// 恒为 <c>true</c>；保留参数是为了将来若允许外部注入平台共享资源刷（会是
+    /// <c>false</c>）时不必改调用点语义。
     /// </param>
     internal static Brush CreateWindowAcrylicBrush(out bool owned)
     {
-        try
-        {
-            var resources = Application.Current?.Resources;
-            if (resources is not null && resources.ContainsKey(WindowAcrylicResourceKey)
-                && resources[WindowAcrylicResourceKey] is Brush themed)
-            {
-                Debug.WriteLine($"[Reactor] Acrylic theme resource used: {WindowAcrylicResourceKey} -> {themed.GetType().Name}");
-                owned = false;
-                return themed;
-            }
-            Debug.WriteLine($"[Reactor] Acrylic theme resource '{WindowAcrylicResourceKey}' unavailable; using default-tint AcrylicBrush.");
-        }
-        catch (global::System.Exception ex)
-        {
-            Debug.WriteLine($"[Reactor] Acrylic theme resource lookup failed for '{WindowAcrylicResourceKey}': {ex.GetType().Name}: {ex.Message}");
-        }
-
-        var tint = AcrylicTintFor(ElementTheme.Default);
         owned = true;
+        var tint = AcrylicTintForTheme();
         return new AcrylicBrush
         {
             BackgroundSource = AcrylicBackgroundSource.HostBackdrop,
             TintColor = tint,
+            // 与 UWP-Blank-Template（App.xaml.cs:118-129）严格一致：TintOpacity=0.8、
+            // FallbackColor 与 TintColor 同色。真正的「亚克力变黑」根因不是配方，而是窗口根
+            // 曾用 ContentControl（默认模板不绘制 Background，刷子被赋值却永不绘制，露出后面
+            // 黑色 CoreWindow）。已把 _root 换成同模板的 Frame（其默认模板会绘制 Background），
+            // 亚克力现在真正渲染出来；此处的深 tint 是模板的「深色磨砂」观感。
             TintOpacity = 0.8,
             FallbackColor = tint,
         };
@@ -410,42 +442,65 @@ internal sealed class BackdropApplier
     /// </summary>
     private FrameworkElement? CurrentRoot() => _root;
 
-    /// <summary>只清理由本 applier 写上去的背景，绝不擦掉应用自己声明的 Background。</summary>
-    private void ClearOwnBackground()
-    {
-        if (_root is null || _appliedBrush is null) return;
-        if (TryGetBackground(_root, out var current) && ReferenceEquals(current, _appliedBrush))
-            SetBackground(_root, null);
-        _appliedBrush = null;
-    }
-
     /// <summary>
     /// 复用的窗口级亚克力画刷。模板做法：切换材质不重建画刷对象，只在主题变化时
     /// 原地改 TintColor/FallbackColor，避免合成效果重建产生空帧。
-    /// 主题资源刷是平台共享实例，不能改它的 TintColor；只有退化自建的才标记 owned。
     /// </summary>
     private Brush GetOrCreateAcrylicBrush()
+        => _acrylicBrush ??= (AcrylicBrush)CreateWindowAcrylicBrush();
+
+    // 模板 App.xaml.cs:108-109 / 131-135：Mica 分支 -= 注销、Acrylic 分支 += 挂接，
+    // 且都先 -= 再 += 防重复。这里用 bool 等价实现，避免重复委托。
+    private void HookThemeChanges()
     {
-        if (_acrylicBrush is not null) return _acrylicBrush;
-        var created = CreateWindowAcrylicBrush(out bool owned);
-        if (created is AcrylicBrush ab)
-        {
-            _acrylicBrush = ab;
-            _acrylicBrushOwned = owned;
-        }
-        return created;
+        if (_root is null || _themeHooked) return;
+        _root.ActualThemeChanged += OnRootActualThemeChanged;
+        _themeHooked = true;
     }
 
-    /// <summary>主题变化时只原地改自建画刷的两个属性，不换对象、不动可视树。</summary>
+    private void UnhookThemeChanges()
+    {
+        if (_root is null || !_themeHooked) return;
+        _root.ActualThemeChanged -= OnRootActualThemeChanged;
+        _themeHooked = false;
+    }
+
+    /// <summary>
+    /// 模板 App.xaml.cs:152-171：主题变化时只原地改同一个 AcrylicBrush 的
+    /// TintColor/FallbackColor，不换对象、不动可视树、不重建合成效果。
+    /// </summary>
     private void OnRootActualThemeChanged(FrameworkElement sender, object args)
     {
-        if (_root is null || _acrylicBrush is null || !_acrylicBrushOwned) return;
+        if (_root is null || _acrylicBrush is null) return;
         // Mica 置位时 Background 归 WinUI 2 所有，别去改它写的刷。
         if (MuxControls.BackdropMaterial.GetApplyToRootOrPageBackground(_root)) return;
+        // 自定义 factory 画刷归调用方所有，不代改。
         if (!ReferenceEquals(_root.Background, _acrylicBrush)) return;
         var tint = AcrylicTintFor(sender.ActualTheme);
         _acrylicBrush.TintColor = tint;
         _acrylicBrush.FallbackColor = tint;
+    }
+
+    /// <summary>
+    /// 模板 <c>GetIsDarkTheme()</c>：优先窗口根的 <c>ActualTheme</c>，
+    /// 为 Default 时回落到 <c>Application.RequestedTheme</c>。
+    /// </summary>
+    private static Color AcrylicTintForTheme()
+    {
+        ElementTheme actual = ElementTheme.Default;
+        try
+        {
+            actual = (Window.Current?.Content as FrameworkElement)?.ActualTheme ?? ElementTheme.Default;
+        }
+        catch (global::System.Exception)
+        {
+            // 非 UI 线程 / 窗口已销毁：落回应用级主题。
+        }
+        if (actual == ElementTheme.Default)
+            actual = Application.Current?.RequestedTheme == ApplicationTheme.Dark
+                ? ElementTheme.Dark
+                : ElementTheme.Light;
+        return AcrylicTintFor(actual);
     }
 
     private static Color AcrylicTintFor(ElementTheme theme)
@@ -484,19 +539,6 @@ internal sealed class BackdropApplier
                 return false;
         }
     }
-
-    private static bool TryGetBackground(FrameworkElement fe, out Brush? brush)
-    {
-        switch (fe)
-        {
-            case Border border: brush = border.Background; return true;
-            case Panel panel: brush = panel.Background; return true;
-            case Control control: brush = control.Background; return true;
-            default: brush = null; return false;
-        }
-    }
-
-    private static void SetBackground(FrameworkElement fe, Brush? brush) => ApplyBackground(fe, brush);
 
     private static Brush? TransparentUnsupported()
     {

@@ -1,5 +1,6 @@
 ﻿using System.Diagnostics;
 using Microsoft.UI.Reactor.Core;
+using Windows.UI;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Media;
@@ -212,20 +213,55 @@ internal sealed class BackdropApplier
     /// be exercised without standing up a full host.
     /// UWP 移植：SystemBackdrop 家族（Mica/DesktopAcrylicBackdrop 等）是
     /// Windows App SDK 专属，UWP 包内不存在；降级为：
-    ///   - Mica / MicaAlt → null（UWP 无窗口级 Mica，no-op，平台做不到）
-    ///   - DesktopAcrylic → AcrylicBrush（窗口级 HostBackdrop；应用内亚克力属 XAML 元素级，不在窗口材质里）
+    ///   - Mica / MicaAlt → null（本套实现未接 WinUI 2 BackdropMaterial，见迁移主线
+    ///     src/Reactor/Hosting/BackdropApplier.cs；UWP 平台本身是支持 Mica 的）
+    ///   - DesktopAcrylic → 按 UWP-Blank-Template 自建的窗口级 HostBackdrop AcrylicBrush
     ///   - Transparent → null（不支持）
     /// </remarks>
     internal static Brush? Materialize(BackdropKind? kind) => kind switch
     {
         null or BackdropKind.None => null,
-        // UWP 移植：Mica/MicaAlt 是 WinUI3 专属窗口材料 —— 平台做不到，降级为无背景。
         BackdropKind.Mica => null,
         BackdropKind.MicaAlt => null,
-        BackdropKind.DesktopAcrylic => new AcrylicBrush(),
+        BackdropKind.DesktopAcrylic => CreateWindowAcrylicBrush(),
         BackdropKind.Transparent => TransparentUnsupported(),
         _ => null,
     };
+
+    // 配方对齐 UWP-Blank-Template（App.xaml.cs:118-129）：HostBackdrop + 按主题
+    // TintColor(#FF202020/#FFF3F3F3) + TintOpacity=0.8 + 同色 FallbackColor。
+    // 注意：本文件是未接稳定根（InstallStableRoot）的旧实现，材质刷直接写到
+    // Window.Content；真正的窗口根修复（ContentControl→Frame）在迁移主线
+    // src/Reactor/Hosting/BackdropApplier.cs。
+    internal static Brush CreateWindowAcrylicBrush()
+    {
+        var tint = AcrylicTintForTheme();
+        return new AcrylicBrush
+        {
+            BackgroundSource = AcrylicBackgroundSource.HostBackdrop,
+            TintColor = tint,
+            TintOpacity = 0.8,
+            FallbackColor = tint,
+        };
+    }
+
+    // 模板 GetIsDarkTheme()：优先窗口根的 ActualTheme，为 Default 时回落应用主题。
+    private static Color AcrylicTintForTheme()
+    {
+        ElementTheme actual = ElementTheme.Default;
+        try
+        {
+            actual = (Window.Current?.Content as FrameworkElement)?.ActualTheme ?? ElementTheme.Default;
+        }
+        catch (global::System.Exception) { }
+        if (actual == ElementTheme.Default)
+            actual = Application.Current?.RequestedTheme == ApplicationTheme.Dark
+                ? ElementTheme.Dark
+                : ElementTheme.Light;
+        return actual == ElementTheme.Dark
+            ? Color.FromArgb(255, 32, 32, 32)
+            : Color.FromArgb(255, 243, 243, 243);
+    }
 
     // UWP 移植：把 backdrop Brush 应用到窗口内容根的背景。
     // UWP 的 Window 没有 SystemBackdrop 属性；背景只能落在内容控件上。
