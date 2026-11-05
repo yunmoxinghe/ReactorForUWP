@@ -1,5 +1,6 @@
 using System;
 using Microsoft.UI.Reactor;
+using Microsoft.UI.Reactor.Core;
 using Windows.UI.ViewManagement;
 
 namespace UwpLifecycleProbe;
@@ -773,4 +774,270 @@ internal static class ProbeDebug
 
     private static string Fmt(Windows.UI.Color? color) =>
         color is { } c ? $"#{c.A:X2}{c.R:X2}{c.G:X2}{c.B:X2}" : "null";
+
+    /// <summary>
+    /// 材质桥接自检：依次应用 Mica / DesktopAcrylic / AcrylicThin / MicaAlt / None，
+    /// 每一步读回窗口内容根、WinUI 2 附加属性、背景画刷类型与 BackgroundSource。
+    /// 只证明「API 真被调用、状态真落上」，不冒充「肉眼看到了材质」——
+    /// 合成器是否出图、Win11 / Win10 的视觉差异需真机抓帧复核。
+    /// </summary>
+    internal static void ProbeBackdrop(Action<string>? status)
+    {
+        try
+        {
+            var w = ReactorApp.PrimaryWindow;
+            var win = Windows.UI.Xaml.Window.Current;
+            if (w is null || win is null)
+            {
+                Evidence.Log($"DBG_BACKDROP_SKIP primaryWindow={(w is null ? "null" : "ok")} window={(win is null ? "null" : "ok")}");
+                status?.Invoke("材质自检跳过：窗口不可用");
+                return;
+            }
+
+            var saved = w.Backdrop;
+            var root0 = win.Content;
+            Evidence.Log(
+                $"DBG_BACKDROP_BASE root={root0?.GetType().Name ?? "null"} " +
+                $"saved={(saved is null ? "null" : saved.Kind?.ToString() ?? "factory")}");
+
+            var resources = Windows.UI.Xaml.Application.Current?.Resources;
+            string DescribeResource(string key)
+            {
+                var value = resources is not null && resources.ContainsKey(key) ? resources[key] : null;
+                var source = value is Windows.UI.Xaml.Media.AcrylicBrush ab
+                    ? ab.BackgroundSource.ToString()
+                    : "n/a";
+                return $"{value?.GetType().Name ?? "missing"}/src={source}";
+            }
+            Evidence.Log(
+                $"DBG_BACKDROP_RESOURCES window={DescribeResource("SystemControlAcrylicWindowBrush")} " +
+                $"element={DescribeResource("SystemControlAcrylicElementBrush")}");
+
+            void Capture(string tag)
+            {
+                var content = win.Content;
+                var cc = content as Windows.UI.Xaml.Controls.ContentControl;
+                bool attached = cc is not null
+                    && Microsoft.UI.Xaml.Controls.BackdropMaterial.GetApplyToRootOrPageBackground(cc);
+                var root = (attached ? cc!.Content : content) as Windows.UI.Xaml.FrameworkElement;
+                Windows.UI.Xaml.Media.Brush? bg = root switch
+                {
+                    Windows.UI.Xaml.Controls.Border b => b.Background,
+                    Windows.UI.Xaml.Controls.Panel p => p.Background,
+                    Windows.UI.Xaml.Controls.Control c => c.Background,
+                    _ => null,
+                };
+                var hostBg = cc?.Background;
+                var acrylic = bg as Windows.UI.Xaml.Media.AcrylicBrush;
+                // WinUI 2 的 BackdropMaterial 会按主题/版本/设备状态自行往宿主写
+                // 中性色画刷，所以不能只记类型名：把 alpha 与 Opacity 一起落盘，
+                // 才能分清「透明占位」和「Win10/省电回退的不透明底色」。
+                string hostBgDesc = hostBg switch
+                {
+                    null => "null",
+                    Windows.UI.Xaml.Media.SolidColorBrush s =>
+                        $"SolidColorBrush/#{s.Color.A:X2}{s.Color.R:X2}{s.Color.G:X2}{s.Color.B:X2}/op={s.Opacity}",
+                    _ => hostBg.GetType().Name,
+                };
+                // 遮挡诊断：BackdropMaterial 若把合成视觉挂成 element child visual，
+                // 按 Learn 的语义它是「最后一个 child，在 z 序最上层」，会糊住内容。
+                // 同时落盘可视树层数与宿主/内容的实际尺寸，区分「盖住」和「挤没了」。
+                string childVisual = "n/a", tree = "n/a", size = "n/a", hit = "n/a";
+                if (cc is not null)
+                {
+                    try
+                    {
+                        var cv = Windows.UI.Xaml.Hosting.ElementCompositionPreview.GetElementChildVisual(cc);
+                        childVisual = cv is null ? "null" : $"{cv.GetType().Name}/size={cv.Size.X:F0}x{cv.Size.Y:F0}";
+                        int n = Windows.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(cc);
+                        var names = new System.Collections.Generic.List<string>();
+                        for (int i = 0; i < n && i < 8; i++)
+                            names.Add(Windows.UI.Xaml.Media.VisualTreeHelper.GetChild(cc, i).GetType().Name);
+                        tree = $"count={n}[{string.Join(",", names)}]";
+                        size = $"host={cc.ActualWidth:F0}x{cc.ActualHeight:F0} root={root?.ActualWidth:F0}x{root?.ActualHeight:F0}";
+                        var hits = Windows.UI.Xaml.Media.VisualTreeHelper.FindElementsInHostCoordinates(
+                            new Windows.Foundation.Point(cc.ActualWidth / 2, cc.ActualHeight / 2), cc);
+                        int k = 0;
+                        var hitNames = new System.Collections.Generic.List<string>();
+                        foreach (var h in hits)
+                        {
+                            if (k++ >= 4) break;
+                            hitNames.Add(h.GetType().Name);
+                        }
+                        hit = $"count={k}[{string.Join(",", hitNames)}]";
+                    }
+                    catch (Exception ex) { childVisual = "throw:" + ex.GetType().Name; }
+                }
+                Evidence.Log(
+                    $"DBG_BACKDROP_{tag} content={content?.GetType().Name ?? "null"} " +
+                    $"micaAttached={attached} hostBg={hostBgDesc} " +
+                    $"rootRestored={ReferenceEquals(root, root0)} " +
+                    $"brush={bg?.GetType().Name ?? "null"} " +
+                    $"source={(acrylic is null ? "n/a" : acrylic.BackgroundSource.ToString())} " +
+                    $"childVisual={childVisual} tree={tree} size={size} hit={hit}");
+            }
+
+            w.Backdrop = BackdropChoice.Of(BackdropKind.Mica);
+            Capture("MICA");
+
+            var firstHost = win.Content;
+            w.Backdrop = BackdropChoice.Of(BackdropKind.Mica);
+            Evidence.Log($"DBG_BACKDROP_MICA_REPEAT hostStable={ReferenceEquals(win.Content, firstHost)}");
+
+            w.Backdrop = BackdropChoice.Of(BackdropKind.DesktopAcrylic);
+            Capture("DESKTOP_ACRYLIC");
+
+            w.Backdrop = BackdropChoice.Of(BackdropKind.AcrylicThin);
+            Capture("ACRYLIC_THIN");
+
+            w.Backdrop = BackdropChoice.Of(BackdropKind.MicaAlt);
+            Capture("MICA_ALT");
+
+            w.Backdrop = null;
+            Capture("NONE");
+
+            // 压力段：模拟用户连点材质按钮。Reactor 每次状态更新都会重写
+            // Window.Content，宿主所有权一旦错乱，整棵内容树会被吞掉
+            // （现场：ArgumentException 0x80070057 @ ContentControl.set_Content）。
+            // 这里反复切换后读回真实内容根是否还是启动时的 root0。
+            for (int i = 0; i < 3; i++)
+            {
+                w.Backdrop = BackdropChoice.Of(BackdropKind.Mica);
+                w.Backdrop = BackdropChoice.Of(BackdropKind.DesktopAcrylic);
+                w.Backdrop = BackdropChoice.Of(BackdropKind.AcrylicThin);
+                w.Backdrop = null;
+            }
+            w.Backdrop = BackdropChoice.Of(BackdropKind.Mica);
+            Capture("STRESS_MICA");
+            w.Backdrop = null;
+            Capture("STRESS_NONE");
+
+            w.Backdrop = saved;
+            Evidence.Log("DBG_BACKDROP_RESTORED");
+            status?.Invoke("材质自检完成（已还原原材质）");
+        }
+        catch (Exception ex)
+        {
+            Evidence.Log($"DBG_BACKDROP_THROW {Evidence.Flatten(ex)}");
+            status?.Invoke("材质自检失败：" + ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// 延迟取样 Mica 的<b>稳定态</b>。Capture() 是同步读数，此时新宿主还没进布局
+    /// 周期（tree=count=0、size=0x0），不能作为「内容被盖住 / 没渲染」的证据。
+    /// 这里切到 Mica 后等一个布局周期，把可视树、命中链、合成子视觉和尺寸再读一遍，
+    /// 随后自动还原，避免污染后续窗口 API 判据。
+    /// </summary>
+    internal static void ProbeMicaSteady(Action<string>? status)
+    {
+        try
+        {
+            var w = ReactorApp.PrimaryWindow;
+            var win = Windows.UI.Xaml.Window.Current;
+            if (w is null || win is null)
+            {
+                Evidence.Log("DBG_BACKDROP_STEADY_SKIP");
+                return;
+            }
+
+            var saved = w.Backdrop;
+            w.Backdrop = BackdropChoice.Of(BackdropKind.Mica);
+            Windows.UI.Xaml.DispatcherTimer? timer = null;
+            timer = new Windows.UI.Xaml.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+            timer.Tick += (_, _) =>
+            {
+                timer!.Stop();
+                try
+                {
+                    var cc = win.Content as Windows.UI.Xaml.Controls.ContentControl;
+                    var root = (cc?.Content ?? win.Content) as Windows.UI.Xaml.FrameworkElement;
+                    string childVisual = "n/a", tree = "n/a", size = "n/a", hit = "n/a";
+                    if (cc is not null)
+                    {
+                        var cv = Windows.UI.Xaml.Hosting.ElementCompositionPreview.GetElementChildVisual(cc);
+                        childVisual = cv is null ? "null" : $"{cv.GetType().Name}/size={cv.Size.X:F0}x{cv.Size.Y:F0}";
+                        int n = Windows.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(cc);
+                        var names = new System.Collections.Generic.List<string>();
+                        for (int i = 0; i < n && i < 8; i++)
+                            names.Add(Windows.UI.Xaml.Media.VisualTreeHelper.GetChild(cc, i).GetType().Name);
+                        tree = $"count={n}[{string.Join(",", names)}]";
+                        size = $"host={cc.ActualWidth:F0}x{cc.ActualHeight:F0} root={root?.ActualWidth:F0}x{root?.ActualHeight:F0}";
+                        var hits = Windows.UI.Xaml.Media.VisualTreeHelper.FindElementsInHostCoordinates(
+                            new Windows.Foundation.Point(Math.Max(1, cc.ActualWidth / 2), Math.Max(1, cc.ActualHeight / 2)), cc);
+                        int k = 0;
+                        var hitNames = new System.Collections.Generic.List<string>();
+                        foreach (var h in hits)
+                        {
+                            if (k++ >= 6) break;
+                            hitNames.Add(h.GetType().Name);
+                        }
+                        hit = $"count={k}[{string.Join(",", hitNames)}]";
+                    }
+                    Evidence.Log(
+                        $"DBG_BACKDROP_STEADY content={win.Content?.GetType().Name ?? "null"} " +
+                        $"childVisual={childVisual} tree={tree} size={size} hit={hit}");
+                }
+                catch (Exception ex)
+                {
+                    Evidence.Log($"DBG_BACKDROP_STEADY_THROW {Evidence.Flatten(ex)}");
+                }
+                finally
+                {
+                    // -StayOpen 本来就是真机抓帧开关：这种跑法把窗口留在 Mica 态，
+                    // 便于对画面取证；正常回归仍还原，不影响后续判据。
+                    if (ProbeRoot.StayOpen)
+                        Evidence.Log("DBG_BACKDROP_STEADY_HELD stayopen");
+                    else
+                    {
+                        w.Backdrop = saved;
+                        Evidence.Log("DBG_BACKDROP_STEADY_RESTORED");
+                    }
+                }
+            };
+            timer.Start();
+            status?.Invoke("Mica 稳态取样已排队");
+        }
+        catch (Exception ex)
+        {
+            Evidence.Log($"DBG_BACKDROP_STEADY_SETUP_THROW {Evidence.Flatten(ex)}");
+            status?.Invoke("稳态取样排队失败：" + ex.Message);
+        }
+    }
+
+    /// <summary>调试面板：手动切到指定材质。</summary>
+    internal static void SetBackdrop(BackdropKind kind, Action<string>? status)
+    {
+        try
+        {
+            var w = ReactorApp.PrimaryWindow;
+            if (w is null) { status?.Invoke("PrimaryWindow=null"); return; }
+            w.Backdrop = BackdropChoice.Of(kind);
+            Evidence.Log($"DBG_BACKDROP_MANUAL kind={kind}");
+            status?.Invoke($"已切到 {kind}");
+        }
+        catch (Exception ex)
+        {
+            Evidence.Log($"DBG_BACKDROP_MANUAL_THROW {Evidence.Flatten(ex)}");
+            status?.Invoke("切换材质失败：" + ex.Message);
+        }
+    }
+
+    /// <summary>调试面板：清除材质。</summary>
+    internal static void ClearBackdrop(Action<string>? status)
+    {
+        try
+        {
+            var w = ReactorApp.PrimaryWindow;
+            if (w is null) { status?.Invoke("PrimaryWindow=null"); return; }
+            w.Backdrop = null;
+            Evidence.Log("DBG_BACKDROP_MANUAL kind=None");
+            status?.Invoke("材质已清除");
+        }
+        catch (Exception ex)
+        {
+            Evidence.Log($"DBG_BACKDROP_MANUAL_THROW {Evidence.Flatten(ex)}");
+            status?.Invoke("清除材质失败：" + ex.Message);
+        }
+    }
 }

@@ -3267,6 +3267,28 @@ public sealed partial class ReactorWindow : IDisposable
     /// <see cref="ResetTitleBarColors"/> 可交还主题/系统接管。</para>
     /// <para>关闭按钮的 hover/pressed 背景由系统强制接管，写入不生效。</para>
     /// </remarks>
+    /// <summary>
+    /// 窗口背景材质的命令式入口（UWP 桥接）。与 <see cref="TitleBarColors"/> 同风格：
+    /// 立即应用并同步写回 <see cref="Spec"/>，否则后续 <see cref="Update"/> 会用旧
+    /// <c>WindowSpec.Backdrop</c> 把材质打回去。声明式入口是
+    /// <c>WindowSpec.Backdrop</c> 与 DSL 的 <c>Backdrop(...)</c> 修饰符；树级修饰符
+    /// 依旧优先，会在下一次 render pass 覆盖这里的值。
+    /// </summary>
+    public BackdropChoice? Backdrop
+    {
+        get => Volatile.Read(ref _spec).Backdrop;
+        set
+        {
+            ThreadAffinity.ThrowIfNotOnUIThread("set_Backdrop");
+            if (_disposed) return;
+            var prev = Volatile.Read(ref _spec);
+            if (!Equals(prev.Backdrop, value))
+                Volatile.Write(ref _spec, prev with { Backdrop = value });
+            _host.BackdropApplier.SetWindowDefault(value);
+            _host.BackdropApplier.Apply(value);
+        }
+    }
+
     public WindowTitleBarColors TitleBarColors
     {
         get => _disposed ? WindowTitleBarColors.SystemDefault : _appWindow.TitleBarColors;

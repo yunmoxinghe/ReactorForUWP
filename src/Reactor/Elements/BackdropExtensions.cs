@@ -4,10 +4,11 @@ using Windows.UI.Xaml.Media;
 namespace Microsoft.UI.Reactor;
 
 /// <summary>
-/// Declarative <see cref="SystemBackdrop"/> modifier (spec 033 §6). Applied to a
-/// Reactor root element, the modifier instructs the hosting Reactor host to set
-/// the corresponding <see cref="Windows.UI.Xaml.Window.SystemBackdrop"/> on its
-/// owning window.
+/// Declarative backdrop-material modifier (spec 033 §6). Applied to a
+/// Reactor root element, the modifier instructs the hosting Reactor host to
+/// apply the corresponding material on its owning window: WinUI 2
+/// <c>BackdropMaterial</c> (Mica) or an <see cref="AcrylicBrush"/> with the
+/// appropriate <see cref="AcrylicBackgroundSource"/>.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -20,8 +21,7 @@ namespace Microsoft.UI.Reactor;
 public static class BackdropExtensions
 {
     /// <summary>
-    /// Sets the system backdrop on the hosting window using a built-in
-    /// <see cref="BackdropKind"/> selector.
+    /// Applies a built-in <see cref="BackdropKind"/> material to the hosting window.
     /// </summary>
     public static T Backdrop<T>(this T el, BackdropKind kind) where T : Element
     {
@@ -30,9 +30,9 @@ public static class BackdropExtensions
     }
 
     /// <summary>
-    /// Sets the system backdrop on the hosting window using a custom factory.
-    /// Use this overload to apply tinted Mica, custom blur tints, or any other
-    /// <see cref="SystemBackdrop"/> subclass.
+    /// Applies a custom <see cref="Brush"/> produced by <paramref name="factory"/>
+    /// to the hosting window's content root. UWP 移植：工厂类型由 WinUI 3 的
+    /// <c>SystemBackdrop</c> 降级为 <see cref="Brush"/>。
     /// </summary>
     public static T Backdrop<T>(this T el, global::System.Func<Brush?> factory) where T : Element
     {

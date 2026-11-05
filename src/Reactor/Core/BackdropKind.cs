@@ -3,16 +3,18 @@ using Windows.UI.Xaml.Media;
 namespace Microsoft.UI.Reactor.Core;
 
 /// <summary>
-/// Declarative selector for the WinUI <see cref="SystemBackdrop"/> applied to a
-/// Reactor-hosted <see cref="Windows.UI.Xaml.Window"/>. Set via the
+/// Declarative selector for the backdrop material applied to a Reactor-hosted
+/// <see cref="Windows.UI.Xaml.Window"/>. Set via the
 /// <see cref="Microsoft.UI.Reactor.BackdropExtensions.Backdrop{T}(T, BackdropKind)"/>
-/// modifier on a Reactor root tree.
+/// modifier on a Reactor root tree, or through <c>WindowSpec.Backdrop</c>.
 /// </summary>
 /// <remarks>
-/// Spec 033 §6. Mica/Acrylic backdrops are a Windows 11 (build 22000+) feature.
-/// On Windows 10 the WinUI <see cref="Windows.UI.Xaml.Window.SystemBackdrop"/>
-/// setter no-ops; we delegate to that behavior rather than reimplementing the
-/// fallback ladder.
+/// Spec 033 §6. UWP 移植：Mica 由 WinUI 2 的
+/// <c>Microsoft.UI.Xaml.Controls.BackdropMaterial</c> 提供，要求 Windows 11
+/// (build 22000+)；在 Windows 10 上该控件自身回退为纯色。Acrylic 由
+/// <see cref="AcrylicBrush"/> 提供，<see cref="AcrylicBackgroundSource"/> 决定采样
+/// 窗口背后（HostBackdrop）还是应用内（Backdrop）。两者都由平台处理主题切换、
+/// 高对比度、透明效果关闭与省电模式的降级，框架不重写回退阶梯。
 /// </remarks>
 public enum BackdropKind
 {
@@ -31,20 +33,18 @@ public enum BackdropKind
     /// <summary>Acrylic (thin variant). Subtler blur than <see cref="DesktopAcrylic"/>.</summary>
     AcrylicThin,
 
-    /// <summary>
-    /// Transparent backdrop. Requires Windows App SDK support; unsupported platforms fall back to no backdrop.
-    /// </summary>
+    /// <summary>Transparent backdrop. UWP 无对应物；降级为无背景并记诊断日志。</summary>
     Transparent,
 }
 
 /// <summary>
 /// Tagged value stored in <see cref="ElementModifiers.Backdrop"/>. Holds either a
 /// <see cref="BackdropKind"/> selector (the common case, materialized by the host
-/// into a built-in WinUI backdrop) or a custom factory delegate (escape hatch for
-/// tinted Mica or third-party <see cref="SystemBackdrop"/> subclasses) — never
+/// into a built-in UWP backdrop) or a custom factory delegate (escape hatch for
+/// a themed <see cref="Brush"/> or composition-backed brush) — never
 /// both, never neither. The "exactly one set" invariant is enforced by the
 /// private constructor; construct via <see cref="Of(BackdropKind)"/> or
-/// <see cref="Of(global::System.Func{SystemBackdrop})"/>.
+/// <c>Of(Func&lt;Brush&gt;)</c>.
 /// </summary>
 /// <remarks>
 /// Equality is value-based on <see cref="Kind"/> and reference-based on

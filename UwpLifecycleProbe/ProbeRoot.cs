@@ -163,10 +163,17 @@ public sealed class ProbeRoot : Component
                 ProbeDebug.ProbeTitleBarTheme(s => Evidence.Log("DBG_AUTO_STATUS " + s));
                 ProbeDebug.ProbeColorTiming(s => Evidence.Log("DBG_AUTO_STATUS " + s));
                 ProbeDebug.ProbePreferredLaunch(s => Evidence.Log("DBG_AUTO_STATUS " + s));
+                // 材质自检放在窗口 API 探针之前：它会临时包一层 Mica 宿主，结束时
+                // 还原。放到后面会让标题栏显隐/VisibleBounds 这类平台异步事件落在
+                // 被改过的内容树上，干扰既有判据的时序基线。
+                ProbeDebug.ProbeBackdrop(s => Evidence.Log("DBG_AUTO_STATUS " + s));
                 ProbeDebug.ProbeRemainingWindowApis(s => Evidence.Log("DBG_AUTO_STATUS " + s));
                 // 放在最后一步：Cancel 演练只否决一次 Close()，随后 tick 6 的正式关闭
                 // 会补上第二次，用来核对事件计数与关闭理由不串味。
                 ProbeDebug.ProbeCloseChain(s => Evidence.Log("DBG_AUTO_STATUS " + s));
+                // 稳态取样放最后：它要临时切到 Mica 并保持一个布局周期，不能让
+                // 这层宿主影响前面的窗口几何 / 标题栏 / 关闭链读数。
+                ProbeDebug.ProbeMicaSteady(s => Evidence.Log("DBG_AUTO_STATUS " + s));
                 Evidence.Log("DBG_AUTO_END");
 
                 // 首采（挂载瞬间）CoreApplicationViewTitleBar 的 Height/inset 全是 0，
@@ -218,7 +225,13 @@ public sealed class ProbeRoot : Component
                         Button("关闭链演练", () => ProbeDebug.ProbeCloseChain(setDebugStatus))),
                     HStack(8,
                         Button("改色时序", () => ProbeDebug.ProbeColorTiming(setDebugStatus)),
-                        Button("关闭窗口", () => RequestCloseForce(setDebugStatus))))));
+                        Button("关闭窗口", () => RequestCloseForce(setDebugStatus))),
+                    HStack(8,
+                        Button("材质自检", () => ProbeDebug.ProbeBackdrop(setDebugStatus)),
+                        Button("云母", () => ProbeDebug.SetBackdrop(BackdropKind.Mica, setDebugStatus)),
+                        Button("桌面亚克力", () => ProbeDebug.SetBackdrop(BackdropKind.DesktopAcrylic, setDebugStatus)),
+                        Button("应用内亚克力", () => ProbeDebug.SetBackdrop(BackdropKind.AcrylicThin, setDebugStatus)),
+                        Button("关闭材质", () => ProbeDebug.ClearBackdrop(setDebugStatus))))));
     }
 
     /// <summary>

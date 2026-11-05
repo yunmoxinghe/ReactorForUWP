@@ -3,6 +3,7 @@ using Microsoft.UI.Reactor.Core;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Media;
+using MuxControls = Microsoft.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor.Hosting;
 
@@ -19,8 +20,11 @@ namespace Microsoft.UI.Reactor.Hosting;
 /// lifetime of the host. <see cref="ReactorHostControl"/> hosts that do not own
 /// their window pass <c>null</c> for <c>window</c> and the applier no-ops with a
 /// debug log.
-/// UWP 移植：WinUI3 的窗口级 <c>Window.SystemBackdrop</c> 在 UWP 不存在；降级为把
-/// 物化后的 <see cref="Brush"/> 应用到窗口内容根的背景（Border/Panel/Control）。
+/// UWP 移植：WinUI3 的窗口级 <c>Window.SystemBackdrop</c> 在 UWP 不存在。官方 UWP
+/// 入口是 WinUI 2 的 <c>Microsoft.UI.Xaml.Controls.BackdropMaterial</c>（Mica，
+/// Win11 22000+；Win10 由控件自身回退纯色），以及 <see cref="AcrylicBrush"/> 的
+/// <c>BackgroundSource</c>（HostBackdrop / Backdrop）。前者是附加属性、只能挂在
+/// <see cref="Control"/> 上且要求内容背景透明；后者是普通画刷。
 /// </remarks>
 internal sealed class BackdropApplier
 {
@@ -65,6 +69,23 @@ internal sealed class BackdropApplier
     // so apps that declare backdrop on the spec don't have to also push a
     // Backdrop modifier through the root component.
     private BackdropChoice? _windowDefault;
+
+    // UWP 移植：Mica 的宿主。ReactorHost 每次内容根变化时直接写
+    // Window.Content，会把它顶掉；Apply 在每次 render pass 末尾被调用，因此这里
+    // 只做引用级的宿主结构校验并在必要时重挂（不重新物化材质）。
+    private ContentControl? _micaHost;
+    private bool _micaApplied;
+
+    // 标记「本 applier 造的宿主」。ReactorHost 每次 render 都会重写 Window.Content，
+    // 切材质时窗口上可能残留上一轮的宿主；没有标记就无法区分它和应用自己的
+    // ContentControl，容易把宿主再塞进另一个宿主的 Content（0x80070057 + 内容树丢失）。
+    private static readonly object s_micaHostMarker = new();
+
+    private static bool IsMicaHost(UIElement? element)
+        => element is ContentControl cc && ReferenceEquals(cc.Tag, s_micaHostMarker);
+
+    // 只清理由本 applier 写上去的背景，不替应用擦掉它自己声明的 Background。
+    private Brush? _appliedBrush;
 
     public BackdropApplier(Window? window)
     {
@@ -123,37 +144,60 @@ internal sealed class BackdropApplier
         var nextKind = choice?.Kind;
         var nextFactory = choice?.Factory;
 
+        // Mica 生效期间，ReactorHost 换内容根会重写 Window.Content，把宿主顶掉。
+        // 每帧做一次引用级检查；宿主被顶掉时本次不能短路，要把材质重新挂回去。
+        bool hostReinstalled = _micaApplied && EnsureMicaHost();
+
         // No change since last apply — bail out before touching the window.
-        if (_hasApplied && nextKind == _lastKind && ReferenceEquals(nextFactory, _lastFactory))
+        if (_hasApplied && !hostReinstalled && nextKind == _lastKind && ReferenceEquals(nextFactory, _lastFactory))
             return false;
 
-        // UWP 移植：WinUI3 的 Window.SystemBackdrop 写入降级为窗口内容根的 Brush 背景。
+        bool wantsMica = nextKind is BackdropKind.Mica or BackdropKind.MicaAlt;
+
         Brush? backdrop = null;
-        try
+        if (!wantsMica)
         {
-            backdrop = nextFactory is not null
-                ? nextFactory()
-                : Materialize(nextKind);
-        }
-        catch (global::System.Exception ex)
-        {
-            // Backdrop instantiation can fail on Win10 or under restricted hosting
-            // models. Spec §6 delegates to WinUI's behavior for unsupported builds,
-            // but a constructor throw would otherwise propagate up the render loop;
-            // catch and fall back to "no backdrop" with a diagnostic log.
-            Debug.WriteLine($"[Reactor] Backdrop materialization failed for kind={nextKind}: {ex.GetType().Name}: {ex.Message}");
-            if (nextKind == BackdropKind.Transparent)
-                Core.Diagnostics.DiagnosticLog.Warning(Core.Diagnostics.LogCategory.Hosting, "Backdrop.Transparent", "TransparentBackdrop is unsupported; falling back to no backdrop.");
-            backdrop = null;
+            try
+            {
+                backdrop = nextFactory is not null
+                    ? nextFactory()
+                    : Materialize(nextKind);
+            }
+            catch (global::System.Exception ex)
+            {
+                // Backdrop instantiation can fail on Win10 or under restricted hosting
+                // models. A constructor throw would otherwise propagate up the render
+                // loop; catch and fall back to "no backdrop" with a diagnostic log.
+                Debug.WriteLine($"[Reactor] Backdrop materialization failed for kind={nextKind}: {ex.GetType().Name}: {ex.Message}");
+                if (nextKind == BackdropKind.Transparent)
+                    Core.Diagnostics.DiagnosticLog.Warning(Core.Diagnostics.LogCategory.Hosting, "Backdrop.Transparent", "TransparentBackdrop is unsupported; falling back to no backdrop.");
+                backdrop = null;
+            }
         }
 
         try
         {
-            ApplyBackground(_window.Content as FrameworkElement, backdrop);
+            if (wantsMica)
+            {
+                if (nextKind == BackdropKind.MicaAlt)
+                {
+                    // WinUI 2 的 BackdropMaterial 只暴露 Mica 一种材质，没有 Windows App SDK
+                    // MicaKind.BaseAlt 的对应物。不伪造 tint，明确记为降级。
+                    Debug.WriteLine("[Reactor] BackdropKind.MicaAlt has no UWP counterpart; applying Mica (alt variant unavailable).");
+                }
+                EnsureMicaHost();
+                ClearOwnBackground();
+            }
+            else
+            {
+                ReleaseMicaHost(restoreContent: true);
+                bool applied = ApplyBackground(CurrentRoot(), backdrop);
+                _appliedBrush = applied ? backdrop : null;
+            }
         }
         catch (global::System.Exception ex)
         {
-            Debug.WriteLine($"[Reactor] Backdrop background apply threw: {ex.GetType().Name}: {ex.Message}");
+            Debug.WriteLine($"[Reactor] Backdrop apply threw: {ex.GetType().Name}: {ex.Message}");
             return false;
         }
 
@@ -180,14 +224,20 @@ internal sealed class BackdropApplier
     /// </param>
     public void Reset(bool windowClosed = false)
     {
+        bool canTouchWindow = !windowClosed && !WindowSurfaceGone;
+
         if (_window is null)
         {
             _hasApplied = false;
             return;
         }
-        if (!windowClosed && !WindowSurfaceGone)
+
+        // 先撤销 Mica 附加属性（窗口已毁时只清本地引用，不再碰 Window.Content）。
+        ReleaseMicaHost(restoreContent: canTouchWindow);
+
+        if (canTouchWindow)
         {
-            try { ApplyBackground(_window.Content as FrameworkElement, null); }
+            try { ApplyBackground(CurrentRoot(), null); }
             catch (global::System.Exception ex)
                 when (ex is global::System.ObjectDisposedException
                     or global::System.InvalidOperationException
@@ -196,6 +246,8 @@ internal sealed class BackdropApplier
                 Debug.WriteLine($"[Reactor] Backdrop reset failed: {ex.GetType().Name}: {ex.Message}");
             }
         }
+
+        _appliedBrush = null;
         _lastKind = null;
         _lastFactory = null;
         _hasApplied = false;
@@ -203,57 +255,223 @@ internal sealed class BackdropApplier
 
     /// <summary>
     /// Materializes a built-in backdrop instance for the given kind. Returns null
-    /// for <see cref="BackdropKind.None"/> (clears the host window).
+    /// for <see cref="BackdropKind.None"/> (clears the host window) and for Mica
+    /// variants (Mica is an attached property, not a <see cref="Brush"/>).
     /// </summary>
     /// <remarks>
     /// Visible for tests in the same assembly so the materialization mapping can
     /// be exercised without standing up a full host.
-    /// UWP 移植：SystemBackdrop 家族（Mica/DesktopAcrylicBackdrop 等）是
-    /// Windows App SDK 专属，UWP 包内不存在；降级为：
-    ///   - Mica / MicaAlt → null（UWP 无窗口级 Mica，no-op，平台做不到）
-    ///   - DesktopAcrylic / AcrylicThin → AcrylicBrush（UWP 应用级亚克力；UWP 无 DesktopAcrylicBrush 名）
-    ///   - Transparent → null（不支持）
+    /// UWP 移植映射（2026-11-05 按 Microsoft Learn 复核）：
+    /// <list type="bullet">
+    /// <item>Mica / MicaAlt → <c>BackdropMaterial.ApplyToRootOrPageBackground</c>；此处返回 null。</item>
+    /// <item>DesktopAcrylic → HostBackdrop 亚克力（采样窗口背后的桌面/其他窗口）。</item>
+    /// <item>AcrylicThin → Backdrop 亚克力（应用内亚克力，采样应用内容）。</item>
+    /// <item>Transparent → UWP 无对应物，保留警告并降级为无背景。</item>
+    /// </list>
     /// </remarks>
     internal static Brush? Materialize(BackdropKind? kind) => kind switch
     {
         null or BackdropKind.None => null,
-        // UWP 移植：Mica/MicaAlt 是 WinUI3 专属窗口材料 —— 平台做不到，降级为无背景。
         BackdropKind.Mica => null,
         BackdropKind.MicaAlt => null,
-        BackdropKind.DesktopAcrylic => new AcrylicBrush(),
-        BackdropKind.AcrylicThin => new AcrylicBrush(),
+        BackdropKind.DesktopAcrylic => CreateAcrylicBrush(hostBackdrop: true),
+        BackdropKind.AcrylicThin => CreateAcrylicBrush(hostBackdrop: false),
         BackdropKind.Transparent => TransparentUnsupported(),
         _ => null,
     };
 
-    // UWP 移植：把 backdrop Brush 应用到窗口内容根的背景。
+    // UWP 系统自带的亚克力主题资源：Window = HostBackdrop（桌面亚克力），
+    // Element = Backdrop（应用内亚克力）。它们自带 Light/Dark/HighContrast 三套
+    // 字典，并随「透明效果关闭 / 省电模式 / 低端硬件」自动回退纯色，比手写 tint 更
+    // 贴近官方推荐做法（见 Microsoft Learn《Acrylic material》）。资源缺失时才退化到
+    // 代码构造，且只设 BackgroundSource，不编造 tint 配方。
+    private const string WindowAcrylicResourceKey = "SystemControlAcrylicWindowBrush";
+    private const string ElementAcrylicResourceKey = "SystemControlAcrylicElementBrush";
+
+    internal static Brush CreateAcrylicBrush(bool hostBackdrop)
+    {
+        string key = hostBackdrop ? WindowAcrylicResourceKey : ElementAcrylicResourceKey;
+        try
+        {
+            var resources = Application.Current?.Resources;
+            if (resources is not null && resources.ContainsKey(key) && resources[key] is Brush themed)
+            {
+                Debug.WriteLine($"[Reactor] Acrylic theme resource used: {key} -> {themed.GetType().Name}");
+                return themed;
+            }
+            Debug.WriteLine($"[Reactor] Acrylic theme resource '{key}' unavailable; using default-tint AcrylicBrush.");
+        }
+        catch (global::System.Exception ex)
+        {
+            Debug.WriteLine($"[Reactor] Acrylic theme resource lookup failed for '{key}': {ex.GetType().Name}: {ex.Message}");
+        }
+
+        return new AcrylicBrush
+        {
+            BackgroundSource = hostBackdrop
+                ? AcrylicBackgroundSource.HostBackdrop
+                : AcrylicBackgroundSource.Backdrop,
+        };
+    }
+
+    /// <summary>
+    /// Ensures a stable <see cref="ContentControl"/> root carrying the WinUI 2 Mica
+    /// attached property. Returns true when the host had to be created or re-attached
+    /// (i.e. the content root moved).
+    /// </summary>
+    /// <remarks>
+    /// <para>The WinUI 2 <c>BackdropMaterial.SetApplyToRootOrPageBackground</c>
+    /// accessor takes a <c>Windows.UI.Xaml.Controls.Control</c>; a Reactor root is
+    /// normally a <see cref="Panel"/>, so the attached property cannot be set on it.
+    /// A ContentControl wrapper is the smallest XAML-level shape that both hosts the
+    /// whole content region and satisfies the API. No HWND / DWM interop is used.</para>
+    /// <para>Official guidance: "do not also set the Background property on the UI
+    /// content. The background must be transparent so the backdrop material shows
+    /// through." The wrapper's Background is therefore left null, and
+    /// <see cref="ClearOwnBackground"/> only removes a brush this applier wrote.</para>
+    /// </remarks>
+    private bool EnsureMicaHost()
+    {
+        if (_window is null) return false;
+        if (_micaHost is not null && ReferenceEquals(_window.Content, _micaHost))
+            return false;
+
+        var content = _window.Content;
+        // 窗口上挂着我们造的旧宿主（ReactorHost 换根顶掉了本轮宿主，或上一轮
+        // ReleaseMicaHost 没走还原分支）：先把它里面的真实 UI 内容取出来。
+        // 绝不把 ContentControl 塞进另一个 ContentControl.Content —— 那会抛
+        // ArgumentException(0x80070057)，并把整棵内容树吞掉（用户看到按钮全没了）。
+        if (!ReferenceEquals(content, _micaHost) && IsMicaHost(content))
+        {
+            var stale = (ContentControl)content;
+            content = stale.Content as UIElement;
+            stale.Content = null;
+        }
+        // 兜底：自引用无论如何都不允许。
+        if (ReferenceEquals(content, _micaHost)) return false;
+
+        // Detach before re-parenting: WinUI throws "Element already has a logical
+        // parent" otherwise.
+        _window.Content = null;
+
+        if (_micaHost is null)
+        {
+            _micaHost = new ContentControl
+            {
+                Tag = s_micaHostMarker,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                VerticalContentAlignment = VerticalAlignment.Stretch,
+                Background = null,
+            };
+        }
+        else
+        {
+            _micaHost.Content = null;
+        }
+
+        if (!_micaApplied)
+        {
+            MuxControls.BackdropMaterial.SetApplyToRootOrPageBackground(_micaHost, true);
+            _micaApplied = true;
+        }
+
+        _micaHost.Content = content;
+        _window.Content = _micaHost;
+        return true;
+    }
+
+    private void ReleaseMicaHost(bool restoreContent)
+    {
+        var host = _micaHost;
+        if (host is null) return;
+
+        if (_micaApplied)
+        {
+            try { MuxControls.BackdropMaterial.SetApplyToRootOrPageBackground(host, false); }
+            catch (global::System.Exception ex)
+            {
+                Debug.WriteLine($"[Reactor] BackdropMaterial detach failed: {ex.GetType().Name}: {ex.Message}");
+            }
+            _micaApplied = false;
+        }
+
+        var current = _window?.Content;
+        var inner = host.Content as UIElement;
+        host.Content = null;
+
+        if (restoreContent && _window is not null)
+        {
+            if (ReferenceEquals(current, host))
+                _window.Content = inner;                    // 常规：还原真实内容根
+            else if (IsMicaHost(current))
+                ((ContentControl)current).Content = inner;  // 后继宿主：把内容迁过去，别丢
+            // 否则 ReactorHost 已经把新根写进 Window.Content；宿主持有的旧根
+            // 按框架正常换根语义丢弃，绝不写回去覆盖新根。
+        }
+
+        _micaHost = null;
+    }
+
+    /// <summary>内容根：Mica 宿主在位时它在 host.Content 里，否则就是 Window.Content。</summary>
+    private FrameworkElement? CurrentRoot()
+    {
+        var content = _window?.Content;
+        if (_micaHost is not null && ReferenceEquals(content, _micaHost))
+            return _micaHost.Content as FrameworkElement;
+        return content as FrameworkElement;
+    }
+
+    /// <summary>只清理由本 applier 写上去的背景，绝不擦掉应用自己声明的 Background。</summary>
+    private void ClearOwnBackground()
+    {
+        var root = CurrentRoot();
+        if (root is null || _appliedBrush is null) return;
+        if (TryGetBackground(root, out var current) && ReferenceEquals(current, _appliedBrush))
+            SetBackground(root, null);
+        _appliedBrush = null;
+    }
+
     // UWP 的 Window 没有 SystemBackdrop 属性；背景只能落在内容控件上。
     // Border/Panel/Control 覆盖绝大多数 Reactor 宿主根形状；其他类型 no-op。
-    private static void ApplyBackground(FrameworkElement? fe, Brush? brush)
+    private static bool ApplyBackground(FrameworkElement? fe, Brush? brush)
     {
+        if (fe is null) return false;
         switch (fe)
         {
             case Border border:
                 border.Background = brush;
-                break;
+                return true;
             case Panel panel:
                 panel.Background = brush;
-                break;
+                return true;
             case Control control:
                 control.Background = brush;
-                break;
+                return true;
             default:
                 Debug.WriteLine("[Reactor] Backdrop background ignored: window content type does not expose a Background.");
-                break;
+                return false;
         }
     }
+
+    private static bool TryGetBackground(FrameworkElement fe, out Brush? brush)
+    {
+        switch (fe)
+        {
+            case Border border: brush = border.Background; return true;
+            case Panel panel: brush = panel.Background; return true;
+            case Control control: brush = control.Background; return true;
+            default: brush = null; return false;
+        }
+    }
+
+    private static void SetBackground(FrameworkElement fe, Brush? brush) => ApplyBackground(fe, brush);
 
     private static Brush? TransparentUnsupported()
     {
         Core.Diagnostics.DiagnosticLog.Warning(
             Core.Diagnostics.LogCategory.Hosting,
             "Backdrop.Transparent",
-            "TransparentBackdrop is unavailable in the referenced Windows App SDK; falling back to no backdrop.");
+            "TransparentBackdrop has no UWP counterpart; falling back to no backdrop.");
         return null;
     }
 }

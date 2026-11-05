@@ -390,6 +390,27 @@ if ($DebugAuto) {
     $checks['调试: 单次提交写齐 12 槽']      = Has 'DBG_COLOR_TIMING set=12 repeat=0 update=0 reset=12 extend=12 total=36'
     $checks['调试: 每个改色动作仅 1 次提交']  = Has 'DBG_COLOR_TIMING_COMMITS set=1 repeat=0 update=0 reset=1 extend=1 total=3'
     $checks['调试: 提交数与写入数严格对应']    = (Has 'DBG_COLOR_TIMING .*total=36') -and (Has 'DBG_COLOR_TIMING_COMMITS .*total=3')
+    # 材质桥接：Mica 走 WinUI 2 BackdropMaterial 附加属性（只接受 Control，故内容根
+    # 被包进 ContentControl 且宿主背景必须透明）；Acrylic 两支分别要求
+    # HostBackdrop / Backdrop，不能像迁移初版那样共用一个空构造画刷。
+    # MicaAlt 在 UWP 没有对应变体，只断言它确实落到 Mica，降级登记在 BLOCKERS，
+    # 不冒充实现了 BaseAlt。视觉出图/Win10 回退仍需真机抓帧，不在本判据内。
+    $checks['调试: 系统亚克力资源两支正确']   = Has 'DBG_BACKDROP_RESOURCES window=AcrylicBrush/src=HostBackdrop element=AcrylicBrush/src=Backdrop'
+    # hostBg 不能断言为 null：实测 BackdropMaterial 置位后 WinUI 2 会自己往宿主写
+    # 一个 SolidColorBrush/#00000000（alpha=0）的透明画刷。要求「透明」而不是「null」，
+    # 既符合官方 "the background must be transparent"，也不钉死平台实现细节。
+    $checks['调试: Mica 附加属性与透明宿主']  = Has 'DBG_BACKDROP_MICA .*micaAttached=True hostBg=(null|SolidColorBrush/#00[0-9A-F]{6}/op=1) rootRestored=True'
+    $checks['调试: 重复设 Mica 不重建宿主']   = Has 'DBG_BACKDROP_MICA_REPEAT hostStable=True'
+    $checks['调试: 桌面亚克力为 HostBackdrop'] = Has 'DBG_BACKDROP_DESKTOP_ACRYLIC .*micaAttached=False .*source=HostBackdrop'
+    $checks['调试: 应用内亚克力为 Backdrop']  = Has 'DBG_BACKDROP_ACRYLIC_THIN .*micaAttached=False .*source=Backdrop'
+    $checks['调试: MicaAlt 降级落到 Mica']    = Has 'DBG_BACKDROP_MICA_ALT .*micaAttached=True'
+    $checks['调试: 清除材质撤销宿主与画刷']   = Has 'DBG_BACKDROP_NONE .*micaAttached=False .*brush=null'
+    $checks['调试: 材质现场已还原']           = Has 'DBG_BACKDROP_RESTORED'
+    # 遮挡/丢内容回归：稳态下宿主模板已应用、命中链里仍能点到 Button；
+    # 反复切换材质后真实内容根必须还是启动时的 root0（宿主不能套宿主）。
+    $checks['调试: Mica 稳态内容可见可命中']  = (Has 'DBG_BACKDROP_STEADY .*tree=count=[1-9]') -and (Has 'DBG_BACKDROP_STEADY .*hit=count=[1-9].*Button')
+    $checks['调试: 反复切材质内容根不丢']    = (Has 'DBG_BACKDROP_STRESS_MICA .*rootRestored=True') -and (Has 'DBG_BACKDROP_STRESS_NONE .*rootRestored=True')
+    $checks['调试: 材质切换不抛内容根异常']  = -not (Has 'STACK .*BackdropApplier\.EnsureMicaHost')
     # UWP 进程寿命由平台接管：框架不得在关窗链里主动 Application.Exit()/CoreApplication.Exit()。
     # CoreApplication.Exiting 就是那次自杀的信号，出现即说明又退回 Win32 式"关窗=杀进程"。
     $checks['调试: 应用未主动 Exit 自杀']     = -not (Has 'APP_EXITING CoreApplication.Exiting')
