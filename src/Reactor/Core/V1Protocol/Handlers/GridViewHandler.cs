@@ -26,6 +26,10 @@ internal sealed class GridViewHandler : IElementHandler<GridViewElement, WinUI.G
     {
         var reconciler = ctx.Reconciler;
         var requestRerender = ctx.RequestRerender;
+        // Realize the UWP platform GridView directly. WinUI 2 has no
+        // Microsoft.UI.Xaml.Controls.GridView, and a CLR mirror subclass has no
+        // native XAML metadata. The gallery's `is GridView` check binds to this
+        // same platform type through the consumer alias layer.
         var gridView = new WinUI.GridView
         {
             SelectionMode = gv.SelectionMode,
@@ -33,7 +37,9 @@ internal sealed class GridViewHandler : IElementHandler<GridViewElement, WinUI.G
             IncrementalLoadingTrigger = gv.IncrementalLoadingTrigger,
         };
         if (gv.Header is not null) gridView.Header = gv.Header;
-        if (gv.ItemContainerStyle is not null) gridView.ItemContainerStyle = gv.ItemContainerStyle;
+        if (gv.ItemContainerStyle is not null)
+            gridView.ItemContainerStyle = global::Microsoft.UI.Reactor.Compat.WinUI3StyleIdentity
+                .ForControl(gridView, gv.ItemContainerStyle);
 
         Reconciler.SetElementTag(gridView, gv);
 
@@ -145,7 +151,10 @@ internal sealed class GridViewHandler : IElementHandler<GridViewElement, WinUI.G
         if (gv.IncrementalLoadingTrigger != n.IncrementalLoadingTrigger)
             gv.IncrementalLoadingTrigger = n.IncrementalLoadingTrigger;
         if (!ReferenceEquals(o.ItemContainerStyle, n.ItemContainerStyle))
-            gv.ItemContainerStyle = n.ItemContainerStyle;
+            gv.ItemContainerStyle = n.ItemContainerStyle is null
+                ? null!
+                : global::Microsoft.UI.Reactor.Compat.WinUI3StyleIdentity
+                    .ForControl(gv, n.ItemContainerStyle);
 
         // Issue #495 / #464 — rebuild ItemsSource on Items-array change so
         // WinUI recycles + re-realizes containers (CCC re-fires

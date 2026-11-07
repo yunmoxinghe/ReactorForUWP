@@ -56,6 +56,16 @@ public partial class SelectorBarItem : Grid
         Padding = new Thickness(12, 6, 12, 6);
         VerticalAlignment = VerticalAlignment.Center;
 
+        // WinUI 2 hit-testing: a Panel with Background == null is transparent to
+        // pointer input as well as to rendering. WinUI 3's SelectorBarItem is a
+        // templated ContentControl (its template supplies a hit-testable root),
+        // so a bare Grid here would only accept taps on the actual glyphs of the
+        // TextBlock / IconElement — the padding and empty space around them would
+        // swallow the click and the item would feel "unclickable". A transparent
+        // brush is the platform's documented way to opt a Panel into hit testing.
+        Background = new SolidColorBrush(global::Windows.UI.Colors.Transparent);
+        IsHitTestVisible = true;
+
         _iconHost = new ContentPresenter { VerticalAlignment = VerticalAlignment.Center };
         _text = new TextBlock { VerticalAlignment = VerticalAlignment.Center, FontSize = 13 };
 
@@ -117,12 +127,14 @@ public partial class SelectorBar : Grid
     private readonly StackPanel _root;
     private SelectorBarItem _selectedItem;
     private bool _suppressSelectionChanged;
+    private readonly global::Windows.UI.Xaml.Input.TappedEventHandler _itemTappedHandler;
 
     /// <summary>Initializes a new instance of the <see cref="SelectorBar"/> class.</summary>
     public SelectorBar()
     {
         Items = new ObservableCollection<SelectorBarItem>();
         Items.CollectionChanged += OnItemsChanged;
+        _itemTappedHandler = OnItemTapped;
 
         _root = new StackPanel
         {
@@ -168,8 +180,12 @@ public partial class SelectorBar : Grid
         _root.Children.Clear();
         foreach (var item in Items)
         {
-            item.Tapped -= OnItemTapped;
-            item.Tapped += OnItemTapped;
+            // WinUI 2 routed-event API: subscribe through AddHandler with
+            // handledEventsToo so an inner element (or a hosting ScrollViewer)
+            // marking the tap handled cannot make the item unclickable.
+            item.RemoveHandler(global::Windows.UI.Xaml.UIElement.TappedEvent, _itemTappedHandler);
+            item.AddHandler(global::Windows.UI.Xaml.UIElement.TappedEvent,
+                            _itemTappedHandler, handledEventsToo: true);
             item.IsSelected = ReferenceEquals(item, _selectedItem);
             _root.Children.Add(item);
         }

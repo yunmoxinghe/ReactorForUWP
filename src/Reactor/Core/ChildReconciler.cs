@@ -330,12 +330,14 @@ internal static class ChildReconciler
         // expensive children.Get(i) COM call entirely. This saves ~2 COM roundtrips
         // per unchanged child (IVector.GetAt + all the property diffing inside Update).
         //
-        // Issue #675 — the skip contract lives entirely in Element.CanSkipUpdate
-        // (shared by the positional + keyed prefix/suffix arms): it declines the skip
-        // for any element carrying ThemeBindings OR ResourceOverrides.ThemeRefs, so a
-        // theme-sensitive child falls through to UpdateChild → Update, whose
-        // element-level shallow-skip re-resolves the themed value. Reconciler.Update
-        // is therefore the single place that performs skip-path theme re-resolution.
+        // Issue #675 — the structural skip contract lives entirely in
+        // Element.CanSkipUpdate (shared by the positional + keyed prefix/suffix arms):
+        // it declines the skip for any element carrying ResourceOverrides.ThemeRefs.
+        // ThemeBindings deliberately do NOT block the skip: their {ThemeResource}
+        // setters self-heal natively on the control's effective-theme change.
+        // A theme change additionally sets Reconciler.ThemeWaveActive for the affected
+        // subtree, which declines every fast-path skip here so the wave can re-apply
+        // theme-reactive values element by element.
         //
         // A component that updated its own state is reached by a pass that starts at the
         // root, so every child above it must be descended into. A parent that re-rendered
@@ -354,6 +356,7 @@ internal static class ChildReconciler
         UIElement? existingControl = null;
         if (Element.CanSkipUpdate(oldEl, newEl)
             && !reconciler.ForceRenderThroughWrapper(newEl)
+            && !reconciler.ThemeWaveActive
             && !dirty.Contains(dirtyIndex, i, children, reconciler, ref existingControl))
         {
             if (!reconciler.HasActiveContextValues
@@ -645,6 +648,7 @@ internal static class ChildReconciler
             UIElement? existingControl = null;
             if (Element.CanSkipUpdate(oldEl, newEl)
                 && !reconciler.ForceRenderThroughWrapper(newEl)
+                && !reconciler.ThemeWaveActive
                 && !DirtyContains(dirty, ref map, prefixLen, children, reconciler, ref existingControl)
                 && (!reconciler.HasActiveContextValues
                     || map.At(prefixLen) >= childCount
@@ -700,6 +704,7 @@ internal static class ChildReconciler
             UIElement? existingControl = null;
             if (Element.CanSkipUpdate(oldEl, newEl)
                 && !reconciler.ForceRenderThroughWrapper(newEl)
+                && !reconciler.ThemeWaveActive
                 && !DirtyContains(dirty, ref map, oldIdx, children, reconciler, ref existingControl)
                 && (!reconciler.HasActiveContextValues
                     || map.At(oldIdx) < 0

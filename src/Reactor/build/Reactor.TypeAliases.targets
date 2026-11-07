@@ -1,0 +1,121 @@
+<Project>
+  <!--
+    WinUI 3 to UWP / WinUI 2 type-identity aliases (library-owned, self-contained)
+
+    WinUI 3 re-homes the whole XAML control set into
+    Microsoft.UI.Xaml.Controls. WinUI 2 (the MUX layer shipping for UWP) only
+    declares the controls the platform did NOT already have there; the classic
+    controls stay in Windows.UI.Xaml.Controls. Ported WinUI 3 source keeps
+    "using Microsoft.UI.Xaml.Controls;", so simple names like GridViewItem
+    and ItemsWrapGrid resolve to the CLR mirrors in
+    src/Reactor/WinUI3Shims/Microsoft.UI.Xaml.Controls.CompatControls.cs.
+
+    That is fine for plain property reads, but NOT for anything the native XAML
+    engine validates by type identity:
+
+      new Style(typeof(GridViewItem))     gives TargetType = Reactor CLR mirror
+      ItemsControl.ItemContainerStyle    native container = platform GridViewItem
+      ValidateTargetType / IsAssignableFrom compare native CClassInfo pointers,
+      which a pure CLR type does not have, so this raises
+      AG_E_RUNTIME_STYLE_TARGETTYPE as an uncatchable stowed exception
+      (0xc000027b fail-fast) during layout.
+
+    The platform DOES have a real type with that name. Rather than patching the
+    ported sample (which must stay byte-identical to the official source), the
+    library injects a small set of global using aliases so the WinUI 3 simple
+    name binds directly to the UWP platform type. typeof(GridViewItem) then
+    yields the native type, the Style is valid, and "ItemsPanelRoot is
+    ItemsWrapGrid" matches the platform virtualizing panel, so ItemWidth and
+    ItemHeight tweaks take effect instead of being swallowed by a no-op mirror.
+
+    Page is the same class of problem on the navigation path. WinUI 3 puts Page
+    in Microsoft.UI.Xaml.Controls; WinUI 2 does not — its Page is the system
+    Windows.UI.Xaml.Controls.Page. Ported "using Microsoft.UI.Xaml.Controls;"
+    files used to bind that simple name to a pure CLR mirror, which the native
+    XAML metadata chain cannot resolve.
+
+    The alias binds it directly to the projected UWP platform Page, matching
+    the mapping table, and that is all WinUI 2 needs. The on-device UWP probe
+    (UwpApp/FrameNavProbePage.cs) records
+    Frame.Navigate(typeof(Windows.UI.Xaml.Controls.Page)) as a SAFE stage —
+    "the one our library uses every day" — and diag-frame-nav.ps1's red line
+    R1a requires CanResolvePageType(typeof(Page)) == true. UWP's own
+    MetadataAPI resolves projected types; no managed IXamlType takes part.
+    Only a code-only Page subclass is unresolvable and gets refused, which is
+    exactly what the official sample's second button expects.
+
+    Consequently there is deliberately NO Page mirror in WinUI3Shims and no
+    Page entry in Hosting/ReactorCoreXamlMetadataProvider (that provider covers
+    schema-only types under AOT). Adding one would replace the platform's
+    native activation with a hand-rolled managed stub.
+
+    Scope discipline (see src/Reactor/MigrationBridge/Usings.cs):
+    only names that are NOT Reactor DSL factory methods can be aliased.
+    Button / Grid / Border / ScrollViewer / AutoSuggestBox / SymbolIcon / Frame
+    are factory calls and are never used as types by the ported samples, so they
+    stay out of this list.
+
+    GridView, TextBox and TextBlock are the names the ported samples DO use in
+    type position: "fe is GridView", "(GridView)s" in UserControls/GalleryControls.cs,
+    "UseElementRef&lt;TextBox&gt;()" in ControlPages/Fundamentals/ElementRefsPage.cs
+    and "new TextBlock { ... }" in ControlPages/Navigation/FrameSamplePages.cs.
+    They are also DSL factory names, but those come from
+    "using static Microsoft.UI.Reactor.Factories;". In an invocation such as
+    GridView(...) C# resolves the simple name through the imported static method
+    group first, so the alias only takes over in type position and the factory
+    call is unaffected. Both aliases are injected into the consumer only; the
+    library's own Dsl.cs is compiled in a different assembly and never sees them.
+
+    The ten names below were verified to have zero factory-like declarations
+    that could be shadowed in Elements/Dsl.cs, Elements/ElementExtensions*.cs
+    and Core/Element.cs.
+
+    Delivery:
+      NuGet consumers get these through buildTransitive and build targets.
+      In-repo ProjectReference consumers (samples/ReactorGallery, probes,
+      tests) get them from the repository root Directory.Build.targets.
+      The sentinel property makes the two imports idempotent. This is an Import
+      condition evaluated in file order, not a property guard inside an
+      ItemGroup (which MSBuild evaluates out of order).
+  -->
+  <PropertyGroup>
+    <_MicrosoftUIReactorTypeAliasesLoaded>true</_MicrosoftUIReactorTypeAliasesLoaded>
+  </PropertyGroup>
+
+  <!--
+    SDK consumes @(Using) in GenerateGlobalUsings. Projects without
+    ImplicitUsings simply ignore these items, so no condition is needed here.
+    The Alias metadata produces a global using such as
+      global using GridViewItem = global::Windows.UI.Xaml.Controls.GridViewItem;
+    A using alias wins over a same-named type brought in by a using namespace
+    directive, so ported source needs no edits.
+  -->
+  <ItemGroup>
+    <!-- ItemsControl container types: native XAML validates Style.TargetType
+         against the container it realizes, so these must be the platform types. -->
+    <Using Include="Windows.UI.Xaml.Controls.GridViewItem"  Alias="GridViewItem" />
+    <Using Include="Windows.UI.Xaml.Controls.ListViewItem"  Alias="ListViewItem" />
+    <Using Include="Windows.UI.Xaml.Controls.ComboBoxItem"  Alias="ComboBoxItem" />
+    <Using Include="Windows.UI.Xaml.Controls.FlipViewItem"  Alias="FlipViewItem" />
+    <Using Include="Windows.UI.Xaml.Controls.ListBoxItem"   Alias="ListBoxItem" />
+
+    <!-- Virtualizing items panel created by the platform from the control
+         template. The sealed platform type is the only one ItemsPanelRoot can
+         ever be, so aliasing it makes the is-pattern match for real. -->
+    <Using Include="Windows.UI.Xaml.Controls.ItemsWrapGrid" Alias="ItemsWrapGrid" />
+
+    <!-- Controls the library realizes on the platform side. Ported code uses
+         these simple names in type position (is-pattern, cast, UseElementRef<T>),
+         so they must be the real UWP types rather than a CLR mirror. -->
+    <Using Include="Windows.UI.Xaml.Controls.GridView" Alias="GridView" />
+    <Using Include="Windows.UI.Xaml.Controls.TextBox" Alias="TextBox" />
+    <Using Include="Windows.UI.Xaml.Controls.TextBlock" Alias="TextBlock" />
+
+    <!-- Frame.Navigate target identity: the projected platform Page carries
+         WindowsRuntimeTypeAttribute, so FrameNavigation admits it and UWP's
+         native MetadataAPI resolves it directly. No managed IXamlType needed.
+         A Page-derived code-only class (the sample's FrameSampleCodeOnlyPage)
+         stays unresolvable, as the sample intends. -->
+    <Using Include="Windows.UI.Xaml.Controls.Page" Alias="Page" />
+  </ItemGroup>
+</Project>

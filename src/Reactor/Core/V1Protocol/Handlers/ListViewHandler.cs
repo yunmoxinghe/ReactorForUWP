@@ -34,7 +34,9 @@ internal sealed class ListViewHandler : IElementHandler<ListViewElement, WinUI.L
             IncrementalLoadingTrigger = lv.IncrementalLoadingTrigger,
         };
         if (lv.Header is not null) listView.Header = lv.Header;
-        if (lv.ItemContainerStyle is not null) listView.ItemContainerStyle = lv.ItemContainerStyle;
+        if (lv.ItemContainerStyle is not null)
+            listView.ItemContainerStyle = global::Microsoft.UI.Reactor.Compat.WinUI3StyleIdentity
+                .ForControl(listView, lv.ItemContainerStyle);
 
         Reconciler.SetElementTag(listView, lv);
 
@@ -160,7 +162,10 @@ internal sealed class ListViewHandler : IElementHandler<ListViewElement, WinUI.L
         if (lv.IncrementalLoadingTrigger != n.IncrementalLoadingTrigger)
             lv.IncrementalLoadingTrigger = n.IncrementalLoadingTrigger;
         if (!ReferenceEquals(o.ItemContainerStyle, n.ItemContainerStyle))
-            lv.ItemContainerStyle = n.ItemContainerStyle;
+            lv.ItemContainerStyle = n.ItemContainerStyle is null
+                ? null!
+                : global::Microsoft.UI.Reactor.Compat.WinUI3StyleIdentity
+                    .ForControl(lv, n.ItemContainerStyle);
 
         // Issue #495 — when the Items array changes (idiomatic Reactor authors
         // allocate `new Element[] { ... }` literals on every render), rebuild

@@ -19,6 +19,15 @@
     <_MicrosoftUIReactorTargetsLoaded>true</_MicrosoftUIReactorTargetsLoaded>
   </PropertyGroup>
 
+  <!-- WinUI 3 -> UWP type-identity aliases. Self-contained in the library so
+       ported WinUI 3 source binds `typeof(GridViewItem)` and
+       `is ItemsWrapGrid` to the real UWP platform types. Imported from the
+       repo root Directory.Build.targets too, for ProjectReference consumers;
+       the Import condition there uses this file's sentinel. -->
+  <Import Project="$(MSBuildThisFileDirectory)Reactor.TypeAliases.targets"
+          Condition="'$(_MicrosoftUIReactorTypeAliasesLoaded)' != 'true'
+                     and Exists('$(MSBuildThisFileDirectory)Reactor.TypeAliases.targets')" />
+
   <!--
     Spec 010 — source mapping.
 

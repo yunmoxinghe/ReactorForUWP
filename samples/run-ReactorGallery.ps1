@@ -1,0 +1,200 @@
+# 跑 ReactorGallery（官方 WinUI Gallery 的 Reactor+UWP 移植版）。
+#
+# 为什么不用 samples/run.ps1：那个脚本按 `samples/Reactor.$Project`（Reactor.Gallery / Reactor.Template）
+# 命名，而本工程目录是 `samples/ReactorGallery`（无点）、exe 是 `ReactorGallery.exe`，命名对不上。
+# 这里的逻辑与 run.ps1 等价（CLI 构建只出 exe/dll，不出 AppxManifest.xml / pri / winmd，
+# 所以松散注册前要先补清单、拷资源、生成 resources.pri），但名字全部按 ReactorGallery 写死。
+#
+# 用法：
+#   powershell -ExecutionPolicy Bypass -File samples/run-ReactorGallery.ps1            # x64
+#   powershell -ExecutionPolicy Bypass -File samples/run-ReactorGallery.ps1 -Platform arm64
+param(
+    [ValidateSet('x64', 'arm64')]
+    [string]$Platform = 'x64'
+)
+
+$ErrorActionPreference = 'Stop'
+# Add-AppxPackage 的进度刷屏会盖掉真正的报错。
+$ProgressPreference = 'SilentlyContinue'
+
+$repoRoot = Split-Path -Parent $PSScriptRoot
+$projDir  = Join-Path $repoRoot "samples/ReactorGallery"
+$layout   = Join-Path $projDir "bin/$Platform/Debug/net10.0-windows10.0.26100.0/win-$Platform"
+$manifest = Join-Path $layout "AppxManifest.xml"
+$srcManifest = Join-Path $projDir "Package.appxmanifest"
+$exe      = Join-Path $layout "ReactorGallery.exe"
+
+if (-not (Test-Path $exe)) {
+    throw "找不到 $exe`n先构建：dotnet build samples/ReactorGallery/ReactorGallery.csproj -c Debug -p:Platform=$Platform -p:RuntimeIdentifier=win-$Platform"
+}
+
+# ---- 1. 清单：CLI 构建只出 exe/dll，没有 AppxManifest.xml，从源清单补一份可注册的 ----
+# 始终从源清单重新生成（覆盖旧布局清单），确保 Package.appxmanifest 的改动
+# （例如 EntryPoint 指向自包含的 WinUIGalleryReactor.Program）每次部署都生效。
+if (-not (Test-Path $srcManifest)) { throw "找不到源清单 $srcManifest" }
+    Write-Host "==> 生成清单 $manifest"
+    [xml]$x = Get-Content $srcManifest
+    $ns = $x.Package.NamespaceURI
+
+    # ProcessorArchitecture 必须写死；Executable 的 $targetnametoken$ 令牌要换成真名。
+    $x.Package.Identity.SetAttribute('ProcessorArchitecture', $Platform)
+    $x.Package.Applications.Application.SetAttribute('Executable', 'ReactorGallery.exe')
+
+    # 框架依赖：WinUI 2 / VCLibs（UWP 上由框架包提供运行时类型，清单必须声明依赖）。
+    # 本机装的是 Microsoft.UI.Xaml.2.8.8.2511.x（≥ 8.2501.31001）与 VCLibs.140.00.Debug 14.0.33519.0。
+    $muxPublisher = 'CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US'
+    $vclibs = if ($env:REACTOR_VCLIBS_DEBUG -eq '0') {
+        @{ Name = 'Microsoft.VCLibs.140.00';       Min = '14.0.33519.0' }
+    } else {
+        @{ Name = 'Microsoft.VCLibs.140.00.Debug'; Min = '14.0.33519.0' }
+    }
+    foreach ($d in @(
+        @{ Name = 'Microsoft.UI.Xaml.2.8'; Min = '8.2501.31001.0' },
+        $vclibs
+    )) {
+        $el = $x.CreateElement('PackageDependency', $ns)
+        $el.SetAttribute('Name', $d.Name)
+        $el.SetAttribute('MinVersion', $d.Min)
+        $el.SetAttribute('Publisher', $muxPublisher)
+        [void]$x.Package.Dependencies.AppendChild($el)
+    }
+    $x.Save($manifest)
+
+# ---- 2. 资源：CLI 构建不把 Content 拷进 win-x64 布局，清单 Logo 与运行时图标/图片都要补 ----
+# 清单引用的 Images\*.png（StoreLogo / Square* / SplashScreen）和代码引用的 Assets\*
+# （GalleryIcon.ico、ControlImages、SampleImages）都必须在布局里，否则注册报 0x80070002。
+foreach ($seg in @('Images', 'Assets')) {
+    $s = Join-Path $projDir $seg
+    if (Test-Path $s) {
+        $t = Join-Path $layout $seg
+        New-Item -ItemType Directory -Force -Path $t | Out-Null
+        Copy-Item (Join-Path $s '*') -Destination $t -Recurse -Force
+        Write-Host "==> 拷 $seg -> $t"
+    }
+}
+
+# ---- 2b. resources.pri：缺它必闪退（0xc000027b），这是本脚本以前漏掉的关键一步 ----
+# dotnet build 不生成 resources.pri，松散注册的布局里也不会自动有。
+# WinUI 2 的 XamlControlsResources 是懒加载字典：构造阶段能过，直到首帧 mount
+# 第一次真正解析 ms-appx:///... （Style / ThemeResource / 控件默认样式）才去读
+# resources.pri；找不到就抛 stowed exception → Windows.UI.Xaml.dll 0xc000027b
+# fail-fast，托管侧连一个异常都捕获不到（证据日志停在 HomePage 首帧、无 FIRST_CHANCE）。
+# 实测 WER minidump 里留有 `0,80070002,<layout>\resources.pri`（ERROR_FILE_NOT_FOUND）。
+# 同仓 UwpLifecycleProbe/run-probe.ps1:133-154 已验证这套 makepri 做法是必需且可行的。
+$priPath = Join-Path $layout 'resources.pri'
+$makepri = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin\10.0.26100.0\x64\makepri.exe'
+if (-not (Test-Path $makepri)) {
+    $makepri = Get-ChildItem (Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin') `
+        -Recurse -Filter 'makepri.exe' -ErrorAction SilentlyContinue |
+        Where-Object FullName -Match '\\x64\\' | Select-Object -First 1 -ExpandProperty FullName
+}
+if (-not $makepri) {
+    $makepri = Get-ChildItem (Join-Path $env:USERPROFILE '.nuget\packages\microsoft.windows.sdk.buildtools') `
+        -Recurse -Filter 'makepri.exe' -ErrorAction SilentlyContinue |
+        Where-Object FullName -Match '\\x64\\' | Select-Object -First 1 -ExpandProperty FullName
+}
+if (-not $makepri) { throw '找不到 makepri.exe（Windows SDK 或 Microsoft.Windows.SDK.BuildTools 包）' }
+
+# 每次部署都重生成：Assets/ControlImages 变动后资源索引必须跟着更新。
+# makepri 会往 stderr 写进度，配合 $ErrorActionPreference='Stop' 会误判为失败，临时降级。
+$priName = $x.Package.Identity.Name
+$configPath = Join-Path $layout 'priconfig.xml'
+$prevEap = $ErrorActionPreference
+$ErrorActionPreference = 'Continue'
+try {
+    & $makepri createconfig /cf $configPath /dq en-US /o 2>&1 | Out-Null
+    & $makepri new /pr $layout /cf $configPath /of $priPath /in $priName /o 2>&1 | Out-Null
+} finally {
+    $ErrorActionPreference = $prevEap
+}
+if (-not (Test-Path $priPath)) {
+    throw "makepri 未生成 $priPath（WinUI 2 资源解析会失败并 0xc000027b 闪退）"
+}
+Write-Host "==> resources.pri 已生成（makepri, in=$priName）"
+
+# ---- 3. 先卸掉同 Identity 的旧注册（换目录或重构建后避免冲突） ----
+[xml]$manifestXml = Get-Content $manifest
+$identity = $manifestXml.Package.Identity.Name
+$old = Get-AppxPackage -Name $identity -ErrorAction SilentlyContinue
+if ($old) {
+    Write-Host "==> remove old registration: $($old.PackageFullName)"
+    $old | Remove-AppxPackage
+}
+
+Write-Host "==> register (loose) $identity"
+Add-AppxPackage -Register $manifest | Out-Null
+
+$pkg = Get-AppxPackage -Name $identity
+if (-not $pkg) { throw "注册后仍查不到包，看上面的部署报错" }
+
+# ---- 4. 激活：用 IApplicationActivationManager（与 UwpLifecycleProbe 跑通的那条路一致） ----
+# 旧写法 `Start-Process explorer.exe shell:AppsFolder\...` 不可靠：explorer 是个
+# 已有的进程，Start-Process 返回不代表 shell 真去激活了包；实测那次既没有进程、
+# 也没有崩溃事件、也没有 AppModel 激活记录——应用压根没起来。
+# ActivateApplication 会同步返回 hr（激活失败的 HRESULT 直接可见）与 pid。
+# 清掉上一轮启动日志，保证读到的都是本次激活写下的；记录基线时间用于核对崩溃事件。
+$startupLog = Join-Path $env:LOCALAPPDATA "Packages\$($pkg.PackageFamilyName)\LocalState\startup.log"
+if (Test-Path $startupLog) { Remove-Item $startupLog -Force }
+$launchTime = Get-Date
+
+Write-Host "==> activate $($pkg.PackageFamilyName)!App"
+Add-Type -Namespace Win32Gallery -Name AppLauncher -MemberDefinition @'
+[ComImport, Guid("2e941141-7f97-4756-ba1d-9decde894a3d"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IApplicationActivationManager {
+    int ActivateApplication([MarshalAs(UnmanagedType.LPWStr)] string appUserModelId,
+        [MarshalAs(UnmanagedType.LPWStr)] string arguments, int activateOptions, out uint processId);
+    int ActivateForFile([MarshalAs(UnmanagedType.LPWStr)] string appUserModelId,
+        IntPtr itemArray, [MarshalAs(UnmanagedType.LPWStr)] string verb, out uint processId);
+    int ActivateForProtocol([MarshalAs(UnmanagedType.LPWStr)] string appUserModelId,
+        IntPtr itemArray, out uint processId);
+}
+[ComImport, Guid("45BA127D-10A8-46EA-8AB7-56EA9078943C")]
+class ApplicationActivationManager {}
+
+public static string Activate(string aumid, string arguments) {
+    var mgr = (IApplicationActivationManager)new ApplicationActivationManager();
+    uint pid;
+    try {
+        int hr = mgr.ActivateApplication(aumid, arguments, 0, out pid);
+        return string.Format("hr=0x{0:X8} pid={1}", hr, pid);
+    } catch (System.Runtime.InteropServices.COMException ex) {
+        return string.Format("hr=0x{0:X8} pid=0 (COMException: {1})", ex.ErrorCode, ex.Message);
+    }
+}
+'@
+$aumid = "$($pkg.PackageFamilyName)!App"
+$actResult = [Win32Gallery.AppLauncher]::Activate($aumid, $null)
+Write-Host "==> ActivateApplication: $actResult"
+
+# ---- 5. 验收：启动日志 + 进程 + 事件日志增量 ----
+# 入口外壳（UWP 重写，登记在案）只在包私有 LocalState 写 MAIN / RUN_BEGIN /
+# RUN_RETURNED，异常时写 RUN_THROW。官方示例里一个埋点都没有。
+# 早期把日志写仓库根目录 + catch{} 吞异常，导致"日志不存在"什么都证明不了。
+Start-Sleep -Seconds 5
+Write-Host ""
+if (Test-Path $startupLog) {
+    Write-Host "==> startup log: $startupLog"
+    Get-Content $startupLog | ForEach-Object { Write-Host "    $_" }
+} else {
+    Write-Host "==> startup log MISSING: $startupLog（进程可能在托管代码之前就没起来）"
+}
+
+$procs = @(Get-Process ReactorGallery -ErrorAction SilentlyContinue |
+           Where-Object StartTime -ge $launchTime.AddSeconds(-2))
+if ($procs.Count -gt 0) {
+    $procs | Select-Object Id, Responding, MainWindowTitle | Format-Table -AutoSize | Out-String -Width 160 |
+        ForEach-Object { Write-Host $_ }
+} else {
+    Write-Host "==> 没有找到本次启动的进程"
+}
+
+$crashes = @(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = $launchTime; Id = 1000, 1001 } `
+             -ErrorAction SilentlyContinue | Where-Object Message -Match 'ReactorGallery|b3e5d2a4')
+Write-Host "==> 本次激活之后的崩溃事件：$($crashes.Count)"
+foreach ($c in $crashes) {
+    $m = ($c.Message -replace "`r`n", ' ') -replace '\s+', ' '
+    Write-Host "    $($c.TimeCreated.ToString('HH:mm:ss')) $($m.Substring(0, [Math]::Min(220, $m.Length)))"
+}
+
+Write-Host ""
+Write-Host "==> done. 包状态：$($pkg.Status)"

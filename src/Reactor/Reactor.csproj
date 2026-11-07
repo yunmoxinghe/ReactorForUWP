@@ -129,6 +129,13 @@
     <Using Include="Windows.Foundation" />
   </ItemGroup>
 
+  <!-- [UWP-ADAPT 迁移探针] 桥接别名表（MigrationBridge/Usings.cs）只给消费方编译，
+       不编进 Reactor.dll 本身：否则会与 handler 文件级别名相撞（CS1537，见坑 9）。
+       消费方（迁移探针 / 示例）以源文件方式显式 Compile Include 它。 -->
+  <ItemGroup>
+    <Compile Remove="MigrationBridge/**" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
     <PackageReference Include="System.Drawing.Common" />
@@ -299,6 +306,13 @@
          CallSite is silently null. The file carries an idempotence guard so being
          imported from both folders in one evaluation is harmless. -->
     <None Include="build\Reactor.targets" Pack="true" PackagePath="buildTransitive\Microsoft.UI.Reactor.targets" Visible="false" />
+    <!-- The type-alias body sits next to both package copies of Reactor.targets:
+         $(MSBuildThisFileDirectory) resolves to build\ for the direct-reference
+         forwarder and to buildTransitive\ for the indirect-reference body. Both
+         need the file present; the sentinel inside it keeps the double import
+         from producing duplicate @(Using) items. -->
+    <None Include="build\Reactor.TypeAliases.targets" Pack="true" PackagePath="build\Reactor.TypeAliases.targets" Visible="false" />
+    <None Include="build\Reactor.TypeAliases.targets" Pack="true" PackagePath="buildTransitive\Reactor.TypeAliases.targets" Visible="false" />
     <!-- Agent kit packed into the NuGet at `agentkit/`: SKILL.md, every
          skills/*.md sub-skill, the recipes folder, and the generated
          signatures index. Mirrors the source-tree layout. Discoverable from

@@ -219,16 +219,16 @@ export DOTNET_CLI_UI_LANGUAGE=en
 # 探针编不过**是预期结果**，不能让 dotnet 的退出码把脚本带崩。
 : > "$W/build.txt"
 if [[ $SPLIT -eq 1 ]]; then
-  tick "预编 Reactor.uwp + 还原探针工程（一次；后面每组都吃现成的）"
+  tick "预编 src/Reactor + 还原探针工程（一次；后面每组都吃现成的）"
   # 【新坑，本脚本头注的第 9 条 / 总账第 16 条】库必须**自己**编得过，否则每组吃的都是上一份旧 dll，而旧 dll 一样能编语料、
   # 一样出声、读数一样"看着正常"。实测：桥接别名表被 SDK glob 编进本库，
   # 它的 global using 和两个 handler 文件的同名文件级别名相撞（CS1537）→
   # 库 Build FAILED → 探针照跑、文档照更新，"零错误 214 / real 44 点"其实是旧库的读数。
   # 后面每组用 -p:BuildProjectReferences=false（为了快），所以**这里没有第二次机会**。
-  dotnet build "$ROOT/Reactor.uwp/Reactor.uwp.csproj" -c Debug -nologo -v:q >> "$W/build.txt" 2>&1
+  dotnet build "$ROOT/src/Reactor/Reactor.csproj" -c Debug -nologo -v:q >> "$W/build.txt" 2>&1
   librc=$?
   if [[ $librc -ne 0 ]] || grep -q 'error CS' "$W/build.txt"; then
-    echo "致命：Reactor.uwp 自身编不过（退出码 $librc），探针每组将吃旧 dll，读数作废" >&2
+    echo "致命：src/Reactor 自身编不过（退出码 $librc），探针每组将吃旧 dll，读数作废" >&2
     grep -oP 'error CS[0-9]+.*' "$W/build.txt" | head -5 >&2
     exit 1
   fi
@@ -263,7 +263,7 @@ if [[ $SPLIT -eq 1 ]]; then
   done < "$W/groups.txt"
   tick "分组编译完成（$gtot 组，实际编译 $ncomp 次）"
 else
-  tick "开始编译（这一步是全部耗时的大头：连着编 Reactor.uwp）"
+  tick "开始编译（这一步是全部耗时的大头：连着编 src/Reactor）"
   dotnet build "$PROJ/Reactor.Migration.csproj" -c Debug -nologo -v:m \
     -p:OfficialRoot="$RW" > "$W/build.txt" 2>&1
   ncomp=1
@@ -467,7 +467,7 @@ tick "官方 src/samples 名字集合就绪：$(wc -l < "$W/offdecl.txt") / $(wc
 
 # UWP 编译面。SDK 新版只发一个 Windows.winmd，旧版按 contract 分文件，两种都认；
 # Mux 的版本号直接从我们的 csproj 里读，免得尺子跟着包版本过期。
-MUXVER=$(sed -nE 's:.*Include="Microsoft\.UI\.Xaml" Version="([^"]+)".*:\1:p' "$ROOT/Reactor.uwp/Reactor.uwp.csproj" | head -1)
+MUXVER=$(sed -nE 's:.*Include="Microsoft\.UI\.Xaml" Version="([^"]+)".*:\1:p' "$ROOT/src/Directory.Packages.props" | head -1)
 MUX="$HOME/.nuget/packages/microsoft.ui.xaml/${MUXVER}/lib/uap10.0/Microsoft.UI.Xaml.winmd"
 PDIR=$(find "/c/Program Files (x86)/Windows Kits/10/UnionMetadata" -maxdepth 1 -mindepth 1 -type d -name '10.0.*' 2>/dev/null | sort -V | tail -1)
 PLATFORM=""
@@ -477,7 +477,9 @@ done
 : > "$W/meta.txt"
 META_OK=1
 if [[ -n "$PLATFORM" && -f "$MUX" ]]; then
-  rg -a -oN --no-filename -e '[A-Za-z_][A-Za-z0-9_.]{2,}' "$PLATFORM" "$MUX" | sort -u > "$W/meta.txt"
+  # 原脚本用 rg（ripgrep）；本机未装时退回 grep -ahoE（等价：-a 二进制当文本、
+  # -h 不打印文件名、-o 只输出匹配段、-E 扩展正则）。winmd 是二进制，grep -a 同样能抽 ASCII 标识符。
+  grep -ahoE '[A-Za-z_][A-Za-z0-9_.]{2,}' "$PLATFORM" "$MUX" 2>/dev/null | sort -u > "$W/meta.txt"
 else
   META_OK=0
   echo "警告：平台元数据（$PDIR）或 Mux winmd（v${MUXVER}）没找到，写法层这一档判不了，会被并进真缺口" >&2

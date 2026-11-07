@@ -1223,6 +1223,13 @@ public sealed class ReactorHost : IDisposable, Core.Diagnostics.IReactorDiagnost
                     rerender
                 );
             }
+            catch (Exception ex)
+            {
+                // 诊断：COM 异常（如 0x80004005）原生抛出时托管栈为空，这里记录 catch 时刻的
+                // 托管栈以定位"协调到哪一行 WinRT 调用失败"。记完原样抛出，不改变行为。
+                Microsoft.UI.Reactor.Core.Diagnostics.RenderDiagnostics.CaptureReconcileFailure(ex, null);
+                throw;
+            }
             finally
             {
                 // The root owner names what this pass renders; a row an ItemsRepeater realizes

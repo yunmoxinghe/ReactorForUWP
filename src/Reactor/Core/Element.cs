@@ -3644,7 +3644,16 @@ public partial record TextBoxElement(
                 callbackPresent:  static e => e.OnSelectionChanged,
                 trampoline:       __SelectionChangedTrampoline,
                 slotIsNull:       static p => p.SelectionChangedTrampoline is null,
-                setSlot:          static (p, h) => p.SelectionChangedTrampoline = h);
+                setSlot:          static (p, h) => p.SelectionChangedTrampoline = h)
+            // WinUI 2 / UWP platform control. WinUI 3 re-homes TextBox into
+            // Microsoft.UI.Xaml.Controls, but WinUI 2 never declared it there;
+            // the only real WinRT TextBox on this target is
+            // Windows.UI.Xaml.Controls.TextBox. A CLR mirror subclass carries no
+            // winmd registration and must not be put into the UWP XAML tree.
+            // The consumer alias layer binds the ported simple name TextBox to
+            // this same platform type, so UseElementRef<TextBox>() and
+            // is-patterns in ported code keep matching.
+            .WithFactory(static () => new global::Windows.UI.Xaml.Controls.TextBox());
 }
 
 /// <summary>Password box element. <c>Password</c> defaults to <see cref="Optional{T}.Unset"/> so user input is not overwritten unless a value is explicitly provided.</summary>
@@ -4696,16 +4705,25 @@ public partial record ScrollViewerElement(Element Child) : Element
 }
 
 /// <summary>
-/// Maps to the modern <see cref="MuxControls.ScrollView"/>
-/// (InteractionTracker-backed, derives from <c>FrameworkElement</c>), as
-/// opposed to <see cref="ScrollViewerElement"/>, which targets the classic
-/// <c>ScrollViewer</c>. Issue #348.
+/// The modern <c>ScrollView</c> element. On the UWP / WinUI 2 target it is
+/// backed by the platform's classic <see cref="WinUI.ScrollViewer"/> through
+/// <c>ScrollViewElement.Descriptor.cs</c> rather than
+/// <c>Microsoft.UI.Xaml.Controls.ScrollView</c>.
 ///
-/// Exposes capabilities that exist only on the new control:
+/// <para><b>Why:</b> WinUI 2.8's ScrollView realizes through a native
+/// InteractionTracker/ScrollPresenter template that, in a loosely-registered
+/// UWP package, fails during first layout with an uncatchable stowed
+/// exception (<c>Windows.UI.Xaml.dll</c> 0xc000027b / combase 0x80004005).
+/// The classic ScrollViewer is fine on the same package. Keeping the record
+/// (and its <c>Scrolling*</c> property surface) lets all existing
+/// <c>ScrollView(...)</c> call sites stay source-compatible while the
+/// descriptor maps those settings onto the classic control.</para>
+///
+/// Exposes the modern capability surface:
 /// <c>ContentOrientation</c>, <c>HorizontalAnchorRatio</c> /
-/// <c>VerticalAnchorRatio</c>, and the <c>Scrolling*</c> enum surface.
+/// <c>VerticalAnchorRatio</c>, and the <c>Scrolling*</c> enum values.
+/// Anchor ratios have no classic counterpart and are intentionally ignored.
 /// </summary>
-[global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(MuxControls.ScrollView))]  // spec 058 §15 (P5.4)
 public partial record ScrollViewElement(Element Child) : Element
 {
     public MuxControls.ScrollingContentOrientation ContentOrientation { get; init; } = MuxControls.ScrollingContentOrientation.Vertical;
@@ -4726,7 +4744,7 @@ public partial record ScrollViewElement(Element Child) : Element
     /// </summary>
     public Action? OnViewChanged { get; init; }
 
-    internal Action<MuxControls.ScrollView>[] Setters { get; init; } = [];
+    internal Action<WinUI.ScrollViewer>[] Setters { get; init; } = [];
 
     internal override bool HasCallbacks => OnViewChanged is not null;
 }
@@ -5358,7 +5376,15 @@ public partial record TitleBarElement(
         // 构造期重入未必走到，这里无条件补一次（写同值是幂等的）。此前只在
         // null 时写，spec 显式 true 反而漏了这一步。
         global::Windows.ApplicationModel.Core.CoreApplication.GetCurrentView().TitleBar.ExtendViewIntoTitleBar = true;
-        hostWindow.SetTitleBar(titleBar);
+        // UWP 只在扩展态保留按钮背景槽的 alpha。上面的直接翻转绕过了
+        // SetExtendViewIntoTitleBar（它会自己重算），而 ApplyTitleBarPreferredTheme
+        // 在翻转之前就按非扩展态把三大金刚键算成了实色。这里补一次重算，
+        // 让 buttonBg 落到 Transparent，云母才能从按钮后面透出来。
+        owningWindow?.RefreshTitleBarTheme();
+        // 只把「透明拖拽条」注册成 caption。传整个 TitleBar 会把 back / pane /
+        // 搜索框 / 主题按钮全部划进非客户区，系统截走输入 —— 表现为顶栏按钮全
+        // 按不到、而下面的导航项还能选中。拖拽条是交互行的底层兄弟，二者互不遮挡。
+        hostWindow.SetTitleBar(titleBar.DragStrip);
 
         ApplyTitleBarHeightOption(titleBar, element, owningWindow);
     }

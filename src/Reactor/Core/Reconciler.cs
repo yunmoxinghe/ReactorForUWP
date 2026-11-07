@@ -106,11 +106,22 @@ public sealed partial class Reconciler : IDisposable
     /// Native parent of the host's content, also used when installing error fallbacks.
     /// </summary>
     internal DependencyObject? ThemeAnchor { get; set; }
-    private ElementTheme _renderedHostTheme;
     private ElementTheme _realizationTheme;
     private int _realizationThemeDepth;
     private bool _realizationResourceRefresh;
-    internal bool HostThemeChanged => InheritedRequestedTheme(ThemeAnchor) != _renderedHostTheme;
+
+    // 主题「波」：当前 reconcile 是否处在「继承主题刚变化」的子树内。
+    // 只在 Update 的非 skip 路径上按 prevAmbientTheme != effectiveTheme 置位，
+    // 并在 finally 恢复。置位期间元素级 / 子级 fast-path 的 structural skip 失效，
+    // 使该子树重新应用 ThemeBindings / ThemeRef ResourceOverrides；不触碰
+    // _resourceRefreshActive，因此不会强制 Component/Memo 重渲染。
+    private bool _themeWaveActive;
+    internal bool ThemeWaveActive => _themeWaveActive;
+
+    // 上一轮 host pass 实际使用的宿主主题。只用于「宿主主题是否变化」的查询
+    // （加载时 ThemeRef 重解析）与给根元素开启主题波；不再驱动 resource refresh。
+    private ElementTheme _lastHostPassTheme;
+    internal bool HostThemeChanged => InheritedRequestedTheme(ThemeAnchor) != _lastHostPassTheme;
 
     /// <summary>
     /// The nearest explicit <c>RequestedTheme</c> on <paramref name="start"/> or its visual
@@ -1166,7 +1177,7 @@ public sealed partial class Reconciler : IDisposable
     internal void BeginRootPass()
     {
         var pending = Interlocked.Exchange(ref _resourceRefreshPending, 0) != 0;
-        _resourceRefreshArmed |= pending || HostThemeChanged;
+        _resourceRefreshArmed |= pending;
     }
 
     /// <summary>
@@ -2978,7 +2989,7 @@ public sealed partial class Reconciler : IDisposable
             bool hostPass = _realizationThemeDepth == 0;
             var theme = hostPass ? InheritedRequestedTheme(ThemeAnchor) : _realizationTheme;
             _resourceRefreshActive = hostPass
-                ? _resourceRefreshArmed || theme != _renderedHostTheme
+                ? _resourceRefreshArmed
                 : _realizationResourceRefresh;
             if (hostPass)
                 _resourceRefreshArmed = false;
@@ -2987,6 +2998,13 @@ public sealed partial class Reconciler : IDisposable
             _hotReloadRetryActive = HotReloadRetryPending;
             HotReloadRetryPending = false;
             _ambientRequestedTheme = theme;
+            if (hostPass)
+            {
+                // 宿主主题变化时给根元素开启主题波：本次 pass 内所有 structural
+                // skip 失效，逐层重新应用主题绑定；不触发 wrapper 强制重渲染。
+                _themeWaveActive = theme != _lastHostPassTheme;
+                _lastHostPassTheme = theme;
+            }
 
             // Build the dirty-ancestor path. For every component node
             // whose SelfTriggered is true, walk up the realized visual
@@ -3010,8 +3028,6 @@ public sealed partial class Reconciler : IDisposable
                 result = Mount(newElement, requestRerender);
             else
                 result = ReconcileImperative(oldElement, newElement, existingControl, requestRerender);
-            if (_debugReconcileDepth == 1 && _realizationThemeDepth == 0)
-                _renderedHostTheme = _ambientRequestedTheme;
             return result;
             // </snippet:reconciler-entry>
         }
@@ -3037,6 +3053,7 @@ public sealed partial class Reconciler : IDisposable
                 _forceFullRenderActive = false;
                 _resourceRefreshActive = false;
                 _hotReloadRetryActive = false;
+                _themeWaveActive = false;
                 _ambientRequestedTheme = ElementTheme.Default;
                 _dirtyAncestorPath?.Clear();
                 _dirtyPathChildren?.Clear();
@@ -7321,19 +7338,17 @@ public sealed partial class Reconciler : IDisposable
     }
 
     /// <summary>
-    /// Applies a cached style to an element. Clears any existing style first to
-    /// force WinUI to re-evaluate <c>{ThemeResource}</c> setters against the
-    /// element's current effective theme (which may have changed due to a parent's
-    /// <see cref="FrameworkElement.RequestedTheme"/> override).
+    /// Applies a cached style to an element. Assigns only when the reference
+    /// actually differs: WinUI 2 re-resolves <c>{ThemeResource}</c> setters
+    /// natively when the element's effective theme changes, so forcing a
+    /// clear/re-set on every theme pass is unnecessary work.
     /// </summary>
     private static void ApplyStyleToElement(FrameworkElement fe, Style cachedStyle)
     {
-        // Clearing first forces WinUI to process the subsequent set as a
-        // genuine change, re-resolving {ThemeResource} values. Without this,
-        // re-applying the same cached Style reference is a no-op.
-        if (fe.Style is not null)
-            fe.Style = null;
-        fe.Style = cachedStyle;
+        // 不再 Style = null 强制抖动：重复赋同一个 cachedStyle 是 DP 等值写。
+        // ThemeRef-backed ResourceOverrides 由 ApplyResourceOverrides 单独重解析。
+        if (!ReferenceEquals(fe.Style, cachedStyle))
+            fe.Style = cachedStyle;
 
         // Track ownership for the symmetric ClearThemeBindings path (issue
         // #522). Always overwrite so an A → B ThemeBindings transition

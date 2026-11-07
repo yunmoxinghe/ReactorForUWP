@@ -7,6 +7,7 @@
 // single Child element and tracks selection state; it is a plain panel so no
 // control template is needed.
 using Windows.UI.Xaml;
+using Windows.UI.Xaml.Media;
 
 namespace Windows.UI.Xaml.Controls;
 
@@ -39,6 +40,15 @@ public partial class ItemContainer : Grid
     {
         VerticalAlignment = VerticalAlignment.Stretch;
         HorizontalAlignment = HorizontalAlignment.Stretch;
+
+        // WinUI 3's ItemContainer is a templated control with a hit-testable
+        // root. A bare UWP Grid has Background == null, which excludes it (and
+        // all its empty space) from pointer hit-testing — taps would only land
+        // when they hit a child's painted pixels. A transparent brush opts the
+        // whole realized item into hit testing so ItemsView's Tapped handler
+        // actually fires. See SelectorBarItem for the same WinUI 2 requirement.
+        Background = new SolidColorBrush(global::Windows.UI.Colors.Transparent);
+        IsHitTestVisible = true;
     }
 
     /// <summary>Gets or sets the item element hosted by this container.</summary>

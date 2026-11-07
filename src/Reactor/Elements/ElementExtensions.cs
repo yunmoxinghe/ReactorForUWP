@@ -2439,7 +2439,9 @@ public static partial class ElementExtensions
     public static ScrollViewerElement Set(this ScrollViewerElement el, Action<WinUI.ScrollViewer> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
-    public static ScrollViewElement Set(this ScrollViewElement el, Action<MuxControls.ScrollView> configure) =>
+    // UWP 兼容层：ScrollViewElement 的实际宿主是系统 ScrollViewer（见
+    // Core/ScrollViewElement.Descriptor.cs），所以命令式 setter 也按它来类型化。
+    public static ScrollViewElement Set(this ScrollViewElement el, Action<WinUI.ScrollViewer> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
     public static BorderElement Set(this BorderElement el, Action<WinUI.Border> configure) =>

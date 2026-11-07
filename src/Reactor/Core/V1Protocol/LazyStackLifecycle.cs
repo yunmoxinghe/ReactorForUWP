@@ -39,7 +39,7 @@ internal static class LazyStackLifecycle
         // dictionary is keyed by ReactorRow.Key (reorder-stable) instead
         // of by realized index.
         lazy.AttachListStateToFactory(factory, listState);
-        repeater.ItemTemplate = factory;
+        repeater.ItemTemplate = WinUI2ElementFactoryBridge.Wrap(factory);
         Reconciler.SetElementTag(repeater, lazy);
         Reconciler.ApplySetters(lazy.RepeaterSetters, repeater);
 
@@ -68,7 +68,7 @@ internal static class LazyStackLifecycle
             // The factory keeps its identity; existing realized items
             // stay mounted. On next scroll or layout, IElementFactory.GetElement
             // uses the updated viewBuilder to produce new content.
-            if (repeater.ItemTemplate is IElementFactory existingFactory && n.TryUpdateFactory(existingFactory))
+            if (WinUI2ElementFactoryBridge.Unwrap(repeater.ItemTemplate) is { } existingFactory && n.TryUpdateFactory(existingFactory))
             {
                 // Spec 042 Phase 1: route Items changes through the keyed
                 // diff into the internally-owned OC<ReactorRow>. WinUI
@@ -88,7 +88,7 @@ internal static class LazyStackLifecycle
                 repeater.ItemsSource = fresh.Source;
                 var factory = n.CreateFactory(reconciler, requestRerender, reconciler._pool);
                 n.AttachListStateToFactory(factory, fresh);
-                repeater.ItemTemplate = factory;
+                repeater.ItemTemplate = WinUI2ElementFactoryBridge.Wrap(factory);
             }
             if (repeater.Layout is MuxControls.StackLayout layout)
                 layout.Spacing = n.Spacing;

@@ -85,12 +85,38 @@
   </Target>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\Reactor.uwp\Reactor.uwp.csproj" />
-    <!-- 迁移桥接别名表（Reactor.uwp/MigrationBridge/Usings.cs）随 NuGet 包以
+    <ProjectReference Include="..\..\src\Reactor\Reactor.csproj" />
+    <!-- 迁移桥接别名表（src/Reactor/MigrationBridge/Usings.cs）随 NuGet 包以
          contentFiles 形式自动编进消费方；探针用 ProjectReference 而非 NuGet 包，
          所以这里直接引源文件，保证探针报的数 = 消费方真实得到的数（含桥接）。
          单源：只此一处，改桥接表只动源文件。 -->
-    <Compile Include="..\..\Reactor.uwp\MigrationBridge\Usings.cs" />
+    <Compile Include="..\..\src\Reactor\MigrationBridge\Usings.cs" />
+  </ItemGroup>
+
+  <!--
+    消费者侧全局 using（复刻官方 Reactor 框架包通过 NuGet build props 注入到消费方的
+    全局命名空间）。官方 samples 几乎不内联 `using Microsoft.UI.Reactor.Core;`——
+    它们靠框架包自动注入；我们的端口经 ProjectReference 被本探针引用时不会自动获得
+    这套注入，于是 `.Core` 里的 `Element`/`Component` 等中枢类型在探针里解析不到，
+    被误报成"框架缺类型"（real 桶假阳性）。这里显式把框架的消费者命名空间作为
+    全局 using 编进探针，使读数等于"官方示例在拿到框架包时真实得到的命名空间面"。
+    注意：这是**命名空间导入**而非命名空间别名，不触碰 MigrationBridge 的桥接红线；
+    且只让"本就存在于端口里的类型"解析，真正的缺失类型仍会照常报错，不会掩盖缺口。
+    若日后 src/Reactor 的 NuGet 包也像官方那样向消费方注入全局 using，这里可撤掉。
+  -->
+  <ItemGroup>
+    <Using Include="Microsoft.UI.Reactor" />
+    <Using Include="Microsoft.UI.Reactor.Core" />
+    <Using Include="Microsoft.UI.Reactor.Layout" />
+    <Using Include="Microsoft.UI.Reactor.Data" />
+    <Using Include="Microsoft.UI.Reactor.Hooks" />
+    <Using Include="Microsoft.UI.Reactor.Elements" />
+    <Using Include="Microsoft.UI.Reactor.Controls" />
+    <Using Include="Microsoft.UI.Reactor.Navigation" />
+    <Using Include="Microsoft.UI.Reactor.Input" />
+    <Using Include="Microsoft.UI.Reactor.Animation" />
+    <Using Include="Microsoft.UI.Reactor.Accessibility" />
+    <Using Include="Microsoft.UI.Reactor.Localization" />
   </ItemGroup>
 
 </Project>

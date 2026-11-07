@@ -2187,6 +2187,17 @@ public sealed partial class ReactorWindow : IDisposable
     /// <see cref="ResetTitleBarColors"/> 传 <c>true</c>：即便当前没有主题声明，也要按
     /// 官方 API 把 12 槽全部置 <c>null</c> 交回系统默认。普通重放传 <c>false</c>。
     /// </param>
+    /// <summary>
+    /// Recomputes the caption colours after the native content-extension flag was
+    /// flipped directly. UWP's <c>ApplicationViewTitleBar</c> keeps alpha on the
+    /// four button-background slots only while <c>ExtendViewIntoTitleBar</c> is
+    /// true; <c>RegisterWindowTitleBar</c> writes that flag without going through
+    /// <see cref="SetExtendViewIntoTitleBar"/>, so the theme that was resolved
+    /// before the flip must be re-resolved or the caption buttons keep the opaque
+    /// colour computed for the non-extended state.
+    /// </summary>
+    internal void RefreshTitleBarTheme() => ApplyTitleBarTheme();
+
     private void ApplyTitleBarTheme(bool forceRestore = false)
     {
         if (_disposed || !_titleBarThemeReady) return;
@@ -2239,29 +2250,51 @@ public sealed partial class ReactorWindow : IDisposable
     {
         static global::Windows.UI.Color Rgb(byte r, byte g, byte b)
             => global::Windows.UI.Color.FromArgb(255, r, g, b);
+        // 只有 4 个按钮背景槽在扩展态保留 alpha；用半透明叠层模拟 WinUI 3 的
+        // SubtleFill hover / pressed，而不是 UWP 那种实心灰块。
+        static global::Windows.UI.Color Overlay(byte alpha, byte value)
+            => global::Windows.UI.Color.FromArgb(alpha, value, value, value);
 
         var bg = dark ? Rgb(32, 32, 32) : Rgb(243, 243, 243);
         var fg = dark ? Rgb(243, 243, 243) : Rgb(32, 32, 32);
         var dim = dark ? Rgb(160, 160, 160) : Rgb(120, 120, 120);
-        var hover = dark ? Rgb(60, 60, 60) : Rgb(225, 225, 225);
-        var pressed = dark ? Rgb(80, 80, 80) : Rgb(205, 205, 205);
-        // 微软文档：只有 4 个按钮背景槽在 ExtendViewIntoTitleBar=true 时保留 alpha，
-        // 非扩展态下所有槽的 alpha 一律被忽略。因此非扩展态不能用 Transparent
-        // （#00FFFFFF 会被当成不透明白，Dark 主题的标题栏按钮会冒出白块），
-        // 改回标题栏同色；扩展态才让内容透出来。
-        var buttonBg = extended ? global::Windows.UI.Colors.Transparent : bg;
+
+        if (extended)
+        {
+            // WinUI 3 的 AppWindow.TitleBar.PreferredTheme 只切换系统按钮的
+            // 前景/配色；标题栏背景由 Mica（或应用内容）提供，平台从不写一块
+            // 不透明纯色。UWP 桥接若照非扩展态把 BackgroundColor /
+            // InactiveBackgroundColor 写成 #FF202020，右上 caption 区域就会出现
+            // 一块纯色矩形盖住云母 —— 即"三大金刚键的透明背景没了"。
+            // 这两个槽留 null（官方文档：null = 交回系统默认，扩展态不绘制），
+            // 只保留按钮背景透明 + 前景色 + 半透明 hover/pressed 叠层。
+            return new WindowTitleBarColors(
+                ForegroundColor: fg,
+                ButtonBackgroundColor: global::Windows.UI.Colors.Transparent,
+                ButtonForegroundColor: fg,
+                ButtonHoverBackgroundColor: dark ? Overlay(0x18, 0xFF) : Overlay(0x14, 0x00),
+                ButtonHoverForegroundColor: fg,
+                ButtonPressedBackgroundColor: dark ? Overlay(0x28, 0xFF) : Overlay(0x20, 0x00),
+                ButtonPressedForegroundColor: fg,
+                InactiveForegroundColor: dim,
+                ButtonInactiveBackgroundColor: global::Windows.UI.Colors.Transparent,
+                ButtonInactiveForegroundColor: dim);
+        }
+
+        // 非扩展态：所有槽的 alpha 都会被忽略，#00FFFFFF 会被当成不透明白，
+        // 所以按钮背景必须用与标题栏同色的实色。
         return new WindowTitleBarColors(
             BackgroundColor: bg,
             ForegroundColor: fg,
-            ButtonBackgroundColor: buttonBg,
+            ButtonBackgroundColor: bg,
             ButtonForegroundColor: fg,
-            ButtonHoverBackgroundColor: hover,
+            ButtonHoverBackgroundColor: dark ? Rgb(60, 60, 60) : Rgb(225, 225, 225),
             ButtonHoverForegroundColor: fg,
-            ButtonPressedBackgroundColor: pressed,
+            ButtonPressedBackgroundColor: dark ? Rgb(80, 80, 80) : Rgb(205, 205, 205),
             ButtonPressedForegroundColor: fg,
             InactiveBackgroundColor: bg,
             InactiveForegroundColor: dim,
-            ButtonInactiveBackgroundColor: buttonBg,
+            ButtonInactiveBackgroundColor: bg,
             ButtonInactiveForegroundColor: dim);
     }
 

@@ -175,14 +175,30 @@ public readonly record struct ThemeRef(string ResourceKey)
     private static bool TryResolveFromThemeDictionaries(
         ResourceDictionary resources, string key, string themeName, out Brush? brush)
     {
-        // Check this dictionary's ThemeDictionaries
-        if (resources.ThemeDictionaries.TryGetValue(themeName, out var themeObj)
-            && themeObj is ResourceDictionary themeDict
-            && themeDict.TryGetValue(key, out var themed)
-            && themed is Brush themedBrush)
+        // UWP/WinUI 2 适配：ThemeDictionaries 的键不保证是 string —— XAML 里
+        // x:Key="Light" 是字符串，但运行时也可能是 ElementTheme 枚举值（两者
+        // ToString() 都是 "Light"）。原先直接 TryGetValue(string) 会静默失败，
+        // 于是 Light 与 Dark 查询都回落到最后的 ResourceLookup.TryFind，而后者
+        // 由 XAML 运行时按 **当前应用主题** 解析，两条查询拿到同一套 Dark 调色板
+        // （实测：Resolve(key, false) 与 Resolve(key, true) 都返回 Default 的值）。
+        // 后果是浅色模式、以及元素级 RequestedTheme 覆盖的主题预览全部配色错乱。
+        //
+        // 这里改为按字符串名遍历匹配，并把 WinUI 2 用 "Default" 表示暗色
+        // （没有 "Dark" 字典）这一布局显式映射回来。
+        foreach (var entry in resources.ThemeDictionaries)
         {
-            brush = themedBrush;
-            return true;
+            var name = entry.Key?.ToString();
+            var matches = name == themeName
+                || (themeName == "Dark" && name == "Default");
+            if (!matches) continue;
+
+            if (entry.Value is ResourceDictionary themeDict
+                && themeDict.TryGetValue(key, out var themed)
+                && themed is Brush themedBrush)
+            {
+                brush = themedBrush;
+                return true;
+            }
         }
 
         // Check MergedDictionaries (XamlControlsResources is added here)

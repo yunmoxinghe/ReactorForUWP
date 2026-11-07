@@ -87,7 +87,32 @@ public sealed class ControlDescriptor<TElement, TControl>
     /// <summary>Optional factory the engine invokes when the pool is empty
     /// or <see cref="PoolPolicy"/> opts out. Defaults to <c>new TControl()</c>
     /// via the <c>new()</c> constraint.</summary>
-    public Func<TControl>? Factory { get; init; }
+    public Func<TControl>? Factory
+    {
+        get => _factory;
+        init => _factory = value;
+    }
+
+    private Func<TControl>? _factory;
+
+    /// <summary>Fluent form of <see cref="Factory"/>, for authors whose
+    /// descriptor is already constructed by the time they can customize it (the
+    /// <c>[WrapManual]</c> <c>Customize</c> hook is handed a built descriptor, so
+    /// the init-only property is out of reach there).
+    ///
+    /// <para>Use this when the realized control must be a <i>subclass</i> of
+    /// <typeparamref name="TControl"/> rather than the type itself, so that
+    /// code written against the WinUI 3 type name can identify the control with
+    /// <c>is</c> / <c>as</c> / a typed <c>ElementRef&lt;T&gt;</c>. The WinUI 3
+    /// compat mirrors under <c>src/Reactor/WinUI3Shims</c> are exactly that
+    /// shape: the UWP platform seals several controls that WinUI 3 leaves
+    /// open, so the port realizes a subclass of the platform control under the
+    /// WinUI 3 name.</para></summary>
+    public ControlDescriptor<TElement, TControl> WithFactory(Func<TControl> factory)
+    {
+        _factory = factory ?? throw new ArgumentNullException(nameof(factory));
+        return this;
+    }
 
     /// <summary>Optional pool policy. When null the engine uses the default
     /// (poolable if the control type opts in via <c>PoolableTypes</c>).</summary>

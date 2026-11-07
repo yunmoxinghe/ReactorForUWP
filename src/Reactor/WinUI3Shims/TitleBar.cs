@@ -1,20 +1,38 @@
 ﻿// Self-contained re-implementation of WinUI 3's Microsoft.UI.Xaml.Controls.TitleBar
-// for the UWP / WinUI 2 target. WinUI 2.8.7 does not ship this control, so the
-// public API surface Reactor consumes is reproduced here and the visual is built
-// from ordinary panel primitives (no control template required).
+// for the UWP / WinUI 2 target. WinUI 2.8.7 does not ship this control.
 //
 // Declared in Windows.UI.Xaml.Controls because the migration rewrote every
 // WinUI 3 reference to that namespace (WinUI = Windows.UI.Xaml.Controls).
 //
-// Documented deviations (see docs/Migration/ADAPTATION-LOG.md):
-//   * Drag regions: WinUI 3's InputNonClientPointerSource drag-region API is not
-//     available in UWP; the whole bar is draggable via the hosting window's
-//     caption, so IsDragRegion is stored but not consumed, and
-//     RecomputeDragRegions() is a no-op.
-//   * Caption-button padding: WinUI 3 reserves space for the system caption
-//     buttons inside the control; in UWP the window itself owns the caption in
-//     content-extended mode, so the bar lays out edge to edge.
+// 结构对齐 WinUI 3 controls/dev/TitleBar/TitleBar.xaml + TitleBar.cpp +
+// TitleBar_themeresources.xaml（2026-11-07 逐条核对）：
+//   * 模板根是 12 列 Grid，列 0 / 11 是 LeftPaddingColumn / RightPaddingColumn；
+//     cpp UpdatePadding() 用 AppWindow.TitleBar 的 LeftInset/RightInset 动态写入，
+//     RTL 时交换。UWP 没有 AppWindow，等价来源是 CoreApplicationViewTitleBar 的
+//     SystemOverlayLeftInset / SystemOverlayRightInset + LayoutMetricsChanged。
+//   * 列 4 LeftHeaderPaddingColumn 由 UpdateLeftHeaderSpacing() 在 back/pane
+//     可见性不同时切到 2（NegativeInset），否则 14。
+//   * 列 8 是 Content（*），列 10 是 48 DIP MinDragRegion。
+//   * UpdateHeight()：Content/LeftHeader/RightHeader 任一非空 → ExpandedHeight 48，
+//     否则 CompactHeight 32。注意 Content 与 Title/Icon 是并存的独立列，
+//     不是「Content 顶掉标题」。
+//   * 角色画刷别名层 + 两个按钮 Style 由 SelfContainedNamedStyles 注册；语义画刷
+//     复用 WinUI 2.8 平台 ThemeDictionaries（Default / Light / HighContrast）。
+//
+// UWP 专属降级（均在源码里有对应实现，不是猜的）：
+//   * WinUI 3 用 InputNonClientPointerSource.SetRegionRects(Passthrough) 给可交互
+//     控件打洞；UWP 没有该 API，改为把一条透明 DragStrip 注册为 Window.SetTitleBar
+//     的目标，交互行是它的兄弟。传整个 TitleBar 会让全部子控件收不到指针输入。
+//   * 按钮模板照 WinUI 3 内嵌 AnimatedIcon + 官方动画源；运行时 XAML 只允许把
+//     AnimatedIcon.State 写在 AnimatedIcon 元素自身，因此另外订阅同一个
+//     CommonStates 组，把状态名用 AnimatedIcon.SetState 写一次（状态机仍是 VSM）。
+//   * 失活态：WinUI 3 用 InputActivationListener.InputActivationChanged，UWP 等价
+//     为 CoreWindow.Activated；按 Deactivated 组把展示件置 0.5 并用 tertiary 前景。
+using System;
+using Windows.ApplicationModel.Core;
+using Windows.UI.Core;
 using Windows.UI.Xaml;
+using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Media;
 using MuxControls = Microsoft.UI.Xaml.Controls;
 
@@ -115,111 +133,199 @@ public partial class TitleBar : Grid
             typeof(TitleBar),
             new PropertyMetadata(true));
 
-    private readonly StackPanel _root;
+    // TitleBar_themeresources.xaml 的尺寸常量。
+    private const double CompactHeight = 32;
+    private const double ExpandedHeight = 48;
+    private const double LeftHeaderPadding = 14;
+    private const double NegativeInsetPadding = 2;
+    private const double MinDragRegionWidth = 48;
+    private const double DeactivatedOpacity = 0.5;
+
+    private readonly Border _dragStrip;
+    private readonly Grid _root;
+    private readonly ColumnDefinition _leftPaddingColumn;
+    private readonly ColumnDefinition _leftHeaderPaddingColumn;
+    private readonly ColumnDefinition _rightPaddingColumn;
     private readonly Button _backButton;
     private readonly Button _paneButton;
-    private readonly ContentPresenter _iconHost;
+    private readonly Viewbox _iconHost;
     private readonly ContentPresenter _leftHost;
-    private readonly ContentPresenter _contentHost;
+    private readonly Grid _contentGrid;
+    private readonly ContentPresenter _userContentHost;
     private readonly TextBlock _titleText;
     private readonly TextBlock _subtitleText;
-    private readonly StackPanel _texts;
-    private readonly StackPanel _iconAndText;
     private readonly ContentPresenter _rightHost;
-    private readonly ContentPresenter _userContentHost;
     private bool _syncing;
+    private bool _metricsSubscribed;
+    private bool _activationSubscribed;
+    private bool _deactivated;
+    private CoreApplicationViewTitleBar? _captionTitleBar;
+    private CoreWindow? _coreWindow;
 
     /// <summary>Initializes a new instance of the <see cref="TitleBar"/> class.</summary>
     public TitleBar()
     {
         TemplateSettings = new TitleBarTemplateSettings();
-        Height = 48;
+        // UpdateHeight() 的初值；首次 SyncVisuals 会按 Content/LeftHeader/RightHeader
+        // 重新解析成 Compact(32) 或 Expanded(48)。
+        Height = CompactHeight;
+
+        // ── 12 列布局：与 TitleBar.xaml 的 Grid.ColumnDefinitions 逐列对应 ──
+        _root = new Grid
+        {
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch,
+        };
+        _leftPaddingColumn = new ColumnDefinition { Width = new GridLength(2) };
+        _leftHeaderPaddingColumn = new ColumnDefinition { Width = new GridLength(LeftHeaderPadding) };
+        _rightPaddingColumn = new ColumnDefinition { Width = new GridLength(0) };
+        _root.ColumnDefinitions.Add(_leftPaddingColumn);                                    // 0 LeftPadding
+        _root.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });     // 1 BackButton
+        _root.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });     // 2 PaneToggleButton
+        _root.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });     // 3 LeftHeader
+        _root.ColumnDefinitions.Add(_leftHeaderPaddingColumn);                             // 4 LeftHeaderPadding
+        _root.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });     // 5 Icon
+        _root.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });     // 6 Title
+        _root.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });     // 7 Subtitle
+        _root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); // 8 Content
+        _root.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });     // 9 RightHeader
+        _root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(MinDragRegionWidth) });   // 10 MinDragRegion
+        _root.ColumnDefinitions.Add(_rightPaddingColumn);                                  // 11 RightPadding
+
+        var backStyle = ResolveNamedStyle(
+            global::Microsoft.UI.Reactor.Compat.SelfContainedNamedStyles.TitleBarBackButtonStyleKey);
+        var paneStyle = ResolveNamedStyle(
+            global::Microsoft.UI.Reactor.Compat.SelfContainedNamedStyles.TitleBarPaneButtonStyleKey);
 
         _backButton = new Button
         {
             Content = "\uE72B",
             FontFamily = new FontFamily("Segoe MDL2 Assets"),
-            FontSize = 12,
-            Width = 32,
-            Height = 32,
+            FontSize = 16,
+            Width = 40,
+            Margin = new Thickness(2),
             Padding = new Thickness(0),
-            VerticalAlignment = VerticalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Stretch,
             Visibility = Visibility.Collapsed,
+            Style = backStyle,
         };
+        ToolTipService.SetToolTip(_backButton, "Back");
         _backButton.Click += (_, _) => BackRequested?.Invoke(this, null);
+        Grid.SetColumn(_backButton, 1);
 
         _paneButton = new Button
         {
             Content = "\uE700",
             FontFamily = new FontFamily("Segoe MDL2 Assets"),
-            FontSize = 12,
-            Width = 32,
-            Height = 32,
+            FontSize = 16,
+            Width = 40,
+            Margin = new Thickness(2),
             Padding = new Thickness(0),
+            VerticalAlignment = VerticalAlignment.Stretch,
+            Visibility = Visibility.Collapsed,
+            Style = paneStyle,
+        };
+        ToolTipService.SetToolTip(_paneButton, "Navigation");
+        _paneButton.Click += (_, _) => PaneToggleRequested?.Invoke(this, null);
+        Grid.SetColumn(_paneButton, 2);
+
+        // WinUI 3 用模板里的 VisualState.Setter 写 AnimatedIcon.State。UWP 的
+        // XamlReader.Load 对 MUX 附加属性的属性路径解析不可靠，这里订阅同一个
+        // CommonStates 组做等价写入，保证 hover / pressed 动画真的会播放。
+        AttachAnimatedIconStateDriver(_backButton);
+        AttachAnimatedIconStateDriver(_paneButton);
+
+        // 被动展示件不参与命中：命中必须落回 DragStrip，否则在标题/图标上按住
+        // 拖不动窗口。Content / LeftHeader / RightHeader 是可交互区域，不设 false。
+        _leftHost = new ContentPresenter
+        {
+            HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Center,
             Visibility = Visibility.Collapsed,
         };
-        _paneButton.Click += (_, _) => PaneToggleRequested?.Invoke(this, null);
+        Grid.SetColumn(_leftHost, 3);
 
-        _iconHost = new ContentPresenter { VerticalAlignment = VerticalAlignment.Center };
+        // PART_Icon：Viewbox，MaxWidth/Height 16，Margin 0,0,16,0。
+        _iconHost = new Viewbox
+        {
+            MaxWidth = 16,
+            MaxHeight = 16,
+            Margin = new Thickness(0, 0, 16, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Visibility = Visibility.Collapsed,
+            IsHitTestVisible = false,
+        };
+        Grid.SetColumn(_iconHost, 5);
 
         _titleText = new TextBlock
         {
-            FontSize = 12,
+            Margin = new Thickness(0, 0, 8, 0),
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            TextWrapping = TextWrapping.NoWrap,
+            HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Center,
             Visibility = Visibility.Collapsed,
+            IsHitTestVisible = false,
         };
+        Grid.SetColumn(_titleText, 6);
+
         _subtitleText = new TextBlock
         {
-            FontSize = 11,
-            Opacity = 0.7,
+            Margin = new Thickness(0, 0, 16, 0),
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            TextWrapping = TextWrapping.NoWrap,
+            HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Center,
             Visibility = Visibility.Collapsed,
+            IsHitTestVisible = false,
         };
-        _texts = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        _texts.Children.Add(_titleText);
-        _texts.Children.Add(_subtitleText);
+        Grid.SetColumn(_subtitleText, 7);
 
-        _iconAndText = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 8,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        _iconAndText.Children.Add(_iconHost);
-        _iconAndText.Children.Add(_texts);
-
-        _leftHost = new ContentPresenter { VerticalAlignment = VerticalAlignment.Center };
-        _contentHost = new ContentPresenter
-        {
-            VerticalAlignment = VerticalAlignment.Center,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-        };
-        _contentHost.Content = _iconAndText;
-
-        _rightHost = new ContentPresenter { VerticalAlignment = VerticalAlignment.Center };
-
+        // PART_ContentPresenterGrid / PART_ContentPresenter：列 8，内容居中。
         _userContentHost = new ContentPresenter
         {
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        _contentGrid = new Grid { Visibility = Visibility.Collapsed };
+        _contentGrid.Children.Add(_userContentHost);
+        Grid.SetColumn(_contentGrid, 8);
+
+        _rightHost = new ContentPresenter
+        {
+            HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Center,
             Visibility = Visibility.Collapsed,
         };
+        Grid.SetColumn(_rightHost, 9);
 
-        _root = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 8,
-            VerticalAlignment = VerticalAlignment.Center,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-        };
         _root.Children.Add(_backButton);
         _root.Children.Add(_paneButton);
         _root.Children.Add(_leftHost);
-        _root.Children.Add(_contentHost);
-        _root.Children.Add(_userContentHost);
+        _root.Children.Add(_iconHost);
+        _root.Children.Add(_titleText);
+        _root.Children.Add(_subtitleText);
+        _root.Children.Add(_contentGrid);
         _root.Children.Add(_rightHost);
 
+        // DragStrip 是最底层的透明兄弟：全尺寸、有实际 Background 才参与命中测试。
+        // 先加入，_root 后加入 —— Grid 的 Z 顺序即 Children 顺序（Canvas.ZIndex
+        // 对 Grid 无效）。Window.SetTitleBar 只认这一条。
+        _dragStrip = new Border
+        {
+            Background = new SolidColorBrush(global::Windows.UI.Colors.Transparent),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch,
+        };
+        Children.Add(_dragStrip);
         Children.Add(_root);
+
+        Loaded += OnLoaded;
+        Unloaded += OnUnloaded;
+        ActualThemeChanged += OnActualThemeChanged;
+
+        ApplyThemeBrushes();
+        UpdatePadding();
         SyncVisuals();
     }
 
@@ -299,6 +405,13 @@ public partial class TitleBar : Grid
     /// <summary>Gets the template settings object.</summary>
     public TitleBarTemplateSettings TemplateSettings { get; }
 
+    /// <summary>
+    /// The element to hand to <c>Window.SetTitleBar</c>. It is a transparent,
+    /// non-interactive sibling behind <c>_root</c>, so buttons in the bar stay
+    /// hit-testable while empty space still drags the window.
+    /// </summary>
+    public UIElement DragStrip => _dragStrip;
+
     /// <summary>Raised when the back button is invoked.</summary>
     public event global::Windows.Foundation.TypedEventHandler<TitleBar, object> BackRequested;
 
@@ -306,34 +419,301 @@ public partial class TitleBar : Grid
     public event global::Windows.Foundation.TypedEventHandler<TitleBar, object> PaneToggleRequested;
 
     /// <summary>Gets the <c>IsDragRegion</c> attached value for an element.</summary>
-    /// <param name="element">The element to query.</param>
-    /// <returns>The attached value.</returns>
     public static bool GetIsDragRegion(UIElement element) =>
         element is null ? true : (bool)element.GetValue(IsDragRegionProperty);
 
     /// <summary>Sets the <c>IsDragRegion</c> attached value for an element.</summary>
-    /// <param name="element">The element to update.</param>
-    /// <param name="value">The attached value.</param>
     public static void SetIsDragRegion(UIElement element, bool value) =>
         element?.SetValue(IsDragRegionProperty, value);
 
     /// <summary>
-    /// Recomputes the non-client drag regions. No-op in UWP: the platform has no
-    /// equivalent of WinUI 3's InputNonClientPointerSource drag-region API.
+    /// Recomputes the non-client drag regions. UWP has no equivalent of WinUI 3's
+    /// <c>InputNonClientPointerSource</c>, so it only refreshes the caption insets.
     /// </summary>
-    public void RecomputeDragRegions()
-    {
-    }
+    public void RecomputeDragRegions() => UpdatePadding();
 
     private static void OnVisualChanged(DependencyObject d, DependencyPropertyChangedEventArgs e) =>
         (d as TitleBar)?.SyncVisuals();
 
+    /// <summary>
+    /// 把 WinUI 3 模板里 <c>VisualState.Setter → AnimatedIcon.State</c> 这一步在
+    /// C# 侧补上。UWP 运行时 XAML 只允许把该 MUX 附加属性写在 AnimatedIcon 元素
+    /// 自身，Setter 的属性路径解析不可靠；这里不改状态机，只订阅同一个
+    /// CommonStates 组，用平台公开的 <c>AnimatedIcon.SetState</c> 写同名状态
+    /// （Normal / PointerOver / Pressed）。写同一值是幂等的，平台不会重播片段。
+    /// </summary>
+    private static void AttachAnimatedIconStateDriver(Button button)
+    {
+        var label = ToolTipService.GetToolTip(button)?.ToString() ?? "button";
+
+        // 把驱动链路写进资源键，启动自检可以读到「图标是否找到 / VSM 组是否挂上 /
+        // 状态回调是否触发」，而不是只靠肉眼看动画。
+        static void Note(string label, string text)
+        {
+            try
+            {
+                var res = Application.Current?.Resources;
+                if (res is null) return;
+                const string key = "Reactor.TitleBar.AnimatedIconDriver";
+                var prev = res.TryGetValue(key, out var v) ? v?.ToString() ?? "" : "";
+                res[key] = prev + label + ":" + text + " ";
+            }
+            catch (Exception)
+            {
+                // 仅诊断。
+            }
+        }
+
+        button.Loaded += (_, _) =>
+        {
+            try
+            {
+                var icon = FindAnimatedIcon(button);
+                if (icon is null) { Note(label, "no-icon"); return; }
+
+                global::Microsoft.UI.Xaml.Controls.AnimatedIcon.SetState(icon, "Normal");
+                Note(label, "icon-ok");
+
+                void Write(string state, string origin)
+                {
+                    try
+                    {
+                        global::Microsoft.UI.Xaml.Controls.AnimatedIcon.SetState(icon, state);
+                        Note(label, origin + ":" + state);
+                    }
+                    catch (Exception)
+                    {
+                        // 动画不可用时不影响按钮本身。
+                    }
+                }
+
+                var attached = false;
+                if (VisualTreeHelper.GetChild(button, 0) is FrameworkElement templateRoot)
+                {
+                    foreach (var group in VisualStateManager.GetVisualStateGroups(templateRoot))
+                    {
+                        if (group.Name != "CommonStates") continue;
+                        attached = true;
+                        group.CurrentStateChanged += (_, e) =>
+                        {
+                            // 平台 Button 在 IsEnabled=false 时只允许停在 Disabled；
+                            // 运行时 XAML 模板不自带这层约束，任何一次外部
+                            // GoToState("Normal") 都会把 disabled 的图标前景还原成
+                            // primary。按 WinUI 3 的平台行为在这里显式纠偏。
+                            if (!button.IsEnabled && e.NewState?.Name != "Disabled")
+                            {
+                                VisualStateManager.GoToState(button, "Disabled", false);
+                                Note(label, "disabled-guard");
+                                return;
+                            }
+                            Write(e.NewState?.Name switch
+                            {
+                                "PointerOver" => "PointerOver",
+                                "Pressed" => "Pressed",
+                                _ => "Normal",
+                            }, "vsm");
+                        };
+                        break;
+                    }
+                }
+                Note(label, attached ? "vsm-attached" : "no-vsm-group");
+
+                // 真实指针兜底：XamlReader.Load 出来的 VisualState.Setter 属性路径在
+                // UWP 上不可靠，指针事件保证 hover / press 一定写同名状态。写同一值
+                // 是幂等的，与 VSM 回调并存不会重播片段。
+                button.PointerEntered += (_, _) => Write("PointerOver", "ptr");
+                button.PointerPressed += (_, _) => Write("Pressed", "ptr");
+                button.PointerReleased += (_, _) => Write("Normal", "ptr");
+                button.PointerExited += (_, _) => Write("Normal", "ptr");
+            }
+            catch (Exception ex)
+            {
+                Note(label, "ERR:" + ex.GetType().Name);
+            }
+        };
+    }
+
+    private static global::Microsoft.UI.Xaml.Controls.AnimatedIcon? FindAnimatedIcon(DependencyObject node)
+    {
+        var count = VisualTreeHelper.GetChildrenCount(node);
+        for (var i = 0; i < count; i++)
+        {
+            var child = VisualTreeHelper.GetChild(node, i);
+            if (child is global::Microsoft.UI.Xaml.Controls.AnimatedIcon icon) return icon;
+            var deeper = FindAnimatedIcon(child);
+            if (deeper is not null) return deeper;
+        }
+        return null;
+    }
+
+    private static Style? ResolveNamedStyle(string key)
+    {
+        try
+        {
+            var resources = Application.Current?.Resources;
+            if (resources is not null
+                && resources.TryGetValue(key, out var value)
+                && value is Style style)
+                return style;
+        }
+        catch (Exception)
+        {
+            // 资源树尚未装配（设计器 / 极早期构造）：按钮走 C# 里设置的尺寸保底。
+        }
+        return null;
+    }
+
+    private static Brush? ThemeBrush(string key)
+    {
+        try
+        {
+            var resources = Application.Current?.Resources;
+            if (resources is not null
+                && resources.TryGetValue(key, out var value)
+                && value is Brush brush)
+                return brush;
+        }
+        catch (Exception)
+        {
+        }
+        return null;
+    }
+
+    private static Brush FallbackForeground()
+    {
+        var isDark = Application.Current?.RequestedTheme == ApplicationTheme.Dark;
+        return new SolidColorBrush(isDark
+            ? global::Windows.UI.Colors.White
+            : global::Windows.UI.Colors.Black);
+    }
+
+    /// <summary>Apply the semantic brushes named by TitleBar_themeresources.xaml.</summary>
+    private void ApplyThemeBrushes()
+    {
+        _titleText.Foreground =
+            ThemeBrush("TextFillColorPrimaryBrush") ?? FallbackForeground();
+        _subtitleText.Foreground =
+            ThemeBrush("TextFillColorSecondaryBrush") ?? FallbackForeground();
+
+        try
+        {
+            if (Application.Current?.Resources is { } resources
+                && resources.TryGetValue("CaptionTextBlockStyle", out var value)
+                && value is Style caption)
+            {
+                _titleText.Style = caption;
+                _subtitleText.Style = caption;
+            }
+        }
+        catch (Exception)
+        {
+        }
+
+        ApplyActivationVisuals();
+    }
+
+    /// <summary>
+    /// WinUI 3 <c>UpdatePadding()</c>：AppWindow.TitleBar.LeftInset / RightInset
+    /// 写入列 0 / 11，RTL 交换。UWP 等价源是 CoreApplicationViewTitleBar 的
+    /// SystemOverlay*Inset；LayoutMetricsChanged 比 WinUI 3 当前的 TODO 更及时。
+    /// </summary>
+    private void UpdatePadding()
+    {
+        double left = 2, right = 0;
+        try
+        {
+            var caption = CoreApplication.GetCurrentView()?.TitleBar;
+            if (caption is not null)
+            {
+                left = caption.SystemOverlayLeftInset;
+                right = caption.SystemOverlayRightInset;
+            }
+        }
+        catch (Exception)
+        {
+            // 非 UI 线程 / 视图尚未就绪：保留模板默认值。
+        }
+
+        if (FlowDirection == global::Windows.UI.Xaml.FlowDirection.RightToLeft)
+            (left, right) = (right, left);
+
+        _leftPaddingColumn.Width = new GridLength(left);
+        _rightPaddingColumn.Width = new GridLength(right);
+        PublishLayoutReport();
+    }
+
+    /// <summary>
+    /// 把最终生效的 12 列布局参数发布到应用资源，供启动自检读取（不写文件、
+    /// 不侵入样例代码）。列数、高度、左右 caption 预留宽度都能据此判断有没有
+    /// 真的对齐 WinUI 3，而不是只看「样式加载成功」。
+    /// </summary>
+    private void PublishLayoutReport()
+    {
+        try
+        {
+            if (Application.Current?.Resources is { } resources)
+                resources["Reactor.TitleBar.Layout"] =
+                    $"cols={_root.ColumnDefinitions.Count} height={Height} " +
+                    $"leftPad={_leftPaddingColumn.Width.Value} rightPad={_rightPaddingColumn.Width.Value} " +
+                    $"leftHeaderPad={_leftHeaderPaddingColumn.Width.Value} " +
+                    $"content={_contentGrid.Visibility == Visibility.Visible} " +
+                    $"title={_titleText.Visibility == Visibility.Visible} " +
+                    $"backStyle={_backButton.Style is not null} paneStyle={_paneButton.Style is not null}";
+        }
+        catch (Exception)
+        {
+        }
+    }
+
+    /// <summary>
+    /// WinUI 3 <c>UpdateHeight()</c>：有 Content/LeftHeader/RightHeader 就走
+    /// ExpandedHeight，否则 CompactHeight。
+    /// </summary>
+    private void UpdateHeight() =>
+        Height = Content is not null || LeftHeader is not null || RightHeader is not null
+            ? ExpandedHeight
+            : CompactHeight;
+
+    /// <summary>WinUI 3 <c>UpdateLeftHeaderSpacing()</c>。</summary>
+    private void UpdateLeftHeaderSpacing() =>
+        _leftHeaderPaddingColumn.Width = new GridLength(
+            IsBackButtonVisible == IsPaneToggleButtonVisible
+                ? LeftHeaderPadding
+                : NegativeInsetPadding);
+
+    /// <summary>
+    /// WinUI 3 的 Deactivated VisualState 组：展示件降到
+    /// TitleBarDeactivatedOpacity=0.5，按钮前景换成 tertiary。UWP 没有
+    /// InputActivationListener，用 CoreWindow.Activated 驱动同一组状态。
+    /// </summary>
+    private void ApplyActivationVisuals()
+    {
+        var opacity = _deactivated ? DeactivatedOpacity : 1.0;
+        _titleText.Opacity = opacity;
+        _subtitleText.Opacity = opacity;
+        _iconHost.Opacity = opacity;
+        _leftHost.Opacity = opacity;
+        _userContentHost.Opacity = opacity;
+        _rightHost.Opacity = opacity;
+
+        var normalForeground = ThemeBrush("TextFillColorPrimaryBrush") ?? FallbackForeground();
+        var deactivatedForeground = ThemeBrush("TextFillColorTertiaryBrush") ?? FallbackForeground();
+
+        // WinUI 3 TitleBar.cpp:208 的 OnInputActivationChanged 只在
+        // IsBackButtonVisible && IsBackButtonEnabled 时才切 BackButtonDeactivated
+        // 状态。disabled 的返回按钮前景由它自己的 CommonStates/Disabled 负责，
+        // 不能被失活态的 tertiary 覆盖（否则灰色 disabled 又会被抬亮）。
+        _backButton.Foreground = _deactivated && IsBackButtonVisible && _backButton.IsEnabled
+            ? deactivatedForeground
+            : normalForeground;
+        _paneButton.Foreground = _deactivated && IsPaneToggleButtonVisible
+            ? deactivatedForeground
+            : normalForeground;
+    }
+
     private void SyncVisuals()
     {
-        if (_syncing || _root is null)
-        {
-            return;
-        }
+        if (_syncing || _root is null) return;
 
         _syncing = true;
         try
@@ -347,10 +727,9 @@ public partial class TitleBar : Grid
             _rightHost.Content = RightHeader;
             _rightHost.Visibility = RightHeader is null ? Visibility.Collapsed : Visibility.Visible;
 
-            var custom = Content;
-            _userContentHost.Content = custom;
-            _userContentHost.Visibility = custom is null ? Visibility.Collapsed : Visibility.Visible;
-            _contentHost.Visibility = custom is null ? Visibility.Visible : Visibility.Collapsed;
+            // WinUI 3：Content 在独立的列 8，不顶掉 Icon / Title / Subtitle。
+            _userContentHost.Content = Content;
+            _contentGrid.Visibility = Content is null ? Visibility.Collapsed : Visibility.Visible;
 
             _titleText.Text = Title ?? string.Empty;
             _titleText.Visibility = string.IsNullOrEmpty(Title) ? Visibility.Collapsed : Visibility.Visible;
@@ -358,15 +737,91 @@ public partial class TitleBar : Grid
             _subtitleText.Visibility = string.IsNullOrEmpty(Subtitle) ? Visibility.Collapsed : Visibility.Visible;
 
             var icon = IconSource is null ? null : IconSource.CreateIconElement();
-            _iconHost.Content = icon;
+            _iconHost.Child = icon;
             _iconHost.Visibility = icon is null ? Visibility.Collapsed : Visibility.Visible;
             TemplateSettings.IconElement = icon;
+
+            UpdateHeight();
+            UpdateLeftHeaderSpacing();
+            ApplyActivationVisuals();
+            PublishLayoutReport();
         }
         finally
         {
             _syncing = false;
         }
     }
+
+    private void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        SubscribeCaptionMetrics();
+        SubscribeActivation();
+        UpdatePadding();
+        ApplyThemeBrushes();
+        SyncVisuals();
+    }
+
+    private void OnUnloaded(object sender, RoutedEventArgs e)
+    {
+        if (_metricsSubscribed && _captionTitleBar is not null)
+        {
+            try { _captionTitleBar.LayoutMetricsChanged -= OnCaptionMetricsChanged; }
+            catch (Exception) { }
+            _metricsSubscribed = false;
+        }
+
+        if (_activationSubscribed && _coreWindow is not null)
+        {
+            try { _coreWindow.Activated -= OnWindowActivated; }
+            catch (Exception) { }
+            _activationSubscribed = false;
+        }
+    }
+
+    private void SubscribeCaptionMetrics()
+    {
+        if (_metricsSubscribed) return;
+        try
+        {
+            var caption = CoreApplication.GetCurrentView()?.TitleBar;
+            if (caption is null) return;
+            caption.LayoutMetricsChanged += OnCaptionMetricsChanged;
+            _captionTitleBar = caption;
+            _metricsSubscribed = true;
+        }
+        catch (Exception)
+        {
+        }
+    }
+
+    private void SubscribeActivation()
+    {
+        if (_activationSubscribed) return;
+        try
+        {
+            var core = Window.Current?.CoreWindow;
+            if (core is null) return;
+            core.Activated += OnWindowActivated;
+            _coreWindow = core;
+            _activationSubscribed = true;
+        }
+        catch (Exception)
+        {
+        }
+    }
+
+    private void OnCaptionMetricsChanged(CoreApplicationViewTitleBar sender, object args) =>
+        UpdatePadding();
+
+    private void OnWindowActivated(CoreWindow sender, WindowActivatedEventArgs args)
+    {
+        bool deactivated = args.WindowActivationState == CoreWindowActivationState.Deactivated;
+        if (deactivated == _deactivated) return;
+        _deactivated = deactivated;
+        ApplyActivationVisuals();
+    }
+
+    private void OnActualThemeChanged(FrameworkElement sender, object args) => ApplyThemeBrushes();
 }
 
 /// <summary>

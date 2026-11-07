@@ -87,6 +87,8 @@ internal static class TemplatedGridViewDescriptor
     public static readonly ControlDescriptor<TemplatedGridViewElementBase, WinUI.GridView> Descriptor =
         new ControlDescriptor<TemplatedGridViewElementBase, WinUI.GridView>
         {
+            // Same UWP platform GridView as TemplatedListLifecycle.MountGridView.
+            Factory = static () => new WinUI.GridView(),
             Children = new TemplatedItemsErased<TemplatedGridViewElementBase, WinUI.GridView>(
                 GetSource: static el => (IKeyedItemSource)el),
             GetSetters = static el => el.HasSetters

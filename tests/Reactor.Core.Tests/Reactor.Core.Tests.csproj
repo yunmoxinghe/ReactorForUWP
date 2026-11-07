@@ -198,7 +198,7 @@
     <Compile Include="..\..\Reactor.uwp\Core\HookStates.cs" Link="Reactor\HookStates.cs" />
     <Compile Include="..\..\Reactor.uwp\Core\Context.cs" Link="Reactor\Context.cs" />
     <Compile Include="..\..\Reactor.uwp\Core\ContextScope.cs" Link="Reactor\ContextScope.cs" />
-    <Compile Include="..\..\Reactor.uwp\Elements\Optional.cs" Link="Reactor\Optional.cs" />
+    <Compile Include="..\..\Reactor.uwp\Core\Optional.cs" Link="Reactor\Optional.cs" />
     <!-- 纯逻辑，不依赖 Windows.UI.Xaml：回声抑制与代际可以在无 UI 线程的环境下断言 -->
     <Compile Include="..\..\Reactor.uwp\Internal\EchoGuard.cs" Link="Reactor\EchoGuard.cs" />
     <!-- .Set 的执行循环：SetterApplier 只用 System，所以"顺序 / 早退 / 异常外传"

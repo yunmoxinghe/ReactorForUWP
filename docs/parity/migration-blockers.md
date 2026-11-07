@@ -16,14 +16,14 @@
 
 - 口径：**分组编译**（分组 = 每个官方 sample 项目单独一次编译，见边界 6）。本次编译 **34** 次。
 - 语料文件：**354** 个（入口文件按 CS8802 规则移出 2 个；分母用的是真编进去的集合）
-- 编译零错误的文件：**243** 个（其余 111 个至少有一处搬不过来）
-- 只卡**形状码**的文件：**14** 个（错误全是 CS8802/CS8805/CS0227/CS0260 —— 探针工程
-  是 Library、没开 unsafe，不是我们缺 API）。**搬得动 + 零错误 = 257 个**（口径见边界 7）
-- 去重后的错误：**354** 条，落在 **354** 个独立卡点上
-- 吞报审计：声明级错误 **285** 条 ｜ body 级错误 **4** 条 ｜ 
+- 编译零错误的文件：**248** 个（其余 106 个至少有一处搬不过来）
+- 只卡**形状码**的文件：**15** 个（错误全是 CS8802/CS8805/CS0227/CS0260 —— 探针工程
+  是 Library、没开 unsafe，不是我们缺 API）。**搬得动 + 零错误 = 263 个**（口径见边界 7）
+- 去重后的错误：**368** 条，落在 **339** 个独立卡点上
+- 吞报审计：声明级错误 **346** 条 ｜ body 级错误 **5** 条 ｜ 
   自身带声明级错误、因此**自己的方法体读不到**的文件 **91** 个（这 91 个文件的 body 层缺口是下界，
   要等它们缺的类型补上以后下一轮才读得出）
-- 分桶覆盖 **286** 个「名字 × 位置」对（与 354 不相等是预期的：一个卡点可以缺两个名字，
+- 分桶覆盖 **319** 个「名字 × 位置」对（与 339 不相等是预期的：一个卡点可以缺两个名字，
   而没有名字可抽的诊断（CS0227 / CS0538 / CS8802 那一族）不进桶）
 - 判据可用性：UWP 元数据面 已加载（写法层判得动）
 
@@ -31,13 +31,13 @@
 
 | 错误码 | 条数 | 这一档是什么 |
 |---|---|---|
-| CS0234 | 222 | 命名空间下没有该子命名空间（**公开面的分法不同**：官方把类型分到 .Hooks/.Data/.Layout/.Controls，我们集中在 .Core） |
-| CS0246 | 60 | 类型或命名空间整段没有（缺元素类型 / 缺值类型 / 缺包装） |
-| CS0104 | 48 | （未归类，看原始 build 日志） |
+| CS0234 | 194 | 命名空间下没有该子命名空间（**公开面的分法不同**：官方把类型分到 .Hooks/.Data/.Layout/.Controls，我们集中在 .Core） |
+| CS0246 | 149 | 类型或命名空间整段没有（缺元素类型 / 缺值类型 / 缺包装） |
 | CS8805 | 14 | 顶层语句要求工程是可执行程序（探针刻意是 Library：不打包不运行。**不是缺口**） |
 | CS0103 | 4 | 这个名字在当前上下文不存在（缺工厂 / 缺静态成员） |
 | CS0509 | 3 | （未归类，看原始 build 日志） |
 | CS0227 | 3 | 样本文本里有指针语法，需要 unsafe（编译选项问题，**不是缺口**） |
+| CS0117 | 1 | 静态类型上没有该成员 |
 
 ## 卡点分桶（先问「这条该谁改」，再排队）
 
@@ -49,14 +49,18 @@ WinUI 2 winmd）里有这个字符串没有**。三问依次判，判到就停�
 
 | 桶 | 卡住的调用点数 | 名字条数 | 这一档怎么处理 |
 |---|---|---|---|
-| otherpkg | 189 | 13 | **范围决定**：官方把它放在核心包之外的项目里（`Reactor.Advanced` 的 Charting/Docking、`Reactor.Wrappers.Abstractions` 的源码生成特性…），那一包我们没搬 |
-| external | 72 | 49 | **不是缺口**：官方 src 与 samples 都没有、UWP 面上也没有 —— 示例引的第三方包（`Microsoft.Data.Sqlite`、Copilot SDK 那一族） |
-| writestyle | 25 | 14 | **改引用**：UWP 面上有这个类型，只是官方从 WinUI 3 合并后的 `Microsoft.UI.Xaml.*` 引用它（写法层，与补 API 分账） |
+| out-of-scope | 160 | 4 | **不在支持范围（out-of-scope）**：官方 Charting 子系统，范围决定不移植到 UWP（登记见 `tools/migration/out-of-scope.md`）。**这不是缺陷**；日后若纳入要做子系统级移植，不是改引用 |
+| external | 75 | 25 | **不是缺口**：官方 src 与 samples 都没有、UWP 面上也没有 —— 示例引的第三方包（`Microsoft.Data.Sqlite`、Copilot SDK 那一族） |
+| otherpkg | 57 | 14 | **范围决定**：官方把它放在核心包之外的项目里（`Reactor.Advanced` 的 Docking/ToolWindow、`Reactor.Wrappers.Abstractions` 的源码生成特性…），那一包我们没搬 |
+| writestyle | 24 | 13 | **改引用**：UWP 面上有这个类型，只是官方从 WinUI 3 合并后的 `Microsoft.UI.Xaml.*` 引用它（写法层，与补 API 分账） |
+| real | 3 | 2 | **补 API**：官方核心包 `src/Reactor` 里有、我们编不出来。这就是队列 |
 
 ### 真缺口（real）——排期就按这张表（按卡住的调用点数降序，全列）
 
 | 次数 | 名字 | 官方 src 里的位置 | 大致是什么 |
 |---|---|---|---|
+| 2 | `Microsoft.UI.Reactor.Interop` | Reactor |  |
+| 1 | `BackdropKind.AcrylicThin` | Reactor |  |
 
 ### 审计：real 里与 UWP 面**同名**的名字（可能是平台类型，不是我们的缺口）
 
@@ -102,35 +106,51 @@ WinUI 2 winmd）里有这个字符串没有**。三问依次判，判到就停�
 
 | 一个文件被几个名字卡住 | 文件数 |
 |---|---|
-| 1 | 69 |
+| 1 | 71 |
 | 2 | 10 |
 | 3 | 4 |
-| 4 | 3 |
+| 4 | 2 |
 | 5 | 1 |
-| 7 | 1 |
-| 23 | 1 |
+| 7 | 2 |
 
-只有 1 个卡点的文件按桶分：external 6 writestyle 2 otherpkg 61 。其中**真缺口独占**的有 **0** 个文件，按名字分组：
+只有 1 个卡点的文件按桶分：out-of-scope 48 external 7 real 1 writestyle 2 otherpkg 13 。其中**真缺口独占**的有 **1** 个文件，按名字分组：
 
 | 补这个名字能整文件转绿 | 文件 |
 |---|---|
+| 1 | `BackdropKind.AcrylicThin` |
+
+### 不在支持范围（out-of-scope）：Charting 子系统——单列，不计入缺陷
+
+判据现场生成：这个名字声明在官方 `src/<项目>/Charting/` 子树下，且**只被这一个项目**声明
+（多项目共名的留在 otherpkg 人工核对）。范围决定：Charting 子系统不在 UWP 支持范围，
+**out-of-scope ≠ 缺陷**——不进补 API 队列、不算库的账、不算 sample 的账。
+影响面与日后纳入条件见 `tools/migration/out-of-scope.md`（子系统级移植，不是改引用）。
+**原有 sample 代码一行不删**：搬不搬得动是编译读数，支不支持是范围决定，两本账。
+
+| 次数 | 名字 | 官方项目 |
+|---|---|---|
+| 157 | `Microsoft.UI.Reactor.Charting` | Reactor.Advanced |
+| 1 | `D3Color` | Reactor.Advanced |
+| 1 | `ForceGraphHandle` | Reactor.Advanced |
+| 1 | `LinearScale` | Reactor.Advanced |
 
 ### 官方放在核心包之外（otherpkg）：搬不搬是范围决定，不是能力缺口
 
 | 次数 | 名字 | 官方项目 |
 |---|---|---|
-| 157 | `Microsoft.UI.Reactor.Charting` | Reactor.Advanced |
+| 25 | `GenerateReactorWrapperAttribute` | Reactor.Wrappers.Abstractions |
 | 11 | `Microsoft.UI.Reactor.Advanced` | Reactor.Advanced |
 | 6 | `ToolWindow` | Reactor.Advanced |
 | 5 | `Microsoft.UI.Reactor.Docking` | Reactor.Advanced |
-| 2 | `Microsoft.UI.Reactor.Interop.WinForms` | Reactor.Interop.WinForms |
-| 1 | `D3Color` | Reactor.Advanced |
 | 1 | `Document` | Reactor.Advanced |
-| 1 | `ForceGraphHandle` | Reactor.Advanced |
-| 1 | `LinearScale` | Reactor.Advanced |
 | 1 | `Microsoft.UI.Reactor.Devtools` | Reactor.Devtools |
 | 1 | `Microsoft.UI.Reactor.Markdown` | Reactor.Advanced |
+| 1 | `Microsoft.UI.Reactor.Wrappers` | Reactor.Wrappers.Abstractions |
 | 1 | `TreeNode` | Reactor.Advanced,Reactor.Devtools |
+| 1 | `WrapControlledAttribute` | Reactor.Wrappers.Abstractions |
+| 1 | `WrapElementSlotAttribute` | Reactor.Wrappers.Abstractions |
+| 1 | `WrapEventAttribute` | Reactor.Wrappers.Abstractions |
+| 1 | `WrapLifecycleAttribute` | Reactor.Wrappers.Abstractions |
 | 1 | `XamlIslandControl` | Reactor.Interop.WinForms |
 
 ### 写法层（writestyle）：映射表 tools/migration/writestyle-map.tsv，经改写副本层生效
@@ -144,7 +164,6 @@ WinUI 2 winmd）里有这个字符串没有**。三问依次判，判到就停�
 | 2 | `WebView2` |
 | 1 | `AppInstance` |
 | 1 | `Button` |
-| 1 | `CommunityToolkit.WinUI.Controls.ColorPicker` |
 | 1 | `CoreWebView2InitializedEventArgs` |
 | 1 | `DispatcherQueue` |
 | 1 | `Form` |
@@ -156,14 +175,13 @@ WinUI 2 winmd）里有这个字符串没有**。三问依次判，判到就停�
 
 | 次数 | 名字 | 桶 |
 |---|---|---|
+| 31 | `CommunityToolkit` | external |
 | 5 | `SqliteParameter` | external |
 | 4 | `CopilotClient` | external |
 | 4 | `GitHub` | external |
 | 3 | `AppActivationArguments` | external |
-| 3 | `CommunityToolkit.WinUI.Controls.CameraPreview` | external |
 | 3 | `Microsoft.WindowsAppSDK` | external |
 | 2 | `CanvasDevice` | external |
-| 2 | `CommunityToolkit.WinUI.Controls.TabbedCommandBar` | external |
 | 2 | `CopilotSession` | external |
 | 2 | `InputSystemCursorShape` | external |
 | 2 | `Microsoft.UI.Dispatching` | external |
@@ -173,29 +191,6 @@ WinUI 2 winmd）里有这个字符串没有**。三问依次判，判到就停�
 | 1 | `AppNotificationManager` | external |
 | 1 | `CanvasDrawingSession` | external |
 | 1 | `CanvasRenderTarget` | external |
-| 1 | `CommunityToolkit.WinUI.Controls.ConstrainedBox` | external |
-| 1 | `CommunityToolkit.WinUI.Controls.ContentSizer` | external |
-| 1 | `CommunityToolkit.WinUI.Controls.DockPanel` | external |
-| 1 | `CommunityToolkit.WinUI.Controls.GridSplitter` | external |
-| 1 | `CommunityToolkit.WinUI.Controls.HeaderedContentControl` | external |
-| 1 | `CommunityToolkit.WinUI.Controls.HeaderedItemsControl` | external |
-| 1 | `CommunityToolkit.WinUI.Controls.HeaderedTreeView` | external |
-| 1 | `CommunityToolkit.WinUI.Controls.ImageCropper` | external |
-| 1 | `CommunityToolkit.WinUI.Controls.LayoutTransformControl` | external |
-| 1 | `CommunityToolkit.WinUI.Controls.MetadataControl` | external |
-| 1 | `CommunityToolkit.WinUI.Controls.MetadataItem` | external |
-| 1 | `CommunityToolkit.WinUI.Controls.PropertySizer` | external |
-| 1 | `CommunityToolkit.WinUI.Controls.RadialGauge` | external |
-| 1 | `CommunityToolkit.WinUI.Controls.RangeSelector` | external |
-| 1 | `CommunityToolkit.WinUI.Controls.RichSuggestBox` | external |
-| 1 | `CommunityToolkit.WinUI.Controls.Segmented` | external |
-| 1 | `CommunityToolkit.WinUI.Controls.StaggeredPanel` | external |
-| 1 | `CommunityToolkit.WinUI.Controls.SuggestionRequestedEventArgs` | external |
-| 1 | `CommunityToolkit.WinUI.Controls.SwitchPresenter` | external |
-| 1 | `CommunityToolkit.WinUI.Controls.TokenItemAddingEventArgs` | external |
-| 1 | `CommunityToolkit.WinUI.Controls.TokenizingTextBox` | external |
-| 1 | `CommunityToolkit.WinUI.Controls.UniformGrid` | external |
-| 1 | `CommunityToolkit.WinUI.Controls.WrapPanel` | external |
 | 1 | `Microsoft.Graphics` | external |
 | 1 | `PermissionDecision` | external |
 | 1 | `PermissionInvocation` | external |

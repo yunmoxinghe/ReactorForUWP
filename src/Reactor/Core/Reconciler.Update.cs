@@ -73,6 +73,16 @@ public sealed partial class Reconciler
         var effectiveTheme = (modifiers?.RequestedTheme is { } ownTheme && ownTheme != ElementTheme.Default)
             ? ownTheme : prevAmbientTheme;
 
+        // 自身 RequestedTheme 修饰符是否发生变化：元素本身会被 ModifiersEqual 拦下，
+        // 但它需要为【子级】开启主题波。
+        var ownThemeChanged = (modifiers?.RequestedTheme ?? ElementTheme.Default)
+            != (oldModifiers?.RequestedTheme ?? ElementTheme.Default);
+
+        // 主题「波」对当前元素是否生效：只由父级传播（宿主主题变化在根元素开启；
+        // 自身 RequestedTheme 变化在下一层开启）。不能用 prevAmbient != effective
+        // 判断——那会把「元素本来就有显式主题覆盖」误判成每次都变化，导致其子树永远不 skip。
+        var themeWave = _themeWaveActive;
+
         // Short-circuit: if old and new elements are structurally identical,
         // skip all WinUI property access. This is the critical optimization for
         // large grids where only a fraction of elements change each frame.
@@ -106,7 +116,8 @@ public sealed partial class Reconciler
             && oldEl.HasCallbacks == newEl.HasCallbacks
             && !ForceRenderThroughWrapper(newEl)
             && !IsOnDirtyAncestorPath(control)
-            && !ShouldDeclineSkip(control))
+            && !ShouldDeclineSkip(control)
+            && !themeWave)
         {
             DebugElementsSkipped++;
             // Refresh Tag so the event trampoline dispatches into the new element's
@@ -182,6 +193,7 @@ public sealed partial class Reconciler
 
         UIElement? result;
         bool registeredType = false;
+        var prevThemeWave = _themeWaveActive;
         try
         {
         // Publish the effective theme for the subtree now that we're committed to the
@@ -190,6 +202,10 @@ public sealed partial class Reconciler
         // UpdateXxx (and any fresh subtree this Update mounts) resolve ThemeRef
         // ResourceOverrides against it.
         _ambientRequestedTheme = effectiveTheme;
+        // 继承主题真的变化时开启主题「波」：本次子树内所有 structural skip 失效，
+        // 逐层重新应用 ThemeBindings / ThemeRef ResourceOverrides。只作用于当前
+        // 子树，且不改变 _resourceRefreshActive（后者会强制 Component 重渲染）。
+        _themeWaveActive = themeWave || ownThemeChanged;
 
         // Spec 048 §8 — four-arm dispatch precedence (matches Mount):
         //   (1) per-host `_v1Handlers`, (2) per-host `_typeRegistry`,
@@ -382,6 +398,7 @@ public sealed partial class Reconciler
             if (ctxCount > 0)
                 _contextScope.Pop(ctxCount);
             _ambientRequestedTheme = prevAmbientTheme;
+            _themeWaveActive = prevThemeWave;
         }
 
         return result;

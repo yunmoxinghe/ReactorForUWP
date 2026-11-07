@@ -59,7 +59,8 @@ internal static class ListViewDescriptor
             shouldWrite: static e => e.Header is not null)
         .OneWayConditional(
             get:         static e => e.ItemContainerStyle,
-            set:         static (c, v) => c.ItemContainerStyle = v,
+            set:         static (c, v) => c.ItemContainerStyle =
+                             v is null ? null! : global::Microsoft.UI.Reactor.Compat.WinUI3StyleIdentity.ForControl(c, v),
             shouldWrite: static e => e.ItemContainerStyle is not null)
         .HandCodedControlled<ListViewEventPayload, int, WinUI.SelectionChangedEventHandler>(
             get:         static e => e.SelectedIndex,

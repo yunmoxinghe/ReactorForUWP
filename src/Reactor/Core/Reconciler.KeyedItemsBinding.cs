@@ -181,7 +181,7 @@ public sealed partial class Reconciler
             ir.ItemsSource = state.Source;
             var factory = factorySource.CreateFactory(this, requestRerender, _pool);
             factorySource.AttachListStateToFactory(factory, state);
-            ir.ItemTemplate = factory;
+            ir.ItemTemplate = WinUI2ElementFactoryBridge.Wrap(factory);
             return;
         }
 
@@ -190,7 +190,7 @@ public sealed partial class Reconciler
         // re-realizing every visible row), then apply the keyed diff
         // through the host's stable list state, then refresh realized
         // containers against the new viewBuilder closure.
-        if (ir.ItemTemplate is IElementFactory existingFactory && factorySource.TryUpdateFactory(existingFactory))
+        if (WinUI2ElementFactoryBridge.Unwrap(ir.ItemTemplate) is { } existingFactory && factorySource.TryUpdateFactory(existingFactory))
         {
             ApplyErasedKeyedDiffOrFallback(ir, source, factorySource, existingFactory);
             factorySource.RefreshRealizedItems(existingFactory, ir);
@@ -204,7 +204,7 @@ public sealed partial class Reconciler
             ir.ItemsSource = fresh.Source;
             var factory = factorySource.CreateFactory(this, requestRerender, _pool);
             factorySource.AttachListStateToFactory(factory, fresh);
-            ir.ItemTemplate = factory;
+            ir.ItemTemplate = WinUI2ElementFactoryBridge.Wrap(factory);
         }
     }
 
@@ -268,13 +268,13 @@ public sealed partial class Reconciler
             iv.ItemsSource = state.Source;
             var factory = itemsViewSource.CreateFactory(this, requestRerender, _pool);
             itemsViewSource.AttachListStateToFactory(factory, state);
-            iv.ItemTemplate = factory;
+            iv.ItemTemplate = WinUI2ElementFactoryBridge.Wrap(factory);
             return;
         }
 
         var repeater = iv.ScrollView?.Content as MuxControls.ItemsRepeater;
         if (repeater is not null
-            && repeater.ItemTemplate is IElementFactory existingFactory
+            && WinUI2ElementFactoryBridge.Unwrap(repeater.ItemTemplate) is { } existingFactory
             && itemsViewSource.TryUpdateFactory(existingFactory))
         {
             ApplyItemsViewErasedKeyedDiffOrFallback(iv, repeater, source, itemsViewSource, existingFactory);
@@ -287,7 +287,7 @@ public sealed partial class Reconciler
         iv.ItemsSource = fresh.Source;
         var replacementFactory = itemsViewSource.CreateFactory(this, requestRerender, _pool);
         itemsViewSource.AttachListStateToFactory(replacementFactory, fresh);
-        iv.ItemTemplate = replacementFactory;
+        iv.ItemTemplate = WinUI2ElementFactoryBridge.Wrap(replacementFactory);
     }
 
     private void ApplyItemsViewErasedKeyedDiffOrFallback(

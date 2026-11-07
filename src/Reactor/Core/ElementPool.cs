@@ -153,6 +153,19 @@ public sealed class ElementPool : IDisposable
             case WinUI.ContentPresenter presenter when ReferenceEquals(presenter.Content, element):
                 presenter.Content = null;
                 break;
+            case WinUI.UserControl uc when ReferenceEquals(uc.Content, element):
+                uc.Content = null;
+                break;
+            // WinUI 2.8 的 ScrollView 派生自 Windows.UI.Xaml.Controls.Control，
+            // 不是 ContentControl（官方 idl：ScrollView.idl:18
+            // `unsealed runtimeclass ScrollView : Windows.UI.Xaml.Controls.Control`），
+            // 它自己声明 `[contentproperty("Content")] UIElement Content`。
+            // 因此 ContentControl 分支接不住它：挂在 ScrollView.Content 下的可池化
+            // 元素卸载时会带着旧父级入池，下次 TryRent 再挂到新父级就触发
+            // "Element is already the child of another element" 的 XAML stowed exception。
+            case MuxControls.ScrollView sv when ReferenceEquals(sv.Content, element):
+                sv.Content = null;
+                break;
             case Windows.UI.Xaml.Controls.Primitives.Popup popup when ReferenceEquals(popup.Child, element):
                 popup.Child = null;
                 break;
@@ -167,8 +180,9 @@ public sealed class ElementPool : IDisposable
     public FrameworkElement? TryRent(Type type)
     {
         if (!Enabled) return null;
-        if (!PoolableTypes.Contains(type)) return null;
-        if (!_pools.TryGetValue(type, out var stack) || stack.Count == 0) return null;
+        var key = type;
+        if (!PoolableTypes.Contains(key)) return null;
+        if (!_pools.TryGetValue(key, out var stack) || stack.Count == 0) return null;
         var item = stack.Pop();
         return item;
     }
@@ -202,11 +216,22 @@ public sealed class ElementPool : IDisposable
         // Use FrameworkElement.Parent (works even for detached trees, unlike VisualTreeHelper).
         DetachFromParent(element);
 
-        // Force WinUI to fully process the detachment by round-tripping through a
-        // scratch panel. Without this, WinUI's internal parent tracking may retain
-        // stale state that causes COMException when the element is re-parented later.
-        // If the round-trip fails, the element is broken and must not be pooled.
+        // 第二遍显式摘除（P3(UWP)：原来那个 scratch panel 的 round-trip 在 UWP 下
+        // 本身就会抛 "Element is already the child of another element"）。
+        // 失败说明元素状态已损坏，不能入池。
         if (!ForceDetach(element))
+        {
+            return;
+        }
+
+        // 池化的硬不变量：入池元素必须已无父级。
+        // 上面两个 switch 只枚举了已知的父容器形状；WinUI 2 的模板化内容宿主
+        // （ScrollView/InfoBar/TabViewItem/…）随时可能让 Parent 落到未列出的类型上。
+        // 那种情况下宁可丢弃、重建，也不能把带旧父级的元素塞进池里 —— 下一次
+        // TryRent 把它挂到新父级时，UWP XAML 会抛 "Element is already the child of
+        // another element"，以 0xc000027b stowed exception 直接终结进程，且栈上只剩
+        // Application.Start，极难定位。这是对所有未识别父容器形状的兜底。
+        if (element.Parent is not null)
         {
             return;
         }
@@ -239,6 +264,16 @@ public sealed class ElementPool : IDisposable
                 break;
             case WinUI.UserControl uc when ReferenceEquals(uc.Content, element):
                 uc.Content = null;
+                break;
+            // UWP 下 ContentPresenter 不派生自 ContentControl（直接派生 FrameworkElement），
+            // 模板化内容宿主（含 WinUI2 ScrollView 的模板部件）会以它为 Parent。
+            case WinUI.ContentPresenter presenter when ReferenceEquals(presenter.Content, element):
+                presenter.Content = null;
+                break;
+            // WinUI 2.8 ScrollView : Control（非 ContentControl），Content 由自己声明。
+            // 见 DetachFromCurrentParent 中的同源说明。
+            case MuxControls.ScrollView sv when ReferenceEquals(sv.Content, element):
+                sv.Content = null;
                 break;
         }
     }

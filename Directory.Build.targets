@@ -16,6 +16,24 @@
 -->
 <Project>
 
+  <!--
+    WinUI 3 -> UWP / WinUI 2 type-identity aliases, owned by the library at
+    src/Reactor/build/Reactor.TypeAliases.targets.
+
+    NuGet consumers get these through buildTransitive\Microsoft.UI.Reactor.targets.
+    In-repo consumers use ProjectReference (samples/ReactorGallery, probes,
+    tests), which does NOT import a package's build/ assets — so the aliases
+    have to be pulled in here. Only the small alias file is imported (not the
+    whole Reactor.targets body, which carries the source-map generator wiring).
+
+    Condition: projects under src/ already import Reactor.targets from
+    src/Directory.Build.props, which sets _MicrosoftUIReactorTypeAliasesLoaded.
+    Skipping those avoids duplicate @(Using) items.
+  -->
+  <Import Project="$(MSBuildThisFileDirectory)src\Reactor\build\Reactor.TypeAliases.targets"
+          Condition="'$(_MicrosoftUIReactorTypeAliasesLoaded)' != 'true'
+                     and Exists('$(MSBuildThisFileDirectory)src\Reactor\build\Reactor.TypeAliases.targets')" />
+
   <!-- BeforeTargets 而不是 AfterTargets：MSB3277 是 ResolveAssemblyReferences
        任务自己打出来的，等它跑完再摘就晚了。
        匹配用 %(Filename) 而不是程序集名：那个 Reference 的 Include 是**完整路径**

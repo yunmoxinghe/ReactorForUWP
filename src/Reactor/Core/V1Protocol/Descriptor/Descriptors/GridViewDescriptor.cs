@@ -60,6 +60,14 @@ internal static class GridViewDescriptor
     public static readonly ControlDescriptor<GridViewElement, WinUI.GridView> Descriptor =
         new ControlDescriptor<GridViewElement, WinUI.GridView>
         {
+            // Realize the UWP platform GridView. WinUI 2 does not declare
+            // GridView under Microsoft.UI.Xaml.Controls, so the only real
+            // WinRT type on this target is Windows.UI.Xaml.Controls.GridView.
+            // A CLR mirror subclass has no native CClassInfo, which is what
+            // XAML style / target-type validation rejects. The ported simple
+            // name GridView binds here through the consumer alias layer.
+            // ItemContainerStyle goes through Compat.WinUI3StyleIdentity.
+            Factory = static () => new WinUI.GridView(),
             Children = new ItemsHost<GridViewElement, WinUI.GridView>(
                 GetItems:      static e => (IReadOnlyList<object>)e.Items,
                 GetCollection: static c => c.Items),
@@ -74,7 +82,8 @@ internal static class GridViewDescriptor
             shouldWrite: static e => e.Header is not null)
         .OneWayConditional(
             get:         static e => e.ItemContainerStyle,
-            set:         static (c, v) => c.ItemContainerStyle = v,
+            set:         static (c, v) => c.ItemContainerStyle =
+                             v is null ? null! : global::Microsoft.UI.Reactor.Compat.WinUI3StyleIdentity.ForControl(c, v),
             shouldWrite: static e => e.ItemContainerStyle is not null)
         .HandCodedControlled<GridViewEventPayload, int, WinUI.SelectionChangedEventHandler>(
             get:         static e => e.SelectedIndex,

@@ -1791,13 +1791,44 @@ public partial class ReactorApplication : Application, IXamlMetadataProvider
         global::Microsoft.UI.Xaml.XamlTypeInfo.XamlControlsXamlMetaDataProvider.Initialize();
 
         var dictionaries = Resources.MergedDictionaries;
+        var hasXamlControlsResources = false;
         foreach (var dictionary in dictionaries)
         {
             if (dictionary is global::Microsoft.UI.Xaml.Controls.XamlControlsResources)
-                return;
+            {
+                hasXamlControlsResources = true;
+                break;
+            }
         }
 
-        dictionaries.Add(new global::Microsoft.UI.Xaml.Controls.XamlControlsResources());
+        if (!hasXamlControlsResources)
+        {
+            // WinUI 2.6+ 把控件样式拆成 Version1 / Version2 两套；文档对默认值说法
+            // 不一致，所以显式钉死到新样式集，不依赖运行时默认。必须在合并进
+            // Resources 之前设置：该属性不支持运行时修改。
+            //
+            // 注意：这并不能修复 MuxControls.ScrollView 在本机 UWP 上的 realize
+            // fail-fast（0xc000027b）——那是控件自身的原生问题，由
+            // Core/ScrollViewElement.Descriptor.cs 在 UWP 上改挂系统 ScrollViewer 解决。
+            var resources = new global::Microsoft.UI.Xaml.Controls.XamlControlsResources();
+            resources.ControlsResourcesVersion =
+                global::Microsoft.UI.Xaml.Controls.ControlsResourcesVersion.Version2;
+            dictionaries.Add(resources);
+        }
+
+        // WinUI 3 提供而 WinUI 2.8 完全没有的命名样式（SubtleButtonStyle 等）由
+        // Reactor 自包含注册：只补「角色别名层 + 样式层」，语义画刷复用平台。
+        //
+        // UWP 专属诊断：只读统计 XamlControlsResources 两套主题字典的可配对话刷，
+        // 供启动日志核对；不做任何实例替换或颜色改写。主题切换完全交给
+        // {ThemeResource} / 元素级 RequestedTheme 的原生重求值。
+        global::Microsoft.UI.Reactor.Compat.WinUI2ThemeBrushRepair.Apply(Resources);
+
+        // 顺序不能反：别名层要按主题名去 XamlControlsResources 的 ThemeDictionaries
+        // 里取语义画刷实例，而 Style 里的 {ThemeResource} 在 UWP 上会于
+        // XamlReader.Load 期间就求值。放在 XamlControlsResources 挂载之后、任何
+        // 控件挂载之前（ApplyStyle 首次 mount 就来查键），两种激活形状都能覆盖。
+        global::Microsoft.UI.Reactor.Compat.SelfContainedNamedStyles.EnsureRegistered(Resources);
     }
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)

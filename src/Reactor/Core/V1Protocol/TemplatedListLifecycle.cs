@@ -124,6 +124,10 @@ internal static class TemplatedListLifecycle
 
     internal static WinUI.GridView MountGridView(Reconciler reconciler, TemplatedListElementBase el, Action requestRerender)
     {
+        // Realize the UWP platform GridView directly, exactly like
+        // GridViewHandler.Mount. The gallery's `is GridView` check binds to this
+        // platform type through the consumer alias layer. Style target identity
+        // is handled by Compat.WinUI3StyleIdentity on the library write path.
         var gridView = new WinUI.GridView
         {
             SelectionMode = el.GetSelectionMode(),
