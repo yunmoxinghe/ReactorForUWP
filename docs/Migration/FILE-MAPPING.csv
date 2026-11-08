@@ -97,7 +97,7 @@ src/Reactor/Core/PoolPolicy.cs,src/Reactor/Core/PoolPolicy.cs,COPIED,466ce2bd805
 src/Reactor/Core/QueryCache.cs,src/Reactor/Core/QueryCache.cs,COPIED,dfad2da04777616b02cbb635efdeb5c898adb87a13d16c59d8bde177cdd00fa8,
 src/Reactor/Core/ReactorBinding.cs,src/Reactor/Core/ReactorBinding.cs,MODIFIED,9ac70ee2dd2f62e1327c382cf067a5ac722ab386b3c653fd8e84351c6a750224,阶段2④批量改名 Microsoft.UI.Xaml/Text/Composition/Colors→Windows.UI.*（机械替换，对齐探针A路线）
 src/Reactor/Core/ReactorFeatureFlags.cs,src/Reactor/Core/ReactorFeatureFlags.cs,COPIED,dbaa401c524c8368b5479e6d12136726537aaf91bdad78467996fd4f9220e873,
-src/Reactor/Core/Reconciler.cs,src/Reactor/Core/Reconciler.cs,MODIFIED,95068591a293f0049a41022b85ef5865cd13010f9a95e9589925847c0c3971c4,阶段2④ MuxControls回指：WinUI./全限定引用中43个WinUI2投影类型改指MuxControls别名，文件追加 using MuxControls = Microsoft.UI.Xaml.Controls;；2026-11-03 ②c 自包含 + ①残留回指（见 ADAPTATION-LOG）；2026-11-08 主题机制对齐 WinUI2：去除 HostThemeChanged→全树 resource-refresh，改为有效主题子树失效（见 ADAPTATION-LOG）
+src/Reactor/Core/Reconciler.cs,src/Reactor/Core/Reconciler.cs,MODIFIED,95068591a293f0049a41022b85ef5865cd13010f9a95e9589925847c0c3971c4,阶段2④ MuxControls回指：WinUI./全限定引用中43个WinUI2投影类型改指MuxControls别名，文件追加 using MuxControls = Microsoft.UI.Xaml.Controls;；2026-11-03 ②c 自包含 + ①残留回指（见 ADAPTATION-LOG）；2026-11-08 主题机制对齐 WinUI2：去除 HostThemeChanged→全树 resource-refresh，改为有效主题子树失效；同日 ResourceOverrides.ThemeRef 改为 {ThemeResource} 绑定字典（见 ADAPTATION-LOG）
 src/Reactor/Core/Reconciler.Diagnostics.cs,src/Reactor/Core/Reconciler.Diagnostics.cs,MODIFIED,45807a607112f8552e7c406e8f074a4af96ca1e246ff71e8c69a0a6a108c8a2a,阶段2④ ②a Dispatching重指向：Microsoft.UI.Dispatching→Windows.System（UWP 同名 API；另含此前 MuxControls/改名适配）
 src/Reactor/Core/Reconciler.DragDrop.cs,src/Reactor/Core/Reconciler.DragDrop.cs,MODIFIED,583f3279526b116b4a7edd8ea2e4fffe3e69de1c1c687b5ad3b166f1d26ba47d,阶段2④批量改名 Microsoft.UI.Xaml/Text/Composition/Colors→Windows.UI.*（机械替换，对齐探针A路线）
 src/Reactor/Core/Reconciler.Gestures.cs,src/Reactor/Core/Reconciler.Gestures.cs,MODIFIED,15eb2934953c7590fc355fd48a455f55681bd7933e5a4281f75eeab69f5dba0d,阶段2④批量改名 Microsoft.UI.Xaml/Text/Composition/Colors→Windows.UI.*（机械替换，对齐探针A路线）；2026-11-03 ②c 自包含 + ①残留回指（见 ADAPTATION-LOG）
@@ -111,7 +111,7 @@ src/Reactor/Core/RenderErrorDispatch.cs,src/Reactor/Core/RenderErrorDispatch.cs,
 src/Reactor/Core/ResourceLookup.cs,src/Reactor/Core/ResourceLookup.cs,MODIFIED,7cfbb746608ed115e327f11925eda7da70036295b346bc9ee7c167698ab310f4,阶段2④批量改名 Microsoft.UI.Xaml/Text/Composition/Colors→Windows.UI.*（机械替换，对齐探针A路线）
 src/Reactor/Core/SourceLocation.cs,src/Reactor/Core/SourceLocation.cs,COPIED,1ff13a0104e1c928601307fce70c76fe49d4db1eba35c68c1c3f29221221c967,
 src/Reactor/Core/StandardCommand.cs,src/Reactor/Core/StandardCommand.cs,COPIED,ebc28333a3dc3c40765035082ca783edc2d0ee8347250a3bda7048144f12fdfd,
-src/Reactor/Core/Theme.cs,src/Reactor/Core/Theme.cs,MODIFIED,95a8a4b83dcfea00c5a486ecc4afd1dd4c9892a76c9077baccc396a7fd05d6fc,阶段2④批量改名 Microsoft.UI.Xaml/Text/Composition/Colors→Windows.UI.*（机械替换，对齐探针A路线）；2026-11-08 主题机制对齐 WinUI2：移除共享画刷快照注册/原地改色（见 ADAPTATION-LOG）
+src/Reactor/Core/Theme.cs,src/Reactor/Core/Theme.cs,MODIFIED,95a8a4b83dcfea00c5a486ecc4afd1dd4c9892a76c9077baccc396a7fd05d6fc,阶段2④批量改名 Microsoft.UI.Xaml/Text/Composition/Colors→Windows.UI.*（机械替换，对齐探针A路线）；2026-11-08 主题机制对齐 WinUI2：移除共享画刷快照注册/原地改色；同日 MergedDictionaries 查找改倒序（对齐 XAML 后合并优先）（见 ADAPTATION-LOG）
 src/Reactor/Core/ThemeResourceListeners.cs,src/Reactor/Core/ThemeResourceListeners.cs,COPIED,910e8d3b12b7a3be03d7094de15c09977961382e1b94c5c3293623182af190b7,
 src/Reactor/Core/UiSettingsCapabilities.cs,src/Reactor/Core/UiSettingsCapabilities.cs,COPIED,16b2648a955223df3ea48f87d940dcbf425415e7a7579cc18cc8cc8351958e9b,
 src/Reactor/Core/UIThreadMarshal.cs,src/Reactor/Core/UIThreadMarshal.cs,COPIED,fb650a916af627b86fc2670729fbba376bfb1c4572eed0c6006a26fca0680a63,
@@ -618,13 +618,15 @@ global.json,src/global.json,COPIED,96970f6dea3dc62eb1b38dad17f237d2e2b257cd3e19c
 LICENSE,src/LICENSE.microsoft-ui-reactor.txt,COPIED,9906940f61b1f0b533fa7d99baf55178b2808fbe113ea51dfbfad8572ccd5f2b,落点位移 D-001/D-002，内容逐字节相同
 ThirdPartyNoticeText.txt,src/ThirdPartyNotices.microsoft-ui-reactor.txt,COPIED,3d2e0f5467fbd37ad22f258cd3141d5019a902a9c3cb28f554bd35cd50a6b6a5,落点位移 D-001/D-002，内容逐字节相同
 local-nupkgs/.gitignore,src/local-nupkgs/.gitignore,COPIED,c4ec477bda28b8c6b6dddd2b074b991b0a545786b872399de3ff384ccf3608d1,落点位移 D-003，内容逐字节相同
-,src/Reactor/WinUI3Shims/TitleBar.cs,ADDED-LOCAL,,阶段2④ ②c：自包含 WinUI3 TitleBar 控件（WinUI2.8.7 无此类型）；见 ADAPTATION-LOG 2026-11-03
+,src/Reactor/WinUI3Shims/TitleBar.cs,ADDED-LOCAL,,阶段2④ ②c：自包含 WinUI3 TitleBar 控件（WinUI2.8.7 无此类型）；2026-11-08 标题栏前景改按元素有效主题（ActualTheme）解析，修 Light 下仍取 Dark 白；见 ADAPTATION-LOG
 ,src/Reactor/WinUI3Shims/ItemsView.cs,ADDED-LOCAL,,阶段2④ ②c：自包含 WinUI3 ItemsView（ScrollView+ItemsRepeater 复刻官方内部结构）；见 ADAPTATION-LOG 2026-11-03
 ,src/Reactor/WinUI3Shims/ItemContainer.cs,ADDED-LOCAL,,阶段2④ ②c：自包含 WinUI3 ItemContainer（ItemsView 项根容器）；见 ADAPTATION-LOG 2026-11-03
 ,src/Reactor/WinUI3Shims/SelectorBar.cs,ADDED-LOCAL,,阶段2④ ②c：自包含 WinUI3 SelectorBar / SelectorBarItem；见 ADAPTATION-LOG 2026-11-03
 ,src/Reactor/WinUI3Shims/AnnotatedScrollBar.cs,ADDED-LOCAL,,阶段2④ ②c：自包含 WinUI3 AnnotatedScrollBar（无 IScrollController 同步）；见 ADAPTATION-LOG 2026-11-03
 ,src/Reactor/WinUI3Shims/PipsPagerWrapMode.cs,ADDED-LOCAL,,阶段2④ ②c：自包含 WinUI3 PipsPagerWrapMode 枚举；见 ADAPTATION-LOG 2026-11-03
 ,src/Reactor/WinUI3Shims/LinedFlowLayout.cs,ADDED-LOCAL,,阶段2④ ②c：自包含 WinUI3 LinedFlowLayout（以 StackLayout 派生近似）；见 ADAPTATION-LOG 2026-11-03
+,src/Reactor/WinUI3Shims/SelfContainedNamedStyles.cs,ADDED-LOCAL,,本地新增：自包含命名 Style/语义画刷别名层（WinUI2.8.7 投影缺 TitleBar_themeresources 等命名资源）；2026-11-08 字典查找改倒序，先取字面值覆盖层；见 ADAPTATION-LOG
+,src/Reactor/WinUI3Shims/WinUI2ThemeBrushRepair.cs,ADDED-LOCAL,,本地新增：WinUI2 主题画刷修复（按每主题字面 Color 重建语义画刷并合并覆盖，绕开 ThemeDictionaries 内 StaticResource 被固化到 Default 的问题）+ 只读诊断；见 ADAPTATION-LOG 2026-11-08
 ,src/Reactor.Advanced/KeyStateUwp.cs,ADDED-LOCAL,,阶段2⑤ 自包含：Microsoft.UI.Input.InputKeyboardSource → CoreWindow.GetKeyState（图表键盘导航/DataGrid 键位）；见 ADAPTATION-LOG 2026-11-03
 ,src/Reactor.Advanced/UwpControlCompat.cs,ADDED-LOCAL,,阶段2⑤ 自包含：ProtectedCursor → 进程级 CoreWindow.PointerCursor；Button 裸模板（XamlReader）替代 WinUI3 无 chrome 控件；见 ADAPTATION-LOG 2026-11-03
 ,src/Reactor/Hosting/UwpWindowInterop.cs,ADDED-LOCAL,,阶段3 生命周期：UWP 唯一 HWND 取值通道（CoreWindow → ICoreWindowInterop，vtable 第4槽 + Marshal.QueryInterface，不经 [ComImport] 强转），替代 WinRT.Interop.WindowNative；见 ADAPTATION-LOG 2026-11-03

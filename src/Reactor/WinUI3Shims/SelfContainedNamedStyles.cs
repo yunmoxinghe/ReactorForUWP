@@ -535,9 +535,13 @@ internal static class SelfContainedNamedStyles
                     return brush;
             }
 
-            foreach (var merged in rd.MergedDictionaries)
+            // 与 XAML 原生一致：后合并的字典优先。必须先看到字面值覆盖层
+            // （WinUI2ThemeBrushRepair 重建的 Light/Default 画刷），否则会取到
+            // 先合并的 XamlControlsResources 里被错误物化成 Default 颜色的实例。
+            var mergedDictionaries = rd.MergedDictionaries;
+            for (var i = mergedDictionaries.Count - 1; i >= 0; i--)
             {
-                var found = Walk(merged, theme, key, depth + 1);
+                var found = Walk(mergedDictionaries[i], theme, key, depth + 1);
                 if (found is not null) return found;
             }
             return null;

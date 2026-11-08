@@ -587,13 +587,25 @@ public partial class TitleBar : Grid
             : global::Windows.UI.Colors.Black);
     }
 
+    /// <summary>
+    /// 按本控件的有效主题解析语义画刷。UWP 下 <c>Application.Resources.TryGetValue</c>
+    /// 只按「应用主题」取一套（Gallery 是元素级 <c>RequestedTheme</c>，应用主题仍是 Dark），
+    /// 直接用它会把标题文字永远取成 Dark 的白色。这里改走
+    /// <see cref="Microsoft.UI.Reactor.Core.ThemeRef.Resolve(string, bool)"/>，用
+    /// <see cref="FrameworkElement.ActualTheme"/> 作为主题；<see cref="ApplyThemeBrushes"/>
+    /// 由 <c>ActualThemeChanged</c> 触发重跑，等价于 <c>{ThemeResource}</c> 的原生重求值。
+    /// </summary>
+    private Brush? ResolveThemeBrush(string key)
+        => Microsoft.UI.Reactor.Core.ThemeRef.Resolve(key, ActualTheme == ElementTheme.Dark)
+           ?? ThemeBrush(key);
+
     /// <summary>Apply the semantic brushes named by TitleBar_themeresources.xaml.</summary>
     private void ApplyThemeBrushes()
     {
         _titleText.Foreground =
-            ThemeBrush("TextFillColorPrimaryBrush") ?? FallbackForeground();
+            ResolveThemeBrush("TextFillColorPrimaryBrush") ?? FallbackForeground();
         _subtitleText.Foreground =
-            ThemeBrush("TextFillColorSecondaryBrush") ?? FallbackForeground();
+            ResolveThemeBrush("TextFillColorSecondaryBrush") ?? FallbackForeground();
 
         try
         {
@@ -696,8 +708,8 @@ public partial class TitleBar : Grid
         _userContentHost.Opacity = opacity;
         _rightHost.Opacity = opacity;
 
-        var normalForeground = ThemeBrush("TextFillColorPrimaryBrush") ?? FallbackForeground();
-        var deactivatedForeground = ThemeBrush("TextFillColorTertiaryBrush") ?? FallbackForeground();
+        var normalForeground = ResolveThemeBrush("TextFillColorPrimaryBrush") ?? FallbackForeground();
+        var deactivatedForeground = ResolveThemeBrush("TextFillColorTertiaryBrush") ?? FallbackForeground();
 
         // WinUI 3 TitleBar.cpp:208 的 OnInputActivationChanged 只在
         // IsBackButtonVisible && IsBackButtonEnabled 时才切 BackButtonDeactivated

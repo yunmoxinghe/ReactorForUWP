@@ -1631,6 +1631,16 @@ public sealed partial class Reconciler : IDisposable
         public HashSet<string>? ManagedResourceKeys;
 
         /// <summary>
+        /// The <c>{ThemeResource}</c>-bound dictionary this control's
+        /// <c>ResourceOverrides.ThemeRefs</c> merged into <c>fe.Resources</c>
+        /// (see <c>ApplyResourceOverrides</c>). Held here — not in a
+        /// <c>ConditionalWeakTable</c> — for the same duplicate-RCW reason as
+        /// <see cref="ManagedResourceKeys"/>: the removal path must reach the
+        /// dictionary even when WinRT projects a fresh managed wrapper.
+        /// </summary>
+        public ResourceDictionary? ManagedThemeRefDictionary;
+
+        /// <summary>
         /// For a templated <c>FlipView</c>: per logical item, the element it mounted or was last
         /// updated to and whether it realized a control. Updates diff against it (as a templated
         /// ListView diffs against the element tagged on its container) and map logical items to
@@ -7469,6 +7479,15 @@ public sealed partial class Reconciler : IDisposable
             }
         }
 
+        // ThemeRef 绑定字典随覆盖变化/清空一并回收（ElementPool.CleanElement 的
+        // RemoveManagedResourceKeys 也走这条路径）。它挂在 fe.Resources.MergedDictionaries
+        // 上而不是 fe.Resources 里，所以不参与上面按 key 的清理。
+        if (TryGetReactorState(fe, out var boundState) && boundState.ManagedThemeRefDictionary is { } staleDictionary)
+        {
+            fe.Resources?.MergedDictionaries.Remove(staleDictionary);
+            boundState.ManagedThemeRefDictionary = null;
+        }
+
         if (newOverrides is null) return;
 
         fe.Resources ??= new ResourceDictionary();
@@ -7480,30 +7499,102 @@ public sealed partial class Reconciler : IDisposable
             managed.Add(key);
         }
 
-        // Apply ThemeRef resources (resolved from Application.Current.Resources).
-        // When the reconciler threaded an explicit ancestor-aware effective theme,
-        // resolve against it: at mount fe is not yet parented, so its own visual-tree
-        // walk cannot see an ancestor RequestedTheme and would otherwise fall back to
-        // the app theme (the mount-theme bug). When no ambient theme is supplied
-        // (Default — for example, direct public-API callers), keep the fe-based resolution.
-        foreach (var (key, themeRef) in newOverrides.ThemeRefs)
+        // Apply ThemeRef resources.
+        // UWP 适配（绑定化）：不再把当次解析出的画刷实例写死进 fe.Resources ——
+        // 实例不会随元素有效主题重新求值，而 WinUI 2 平台字典里的 Light 画刷又被
+        // 错误物化成 Default 颜色。这里改为生成一个
+        // <SolidColorBrush x:Key='XxxBrush' Color='{ThemeResource Xxx}' />
+        // 的 ResourceDictionary 并合并进 fe.Resources.MergedDictionaries：颜色由
+        // WinUI 原生 {ThemeResource} 按元素有效主题重求值，与 ApplyThemeBindings
+        // 用的是同一套机制。没有配对颜色键的（非 *Brush 键或平台无对应 Color 标记）
+        // 仍按旧的实例解析路径处理。
+        var themeRefs = newOverrides.ThemeRefs;
+        if (themeRefs is not null && themeRefs.Count > 0)
         {
-            var resolved = effectiveTheme != ElementTheme.Default
-                ? ThemeRef.Resolve(themeRef.ResourceKey, effectiveTheme == ElementTheme.Dark)
-                : ThemeRef.Resolve(themeRef.ResourceKey, fe);
-            if (resolved is not null)
+            var boundPairs = new List<(string Key, string ColorKey)>();
+            var concretePairs = new List<(string Key, ThemeRef)>();
+            foreach (var (key, themeRef) in themeRefs)
             {
-                fe.Resources[key] = resolved;
-                managed.Add(key);
+                if (newOverrides.Literals.ContainsKey(key)) continue;
+                var colorKey = Compat.WinUI2ThemeBrushRepair.FindPairedColorKey(key);
+                if (colorKey is not null) boundPairs.Add((key, colorKey));
+                else concretePairs.Add((key, themeRef));
             }
-            else if (!newOverrides.Literals.ContainsKey(key) && managed.Remove(key))
+
+            var state = GetOrCreateReactorState(fe);
+            var boundDictionary = boundPairs.Count > 0
+                ? BuildThemeBoundResourceDictionary(fe, boundPairs)
+                : null;
+            if (boundDictionary is not null)
+                state.ManagedThemeRefDictionary = boundDictionary;
+            else
             {
-                // The source resource went away (e.g. a dictionary removed before
-                // Theme.NotifyResourcesChanged): drop the brush this override wrote earlier
-                // instead of leaving it stale. A literal for the same key, written above, stays.
-                fe.Resources.Remove(key);
+                // XAML 加载失败（已记诊断日志）：整批退回实例解析，不留下半成品。
+                foreach (var pair in boundPairs)
+                    concretePairs.Add((pair.Key, themeRefs[pair.Key]));
+            }
+
+            // When the reconciler threaded an explicit ancestor-aware effective theme,
+            // resolve against it: at mount fe is not yet parented, so its own visual-tree
+            // walk cannot see an ancestor RequestedTheme and would otherwise fall back to
+            // the app theme (the mount-theme bug). When no ambient theme is supplied
+            // (Default — for example, direct public-API callers), keep the fe-based resolution.
+            foreach (var (key, themeRef) in concretePairs)
+            {
+                var resolved = effectiveTheme != ElementTheme.Default
+                    ? ThemeRef.Resolve(themeRef.ResourceKey, effectiveTheme == ElementTheme.Dark)
+                    : ThemeRef.Resolve(themeRef.ResourceKey, fe);
+                if (resolved is not null)
+                {
+                    fe.Resources[key] = resolved;
+                    managed.Add(key);
+                }
+                else if (!newOverrides.Literals.ContainsKey(key) && managed.Remove(key))
+                {
+                    // The source resource went away (e.g. a dictionary removed before
+                    // Theme.NotifyResourcesChanged): drop the brush this override wrote earlier
+                    // instead of leaving it stale. A literal for the same key, written above, stays.
+                    fe.Resources.Remove(key);
+                }
             }
         }
+    }
+
+    /// <summary>
+    /// Builds the <c>{ThemeResource}</c>-bound override dictionary for
+    /// <c>ResourceOverrides.ThemeRefs</c> and merges it into <c>fe.Resources</c>.
+    /// Returns null when the XAML does not load (caller falls back to concrete resolve).
+    /// </summary>
+    private static ResourceDictionary? BuildThemeBoundResourceDictionary(
+        FrameworkElement fe, List<(string Key, string ColorKey)> pairs)
+    {
+        var xml = new global::System.Text.StringBuilder();
+        xml.Append("<ResourceDictionary xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'")
+           .Append(" xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'>");
+        foreach (var (key, colorKey) in pairs)
+        {
+            var escapedKey = global::System.Security.SecurityElement.Escape(key);
+            var escapedColorKey = global::System.Security.SecurityElement.Escape(colorKey);
+            xml.Append($"<SolidColorBrush x:Key='{escapedKey}' Color='{{ThemeResource {escapedColorKey}}}'/>");
+        }
+        xml.Append("</ResourceDictionary>");
+
+        try
+        {
+            if (Windows.UI.Xaml.Markup.XamlReader.Load(xml.ToString()) is ResourceDictionary dictionary)
+            {
+                fe.Resources?.MergedDictionaries.Add(dictionary);
+                return dictionary;
+            }
+        }
+        catch (Exception ex)
+        {
+            Microsoft.UI.Reactor.Core.Diagnostics.DiagnosticLog.SwallowedError(
+                Microsoft.UI.Reactor.Core.Diagnostics.LogCategory.Theme,
+                "ApplyResourceOverrides.ThemeBound",
+                ex);
+        }
+        return null;
     }
 
     /// <summary>

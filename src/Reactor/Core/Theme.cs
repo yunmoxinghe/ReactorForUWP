@@ -201,10 +201,15 @@ public readonly record struct ThemeRef(string ResourceKey)
             }
         }
 
-        // Check MergedDictionaries (XamlControlsResources is added here)
-        foreach (var merged in resources.MergedDictionaries)
+        // Check MergedDictionaries (XamlControlsResources is added here).
+        // UWP 适配：XAML 原生资源查找是「后合并的字典优先」，这里改成倒序，
+        // 与原生查找保持一致 —— 否则 Reactor 会取到先合并的
+        // XamlControlsResources 里的画刷，而看不到后合并的字面值覆盖层
+        // （WinUI2ThemeBrushRepair 的 Light/Default 重建画刷）。
+        var mergedCount = resources.MergedDictionaries.Count;
+        for (var i = mergedCount - 1; i >= 0; i--)
         {
-            if (TryResolveFromThemeDictionaries(merged, key, themeName, out brush))
+            if (TryResolveFromThemeDictionaries(resources.MergedDictionaries[i], key, themeName, out brush))
                 return true;
         }
 
