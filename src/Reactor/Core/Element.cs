@@ -4062,10 +4062,28 @@ public partial record ComboBoxElement(
     };
 
     private static readonly global::System.EventHandler<object> __DropDownOpenedTrampoline = (s, _) =>
-        (global::Microsoft.UI.Reactor.Core.Reconciler.GetElementTag((WinUI.ComboBox)s!) as ComboBoxElement)?.OnDropDownOpened?.Invoke();
+    {
+        (global::Microsoft.UI.Reactor.Core.Reconciler.GetElementTag((WinUI.ComboBox)s!) as ComboBoxElement)
+            ?.OnDropDownOpened?.Invoke();
+    };
 
     private static readonly global::System.EventHandler<object> __DropDownClosedTrampoline = (s, _) =>
         (global::Microsoft.UI.Reactor.Core.Reconciler.GetElementTag((WinUI.ComboBox)s!) as ComboBoxElement)?.OnDropDownClosed?.Invoke();
+
+    // UWP 适配（issue #6577）：弹层主题与用户是否声明 OnDropDownOpened 无关。
+    // HandCodedEvent 只在 callbackPresent 时才订阅，所以另挂一条独立的事件：
+    // 每个 ComboBox 实例只订阅一次（条件弱引用表按控件实例去重）。
+    private static readonly global::System.EventHandler<object> __PopupThemeOpenedTrampoline = (s, _) =>
+        global::Microsoft.UI.Reactor.Compat.PopupTheme.ApplyToComboBox((WinUI.ComboBox)s!);
+
+    private static readonly global::System.Runtime.CompilerServices.ConditionalWeakTable<WinUI.ComboBox, object> s_popupThemeHooked = new();
+
+    private static void EnsurePopupThemeHook(WinUI.ComboBox comboBox)
+    {
+        if (s_popupThemeHooked.TryGetValue(comboBox, out _)) return;
+        s_popupThemeHooked.Add(comboBox, new object());
+        comboBox.DropDownOpened += __PopupThemeOpenedTrampoline;
+    }
 
     // Dual-source items (ItemElements precedence — overwrites the generator's auto single-source
     // ItemsHost), value-diff SelectedIndex echo, 2 DropDown events, plus the ?? "" and NaN-sentinel
@@ -4079,6 +4097,8 @@ public partial record ComboBoxElement(
                 : (global::System.Collections.Generic.IReadOnlyList<object>)e.Items,
             GetCollection: static c => c.Items);
         return d
+            .WithAfterChildrenMount(static (in global::Microsoft.UI.Reactor.Core.V1Protocol.MountContext _, ComboBoxElement _, WinUI.ComboBox comboBox)
+                => EnsurePopupThemeHook(comboBox))
             .HandCodedControlled<global::Microsoft.UI.Reactor.Core.V1Protocol.ComboBoxEventPayload, int, WinUI.SelectionChangedEventHandler>(
                 get:         static e => e.SelectedIndex,
                 set:         static (c, v) => c.SelectedIndex = v,

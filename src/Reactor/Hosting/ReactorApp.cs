@@ -1816,18 +1816,16 @@ public partial class ReactorApplication : Application, IXamlMetadataProvider
             dictionaries.Add(resources);
         }
 
-        // WinUI 3 提供而 WinUI 2.8 完全没有的命名样式（SubtleButtonStyle 等）由
-        // Reactor 自包含注册：只补「角色别名层 + 样式层」，语义画刷复用平台。
-        //
-        // UWP 专属诊断：只读统计 XamlControlsResources 两套主题字典的可配对话刷，
-        // 供启动日志核对；不做任何实例替换或颜色改写。主题切换完全交给
-        // {ThemeResource} / 元素级 RequestedTheme 的原生重求值。
-        global::Microsoft.UI.Reactor.Compat.WinUI2ThemeBrushRepair.Apply(Resources);
+        // 平台字典的 ThemeDictionaries 在 UWP 上会在加载期把内部 {StaticResource}
+        // 按「当时应用主题」求值并固化：加载时是 Light，则 Default 字典里的控件角色
+        // 画刷也变成 Light 颜色（反之亦然）。这里不再读平台实例重建，而是合并一份
+        // 自包含、每主题字面值的完整字典（三套 ThemeDictionaries，内部无
+        // StaticResource），标签键覆盖平台条目；主题切换仍由原生 {ThemeResource}
+        // 与元素级 RequestedTheme 完成。
+        global::Microsoft.UI.Reactor.Compat.WinUI2ThemeResources.Install(Resources);
 
-        // 顺序不能反：别名层要按主题名去 XamlControlsResources 的 ThemeDictionaries
-        // 里取语义画刷实例，而 Style 里的 {ThemeResource} 在 UWP 上会于
-        // XamlReader.Load 期间就求值。放在 XamlControlsResources 挂载之后、任何
-        // 控件挂载之前（ApplyStyle 首次 mount 就来查键），两种激活形状都能覆盖。
+        // 顺序不能反：自包含字典必须先挂上，别名层与 Style 里的 {ThemeResource}
+        // 才能在 XamlReader.Load / 首次 mount 时查到键。
         global::Microsoft.UI.Reactor.Compat.SelfContainedNamedStyles.EnsureRegistered(Resources);
     }
 

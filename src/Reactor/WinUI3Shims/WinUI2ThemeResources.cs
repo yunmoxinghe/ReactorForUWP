@@ -1,0 +1,297 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Text;
+using Windows.UI;
+using Windows.UI.Xaml;
+using Windows.UI.Xaml.Media;
+
+namespace Microsoft.UI.Reactor.Compat;
+
+/// <summary>
+/// 用一份「自包含、每主题字面值」的资源字典替换 WinUI 2 平台主题画刷。
+/// </summary>
+/// <remarks>
+/// <para><b>故障机理</b>（2026-11-08 取证）：WinUI 2.8 的
+/// <c>ThemeDictionaries</c> 里大量使用两种写法：
+/// ① <c>&lt;SolidColorBrush Color="{StaticResource Xxx}"/&gt;</c>；
+/// ② <c>&lt;StaticResource x:Key="ButtonBackground" ResourceKey="ControlFillColorDefaultBrush"/&gt;</c>。
+/// 在当前 UWP 运行时里，这两种 <c>StaticResource</c> 都会在 <b>加载期</b>按当时的
+/// 应用主题作用域求值并把结果<b>固化</b>成实例：加载时应用主题是 Light，则
+/// 每个控件角色键在 Default 字典里也指向 Light 颜色的画刷实例；反之亦然。
+/// 实测（探针 <c>probe-platform.tsv</c>）：启动主题 Light 时，Default 字典有 866 个
+/// 画刷键的颜色与同义 Light 值一致；<c>ButtonForeground</c> 的 Default/Light
+/// 都是 <c>#E4000000</c>，而 <c>ButtonBackground</c> 在 Default 下是 <c>#B3FFFFFF</c>。</para>
+///
+/// <para><b>修法（对齐官方模型）</b>：不再读平台字典里的实例再重建覆盖，而是直接
+/// 提供一份完整的三主题 <see cref="ResourceDictionary"/>（内嵌
+/// <c>ThemeResources/WinUI2ThemeOverrides.xaml</c>，由 winui2 <c>release/2.8</c>
+/// 官方 themeresources 生成）：每套主题里颜色与画刷都是<b>字面值</b>，别名链已在
+/// 生成期解析完毕，字典内部不含任何 <c>StaticResource</c>；只有系统强调色令牌保留
+/// <c>{ThemeResource SystemAccentColor*}</c>。这份字典在
+/// <c>XamlControlsResources</c> 之后合并，按键覆盖平台条目，主题切换仍由原生
+/// <c>{ThemeResource}</c> + 元素级 <c>RequestedTheme</c> 完成。</para>
+///
+/// <para>此外把 WinUI 3 有、WinUI 2.8 没有的角色别名（<c>SubtleButton*</c>、
+/// <c>ReactorTitleBarButton*</c>）也写入同一字典：按主题从本字典自己的语义画刷
+/// 取色并复制成字面画刷，不再从平台字典取实例。</para>
+/// </remarks>
+internal static class WinUI2ThemeResources
+{
+    internal const string ReportKey = "Reactor.WinUI2ThemeResources";
+
+    /// <summary>自包含覆盖字典的安装标记。</summary>
+    internal const string MarkerKey = "Reactor.ThemeResources.SelfContained";
+
+    private const string ResourceFileName = "WinUI2ThemeOverrides.xaml";
+
+    private static readonly string[] Themes = { "Default", "Light", "HighContrast" };
+
+    // WinUI 3 Button_themeresources.xaml / TitleBar_themeresources.xaml 的角色别名。
+    private static readonly (string Alias, string Semantic)[] RoleAliases =
+    {
+        ("SubtleButtonBackground", "SubtleFillColorTransparentBrush"),
+        ("SubtleButtonBackgroundPointerOver", "SubtleFillColorSecondaryBrush"),
+        ("SubtleButtonBackgroundPressed", "SubtleFillColorTertiaryBrush"),
+        ("SubtleButtonBackgroundDisabled", "SubtleFillColorTransparentBrush"),
+        ("SubtleButtonForeground", "TextFillColorPrimaryBrush"),
+        ("SubtleButtonForegroundPointerOver", "TextFillColorPrimaryBrush"),
+        ("SubtleButtonForegroundPressed", "TextFillColorSecondaryBrush"),
+        ("SubtleButtonForegroundDisabled", "TextFillColorDisabledBrush"),
+        ("SubtleButtonBorderBrush", "SubtleFillColorTransparentBrush"),
+        ("SubtleButtonBorderBrushPointerOver", "SubtleFillColorSecondaryBrush"),
+        ("SubtleButtonBorderBrushPressed", "SubtleFillColorTertiaryBrush"),
+        ("SubtleButtonBorderBrushDisabled", "SubtleFillColorTransparentBrush"),
+        ("ReactorTitleBarButtonBackground", "SubtleFillColorTransparentBrush"),
+        ("ReactorTitleBarButtonBackgroundPointerOver", "SubtleFillColorSecondaryBrush"),
+        ("ReactorTitleBarButtonBackgroundPressed", "SubtleFillColorTertiaryBrush"),
+        ("ReactorTitleBarButtonBackgroundDisabled", "ControlFillColorDisabledBrush"),
+        ("ReactorTitleBarButtonForeground", "TextFillColorPrimaryBrush"),
+        ("ReactorTitleBarButtonForegroundPointerOver", "TextFillColorPrimaryBrush"),
+        ("ReactorTitleBarButtonForegroundPressed", "TextFillColorSecondaryBrush"),
+        ("ReactorTitleBarButtonForegroundDisabled", "TextFillColorDisabledBrush"),
+    };
+
+    /// <summary>
+    /// 在 <c>XamlControlsResources</c> 合并进应用资源之后调用。幂等。
+    /// </summary>
+    internal static void Install(ResourceDictionary appResources)
+    {
+        if (appResources is null) return;
+        if (appResources.TryGetValue(ReportKey, out _)) return;
+
+        var started = Stopwatch.StartNew();
+        ResourceDictionary? overrides;
+        string loadState;
+        try
+        {
+            overrides = LoadOverrides(out loadState);
+        }
+        catch (Exception ex)
+        {
+            overrides = null;
+            loadState = "load-failed:" + ex.GetType().Name;
+        }
+
+        if (overrides is null)
+        {
+            Report(appResources, loadState + " (平台字典保持原样)");
+            return;
+        }
+
+        var aliasState = AddRoleAliases(overrides);
+        overrides[MarkerKey] = true;
+
+        try
+        {
+            appResources.MergedDictionaries.Add(overrides);
+        }
+        catch (Exception ex)
+        {
+            Report(appResources, "merge-failed:" + ex.GetType().Name);
+            return;
+        }
+
+        // 资源树换了内容：丢掉 ThemeRef 的 (键,主题) 解析缓存，否则启动期若已有
+        // 解析在安装前发生过，Dark/Light 都会继续返回平台冻结实例。
+        Microsoft.UI.Reactor.Core.ThemeRef.InvalidateResolutionCache();
+
+        started.Stop();
+        Report(appResources,
+            $"loaded={loadState} themes={string.Join('/', Themes)} aliases={aliasState} mergeMs={started.ElapsedMilliseconds}");
+    }
+
+    private static void Report(ResourceDictionary appResources, string text)
+    {
+        try { appResources[ReportKey] = text; }
+        catch (Exception)
+        {
+            // 只诊断：写入失败不影响行为。
+        }
+    }
+
+    private static ResourceDictionary? LoadOverrides(out string state)
+    {
+        var assembly = typeof(WinUI2ThemeResources).Assembly;
+        string? resourceName = null;
+        foreach (var name in assembly.GetManifestResourceNames())
+        {
+            if (name.EndsWith(ResourceFileName, StringComparison.Ordinal))
+            {
+                resourceName = name;
+                break;
+            }
+        }
+        if (resourceName is null)
+        {
+            state = "resource-missing";
+            return null;
+        }
+
+        using var stream = assembly.GetManifestResourceStream(resourceName);
+        if (stream is null)
+        {
+            state = "resource-open-failed";
+            return null;
+        }
+        using var reader = new StreamReader(stream, Encoding.UTF8);
+        var xaml = reader.ReadToEnd();
+        var dictionary = global::Windows.UI.Xaml.Markup.XamlReader.Load(xaml) as ResourceDictionary;
+        if (dictionary is null)
+        {
+            state = "not-a-resourceledictionary";
+            return null;
+        }
+
+        var counts = new List<string>();
+        foreach (var theme in Themes)
+        {
+            var themed = FindThemeDictionary(dictionary, theme);
+            counts.Add($"{theme}:{themed?.Count ?? -1}");
+        }
+        state = string.Join(',', counts);
+        return dictionary;
+    }
+
+    /// <summary>
+    /// 把 WinUI 3 的角色别名写进同一份字典：直接复制本字典同主题语义画刷的
+    /// 字面 Color/Opacity，保证别名与语义层在同一主题下取值一致。
+    /// </summary>
+    private static string AddRoleAliases(ResourceDictionary overrides)
+    {
+        var added = 0;
+        var missing = 0;
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var theme in Themes)
+        {
+            var themed = FindThemeDictionary(overrides, theme);
+            if (themed is null) continue;
+
+            foreach (var (alias, semantic) in RoleAliases)
+            {
+                // 只在本字典主题内取值：主题子字典的 TryGetValue 会回退到应用
+                // 作用域并按当前应用主题返回实例（见 ResourceLookup.TryFindOwnEntry）。
+                // Light 只保存与 Default 不同的键，缺键时显式回落到 Default。
+                if (TryFindOwnThemeValue(overrides, theme, semantic, out var raw)
+                    && raw is SolidColorBrush source)
+                {
+                    var clone = new SolidColorBrush(source.Color);
+                    if (source.Opacity < 1.0) clone.Opacity = source.Opacity;
+                    themed[alias] = clone;
+                    added++;
+                    seen.Add(alias);
+                }
+                else
+                {
+                    missing++;
+                }
+            }
+        }
+        return $"added={added} missing={missing} unique={seen.Count}";
+    }
+
+    /// <summary>
+    /// 在本字典指定的主题子字典里按**自身条目**查找；缺键时（Light/HighContrast
+    /// 只存差异）回落到 Default 子字典。不使用 <c>TryGetValue</c>，避免它回退到
+    /// 应用作用域。
+    /// </summary>
+    private static bool TryFindOwnThemeValue(
+        ResourceDictionary overrides, string theme, string key, out object? value)
+    {
+        var themed = FindThemeDictionary(overrides, theme);
+        if (themed is not null
+            && Microsoft.UI.Reactor.Core.ResourceLookup.TryFindOwnEntry(themed, key, out value))
+        {
+            return true;
+        }
+
+        if (!string.Equals(theme, "Default", StringComparison.OrdinalIgnoreCase))
+        {
+            var fallback = FindThemeDictionary(overrides, "Default");
+            if (fallback is not null
+                && Microsoft.UI.Reactor.Core.ResourceLookup.TryFindOwnEntry(fallback, key, out value))
+            {
+                return true;
+            }
+        }
+
+        value = null;
+        return false;
+    }
+
+    /// <summary>
+    /// 判断某个画刷键是否有同名字面颜色键（用于 <c>ResourceOverrides.ThemeRef</c>
+    /// 生成 <c>{ThemeResource 颜色键}</c> 绑定）。只查本字典，不再回读平台字典。
+    /// </summary>
+    internal static string? FindPairedColorKey(string brushKey)
+    {
+        const string suffix = "Brush";
+        if (!brushKey.EndsWith(suffix, StringComparison.Ordinal)) return null;
+        var colorKey = brushKey.Substring(0, brushKey.Length - suffix.Length);
+
+        var overrides = FindInstalledOverrides();
+        if (overrides is null) return null;
+
+        foreach (var theme in Themes)
+        {
+            if (TryFindOwnThemeValue(overrides, theme, colorKey, out var value) && value is Color)
+                return colorKey;
+        }
+        return null;
+    }
+
+    private static ResourceDictionary? FindInstalledOverrides()
+    {
+        var resources = Application.Current?.Resources;
+        if (resources is null) return null;
+        return FindInstalledOverrides(resources, 0);
+    }
+
+    private static ResourceDictionary? FindInstalledOverrides(ResourceDictionary resources, int depth)
+    {
+        if (depth > 4) return null;
+        // 必须只认自身条目：TryGetValue 会沿 MergedDictionaries 递归，
+        // 在应用根字典上也会命中覆盖层自己的标记并返回根字典（错误的字典）。
+        if (Microsoft.UI.Reactor.Core.ResourceLookup.TryFindOwnEntry(resources, MarkerKey, out _))
+            return resources;
+
+        var merged = resources.MergedDictionaries;
+        for (var i = merged.Count - 1; i >= 0; i--)
+        {
+            var found = FindInstalledOverrides(merged[i], depth + 1);
+            if (found is not null) return found;
+        }
+        return null;
+    }
+
+    private static ResourceDictionary? FindThemeDictionary(ResourceDictionary resources, string theme)
+    {
+        foreach (var entry in resources.ThemeDictionaries)
+        {
+            if (string.Equals(entry.Key?.ToString(), theme, StringComparison.OrdinalIgnoreCase))
+                return entry.Value as ResourceDictionary;
+        }
+        return null;
+    }
+}

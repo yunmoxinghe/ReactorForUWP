@@ -29,10 +29,12 @@
 //   * 失活态：WinUI 3 用 InputActivationListener.InputActivationChanged，UWP 等价
 //     为 CoreWindow.Activated；按 Deactivated 组把展示件置 0.5 并用 tertiary 前景。
 using System;
+using System.Collections.Generic;
 using Windows.ApplicationModel.Core;
 using Windows.UI.Core;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
+using Windows.UI.Xaml.Markup;
 using Windows.UI.Xaml.Media;
 using MuxControls = Microsoft.UI.Xaml.Controls;
 
@@ -599,27 +601,78 @@ public partial class TitleBar : Grid
         => Microsoft.UI.Reactor.Core.ThemeRef.Resolve(key, ActualTheme == ElementTheme.Dark)
            ?? ThemeBrush(key);
 
-    /// <summary>Apply the semantic brushes named by TitleBar_themeresources.xaml.</summary>
-    private void ApplyThemeBrushes()
-    {
-        _titleText.Foreground =
-            ResolveThemeBrush("TextFillColorPrimaryBrush") ?? FallbackForeground();
-        _subtitleText.Foreground =
-            ResolveThemeBrush("TextFillColorSecondaryBrush") ?? FallbackForeground();
+    // (基准样式键, 前景画刷键, 目标类型) -> 内联 Style；null 表示该组合不可用。
+    private static readonly Dictionary<(string, string, bool), Style?> s_foregroundStyles = new();
 
+    /// <summary>
+    /// 构造 <c>Foreground = {ThemeResource brushKey}</c> 的内联样式，叠在官方基准样式之上。
+    /// UWP 适配：这是元素侧唯一的前景设置方式，替代「解析画刷实例再赋值」。
+    /// </summary>
+    private static Style? ForegroundStyle(string baseStyleKey, string brushKey, bool isTextBlock)
+    {
+        var cacheKey = (baseStyleKey, brushKey, isTextBlock);
+        if (s_foregroundStyles.TryGetValue(cacheKey, out var cached)) return cached;
+
+        var targetType = isTextBlock ? "TextBlock" : "Button";
+        var hasBase = false;
         try
         {
-            if (Application.Current?.Resources is { } resources
-                && resources.TryGetValue("CaptionTextBlockStyle", out var value)
-                && value is Style caption)
-            {
-                _titleText.Style = caption;
-                _subtitleText.Style = caption;
-            }
+            var resources = Application.Current?.Resources;
+            hasBase = resources is not null
+                && resources.TryGetValue(baseStyleKey, out var raw)
+                && raw is Style;
         }
         catch (Exception)
         {
+            hasBase = false;
         }
+
+        // 按钮必须叠在官方样式上（模板与状态机都在基准样式里）；取不到基准样式时不构造，
+        // 由调用方走保底路径。TextBlock 没有基准样式也能单独设前景。
+        if (!isTextBlock && !hasBase)
+        {
+            s_foregroundStyles[cacheKey] = null;
+            return null;
+        }
+
+        try
+        {
+            var basedOn = hasBase ? $" BasedOn='{{StaticResource {baseStyleKey}}}'" : string.Empty;
+            var xaml =
+                "<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'"
+                + $" TargetType='{targetType}'{basedOn}>"
+                + $"<Setter Property='Foreground' Value='{{ThemeResource {brushKey}}}'/>"
+                + "</Style>";
+            var style = (Style)XamlReader.Load(xaml);
+            s_foregroundStyles[cacheKey] = style;
+            return style;
+        }
+        catch (Exception)
+        {
+            s_foregroundStyles[cacheKey] = null;
+            return null;
+        }
+    }
+
+    /// <summary>Apply the semantic brushes named by TitleBar_themeresources.xaml.</summary>
+    /// <remarks>
+    /// UWP 适配：前景不再写画刷实例（实例不会随元素主题自愈），改为
+    /// <c>Foreground = {ThemeResource Xxx}</c> 的内联 <see cref="Style"/>，并用
+    /// <c>BasedOn</c> 叠加原有的 <c>CaptionTextBlockStyle</c>。样式按
+    /// (基准样式键, 画刷键) 缓存，<see cref="FrameworkElement.ActualThemeChanged"/>
+    /// 只需重新赋值同一份 Style，颜色由原生 ThemeResource 重求值。
+    /// </remarks>
+    private void ApplyThemeBrushes()
+    {
+        _titleText.Style = ForegroundStyle("CaptionTextBlockStyle", "TextFillColorPrimaryBrush", isTextBlock: true)
+            ?? _titleText.Style;
+        _subtitleText.Style = ForegroundStyle("CaptionTextBlockStyle", "TextFillColorSecondaryBrush", isTextBlock: true)
+            ?? _subtitleText.Style;
+
+        if (_titleText.Style is null)
+            _titleText.Foreground = ResolveThemeBrush("TextFillColorPrimaryBrush") ?? FallbackForeground();
+        if (_subtitleText.Style is null)
+            _subtitleText.Foreground = ResolveThemeBrush("TextFillColorSecondaryBrush") ?? FallbackForeground();
 
         ApplyActivationVisuals();
     }
@@ -708,19 +761,29 @@ public partial class TitleBar : Grid
         _userContentHost.Opacity = opacity;
         _rightHost.Opacity = opacity;
 
-        var normalForeground = ResolveThemeBrush("TextFillColorPrimaryBrush") ?? FallbackForeground();
-        var deactivatedForeground = ResolveThemeBrush("TextFillColorTertiaryBrush") ?? FallbackForeground();
-
         // WinUI 3 TitleBar.cpp:208 的 OnInputActivationChanged 只在
         // IsBackButtonVisible && IsBackButtonEnabled 时才切 BackButtonDeactivated
         // 状态。disabled 的返回按钮前景由它自己的 CommonStates/Disabled 负责，
         // 不能被失活态的 tertiary 覆盖（否则灰色 disabled 又会被抬亮）。
-        _backButton.Foreground = _deactivated && IsBackButtonVisible && _backButton.IsEnabled
-            ? deactivatedForeground
-            : normalForeground;
-        _paneButton.Foreground = _deactivated && IsPaneToggleButtonVisible
-            ? deactivatedForeground
-            : normalForeground;
+        var backBrush = _deactivated && IsBackButtonVisible && _backButton.IsEnabled
+            ? "TextFillColorTertiaryBrush" : "TextFillColorPrimaryBrush";
+        var paneBrush = _deactivated && IsPaneToggleButtonVisible
+            ? "TextFillColorTertiaryBrush" : "TextFillColorPrimaryBrush";
+
+        // 元素侧走 {ThemeResource} 绑定（内联 Style），不再赋值画刷实例；
+        // 主题切换时 ThemeResource 自行重求值。
+        var backStyle = ForegroundStyle(
+            Microsoft.UI.Reactor.Compat.SelfContainedNamedStyles.TitleBarBackButtonStyleKey,
+            backBrush, isTextBlock: false);
+        var paneStyle = ForegroundStyle(
+            Microsoft.UI.Reactor.Compat.SelfContainedNamedStyles.TitleBarPaneButtonStyleKey,
+            paneBrush, isTextBlock: false);
+
+        if (backStyle is not null) _backButton.Style = backStyle;
+        else _backButton.Foreground = ResolveThemeBrush(backBrush) ?? FallbackForeground();
+
+        if (paneStyle is not null) _paneButton.Style = paneStyle;
+        else _paneButton.Foreground = ResolveThemeBrush(paneBrush) ?? FallbackForeground();
     }
 
     private void SyncVisuals()

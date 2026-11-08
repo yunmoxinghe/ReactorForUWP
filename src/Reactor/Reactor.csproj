@@ -65,6 +65,14 @@
     <NoWarn>$(NoWarn);CS1591;REACTOR_DOC_001</NoWarn>
   </PropertyGroup>
 
+  <!-- [UWP-ADAPT 主题] WinUI 2 平台 ThemeDictionaries 在 UWP 下会把内部 StaticResource
+       按加载期应用主题求值并固化（Default/Light 一套被污染）。这份自包含三主题字典
+       由 winui2 release/2.8 官方 themeresources 生成，内部只有字面 Color/画刷，
+       在 XamlControlsResources 之后合并覆盖。见 WinUI2ThemeResources.cs。 -->
+  <ItemGroup>
+    <EmbeddedResource Include="WinUI3Shims\ThemeResources\WinUI2ThemeOverrides.xaml" />
+  </ItemGroup>
+
   <ItemGroup>
     <InternalsVisibleTo Include="Reactor.Tests" />
     <InternalsVisibleTo Include="Reactor.AppTests.Host" />

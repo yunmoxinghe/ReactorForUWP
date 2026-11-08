@@ -345,6 +345,9 @@ internal static class OverlayLifecycle
                 AreOpenCloseAnimationsEnabled = flyEl.AreOpenCloseAnimationsEnabled,
             };
             FlyoutPlacement.Apply(flyout, flyEl.Placement);
+            // UWP 适配（issue #6577）：弹层宿主 Popup 不在元素可视树里，打开时把
+            // 当前元素主题写到内容根，弹层内的 {ThemeResource} 才跟随元素主题。
+            flyout.Opened += (_, _) => global::Microsoft.UI.Reactor.Compat.PopupTheme.ApplyToFlyout(flyout, targetFe);
             if (flyEl.OverlayInputPassThroughElement is not null
                 && reconciler.Mount(flyEl.OverlayInputPassThroughElement, requestRerender) is DependencyObject pt)
                 flyout.OverlayInputPassThroughElement = pt;
@@ -652,6 +655,7 @@ internal static class OverlayLifecycle
         {
             var flyout = new WinUI.CommandBarFlyout();
             FlyoutPlacement.Apply(flyout, cbf.Placement);
+            flyout.Opened += (_, _) => global::Microsoft.UI.Reactor.Compat.PopupTheme.ApplyToFlyout(flyout, targetFe);
             if (cbf.PrimaryCommands is not null)
                 foreach (var cmd in cbf.PrimaryCommands) flyout.PrimaryCommands.Add(MenuCommandFactory.CreateAppBarItem(cmd, reconciler));
             if (cbf.SecondaryCommands is not null)
@@ -756,6 +760,7 @@ internal static class OverlayLifecycle
     {
         if (target.IsLoaded)
         {
+            global::Microsoft.UI.Reactor.Compat.PopupTheme.ApplyToFlyout(flyout, target);
             flyout.ShowAt(target);
             return;
         }
@@ -769,6 +774,7 @@ internal static class OverlayLifecycle
             if (ReferenceEquals(Reconciler.GetFlyoutOnControl(target), flyout)
                 && stillRequestingOpen(Reconciler.GetElementTag(target)))
             {
+                global::Microsoft.UI.Reactor.Compat.PopupTheme.ApplyToFlyout(flyout, target);
                 flyout.ShowAt(target);
             }
         }

@@ -7501,24 +7501,24 @@ public sealed partial class Reconciler : IDisposable
 
         // Apply ThemeRef resources.
         // UWP 适配（绑定化）：不再把当次解析出的画刷实例写死进 fe.Resources ——
-        // 实例不会随元素有效主题重新求值，而 WinUI 2 平台字典里的 Light 画刷又被
-        // 错误物化成 Default 颜色。这里改为生成一个
+        // 实例不会随元素有效主题重新求值。这里生成一个
         // <SolidColorBrush x:Key='XxxBrush' Color='{ThemeResource Xxx}' />
         // 的 ResourceDictionary 并合并进 fe.Resources.MergedDictionaries：颜色由
         // WinUI 原生 {ThemeResource} 按元素有效主题重求值，与 ApplyThemeBindings
-        // 用的是同一套机制。没有配对颜色键的（非 *Brush 键或平台无对应 Color 标记）
-        // 仍按旧的实例解析路径处理。
+        // 用的是同一套机制。没有配对颜色键的键不再回读平台字典取实例快照：平台的
+        // 全部主题画刷已由 WinUI2ThemeResources 的自包含字典按主题定义，直接由
+        // 全局 {ThemeResource} 解析即可；这里只记诊断。
         var themeRefs = newOverrides.ThemeRefs;
         if (themeRefs is not null && themeRefs.Count > 0)
         {
             var boundPairs = new List<(string Key, string ColorKey)>();
-            var concretePairs = new List<(string Key, ThemeRef)>();
+            var unpaired = new List<string>();
             foreach (var (key, themeRef) in themeRefs)
             {
                 if (newOverrides.Literals.ContainsKey(key)) continue;
-                var colorKey = Compat.WinUI2ThemeBrushRepair.FindPairedColorKey(key);
+                var colorKey = Compat.WinUI2ThemeResources.FindPairedColorKey(key);
                 if (colorKey is not null) boundPairs.Add((key, colorKey));
-                else concretePairs.Add((key, themeRef));
+                else unpaired.Add(key);
             }
 
             var state = GetOrCreateReactorState(fe);
@@ -7527,35 +7527,13 @@ public sealed partial class Reconciler : IDisposable
                 : null;
             if (boundDictionary is not null)
                 state.ManagedThemeRefDictionary = boundDictionary;
-            else
-            {
-                // XAML 加载失败（已记诊断日志）：整批退回实例解析，不留下半成品。
-                foreach (var pair in boundPairs)
-                    concretePairs.Add((pair.Key, themeRefs[pair.Key]));
-            }
 
-            // When the reconciler threaded an explicit ancestor-aware effective theme,
-            // resolve against it: at mount fe is not yet parented, so its own visual-tree
-            // walk cannot see an ancestor RequestedTheme and would otherwise fall back to
-            // the app theme (the mount-theme bug). When no ambient theme is supplied
-            // (Default — for example, direct public-API callers), keep the fe-based resolution.
-            foreach (var (key, themeRef) in concretePairs)
+            if (unpaired.Count > 0)
             {
-                var resolved = effectiveTheme != ElementTheme.Default
-                    ? ThemeRef.Resolve(themeRef.ResourceKey, effectiveTheme == ElementTheme.Dark)
-                    : ThemeRef.Resolve(themeRef.ResourceKey, fe);
-                if (resolved is not null)
-                {
-                    fe.Resources[key] = resolved;
-                    managed.Add(key);
-                }
-                else if (!newOverrides.Literals.ContainsKey(key) && managed.Remove(key))
-                {
-                    // The source resource went away (e.g. a dictionary removed before
-                    // Theme.NotifyResourcesChanged): drop the brush this override wrote earlier
-                    // instead of leaving it stale. A literal for the same key, written above, stays.
-                    fe.Resources.Remove(key);
-                }
+                Microsoft.UI.Reactor.Core.Diagnostics.DiagnosticLog.SwallowedError(
+                    Microsoft.UI.Reactor.Core.Diagnostics.LogCategory.Theme,
+                    "ResourceOverrides.unpaired: " + string.Join(",", unpaired),
+                    null);
             }
         }
     }
@@ -7563,7 +7541,8 @@ public sealed partial class Reconciler : IDisposable
     /// <summary>
     /// Builds the <c>{ThemeResource}</c>-bound override dictionary for
     /// <c>ResourceOverrides.ThemeRefs</c> and merges it into <c>fe.Resources</c>.
-    /// Returns null when the XAML does not load (caller falls back to concrete resolve).
+    /// Returns null when the XAML does not load; the caller then leaves the key
+    /// unresolved (diagnostic only) instead of materializing a brush instance.
     /// </summary>
     private static ResourceDictionary? BuildThemeBoundResourceDictionary(
         FrameworkElement fe, List<(string Key, string ColorKey)> pairs)

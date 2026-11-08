@@ -529,14 +529,16 @@ internal static class SelfContainedNamedStyles
             {
                 if (!string.Equals(kv.Key?.ToString(), theme, StringComparison.OrdinalIgnoreCase))
                     continue;
+                // 与套用一致：主题子字典必须本地枚举比对——TryGetValue 在子字典
+                // 没有此键时会回退到父/应用作用域并按当前应用主题返回实例。
                 if (kv.Value is ResourceDictionary themed
-                    && themed.TryGetValue(key, out var value)
+                    && Microsoft.UI.Reactor.Core.ResourceLookup.TryFindOwnEntry(themed, key, out var value)
                     && value is Brush brush)
                     return brush;
             }
 
             // 与 XAML 原生一致：后合并的字典优先。必须先看到字面值覆盖层
-            // （WinUI2ThemeBrushRepair 重建的 Light/Default 画刷），否则会取到
+            // （WinUI2ThemeResources 合并的自包含三主题字典），否则会取到
             // 先合并的 XamlControlsResources 里被错误物化成 Default 颜色的实例。
             var mergedDictionaries = rd.MergedDictionaries;
             for (var i = mergedDictionaries.Count - 1; i >= 0; i--)
@@ -747,19 +749,19 @@ internal static class SelfContainedNamedStyles
     }
 
     /// <summary>XAML 运行时完全不可用时的最低保底：至少不能退化成带边框的 UWP 按钮。</summary>
+    /// <remarks>
+    /// 不设置 Foreground：这里曾按「应用主题」硬编码黑白，而 Gallery 用元素级
+    /// <c>RequestedTheme</c>、应用主题固定为 Dark，导致 Light 下标题栏前景仍是
+    /// <c>#FFFFFFFF</c>。保底样式交给平台 Button 的默认前景（由主题资源求值）。
+    /// </remarks>
     private static Style BuildFallbackStyle()
     {
-        var isDark = Application.Current?.RequestedTheme == ApplicationTheme.Dark;
-        var fg = new SolidColorBrush(isDark
-            ? global::Windows.UI.Colors.White
-            : global::Windows.UI.Colors.Black);
         var clear = new SolidColorBrush(global::Windows.UI.Colors.Transparent);
 
         var style = new Style(typeof(Button));
         style.Setters.Add(new Setter(Button.BackgroundProperty, clear));
         style.Setters.Add(new Setter(Button.BorderBrushProperty, clear));
         style.Setters.Add(new Setter(Button.BorderThicknessProperty, new Thickness(1)));
-        style.Setters.Add(new Setter(Button.ForegroundProperty, fg));
         style.Setters.Add(new Setter(Button.PaddingProperty, new Thickness(11, 5, 11, 6)));
         return style;
     }

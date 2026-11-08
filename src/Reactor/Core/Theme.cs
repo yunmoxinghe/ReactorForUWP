@@ -185,6 +185,13 @@ public readonly record struct ThemeRef(string ResourceKey)
         //
         // 这里改为按字符串名遍历匹配，并把 WinUI 2 用 "Default" 表示暗色
         // （没有 "Dark" 字典）这一布局显式映射回来。
+        //
+        // UWP 适配（2026-11-08 取证）：主题子字典**必须**用本地条目枚举判断
+        // 「是否定义了这个键」。直接 themeDict.TryGetValue(key, ...) 在该子字典
+        // 没有此键时会回退到父/应用作用域，并按当前应用主题求值返回一个实例
+        // （probe-lookup.tsv 实测：只含 20 个别名的后合并字典对 ButtonForeground
+        // 也报告命中，于是倒序查找在这里短路，Dark 查询拿到 Light 的 #E4000000，
+        // 而字面覆盖层 Default 里是 #FFFFFF）。见 ResourceLookup.TryFindOwnEntry。
         foreach (var entry in resources.ThemeDictionaries)
         {
             var name = entry.Key?.ToString();
@@ -193,7 +200,7 @@ public readonly record struct ThemeRef(string ResourceKey)
             if (!matches) continue;
 
             if (entry.Value is ResourceDictionary themeDict
-                && themeDict.TryGetValue(key, out var themed)
+                && ResourceLookup.TryFindOwnEntry(themeDict, key, out var themed)
                 && themed is Brush themedBrush)
             {
                 brush = themedBrush;
@@ -205,7 +212,7 @@ public readonly record struct ThemeRef(string ResourceKey)
         // UWP 适配：XAML 原生资源查找是「后合并的字典优先」，这里改成倒序，
         // 与原生查找保持一致 —— 否则 Reactor 会取到先合并的
         // XamlControlsResources 里的画刷，而看不到后合并的字面值覆盖层
-        // （WinUI2ThemeBrushRepair 的 Light/Default 重建画刷）。
+        // （WinUI2ThemeResources 合并的自包含三主题字典）。
         var mergedCount = resources.MergedDictionaries.Count;
         for (var i = mergedCount - 1; i >= 0; i--)
         {

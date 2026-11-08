@@ -67,4 +67,38 @@ internal static class ResourceLookup
         value = found as T;
         return value is not null;
     }
+
+    /// <summary>
+    /// Looks for <paramref name="key"/> **only among the dictionary's own entries**,
+    /// without the XAML resource walk.
+    ///
+    /// <para>
+    /// UWP 实测：对 <see cref="ResourceDictionary.ThemeDictionaries"/> 里的
+    /// 主题子字典调用 <see cref="ResourceDictionary.TryGetValue"/>，当该子字典
+    /// 本地没有这个键时，它会**回退到父/应用作用域**，并按当前应用主题求值后
+    /// 返回一个值 —— 也就是「不属于该主题字典」的键也会被报告为命中。这会让
+    /// 主题解析（<c>ThemeRef.TryResolveFromThemeDictionaries</c>）在后合并的、
+    /// 只含少量别名的字典上短路，拿到错误主题的颜色。
+    /// </para>
+    ///
+    /// <para>
+    /// 因此判断「该主题字典是否定义了某键」只能遍历其自身条目比对，不能依赖
+    /// <c>TryGetValue</c>。键类型不保证是 string（XAML key 可能是 ElementTheme），
+    /// 统一按 <c>ToString()</c> 精确比较。
+    /// </para>
+    /// </summary>
+    internal static bool TryFindOwnEntry(ResourceDictionary dictionary, string key, out object? value)
+    {
+        foreach (var pair in dictionary)
+        {
+            if (string.Equals(pair.Key?.ToString(), key, StringComparison.Ordinal))
+            {
+                value = pair.Value;
+                return true;
+            }
+        }
+
+        value = null;
+        return false;
+    }
 }

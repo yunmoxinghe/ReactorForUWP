@@ -251,8 +251,8 @@ public static class Program
                             // 常量开销的一次性自检：只读修复报告与两套语义画刷解析值。
                             // 不再自动切换主题、不再遍历整棵资源树 / 可视树 —— 那些是
                             // 定位问题的临时诊断，留在启动路径上会造成明显卡顿。
-                            Log("THEME_BRUSH_REPAIR " + (appRes is not null
-                                && appRes.TryGetValue("Reactor.WinUI2ThemeBrushRepair", out var repair)
+                            Log("THEME_RESOURCES " + (appRes is not null
+                                && appRes.TryGetValue("Reactor.WinUI2ThemeResources", out var repair)
                                     ? repair : "none"));
                             var primaryLight = Microsoft.UI.Reactor.Core.ThemeRef.Resolve(
                                 "TextFillColorPrimaryBrush", false) as Windows.UI.Xaml.Media.SolidColorBrush;
