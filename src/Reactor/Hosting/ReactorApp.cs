@@ -216,10 +216,10 @@ public static partial class ReactorApp
     /// <remarks>
     /// <para>WinUI quits the thread's <c>DispatcherQueue</c> event loop when the
     /// last XAML window closes unless
-    /// <see cref="Application.DispatcherShutdownMode"/> is
-    /// <see cref="DispatcherShutdownMode.OnExplicitShutdown"/>, and
+    /// <c>Application.DispatcherShutdownMode</c> is
+    /// <c>DispatcherShutdownMode.OnExplicitShutdown</c>, and
     /// <c>Application.Start</c> resets that property to
-    /// <see cref="DispatcherShutdownMode.OnLastWindowClose"/>. Leaving it there
+    /// <c>DispatcherShutdownMode.OnLastWindowClose</c>. Leaving it there
     /// makes the platform a second, uncoordinated decision-maker: it cannot see
     /// <see cref="ShutdownPolicy.Explicit"/>, a surviving tray icon, or a window
     /// that opted out via <c>ExcludeFromShutdownPolicy</c>, so it would end
@@ -244,7 +244,7 @@ public static partial class ReactorApp
     /// <see cref="ReactorApplication"/>. A WinUI app that embeds
     /// <c>ReactorHostControl</c> runs its own <see cref="Application"/> and
     /// manages its own windows; Reactor does not decide when that process ends,
-    /// so it leaves that app's <see cref="Application.DispatcherShutdownMode"/>
+    /// so it leaves that app's <c>Application.DispatcherShutdownMode</c>
     /// at whatever the app chose or inherited.</para>
     /// <para>A failed write is fatal, not best-effort. This is the one write
     /// standing between the app and issue #1204: continuing without it leaves
@@ -1238,7 +1238,7 @@ public static partial class ReactorApp
     /// <see cref="Application.Exit"/> is the primary path.
     /// <c>DispatcherQueue.EnqueueEventLoopExit</c> is the documented alternative
     /// for a thread running under
-    /// <see cref="DispatcherShutdownMode.OnExplicitShutdown"/>, and it is the
+    /// <c>DispatcherShutdownMode.OnExplicitShutdown</c>, and it is the
     /// reason this fallback exists at all: taking ownership of the loop removed
     /// WinUI's automatic last-window shutdown, so a suppressed
     /// <see cref="Application.Exit"/> failure would otherwise leave the process

@@ -251,7 +251,7 @@ public static class TypedElementRef
 /// Imperative focus helpers (spec 027 Tier 5). These operate on <see cref="ElementRef"/>
 /// refs obtained via the <c>UseElementFocus</c> hook or an explicit <c>.Ref(...)</c>
 /// modifier; use them when declarative focus (<c>.Focus(...)</c> form helpers,
-/// <see cref="Windows.UI.Xaml.UIElement.IsTabStop"/>) is not enough.
+/// <c>IsTabStop</c>) is not enough.
 /// </summary>
 public static class FocusManager
 {

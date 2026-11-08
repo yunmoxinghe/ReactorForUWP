@@ -37,20 +37,19 @@
        ═══════════════════════════════════════════════════════════════════ -->
   <PropertyGroup>
     <IsPackable>true</IsPackable>
-    <PackageId>Microsoft.UI.Reactor</PackageId>
-    <Version Condition="'$(Version)' == ''">0.0.0-local</Version>
+    <PackageId>Reactor.Uwp</PackageId>
+    <Version Condition="'$(Version)' == ''">0.1.0-alpha.15</Version>
     <Authors>Microsoft</Authors>
     <Company>Microsoft</Company>
-    <Description>Functional, declarative UI framework for WinUI 3.</Description>
-    <PackageTags>WinUI;WinUI3;Windows App SDK;WinAppSDK;XAML;Windows;desktop;UI;declarative;functional;reactive;MVU;components;hooks;Reactor</PackageTags>
+    <Description>Declarative UI framework (Reactor) for UWP / WinUI 2 apps on modern .NET.</Description>
+    <PackageTags>WinUI;WinUI2;UWP;XAML;Windows;mobile;UI;declarative;functional;reactive;MVU;components;hooks;Reactor</PackageTags>
     <Copyright>© Microsoft Corporation. All rights reserved.</Copyright>
-    <PackageIcon>Icon.png</PackageIcon>
+    <PackageIcon>Square150x150Logo.png</PackageIcon>
     <PackageReadmeFile>README.md</PackageReadmeFile>
-    <PackageRequireLicenseAcceptance>true</PackageRequireLicenseAcceptance>
     <PackageProjectUrl>https://github.com/microsoft/microsoft-ui-reactor</PackageProjectUrl>
     <RepositoryUrl>https://github.com/microsoft/microsoft-ui-reactor</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
-    <PackageLicenseFile>LICENSE</PackageLicenseFile>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <IncludeSymbols>true</IncludeSymbols>
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
@@ -243,22 +242,11 @@
     </ItemGroup>
   </Target>
 
-  <!-- Pack ReactorApplication.xbf, which WinUI's LoadComponent needs at runtime. A pack-time
-       target, because a <None> guarded by Exists() is evaluated before the build creates the
-       file. Packed as build output so it lands in the same lib/ folder as Reactor.dll; a
-       literal lib\$(TargetFramework)\ path created a second lib/ folder. -->
-  <PropertyGroup>
-    <TargetsForTfmSpecificBuildOutput>$(TargetsForTfmSpecificBuildOutput);_PackReactorApplicationXbf</TargetsForTfmSpecificBuildOutput>
-    <AllowedOutputExtensionsInPackageBuildOutputFolder>$(AllowedOutputExtensionsInPackageBuildOutputFolder);.xbf</AllowedOutputExtensionsInPackageBuildOutputFolder>
-  </PropertyGroup>
-  <Target Name="_PackReactorApplicationXbf">
-    <Error Condition="!Exists('$(TargetDir)Reactor\Hosting\ReactorApplication.xbf')"
-           Text="ReactorApplication.xbf was not found at '$(TargetDir)Reactor\Hosting\ReactorApplication.xbf'. Build src/Reactor before packing." />
-    <ItemGroup>
-      <BuildOutputInPackage Include="$(TargetDir)Reactor\Hosting\ReactorApplication.xbf"
-                            TargetPath="Reactor\Hosting\ReactorApplication.xbf" />
-    </ItemGroup>
-  </Target>
+  <!-- 2026-11-08：移除了官方的 ReactorApplication.xbf 打包目标。
+       UWP 侧没有 WinUI 3 的 XAML 编译产物（全仓不生成 .xbf，ReactorApplication.xaml
+       在 UWP 下也没有代码隐藏引用），该目标只会让 dotnet pack 必定失败。
+       消费方 UWP 应用自带 App.xaml，不需要这个 Application 子类。详见
+       docs/Migration/ADAPTATION-LOG.md 发布链路修复条目。 -->
 
   <!-- Bundle the analyzer + source-generator DLLs into the framework package
        so consumers get them automatically. See spec 022 §5. The analyzer
@@ -302,18 +290,34 @@
     <None Include="..\Reactor.SourceMap.Generator\$(_ReactorAnalyzerBinDir)\Reactor.SourceMap.Generator.dll"
           Pack="true" PackagePath="buildTransitive/sourcemap" Visible="false" />
     <None Include="..\..\LICENSE" Pack="true" PackagePath="" Visible="false" />
-    <None Include="..\..\assets\Icon.png" Pack="true" PackagePath="" Visible="false" />
+    <!-- 图标取官方画廊示例的应用图标（本仓没有 assets/ 目录）。 -->
+    <None Include="..\..\samples\ReactorGallery\Images\Square150x150Logo.png" Pack="true" PackagePath="" Visible="false" />
     <None Include="README.md" Pack="true" PackagePath="" Visible="false" />
+    <!-- 旧包（Reactor.Uwp）的消费面桥接文件：把 Microsoft.UI.Reactor 的 using 别名
+         以 contentFiles 形式随包发给消费方，消费者不需要手工 <Compile Include>。
+         与旧包路径保持一致（contentFiles\cs\any\Reactor.Uwp\）。 -->
+    <None Include="MigrationBridge\Usings.cs" Pack="true" PackagePath="contentFiles\cs\any\Reactor.Uwp\" Visible="false">
+      <BuildAction>Compile</BuildAction>
+    </None>
+    <!-- 原生桥接 DLL：src/Reactor/Core/WinUI2ElementFactoryBridge.cs 以
+         LibraryImport 调入，且旧包的 build targets 会把它复制到输出/AppX。
+         publish.yml 的双架构校验也依赖这两个路径。 -->
+    <None Include="..\..\Reactor.Uwp.Native\prebuilt\x64\Reactor.Uwp.Native.dll"
+          Pack="true" PackagePath="runtimes\win-x64\native\" Visible="false"
+          Condition="Exists('..\..\Reactor.Uwp.Native\prebuilt\x64\Reactor.Uwp.Native.dll')" />
+    <None Include="..\..\Reactor.Uwp.Native\prebuilt\arm64\Reactor.Uwp.Native.dll"
+          Pack="true" PackagePath="runtimes\win-arm64\native\" Visible="false"
+          Condition="Exists('..\..\Reactor.Uwp.Native\prebuilt\arm64\Reactor.Uwp.Native.dll')" />
     <!-- Packed under the PackageId-matching name so NuGet auto-imports it into
          consuming projects (build/<PackageId>.targets). The source file keeps
          the short name for the repo's own Directory.Build.props import. -->
-    <None Include="build\Reactor.Forwarder.targets" Pack="true" PackagePath="build\Microsoft.UI.Reactor.targets" Visible="false" />
+    <None Include="build\Reactor.Forwarder.targets" Pack="true" PackagePath="build\Reactor.Uwp.targets" Visible="false" />
     <!-- Same file again under buildTransitive\, which is the only folder NuGet flows
          to a project that references Reactor INDIRECTLY. Without it such a project
          compiles against the DSL with no generator and no REACTOR_SOURCEMAP, so every
          CallSite is silently null. The file carries an idempotence guard so being
          imported from both folders in one evaluation is harmless. -->
-    <None Include="build\Reactor.targets" Pack="true" PackagePath="buildTransitive\Microsoft.UI.Reactor.targets" Visible="false" />
+    <None Include="build\Reactor.targets" Pack="true" PackagePath="buildTransitive\Reactor.Uwp.targets" Visible="false" />
     <!-- The type-alias body sits next to both package copies of Reactor.targets:
          $(MSBuildThisFileDirectory) resolves to build\ for the direct-reference
          forwarder and to buildTransitive\ for the indirect-reference body. Both
@@ -325,8 +329,9 @@
          skills/*.md sub-skill, the recipes folder, and the generated
          signatures index. Mirrors the source-tree layout. Discoverable from
          a consumer machine via the `mur` CLI commands or directly at
-         %USERPROFILE%\.nuget\packages\microsoft.ui.reactor\$version$\agentkit\.
-         See SKILL.md for the layout description. -->
+         %USERPROFILE%\.nuget\packages\reactor.uwp\$version$\agentkit\.
+         See SKILL.md for the layout description. 本仓没有 skills/ 与 plugins/ 目录，
+         所以两条 literal 项加 Exists 守卫（glob 项匹配为空不报错）。 -->
     <None Include="..\..\SKILL.md"
           Pack="true" PackagePath="agentkit/" Visible="false"
           Condition="Exists('..\..\SKILL.md')" />
@@ -342,9 +347,11 @@
     <!-- Plugin format (Copilot CLI / Claude). Preferred path for agent loading.
          Mirrors the source layout under agentkit/plugins/reactor/. -->
     <None Include="..\..\plugins\reactor\.claude-plugin\plugin.json"
-          Pack="true" PackagePath="agentkit/plugins/reactor/.claude-plugin/" Visible="false" />
+          Pack="true" PackagePath="agentkit/plugins/reactor/.claude-plugin/" Visible="false"
+          Condition="Exists('..\..\plugins\reactor\.claude-plugin\plugin.json')" />
     <None Include="..\..\plugins\reactor\plugin.json"
-          Pack="true" PackagePath="agentkit/plugins/reactor/" Visible="false" />
+          Pack="true" PackagePath="agentkit/plugins/reactor/" Visible="false"
+          Condition="Exists('..\..\plugins\reactor\plugin.json')" />
     <None Include="..\..\plugins\reactor\agents\*.md"
           Pack="true" PackagePath="agentkit/plugins/reactor/agents/" Visible="false" />
     <None Include="..\..\plugins\reactor\skills\reactor-getting-started\*.md"

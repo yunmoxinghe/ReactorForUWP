@@ -212,7 +212,9 @@ public partial class TitleBar : Grid
             Style = backStyle,
         };
         ToolTipService.SetToolTip(_backButton, "Back");
-        _backButton.Click += (_, _) => BackRequested?.Invoke(this, null);
+        // 官方 TitleBar 这两个事件的载荷就是 null（WinRT 允许 object 为空）；
+        // 订阅方只关心“发生了”，不读 args。
+        _backButton.Click += (_, _) => BackRequested?.Invoke(this, null!);
         Grid.SetColumn(_backButton, 1);
 
         _paneButton = new Button
@@ -228,7 +230,7 @@ public partial class TitleBar : Grid
             Style = paneStyle,
         };
         ToolTipService.SetToolTip(_paneButton, "Navigation");
-        _paneButton.Click += (_, _) => PaneToggleRequested?.Invoke(this, null);
+        _paneButton.Click += (_, _) => PaneToggleRequested?.Invoke(this, null!);
         Grid.SetColumn(_paneButton, 2);
 
         // WinUI 3 用模板里的 VisualState.Setter 写 AnimatedIcon.State。UWP 的
@@ -332,9 +334,9 @@ public partial class TitleBar : Grid
     }
 
     /// <summary>Gets or sets the custom content shown in place of the title text.</summary>
-    public UIElement Content
+    public UIElement? Content
     {
-        get => (UIElement)GetValue(ContentProperty);
+        get => (UIElement?)GetValue(ContentProperty);
         set => SetValue(ContentProperty, value);
     }
 
@@ -353,23 +355,23 @@ public partial class TitleBar : Grid
     }
 
     /// <summary>Gets or sets the icon shown before the title.</summary>
-    public MuxControls.IconSource IconSource
+    public MuxControls.IconSource? IconSource
     {
-        get => (MuxControls.IconSource)GetValue(IconSourceProperty);
+        get => (MuxControls.IconSource?)GetValue(IconSourceProperty);
         set => SetValue(IconSourceProperty, value);
     }
 
     /// <summary>Gets or sets the content shown before the title.</summary>
-    public UIElement LeftHeader
+    public UIElement? LeftHeader
     {
-        get => (UIElement)GetValue(LeftHeaderProperty);
+        get => (UIElement?)GetValue(LeftHeaderProperty);
         set => SetValue(LeftHeaderProperty, value);
     }
 
     /// <summary>Gets or sets the content shown at the trailing edge.</summary>
-    public UIElement RightHeader
+    public UIElement? RightHeader
     {
-        get => (UIElement)GetValue(RightHeaderProperty);
+        get => (UIElement?)GetValue(RightHeaderProperty);
         set => SetValue(RightHeaderProperty, value);
     }
 
@@ -415,10 +417,10 @@ public partial class TitleBar : Grid
     public UIElement DragStrip => _dragStrip;
 
     /// <summary>Raised when the back button is invoked.</summary>
-    public event global::Windows.Foundation.TypedEventHandler<TitleBar, object> BackRequested;
+    public event global::Windows.Foundation.TypedEventHandler<TitleBar, object>? BackRequested;
 
     /// <summary>Raised when the pane-toggle button is invoked.</summary>
-    public event global::Windows.Foundation.TypedEventHandler<TitleBar, object> PaneToggleRequested;
+    public event global::Windows.Foundation.TypedEventHandler<TitleBar, object>? PaneToggleRequested;
 
     /// <summary>Gets the <c>IsDragRegion</c> attached value for an element.</summary>
     public static bool GetIsDragRegion(UIElement element) =>
@@ -904,10 +906,10 @@ public partial class TitleBar : Grid
 /// </summary>
 public sealed class TitleBarTemplateSettings : DependencyObject
 {
-    private IconElement _iconElement;
+    private IconElement? _iconElement;
 
     /// <summary>Gets the icon element currently rendered by the title bar.</summary>
-    public IconElement IconElement
+    public IconElement? IconElement
     {
         get => _iconElement;
         internal set => _iconElement = value;

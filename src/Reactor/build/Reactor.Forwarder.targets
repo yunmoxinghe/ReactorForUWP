@@ -1,7 +1,7 @@
 <Project>
   <!--
-    Forwarder. Packed as build\Microsoft.UI.Reactor.targets; the real body lives at
-    buildTransitive\Microsoft.UI.Reactor.targets.
+    Forwarder. Packed as build\Reactor.Uwp.targets; the real body lives at
+    buildTransitive\Reactor.Uwp.targets (文件名为 PackageId，NuGet 才会自动导入)。
 
     NuGet flows build\ to a DIRECT PackageReference only. A project that picks
     Reactor up through an intermediate library never sees build\, so the body has to
@@ -17,7 +17,7 @@
     IS evaluated in file order, so this one correctly skips when NuGet has already
     imported the body directly.
   -->
-  <Import Project="$(MSBuildThisFileDirectory)..\buildTransitive\Microsoft.UI.Reactor.targets"
+  <Import Project="$(MSBuildThisFileDirectory)..\buildTransitive\Reactor.Uwp.targets"
           Condition="'$(_MicrosoftUIReactorTargetsLoaded)' != 'true'
-                     and Exists('$(MSBuildThisFileDirectory)..\buildTransitive\Microsoft.UI.Reactor.targets')" />
+                     and Exists('$(MSBuildThisFileDirectory)..\buildTransitive\Reactor.Uwp.targets')" />
 </Project>

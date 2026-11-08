@@ -7326,7 +7326,7 @@ public partial record SelectorBarElement(SelectorBarItemData[] Items) : Element
         __SelectionChangedTrampoline = (s, _) =>
         {
             var bar = (WinUI.SelectorBar)s!;
-            var idx = bar.Items.IndexOf(bar.SelectedItem);
+            var idx = bar.SelectedItem is { } selected ? bar.Items.IndexOf(selected) : -1;
             if (!global::Microsoft.UI.Reactor.Core.Reconciler.TryGetReactorState(bar, out var state)) return;
             if (global::Microsoft.UI.Reactor.Core.ChangeEchoSuppressor.ShouldSuppressEcho(state, idx)) return;
             if (state.Element is not SelectorBarElement el) return;
@@ -7364,7 +7364,7 @@ public partial record SelectorBarElement(SelectorBarItemData[] Items) : Element
                         if (!ReferenceEquals(c.SelectedItem, desired)) c.SelectedItem = desired;
                     }
                 },
-                readBack:    static c => c.Items.IndexOf(c.SelectedItem),
+                readBack:    static c => c.SelectedItem is { } selected ? c.Items.IndexOf(selected) : -1,
                 subscribe:   static (c, h) => c.SelectionChanged += h,
                 callback:    static e => e.OnSelectedIndexChanged,
                 trampoline:  __SelectionChangedTrampoline,

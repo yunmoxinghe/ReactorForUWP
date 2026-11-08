@@ -90,9 +90,9 @@ public partial class SelectorBarItem : Grid
     }
 
     /// <summary>Gets or sets the item icon.</summary>
-    public IconElement Icon
+    public IconElement? Icon
     {
-        get => (IconElement)GetValue(IconProperty);
+        get => (IconElement?)GetValue(IconProperty);
         set => SetValue(IconProperty, value);
     }
 
@@ -125,7 +125,7 @@ public partial class SelectorBarItem : Grid
 public partial class SelectorBar : Grid
 {
     private readonly StackPanel _root;
-    private SelectorBarItem _selectedItem;
+    private SelectorBarItem? _selectedItem;
     private bool _suppressSelectionChanged;
     private readonly global::Windows.UI.Xaml.Input.TappedEventHandler _itemTappedHandler;
 
@@ -149,7 +149,7 @@ public partial class SelectorBar : Grid
     public ObservableCollection<SelectorBarItem> Items { get; }
 
     /// <summary>Gets or sets the selected item.</summary>
-    public SelectorBarItem SelectedItem
+    public SelectorBarItem? SelectedItem
     {
         get => _selectedItem;
         set
@@ -173,9 +173,9 @@ public partial class SelectorBar : Grid
     }
 
     /// <summary>Raised when the selected item changes.</summary>
-    public event global::Windows.Foundation.TypedEventHandler<SelectorBar, SelectorBarSelectionChangedEventArgs> SelectionChanged;
+    public event global::Windows.Foundation.TypedEventHandler<SelectorBar, SelectorBarSelectionChangedEventArgs>? SelectionChanged;
 
-    private void OnItemsChanged(object sender, NotifyCollectionChangedEventArgs e)
+    private void OnItemsChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
         _root.Children.Clear();
         foreach (var item in Items)

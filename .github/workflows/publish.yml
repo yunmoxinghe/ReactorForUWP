@@ -21,6 +21,10 @@ on:
         description: 只打包，不推送到 nuget.org
         type: boolean
         default: false
+      version:
+        description: 版本号（不带 v 前缀）。留空时 tag 构建取 tag 名，手动构建回退 0.1.0-alpha.15
+        required: false
+        type: string
   push:
     tags:
       - 'v*'
@@ -42,13 +46,31 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
+      # 版本号只在一个地方决定，避免 csproj 默认值 / tag / 手填输入三处漂移。
+      # tag 构建：v0.1.0-alpha.15 → 0.1.0-alpha.15；手动构建取输入；两者都没有
+      # 才用 fallback（不再产出 0.0.0-local 这种静默错版本）。
+      - name: 解析包版本
+        id: version
+        shell: pwsh
+        run: |
+          $raw = ''
+          if ('${{ github.ref_type }}' -eq 'tag') { $raw = '${{ github.ref_name }}' }
+          if (-not $raw) { $raw = '${{ inputs.version }}' }
+          if ($raw) { $raw = $raw -replace '^v', '' }
+          if (-not $raw) { $raw = '0.1.0-alpha.15' }
+          if ($raw -notmatch '^[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.-]+)?$') {
+            throw "版本号格式不合法：$raw（应类似 0.1.0-alpha.15）"
+          }
+          "version=$raw" >> $env:GITHUB_OUTPUT
+          Write-Host "pack version = $raw"
+
       # 这里**不能**加 -p:Platform=x64：那样包里的托管程序集会被编成 x64 专属
       # （lib\...\Reactor.uwp.dll 的 PE machine 变 0x8664），arm64 消费方引用它
       # 就报 CS8012"引用程序集面向的是另一个处理器"。用默认平台（AnyCPU）打包，
       # 打出来才是纯 IL（0x14c），x64 / arm64 都能引用。
       # 原生桥的两个架构是预编译产物，跟 pack 的平台无关，照样都进包。
       - name: Pack
-        run: dotnet pack Reactor.uwp/Reactor.uwp.csproj -c Release -o artifacts
+        run: dotnet pack src/Reactor/Reactor.csproj -c Release -p:Version=${{ steps.version.outputs.version }} -o artifacts
 
       - name: 列出产物
         run: Get-ChildItem artifacts | Format-Table Name, Length

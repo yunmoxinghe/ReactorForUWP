@@ -1,6 +1,6 @@
 ﻿OfficialPath,LocalPath,Status,OriginalHash,AdaptationReason
 src/Reactor/.editorconfig,src/Reactor/.editorconfig,COPIED,23bc4042a2ba0bd0f1d3f83bb776d351c1360935bce06ba80f2bbc95fa8f3b4f,
-src/Reactor/Reactor.csproj,src/Reactor/Reactor.csproj,MODIFIED,a99049bc0277a1f0d9cbf0db859b86249811baaeaae2d229b782b33f91e3d561,阶段2①② TFM→net10.0-windows10.0.26100.0+UseUwp；+Microsoft.UI.Xaml 2.8.7；-BuildTools.MSIX(登记B-001)；2026-11-03 ②c 自包含 + ①残留回指（见 ADAPTATION-LOG）
+src/Reactor/Reactor.csproj,src/Reactor/Reactor.csproj,MODIFIED,a99049bc0277a1f0d9cbf0db859b86249811baaeaae2d229b782b33f91e3d561,阶段2①② TFM→net10.0-windows10.0.26100.0+UseUwp；+Microsoft.UI.Xaml 2.8.7；-BuildTools.MSIX(登记B-001)；2026-11-03 ②c 自包含 + ①残留回指；2026-11-08 发布链路修复（PackageId 保持 Reactor.Uwp、contentFiles 桥接、native/content 打包、去 xbf 目标，见 ADAPTATION-LOG）
 src/Reactor/README.md,src/Reactor/README.md,COPIED,3794058f1586257b2a9a10cd78cc0e719b939b268bb2f6a73a84ebb018d05095,
 src/Reactor/Accessibility/SemanticPanel.cs,src/Reactor/Accessibility/SemanticPanel.cs,MODIFIED,fe09fb5aa4d6ddc33fca6117627bd5805281318455ea990318792569a1ade058,阶段2④批量改名 Microsoft.UI.Xaml/Text/Composition/Colors→Windows.UI.*（机械替换，对齐探针A路线）
 src/Reactor/Animation/AnimateProperty.cs,src/Reactor/Animation/AnimateProperty.cs,COPIED,1aa719a17446af8f141119cff1f24e06f58db30aaac3e58d32d21bbab3dd2506,
@@ -11,8 +11,8 @@ src/Reactor/Animation/InteractionStates.cs,src/Reactor/Animation/InteractionStat
 src/Reactor/Animation/KeyframeBuilder.cs,src/Reactor/Animation/KeyframeBuilder.cs,COPIED,15094e048b23952108f4ef42ff9a8cb37b598883f4660cc1ff80aa0a979e7c01,
 src/Reactor/Animation/ScrollAnimation.cs,src/Reactor/Animation/ScrollAnimation.cs,MODIFIED,9587cdff838b5e2eeb29a618ea85d1ccd631a8576f77e11eb0c511dfb373577b,阶段2④批量改名 Microsoft.UI.Xaml/Text/Composition/Colors→Windows.UI.*（机械替换，对齐探针A路线）
 src/Reactor/Animation/Transition.cs,src/Reactor/Animation/Transition.cs,COPIED,9a3ab24d3652893871d748dad86fb4c49ca749618d70b351bfe66b8eae135c7c,
-src/Reactor/build/Reactor.Forwarder.targets,src/Reactor/build/Reactor.Forwarder.targets,COPIED,f50beef47e73871549a951825973cf1dc7c0d48ee101991e5d3afeee575a7704,
-src/Reactor/build/Reactor.targets,src/Reactor/build/Reactor.targets,COPIED,3213cb4a0aa14d3c00258cae88a5da3b0eab75ce003327e7994a725c1423dde3,
+src/Reactor/build/Reactor.Forwarder.targets,src/Reactor/build/Reactor.Forwarder.targets,MODIFIED,f50beef47e73871549a951825973cf1dc7c0d48ee101991e5d3afeee575a7704,包名保持 Reactor.Uwp：导入目标改为 buildTransitive\Reactor.Uwp.targets（NuGet 按 PackageId 自动导入）
+src/Reactor/build/Reactor.targets,src/Reactor/build/Reactor.targets,MODIFIED,3213cb4a0aa14d3c00258cae88a5da3b0eab75ce003327e7994a725c1423dde3,恢复旧包消费面：原生 DLL 复制到输出/AppX + 摘除 WebView2.Wpf 引用（详见 ADAPTATION-LOG 2026-11-08）
 src/Reactor/Controls/AutoSuggest/AutoSuggestElement.cs,src/Reactor/Controls/AutoSuggest/AutoSuggestElement.cs,COPIED,1ec8e29a72076dc14a70c66dec4a7c70dabe241497b1dbbf780a83665ceef137,
 src/Reactor/Controls/Editors/CellRenderers.cs,src/Reactor/Controls/Editors/CellRenderers.cs,MODIFIED,f8d34e4228477bab3e5243eb19bad17e91fab6752a437116d10edc180b1518a5,阶段2④批量改名 Microsoft.UI.Xaml/Text/Composition/Colors→Windows.UI.*（机械替换，对齐探针A路线）
 src/Reactor/Controls/Editors/Editors.cs,src/Reactor/Controls/Editors/Editors.cs,MODIFIED,b5460ac4bb9e7d546a5f06645e2b165aaa260ef740b5f5b1ebca725ef43c7a8d,阶段2④批量改名 Microsoft.UI.Xaml/Text/Composition/Colors→Windows.UI.*（机械替换，对齐探针A路线）

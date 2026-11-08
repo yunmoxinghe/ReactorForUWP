@@ -261,4 +261,47 @@
                                       Value="true" />
     </ItemGroup>
   </Target>
+  <!-- 2026-11-08：以下两段从旧包 build\Reactor.uwp.targets 原样搬回，保持
+       Reactor.Uwp 的消费面语义（包名不变，消费者不能被这次迁移打断）。
+
+       ① 原生桥 DLL：NuGet 的 runtimes\{rid}\native 只会还原到
+         bin\...\runtimes\{rid}\native\，而 UWP 真正部署/运行的是
+         bin\...\win-$(Platform)\AppX\。LibraryImport("Reactor.Uwp.Native.dll")
+         按输出目录找，路径不对就是运行期 DllNotFoundException，构建期看不出来。
+       ② 摘掉 Microsoft.Web.WebView2.Wpf.dll：它由 Microsoft.UI.Xaml 的
+         buildTransitive 直接加成 Reference（ExcludeAssets 对它无效），
+         UWP 侧不会加载 WPF 程序集，只会与 WindowsBase 撞版本刷 MSB3277。 -->
+  <PropertyGroup>
+    <ReactorRid>win-$(Platform)</ReactorRid>
+    <ReactorRidLower>$(ReactorRid.ToLowerInvariant())</ReactorRidLower>
+    <ReactorNativeDir>$(MSBuildThisFileDirectory)..\runtimes\$(ReactorRidLower)\native</ReactorNativeDir>
+    <ReactorNativeDll>$(ReactorNativeDir)\Reactor.Uwp.Native.dll</ReactorNativeDll>
+  </PropertyGroup>
+
+  <ItemGroup Condition="Exists('$(ReactorNativeDll)')">
+    <None Include="$(ReactorNativeDll)" Visible="false">
+      <Link>Reactor.Uwp.Native.dll</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+
+  <Target Name="ReactorCopyNativeToAppX"
+          AfterTargets="Build;Publish"
+          Condition="Exists('$(ReactorNativeDll)') and '$(OutDir)' != ''">
+    <!-- AppX 目录名归一化：RID 感知构建的 OutDir 自己就带 win-$(Platform)，
+         再拼一层会变成 win-x64\win-x64\AppX\。 -->
+    <PropertyGroup>
+      <_ReactorAppxDir>$(OutDir)$(ReactorRid)\AppX\</_ReactorAppxDir>
+      <_ReactorAppxDir Condition="$(OutDir.ToLowerInvariant().EndsWith('$(ReactorRidLower)\'))">$(OutDir)AppX\</_ReactorAppxDir>
+    </PropertyGroup>
+    <Copy SourceFiles="$(ReactorNativeDll)"
+          DestinationFolder="$(_ReactorAppxDir)"
+          SkipUnchangedFiles="true" />
+  </Target>
+
+  <Target Name="ReactorRemoveWebView2Wpf" BeforeTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <Reference Remove="@(Reference)" Condition="'%(Filename)' == 'Microsoft.Web.WebView2.Wpf'" />
+    </ItemGroup>
+  </Target>
 </Project>

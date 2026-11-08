@@ -66,7 +66,7 @@ public partial class ItemContainer : Grid
     }
 
     /// <summary>Raised when <see cref="IsSelected"/> changes.</summary>
-    public event global::Windows.Foundation.TypedEventHandler<ItemContainer, object> SelectionChanged;
+    public event global::Windows.Foundation.TypedEventHandler<ItemContainer, object>? SelectionChanged;
 
     private static void OnChildChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
@@ -86,7 +86,8 @@ public partial class ItemContainer : Grid
     {
         if (d is ItemContainer container)
         {
-            container.SelectionChanged?.Invoke(container, null);
+            // WinRT 允许 object 载荷为空（官方实现同样传 null）；订阅方不读 args。
+            container.SelectionChanged?.Invoke(container, null!);
         }
     }
 }

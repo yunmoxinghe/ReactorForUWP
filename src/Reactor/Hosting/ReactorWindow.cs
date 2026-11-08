@@ -1690,7 +1690,6 @@ public sealed partial class ReactorWindow : IDisposable
     private const uint SWP_NOZORDER = 0x0004;
     private static readonly nint HWND_TOP = 0;
     private static readonly nint HWND_TOPMOST = -1;
-    private static readonly nint HWND_NOTOPMOST = -2;
 
     private unsafe void DispatchZOrderChanged(WindowMessageEventArgs args)
     {
@@ -2167,6 +2166,17 @@ public sealed partial class ReactorWindow : IDisposable
     }
 
     /// <summary>
+    /// Recomputes the caption colours after the native content-extension flag was
+    /// flipped directly. UWP's <c>ApplicationViewTitleBar</c> keeps alpha on the
+    /// four button-background slots only while <c>ExtendViewIntoTitleBar</c> is
+    /// true; <c>RegisterWindowTitleBar</c> writes that flag without going through
+    /// <see cref="SetExtendViewIntoTitleBar"/>, so the theme that was resolved
+    /// before the flip must be re-resolved or the caption buttons keep the opaque
+    /// colour computed for the non-extended state.
+    /// </summary>
+    internal void RefreshTitleBarTheme() => ApplyTitleBarTheme();
+
+    /// <summary>
     /// Writes the resolved caption theme onto the UWP system title bar
     /// (<c>ApplicationViewTitleBar</c> 的 12 个颜色槽)。UWP 没有
     /// <c>AppWindow.TitleBar.PreferredTheme</c>，颜色就是它的等价物。(issue #1297)
@@ -2187,17 +2197,6 @@ public sealed partial class ReactorWindow : IDisposable
     /// <see cref="ResetTitleBarColors"/> 传 <c>true</c>：即便当前没有主题声明，也要按
     /// 官方 API 把 12 槽全部置 <c>null</c> 交回系统默认。普通重放传 <c>false</c>。
     /// </param>
-    /// <summary>
-    /// Recomputes the caption colours after the native content-extension flag was
-    /// flipped directly. UWP's <c>ApplicationViewTitleBar</c> keeps alpha on the
-    /// four button-background slots only while <c>ExtendViewIntoTitleBar</c> is
-    /// true; <c>RegisterWindowTitleBar</c> writes that flag without going through
-    /// <see cref="SetExtendViewIntoTitleBar"/>, so the theme that was resolved
-    /// before the flip must be re-resolved or the caption buttons keep the opaque
-    /// colour computed for the non-extended state.
-    /// </summary>
-    internal void RefreshTitleBarTheme() => ApplyTitleBarTheme();
-
     private void ApplyTitleBarTheme(bool forceRestore = false)
     {
         if (_disposed || !_titleBarThemeReady) return;
@@ -2527,7 +2526,7 @@ public sealed partial class ReactorWindow : IDisposable
     /// <para>
     /// Idempotent (guarded by <see cref="_titleBarTeardownPrepared"/>) so the
     /// many teardown paths that call it — <see cref="Close"/>, the owner-close
-    /// cascade, the <see cref="OnAppWindowClosing"/> chrome/Alt+F4 path,
+    /// cascade, the <c>OnAppWindowClosing</c> chrome/Alt+F4 path,
     /// <see cref="Dispose()"/>, and the <c>ReactorApp</c> exit prep — are all
     /// safe and never double-flip. The guard is only latched <em>after</em> a
     /// successful flip (or one mooted by an in-flight native teardown); any
@@ -3187,7 +3186,7 @@ public sealed partial class ReactorWindow : IDisposable
     /// position than a caller expects, because Windows virtual-screen
     /// coordinates are physical pixels with no global DIP coordinate space.
     /// For predictable cross-monitor placement, prefer <see cref="CenterOnScreen"/>
-    /// (which resolves against the destination <see cref="DisplayArea"/>) or
+    /// (which resolves against the destination <c>DisplayArea</c>) or
     /// move in two steps — <c>SetPosition</c> onto the target monitor, then
     /// adjust within it. (spec 036 §5.2)
     /// </remarks>
@@ -3284,7 +3283,6 @@ public sealed partial class ReactorWindow : IDisposable
     /// 双击最大化），应用不再收到这些元素的 pointer input。交互式控件不要作为它的
     /// 子元素，须以更高 z-order 叠放在它之上；拖拽区元素本身要可命中测试
     /// （例如 Grid 需设 <c>Background="Transparent"</c>）。</para>
-    /// </remarks>
     /// <para>传 <c>null</c> 是官方的拖拽区还原入口：Microsoft Learn《Title bar
     /// customization》"You can also pass <c>null</c> as the parameter to
     /// SetTitleBar and set ExtendViewIntoTitleBar to <c>false</c> to revert to the

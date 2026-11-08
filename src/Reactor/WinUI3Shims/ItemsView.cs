@@ -69,8 +69,8 @@ public partial class ItemsView : Grid
     private readonly MuxControls.ItemsRepeater _repeater = new MuxControls.ItemsRepeater();
     private readonly List<object> _selected = new();
     private readonly global::Windows.UI.Xaml.Input.TappedEventHandler _containerTappedHandler;
-    private object _itemsSource;
-    private object _itemTemplate;
+    private object? _itemsSource;
+    private object? _itemTemplate;
     private ItemsViewSelectionMode _selectionMode = ItemsViewSelectionMode.None;
     private bool _isItemInvokedEnabled;
 
@@ -89,7 +89,7 @@ public partial class ItemsView : Grid
     public ScrollViewer ScrollView => _scrollView;
 
     /// <summary>Gets or sets the items source.</summary>
-    public object ItemsSource
+    public object? ItemsSource
     {
         get => _itemsSource;
         set
@@ -108,7 +108,7 @@ public partial class ItemsView : Grid
     /// <c>Microsoft.UI.Reactor.Core.WinUI2ElementFactoryBridge</c>), which is not a
     /// managed <c>IElementFactory</c>.</para>
     /// </summary>
-    public object ItemTemplate
+    public object? ItemTemplate
     {
         get => _itemTemplate;
         set
@@ -167,10 +167,10 @@ public partial class ItemsView : Grid
     public IList<object> SelectedItems => _selected;
 
     /// <summary>Raised when an item is invoked (clicked).</summary>
-    public event global::Windows.Foundation.TypedEventHandler<ItemsView, ItemsViewItemInvokedEventArgs> ItemInvoked;
+    public event global::Windows.Foundation.TypedEventHandler<ItemsView, ItemsViewItemInvokedEventArgs>? ItemInvoked;
 
     /// <summary>Raised when the selection changes.</summary>
-    public event global::Windows.Foundation.TypedEventHandler<ItemsView, ItemsViewSelectionChangedEventArgs> SelectionChanged;
+    public event global::Windows.Foundation.TypedEventHandler<ItemsView, ItemsViewSelectionChangedEventArgs>? SelectionChanged;
 
     /// <summary>Clears the current selection.</summary>
     public void DeselectAll()
@@ -265,7 +265,7 @@ public partial class ItemsView : Grid
         RaiseSelectionChanged();
     }
 
-    private object GetItemAt(int index)
+    private object? GetItemAt(int index)
     {
         if (_repeater.ItemsSourceView is { } view && index < view.Count)
         {

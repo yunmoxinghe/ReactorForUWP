@@ -15,7 +15,7 @@ public static class RenderDiagnostics
     {
         try
         {
-            string dir = null;
+            string? dir = null;
             try { dir = Windows.Storage.ApplicationData.Current?.LocalFolder?.Path; } catch { }
             if (string.IsNullOrEmpty(dir)) dir = System.IO.Path.GetTempPath();
             var path = System.IO.Path.Combine(dir, "crash-log.txt");

@@ -5,8 +5,8 @@ using Microsoft.UI.Reactor.Hosting.Shell;
 namespace Microsoft.UI.Reactor;
 
 /// <summary>
-/// Abstraction over <see cref="AppWindow.SetIcon(string)"/> and
-/// <see cref="AppWindow.SetIcon(IconId)"/>. Pass to <see cref="WindowSpec.Icon"/>,
+/// Abstraction over <c>AppWindow.SetIcon(string)</c> and
+/// <c>AppWindow.SetIcon(IconId)</c>. Pass to <see cref="WindowSpec.Icon"/>,
 /// to a tray icon, or to a taskbar overlay. (spec 036 §4.1)
 /// </summary>
 /// <remarks>

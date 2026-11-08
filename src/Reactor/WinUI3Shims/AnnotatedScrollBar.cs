@@ -82,10 +82,10 @@ public partial class AnnotatedScrollBar : Grid
     }
 
     /// <summary>Raised while the bar is being scrolled.</summary>
-    public event global::Windows.Foundation.TypedEventHandler<AnnotatedScrollBar, AnnotatedScrollBarScrollingEventArgs> Scrolling;
+    public event global::Windows.Foundation.TypedEventHandler<AnnotatedScrollBar, AnnotatedScrollBarScrollingEventArgs>? Scrolling;
 
     /// <summary>Raised when the detailed label for a position is requested.</summary>
-    public event global::Windows.Foundation.TypedEventHandler<AnnotatedScrollBar, AnnotatedScrollBarDetailLabelRequestedEventArgs> DetailLabelRequested;
+    public event global::Windows.Foundation.TypedEventHandler<AnnotatedScrollBar, AnnotatedScrollBarDetailLabelRequestedEventArgs>? DetailLabelRequested;
 
     /// <summary>Rebuilds the label rail from the current label collection.</summary>
     public void RefreshLabels()

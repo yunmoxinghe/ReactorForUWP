@@ -72,7 +72,8 @@ internal static class PopupTheme
             else
             {
                 // UWP 没有 element.DispatcherQueue（那是 WinAppSDK 形态），用 CoreDispatcher。
-                box.Dispatcher.RunAsync(global::Windows.UI.Core.CoreDispatcherPriority.Low, () =>
+                // 这是刻意 fire-and-forget：Opened 回调不能等待 Dispatcher，只取一次主题。
+                _ = box.Dispatcher.RunAsync(global::Windows.UI.Core.CoreDispatcherPriority.Low, () =>
                 {
                     var current = box.ActualTheme;
                     if (current != ElementTheme.Default && popup.Child is FrameworkElement opened)

@@ -67,7 +67,7 @@ internal static class UwpWindowInterop
         try
         {
             Guid iid = IID_ICoreWindowInterop;
-            int hr = Marshal.QueryInterface(unknown, ref iid, out nint interop);
+            int hr = Marshal.QueryInterface(unknown, in iid, out nint interop);
             if (hr < 0 || interop == 0)
             {
                 Marshal.ThrowExceptionForHR(hr < 0 ? hr : unchecked((int)0x80004002));

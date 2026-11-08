@@ -317,7 +317,7 @@ public sealed partial class ElementFactory<T> : IElementFactory
 
     /// <summary>
     /// Spec 042 Phase 1: bind this factory to the <see cref="ReactorListState"/>
-    /// owned by the parent <see cref="ItemsRepeater"/>'s host so
+    /// owned by the parent <c>ItemsRepeater</c>'s host so
     /// GetElement can resolve a realized index → ReactorRow.Key for the
     /// reorder-stable <see cref="_mountedElements"/> lookup.
     /// </summary>

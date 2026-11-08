@@ -23,7 +23,7 @@ public enum WindowStartPosition
 }
 
 /// <summary>
-/// Coarse classifier for the WinUI <see cref="Microsoft.UI.Windowing.AppWindowPresenterKind"/>
+/// Coarse classifier for the WinUI <c>Microsoft.UI.Windowing.AppWindowPresenterKind</c>
 /// presenter applied to a window. (spec 036 §3.2 / §4.1)
 /// </summary>
 public enum WindowStyle
