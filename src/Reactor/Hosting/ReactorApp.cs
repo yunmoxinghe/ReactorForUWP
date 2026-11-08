@@ -548,6 +548,38 @@ public static partial class ReactorApp
     }
 
     /// <summary>
+    /// Same as <see cref="Run{TRoot}(string, double?, double?, bool, WindowIcon?, Action{ReactorHost}?)"/>
+    /// but instantiates <typeparamref name="TApp"/> as the WinUI application object, so the
+    /// package manifest's <c>EntryPoint</c> can name a real, constructed type instead of a
+    /// placeholder. Additive: the single-generic overloads keep using
+    /// <see cref="ReactorApplication"/>. <c>new()</c> keeps this AOT-safe (no reflection).
+    /// </summary>
+    public static void Run<TRoot, TApp>(
+        string title = "Reactor App",
+        double? width = null,
+        double? height = null,
+        bool fullScreen = false,
+        WindowIcon? icon = null,
+        Action<ReactorHost>? configure = null)
+        where TRoot : Component, new()
+        where TApp : ReactorApplication, new()
+    {
+        var rootMountSite = Diagnostics.ReactorSourceMap.TakeRootMountSite();
+        EmitDipBehaviorChangeNoticeOnce(width, height);
+        if (TryRunDevtools(title, width, height, fullScreen, configure, hostRoot: typeof(TRoot), hostRootFactory: static () => new TRoot(), rootMountSite: rootMountSite)) return;
+
+        StartApplication<TApp>(() => new ReactorAppOptions(
+            RootFactory: () => new TRoot(),
+            Configure: configure,
+            WindowTitle: title,
+            WindowWidth: width,
+            WindowHeight: height,
+            FullScreen: fullScreen,
+            WindowIcon: icon,
+            RootMountSite: rootMountSite));
+    }
+
+    /// <summary>
     /// Launches the app with a full <see cref="WindowSpec"/> for the primary window, so it
     /// gets the same declarative surface as a secondary window opened via
     /// <see cref="OpenWindow(WindowSpec, Func{Component}, Action{ReactorHost})"/> —
@@ -571,6 +603,34 @@ public static partial class ReactorApp
         if (TryRunDevtools(spec.Title, spec.Width, spec.Height, IsFullScreen(spec), configure, hostRoot: typeof(TRoot), hostRootFactory: static () => new TRoot(), rootMountSite: rootMountSite)) return;
 
         StartApplication(() => new ReactorAppOptions(
+            RootFactory: () => new TRoot(),
+            Configure: configure,
+            WindowTitle: spec.Title,
+            WindowWidth: spec.Width,
+            WindowHeight: spec.Height,
+            FullScreen: IsFullScreen(spec),
+            InitialWindowSpec: spec,
+            RootMountSite: rootMountSite));
+    }
+
+    /// <summary>
+    /// <see cref="Run{TRoot}(WindowSpec, Action{ReactorHost})"/> plus an explicit
+    /// application type; see
+    /// <see cref="Run{TRoot, TApp}(string, double?, double?, bool, WindowIcon?, Action{ReactorHost}?)"/>.
+    /// </summary>
+    public static void Run<TRoot, TApp>(
+        WindowSpec spec,
+        Action<ReactorHost>? configure = null)
+        where TRoot : Component, new()
+        where TApp : ReactorApplication, new()
+    {
+        var rootMountSite = Diagnostics.ReactorSourceMap.TakeRootMountSite();
+        ArgumentNullException.ThrowIfNull(spec);
+        spec.Validate();
+        EmitDipBehaviorChangeNoticeOnce(spec.Width, spec.Height);
+        if (TryRunDevtools(spec.Title, spec.Width, spec.Height, IsFullScreen(spec), configure, hostRoot: typeof(TRoot), hostRootFactory: static () => new TRoot(), rootMountSite: rootMountSite)) return;
+
+        StartApplication<TApp>(() => new ReactorAppOptions(
             RootFactory: () => new TRoot(),
             Configure: configure,
             WindowTitle: spec.Title,
@@ -718,6 +778,17 @@ public static partial class ReactorApp
     /// construction order of every overload.
     /// </param>
     private static void StartApplication(Func<ReactorAppOptions> options)
+        => StartApplication<ReactorApplication>(options);
+
+    /// <summary>
+    /// Typed tail of <see cref="StartApplication(Func{ReactorAppOptions})"/>: the
+    /// application object handed to WinUI is <typeparamref name="TApp"/>, constructed
+    /// inside the <c>Application.Start</c> callback. Exists so a consuming app can make
+    /// the manifest's <c>EntryPoint</c> name a real type (e.g. <c>App</c>) that is
+    /// actually instantiated. <c>new()</c> keeps it AOT-safe (no reflection).
+    /// </summary>
+    private static void StartApplication<TApp>(Func<ReactorAppOptions> options)
+        where TApp : ReactorApplication, new()
     {
         if (StartApplicationForTest is { } capture)
         {
@@ -734,7 +805,7 @@ public static partial class ReactorApp
             {
                 var context = new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread());
                 SynchronizationContext.SetSynchronizationContext(context);
-                new ReactorApplication();
+                new TApp();
             });
         });
     }
@@ -1707,9 +1778,10 @@ public partial class ReactorApplication : Application, IXamlMetadataProvider
     public ReactorApplication()
     {
         // P3(UWP) 顺序对照（资源引导时机是与官方不一致的一处）：官方这里走
-        // InitializeComponent()，由 XAML 运行时在 Application 构造期加载 App.xaml
-        // （WinUI 2 文档要求在 App.xaml 的 Application.Resources 里放
-        // XamlControlsResources，即资源在构造期就绪）。
+        // InitializeComponent()，但反编译 CSharpAppPass1.cs 确认 Application 模板生成的
+        // InitializeComponent 只含 _contentLoaded 守卫与 DEBUG 钩子，不含 LoadComponent；
+        // App.xbf 由 XAML 框架在 ctor 返回后、首个 DispatcherQueue 回调前物化
+        // （即资源在构造期仍不可读，0x8000FFFF）。
         //
         // 本工程没有 XAML 编译管线（csproj xaml-free，无生成 InitializeComponent），
         // 只能程序化合并字典。2026-11-08 实测两处都太早：

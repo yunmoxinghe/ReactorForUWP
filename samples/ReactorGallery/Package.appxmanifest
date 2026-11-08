@@ -10,16 +10,13 @@
       UWP 移植版清单（相对官方 WinAppSDK 版的差异）：
 
       • TargetDeviceFamily: Windows.Desktop → Windows.Universal（UWP 设备族）。
-      • EntryPoint: 指向 `Program` —— Program.cs 顶级语句合成的 global 命名空间
-        类型名。清单 schema 对 EntryPoint 的定义是"可激活类 ID，通常是 Windows
-        Runtime 类型的全限定名"，不要求 public，也不要求方法名为 Main；启动路径
-        实际执行 PE 入口点（不按 EntryPoint 解析托管类型）。2026-11-08 在真实
-        打包 + 松散注册下实测：EntryPoint="Program" 激活 hr=0x00000000，首页渲染
-        与浅↔深切换正常；把 EntryPoint 分别写成 public 但无 Main 的类型、甚至
-        不存在的类型（"WinUIGalleryReactor.Program"）同样能激活，证明该字段在
-        这条启动路径上不是类型解析器。这里写 `Program` 是为了与合成类型的真实
-        全限定名一致。进程里唯一的 Application 实例由 ReactorApp.Run 内部的
-        Application.Start 创建。
+      • EntryPoint: 指向 `App`（samples/ReactorGallery/App.cs，global 命名空间的
+        public sealed class App : ReactorApplication）。这是真实存在、且会被
+        ReactorApp.Run<GalleryShell, App> 在 Application.Start 回调里 new 出来的
+        类型；启动时 App 构造函数把 `APP_CTOR type=App` 写进 startup.log 作为证据。
+        本地激活路径实际执行 PE 入口点、并不按 EntryPoint 解析托管类型（2026-11-08
+        实测：写成不存在的类型名同样 hr=0x00000000），但 Store 认证或未来工具链
+        可能校验该字段，所以指向真实类型比占位名更稳。
       • 协议扩展：官方在 packaged flavor 里声明无后缀协议，unpackaged flavor
         靠运行时 HKCU 注册。UWP 只有打包一种形态，协议由清单声明、平台负责
         激活——见 DeepLink/GalleryProtocol.cs 的注释。本机同时装有官方 WinUI3
@@ -58,7 +55,7 @@
   <Applications>
     <Application Id="App"
       Executable="$targetnametoken$.exe"
-      EntryPoint="Program">
+      EntryPoint="App">
       <uap:VisualElements
         DisplayName="WinUI Gallery (Reactor)"
         Square150x150Logo="Images\Square150x150Logo.png"

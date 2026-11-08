@@ -703,3 +703,25 @@ L3 activated
 - 松散注册 + `IApplicationActivationManager`：`hr=0x00000000`、pid=14908、进程存活且 `Responding=True`、崩溃事件 0、包状态 `Ok`。
 - `startup.log`：`MAIN → RUN_BEGIN → THEME_APPLY reason=Start mode=System theme=Dark changed=True → THEME_RESOURCES loaded=Default:1718,Light:1283,HighContrast:1372 → TITLEBAR_LAYOUT ...`，首页渲染完成。
 - 浅↔深切换与 `ActualThemeChanged` 次数沿用 2026-11-08 已验收结果；本轮未改主题代码，未重跑手动切换。
+
+## 2026-11-09 入口改名 App：清单指向真实被实例化的类型
+
+**动机**：`EntryPoint` 在本地激活路径不做类型解析（2026-11-08 用不存在的类型名也 `hr=0`），但 Store 认证或未来工具链可能校验。占位名 `Program` 属于“假元数据”，改为真实存在、且确实由 `Application.Start` 回调实例化的 `App`。
+
+**改动（全部为加法，不破坏既有消费方）**：
+
+- `src/Reactor/Hosting/ReactorApp.cs`：`StartApplication` 保留原签名并转发到新的 `StartApplication<TApp>() where TApp : ReactorApplication, new()`；新增 `Run<TRoot, TApp>(...)` 两个重载（平铺参数与 `WindowSpec`）。既有 `Run<TRoot>` / `Run<TRoot>(WindowSpec)` 的签名与行为不变，仍 `new ReactorApplication()`。
+- `samples/ReactorGallery/App.cs`（新增）：global 命名空间 `public sealed class App : ReactorApplication`，构造函数写 `APP_CTOR type=<GetType().FullName>`。
+- `samples/ReactorGallery/Program.cs`：`ReactorApp.Run<GalleryShell>(...)` → `ReactorApp.Run<GalleryShell, App>(...)`。
+- `samples/ReactorGallery/Package.appxmanifest`：`EntryPoint="Program"` → `EntryPoint="App"`。
+
+**为什么消费方多一行泛型实参**：不引入反射 / `DynamicDependency` 时，库无法在运行期“发现”消费方的 Application 子类；只能由消费方把类型作为泛型实参传入。`where TApp : ReactorApplication, new()` 在编译期生成 `newobj`，AOT 安全。消费方仍然：无 `App.xaml`、无自写 `Main`、无 `Application.Start`、不读 `Application.Resources`。
+
+**实测（2026-11-09，松散注册 + `IApplicationActivationManager`）**：
+
+- 激活 `hr=0x00000000`（pid=19228），包状态 `Ok`，崩溃事件 0。
+- `startup.log`：`MAIN → RUN_BEGIN → APP_CTOR type=App → THEME_APPLY reason=Start mode=System theme=Dark changed=True → THEME_RESOURCES loaded=Default:1718,Light:1283,HighContrast:1372 → TITLEBAR ...`，首页渲染。
+- `APP_CTOR type=App` 只可能由被实例化的 `App` 构造函数写下，证明运行期构造的就是清单指向的同一类型（不是仅“编译通过”）。
+- 启动时序与之前一致：构造期只排队（探针 `A1 ctor → A2 enqueued → Q1..Q3 → L1 OnLaunched` 不变），`APP_CTOR` 早于主题应用与控件创建。
+- 编译：`src/Reactor` Debug / Release 均 0 警告 0 错误；`samples/ReactorGallery` Debug 0 错误（3 个既有警告，与本轮无关）。
+- 未做 AOT 验证（本轮未引入 AOT；`new()` 泛型路径本身 AOT 安全）。
