@@ -14,6 +14,7 @@
 // 于是云母、卡片画刷、代码高亮、系统标题栏按钮配色全部同步。
 using System;
 using Microsoft.UI.Reactor;
+using WinUIGalleryReactor.Diagnostics;
 using Windows.UI;
 using Windows.UI.ViewManagement;
 using Windows.UI.Xaml;
@@ -92,7 +93,7 @@ internal static class GalleryTheme
 
         // 启动极早期还没有 DispatcherQueue：退化为直接应用（此时通常仍在 UI 线程）。
         try { Apply("SystemThemeChanged(no-dispatcher)"); }
-        catch (Exception ex) { Program.Log("THEME_APPLY_FAILED " + ex); }
+        catch (Exception ex) { GalleryEntryDiagnostics.Log("THEME_APPLY_FAILED " + ex); }
     }
 
     private static void Apply(string reason)
@@ -113,9 +114,9 @@ internal static class GalleryTheme
             if (Window.Current?.Content is FrameworkElement root && root.RequestedTheme != theme)
                 root.RequestedTheme = theme;
         }
-        catch (Exception ex) { Program.Log("THEME_ROOT_REQUEST_FAILED " + ex.Message); }
+        catch (Exception ex) { GalleryEntryDiagnostics.Log("THEME_ROOT_REQUEST_FAILED " + ex.Message); }
 
-        Program.Log($"THEME_APPLY reason={reason} mode={s_mode} theme={theme} changed={changed}");
+        GalleryEntryDiagnostics.Log($"THEME_APPLY reason={reason} mode={s_mode} theme={theme} changed={changed}");
 
         // 不调用 Theme.NotifyResourcesChanged()。库文档（Core/Theme.cs:293）明确写着
         // 「Not needed for a Light/Dark/high-contrast switch (RequestedTheme)」：它做的是
@@ -158,7 +159,7 @@ internal static class GalleryTheme
         }
         catch (Exception ex)
         {
-            Program.Log("THEME_SYSTEM_PROBE_FAILED " + ex.Message);
+            GalleryEntryDiagnostics.Log("THEME_SYSTEM_PROBE_FAILED " + ex.Message);
             return Application.Current?.RequestedTheme == ApplicationTheme.Dark
                 ? ElementTheme.Dark
                 : ElementTheme.Light;

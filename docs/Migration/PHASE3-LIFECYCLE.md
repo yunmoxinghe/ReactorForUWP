@@ -114,7 +114,7 @@ UIElementCollection.Add ← ElementPool.ForceDetach ← ElementPool.Return
 
 | 生命周期步骤 | 归属 | 依据（代码行 / 文档） |
 |---|---|---|
-| 进程入口 `Main`（手写或 App.xaml 生成）+ manifest `EntryPoint` | **项目** | `UwpApp/App.cs:24`、`UwpApp/Package.appxmanifest:35`；探针自带 `UwpLifecycleProbe/Program.cs` |
+| 进程入口 `Main`（手写 / App.xaml 生成 / 框架按 `ReactorUwpEntryType` 生成）+ manifest `EntryPoint` | **项目**（`Main` 可由框架生成，`EntryPoint` 必须在清单里） | `samples/ReactorGallery/Package.appxmanifest`（`EntryPoint="WinUIGalleryReactor.Program"`）；生成器 `src/Reactor/build/Reactor.UwpEntry.targets` |
 | `Application.Start` + 创建 `Application` 子类 | 类库 | `ReactorApp.cs:733` |
 | WinUI 2 资源字典引导 | 类库（项目已合并则跳过） | `ReactorApp.cs:1610-1625` |
 | `IXamlMetadataProvider` 链 | 类库为主；项目有自定义 XAML 类型时由项目程序集提供 | `ReactorApp.cs:1475-1521` |
@@ -127,9 +127,11 @@ UIElementCollection.Add ← ElementPool.ForceDetach ← ElementPool.Return
 | 关主窗口 / 退出进程 | 类库（`Close()` 被拒 0x8000000E 后补完关闭链 + `CoreApplication.Exit`） | `ReactorApp.cs:1159-1181` |
 | Capabilities / TargetDeviceFamily / VisualElements / 扩展点 / 包身份与签名 | **项目** | manifest 属于应用包，库无法注入 |
 
-结论：项目侧的最小硬清单只有三处 —— **csproj**（`UseUwp` + `Microsoft.UI.Xaml` + 原生桥 Content）、
-**manifest**（`EntryPoint` / `TargetDeviceFamily` / Capabilities / 激活扩展）、**`Main` 一行**
-（`ReactorApp.Run<TRoot>()` 或 `Application.Start(_ => new App())`）。
+结论：项目侧的最小硬清单只有两处 —— **csproj**（`UseUwp` + `Microsoft.UI.Xaml` + 原生桥 Content，
+可选 `ReactorUwpEntryType` 声明入口类型）、**manifest**（`EntryPoint` / `TargetDeviceFamily` /
+Capabilities / 激活扩展）。`Main` 默认由 `src/Reactor/build/Reactor.UwpEntry.targets` 按
+`ReactorUwpEntryType` 生成（应用只提供 `public static void Start()`，内部一句
+`ReactorApp.Run<TRoot>()`），手写 `Main` 仍保留可用。
 其余生命周期全部落在类库内，其中四项「类库能改但现在没做」：
 非 Launch 激活、激活参数、Suspend/Resume、多视图。
 

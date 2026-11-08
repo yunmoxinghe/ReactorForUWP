@@ -325,6 +325,12 @@
          from producing duplicate @(Using) items. -->
     <None Include="build\Reactor.TypeAliases.targets" Pack="true" PackagePath="build\Reactor.TypeAliases.targets" Visible="false" />
     <None Include="build\Reactor.TypeAliases.targets" Pack="true" PackagePath="buildTransitive\Reactor.TypeAliases.targets" Visible="false" />
+    <!-- Opt-in UWP entry-point generation (ReactorUwpEntryType). Imported by
+         Reactor.targets, so it must sit beside both packaged copies of that body
+         (build\ for a direct-reference forwarder, buildTransitive\ for the body
+         itself). See src/Reactor/build/Reactor.UwpEntry.targets. -->
+    <None Include="build\Reactor.UwpEntry.targets" Pack="true" PackagePath="build\Reactor.UwpEntry.targets" Visible="false" />
+    <None Include="build\Reactor.UwpEntry.targets" Pack="true" PackagePath="buildTransitive\Reactor.UwpEntry.targets" Visible="false" />
     <!-- Agent kit packed into the NuGet at `agentkit/`: SKILL.md, every
          skills/*.md sub-skill, the recipes folder, and the generated
          signatures index. Mirrors the source-tree layout. Discoverable from

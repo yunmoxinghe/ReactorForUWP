@@ -1,0 +1,60 @@
+<Project>
+  <!--
+    UWP 入口生成（opt-in）。
+
+    背景：UWP 打包应用的清单 EntryPoint 必须指向**应用程序集内**的 public 类型，
+    平台才能落地进程入口。官方 Reactor 的示例是顶级语句（编译器合成 Main），
+    但在 UWP 里那个合成类是全局命名空间的 internal Program，清单指向它会得到
+    0x800F1000（见 samples/ReactorGallery/Package.appxmanifest 的注释与
+    docs/Migration/PHASE3-LIFECYCLE.md）。所以应用总得有一个带命名空间的
+    public Main——这段样板由本文件生成，应用只写官方等价的 ReactorApp.Run 调用。
+
+    用法（均在应用 csproj 里）：
+      <ReactorUwpEntryType>MyApp.AppEntry</ReactorUwpEntryType>
+        — 完全限定类型名，必须有 public static void Start()。
+      <ReactorUwpEntryNamespace>MyApp</ReactorUwpEntryNamespace>
+        — 生成 Program 的命名空间，默认 $(RootNamespace)；清单 EntryPoint 要与之对应。
+
+    应用自己不要再声明 Program 或 Main（会与生成的入口重复，CS0017）。
+
+    注意：这不是 XAML 编译。生成的文件只有一条 Main → 应用入口方法，不引入
+    ApplicationDefinition/InitializeComponent，也不改变 Reactor 的 xaml-free 边界。
+  -->
+  <PropertyGroup>
+    <!-- Single-evaluation sentinel: both the repo root Directory.Build.targets and
+         Reactor.targets import this file, depending on whether the consumer is an
+         in-repo project or a NuGet package consumer. -->
+    <_ReactorUwpEntryTargetsLoaded>true</_ReactorUwpEntryTargetsLoaded>
+  </PropertyGroup>
+
+  <Target Name="ReactorGenerateUwpEntryPoint"
+          BeforeTargets="CoreCompile"
+          Condition="'$(ReactorUwpEntryType)' != ''">
+    <PropertyGroup>
+      <_ReactorUwpEntryNamespace Condition="'$(ReactorUwpEntryNamespace)' == ''">$(RootNamespace)</_ReactorUwpEntryNamespace>
+      <_ReactorUwpEntryFile>$(IntermediateOutputPath)Reactor.UwpEntry.g.cs</_ReactorUwpEntryFile>
+      <_ReactorUwpEntryCode>// &lt;auto-generated/&gt; — Reactor.UwpEntry.targets
+// 由应用属性 ReactorUwpEntryType 生成；清单 EntryPoint 指向本类型。
+namespace $(_ReactorUwpEntryNamespace)
+{
+    public static class Program
+    {
+        public static void Main() =&gt; global::$(ReactorUwpEntryType).Start()%3B
+    }
+}
+</_ReactorUwpEntryCode>
+      <!-- 生成行末尾的 %3B 是 MSBuild 的转义分号：WriteLinesToFile 按未转义的 `;`
+           分行，直接写 `;` 会把这一行拆成两行；%3B 落盘时还原成 `;`（已实测）。 -->
+    </PropertyGroup>
+
+    <WriteLinesToFile File="$(_ReactorUwpEntryFile)"
+                      Lines="$(_ReactorUwpEntryCode)"
+                      Overwrite="true"
+                      WriteOnlyWhenDifferent="true" />
+
+    <ItemGroup>
+      <Compile Include="$(_ReactorUwpEntryFile)" />
+      <FileWrites Include="$(_ReactorUwpEntryFile)" />
+    </ItemGroup>
+  </Target>
+</Project>

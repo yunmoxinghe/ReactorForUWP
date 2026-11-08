@@ -34,6 +34,19 @@
           Condition="'$(_MicrosoftUIReactorTypeAliasesLoaded)' != 'true'
                      and Exists('$(MSBuildThisFileDirectory)src\Reactor\build\Reactor.TypeAliases.targets')" />
 
+  <!--
+    Opt-in UWP entry-point generation (ReactorUwpEntryType).
+
+    Package consumers get this through buildTransitive\Reactor.Uwp.targets, which
+    imports it. In-repo consumers (samples, probes) use ProjectReference and never
+    import a package's assets, so the file has to be pulled in here. The target is
+    inert unless the app sets ReactorUwpEntryType, so importing it for every
+    project in the repo costs nothing.
+  -->
+  <Import Project="$(MSBuildThisFileDirectory)src\Reactor\build\Reactor.UwpEntry.targets"
+          Condition="'$(_ReactorUwpEntryTargetsLoaded)' != 'true'
+                     and Exists('$(MSBuildThisFileDirectory)src\Reactor\build\Reactor.UwpEntry.targets')" />
+
   <!-- BeforeTargets 而不是 AfterTargets：MSB3277 是 ResolveAssemblyReferences
        任务自己打出来的，等它跑完再摘就晚了。
        匹配用 %(Filename) 而不是程序集名：那个 Reference 的 Include 是**完整路径**

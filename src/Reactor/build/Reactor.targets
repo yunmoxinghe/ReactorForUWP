@@ -304,4 +304,12 @@
       <Reference Remove="@(Reference)" Condition="'%(Filename)' == 'Microsoft.Web.WebView2.Wpf'" />
     </ItemGroup>
   </Target>
+
+  <!-- Opt-in UWP entry-point generation (ReactorUwpEntryType). Imported here so
+       package consumers get it; the repo root Directory.Build.targets imports the
+       same file for in-repo ProjectReference consumers. The sentinel inside keeps
+       the double import harmless. -->
+  <Import Project="$(MSBuildThisFileDirectory)Reactor.UwpEntry.targets"
+          Condition="'$(_ReactorUwpEntryTargetsLoaded)' != 'true'
+                     and Exists('$(MSBuildThisFileDirectory)Reactor.UwpEntry.targets')" />
 </Project>
