@@ -47,6 +47,13 @@
     <UseUwp>true</UseUwp>
     <UseUwpTools>true</UseUwpTools>
 
+    <!-- AOT 对照实验开关（默认关闭）：dotnet publish -c Release -p:ReactorAot=true。
+         这里不直接用命令行全局属性 PublishAot=true，因为全局属性会传播到所有
+         ProjectReference（包括 netstandard2.0 的源生成器/分析器项目），触发
+         NETSDK1207。用 ReactorAot 作为"只作用于本工程"的开关再设置 PublishAot，
+         属性就不会流向被引用工程。 -->
+    <PublishAot Condition="'$(ReactorAot)' == 'true'">true</PublishAot>
+
     <RootNamespace>WinUIGalleryReactor</RootNamespace>
     <AssemblyName>ReactorGallery</AssemblyName>
     <DefaultLanguage>en-US</DefaultLanguage>
