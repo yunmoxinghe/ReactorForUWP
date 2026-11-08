@@ -56,7 +56,10 @@ ComWrappers 下不可靠。4 处调用点改指。
    `Application.Start`，XAML statics 抛 `COMException 0x8001010E`「应用程序调用一个已为另一线程整理的接口」，
    随后 `0xe0434352` fast-fail。
 2. **`XamlControlsResources` 引导必须在 `OnLaunched`，不能在 `Application` 构造函数**。
-   构造期构造 MUX 资源字典抛 E_UNEXPECTED(0x8000FFFF) → stowed exception 0xc000027b。
+   2026-11-08 精确定位：失败点是构造期访问 `Application.Resources` 的 **getter**
+   （`ABI.Windows.UI.Xaml.IApplicationMethods.get_Resources`）抛 E_UNEXPECTED(0x8000FFFF)
+   → stowed exception 0xc000027b——不是"构造字典"本身。官方模板能在构造期加载
+   App.xaml，是因为 `InitializeComponent` 走 XAML 运行时内部加载，不经过该托管属性。
 3. **扫描宿主元数据 provider 要跳过 `Application` 子类**。应用类自身实现了
    `IXamlMetadataProvider`（由 `ReactorApplication` 带来），`FindXamlMetadataProviderInAssembly`
    扫到它并 `Activator.CreateInstance` 会二次构造 `Application` —— 进程内只允许一个，
@@ -116,9 +119,9 @@ UIElementCollection.Add ← ElementPool.ForceDetach ← ElementPool.Return
 |---|---|---|
 | 进程入口 `Main`（手写 / App.xaml 生成 / 框架按 `ReactorUwpEntryType` 生成）+ manifest `EntryPoint` | **项目**（`Main` 可由框架生成，`EntryPoint` 必须在清单里） | `samples/ReactorGallery/Package.appxmanifest`（`EntryPoint="WinUIGalleryReactor.Program"`）；生成器 `src/Reactor/build/Reactor.UwpEntry.targets` |
 | `Application.Start` + 创建 `Application` 子类 | 类库 | `ReactorApp.cs:733` |
-| WinUI 2 资源字典引导 | 类库（项目已合并则跳过） | `ReactorApp.cs:1610-1625` |
+| WinUI 2 资源字典引导 | 类库（项目已合并则跳过） | `ReactorApp.cs:1792`（调用点 `ReactorApp.cs:1893`） |
 | `IXamlMetadataProvider` 链 | 类库为主；项目有自定义 XAML 类型时由项目程序集提供 | `ReactorApp.cs:1475-1521` |
-| `OnLaunched` → 建首窗 | 类库 | `ReactorApp.cs:1627` |
+| `OnLaunched` → 建首窗 | 类库 | `ReactorApp.cs:1838` |
 | `OnActivated` / `OnFileActivated` / `OnSearchActivated` / `OnShareTargetActivated` / `OnFileOpenPickerActivated` / `OnFileSavePickerActivated` / `OnCachedFileUpdaterActivated` / `OnWindowCreated` | 类库可覆盖，**当前未覆盖**（全仓只有 1 个 `protected override`） | [Application 方法表](https://learn.microsoft.com/en-us/uwp/api/windows.ui.xaml.application) |
 | 激活参数（含 file / protocol） | 类库可用 UWP 自己的 `AppInstance.GetActivatedEventArgs()`（1803+ / contract v6）；现被注释掉，且注释理由只对 WinAppSDK 的 `AppActivationArguments` 类型成立 | `ReactorApp.cs:1725-1768`；[AppInstance](https://learn.microsoft.com/en-us/uwp/api/windows.applicationmodel.appinstance) |
 | Suspend / Resume / EnteredBackground / LeavingBackground | 类库可挂（`Application` 实例事件 + `SuspendingOperation` deferral）；**库内零实现**，目前只有探针自己挂 | `ProbeRoot.cs:100`；[Application 事件表](https://learn.microsoft.com/en-us/uwp/api/windows.ui.xaml.application) |

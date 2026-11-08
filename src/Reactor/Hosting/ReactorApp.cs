@@ -1706,17 +1706,23 @@ public partial class ReactorApplication : Application, IXamlMetadataProvider
 
     public ReactorApplication()
     {
-        // P3(UWP) 顺序修正：官方这里走 InitializeComponent()，由 XAML 运行时在
-        // Application 构造期加载 App.xaml（含 XamlControlsResources）。UWP 下这条路
-        // 走不通——本工程没有 XAML 编译管线（csproj xaml-free，无生成 InitializeComponent），
-        // 而"程序化在构造函数里 new XamlControlsResources()"会直接失败：
-        // 实测（UwpLifecycleProbe 对照组，2026-11-03）构造里 Add 会抛
-        // COMException 0x8000FFFF(E_UNEXPECTED)，紧接着 XAML stowed exception
-        // 0xc000027b（Windows.UI.Xaml.dll），进程在 OnLaunched 之前就没了。
-        // 去掉这次 Add，构造能顺利走完 —— 所以资源引导挪到 OnLaunched
-        // （见 BootstrapWinUi2Resources），与旧仓 ReactorApplication.BootstrapWinUi2
-        // 已跑通的时序一致：先 Initialize 元数据 provider，再合并资源字典，
-        // 且必须早于任何 WinUI 控件创建。
+        // P3(UWP) 顺序对照（资源引导时机是与官方不一致的一处）：官方这里走
+        // InitializeComponent()，由 XAML 运行时在 Application 构造期加载 App.xaml
+        // （WinUI 2 文档要求在 App.xaml 的 Application.Resources 里放
+        // XamlControlsResources，即资源在构造期就绪）。
+        //
+        // 本工程没有 XAML 编译管线（csproj xaml-free，无生成 InitializeComponent），
+        // 只能程序化合并字典。2026-11-08 实测把 BootstrapWinUi2Resources() 放进
+        // 构造期末尾（已先调 XamlControlsXamlMetaDataProvider.Initialize）会失败：
+        // 失败点是 Application.Resources 的 getter 本身（不是 Add 字典），
+        //   ABI.Windows.UI.Xaml.IApplicationMethods.get_Resources
+        //   → COMException 0x8000FFFF (E_UNEXPECTED)
+        // 紧接着 XAML stowed exception 0xc000027b（Windows.UI.Xaml.dll），
+        // 进程在 OnLaunched 之前退出（crash-firstchance.txt 存有完整托管栈）。
+        // 也就是说：构造期 Resources 属性不可用是 UWP 投影的约束，官方能这么写
+        // 是因为 InitializeComponent 走的是 XAML 运行时内部加载，不经过该属性。
+        // 因此资源引导保留在 OnLaunched（见 BootstrapWinUi2Resources），必须早于
+        // 任何 WinUI 控件创建：先 Initialize 元数据 provider，再合并资源字典。
 
         UnhandledException += (_, e) =>
         {
@@ -1831,6 +1837,14 @@ public partial class ReactorApplication : Application, IXamlMetadataProvider
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
+        // 对齐官方模板：`if (e.PrelaunchActivated == false) { ... Navigate; Activate; }`。
+        // 官方在这一步仍然会建 Frame（为后续真实启动预热），但本框架没有导航栈，
+        // 等价的"不产生可见 UI"就是整体跳过：预启动阶段不跑 startup 回调、不建窗口、
+        // 也不置 _startupInvoked，等真正的用户启动再次进入 OnLaunched 时走完整路径。
+        // 平台语义依据：Windows 文档 "Handle app prelaunch" 要求用该标志跳过
+        // 只在用户显式启动时才应执行的代码。
+        if (args.PrelaunchActivated) return;
+
         StartPrimaryUi(ParseLaunchActivation(args));
     }
 

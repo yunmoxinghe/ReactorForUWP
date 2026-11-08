@@ -1,8 +1,13 @@
 // UWP 入口外壳（登记在案的 UWP 重写，见 tools/verify-gallery-untouched.py）。
 //
-// 官方 WinAppSDK 版本这里是顶级语句，内容只有一句 ReactorApp.Run。UWP 打包
-// 应用不能沿用顶级语句：编译器合成的 Program 是全局命名空间的 internal 类，
-// 清单 EntryPoint 指向它会在托管代码执行前 fail-fast（0x800F1000）。
+// 官方 WinAppSDK 版本这里是顶级语句，内容只有一句 ReactorApp.Run。顶级语句在
+// 本仓的 UWP 消费工程里实测可启动（2026-11-08 探针，详见 ADAPTATION-LOG），但
+// 入口仍由 Reactor.UwpEntry.targets 生成显式 Program——与官方 UWP 模板
+// App.g.i.cs 的生成物同形（public static class Program + Main），清单 EntryPoint
+// 可指向真实的 public 类型；而顶级语句合成的 Program 是 global/internal、入口名
+// 为实现定义的 «Main»（C# 规范 §7.1.3），且 StartupObject 不能用于顶级语句工程
+// （官方文档明示，实测 CS1558）。这样两种入口形态不混用，也不会出现"生成的
+// Main 被顶级语句静默覆盖"。
 //
 // 本仓把那段样板收进框架：应用 csproj 只声明
 //   <ReactorUwpEntryType>WinUIGalleryReactor.GalleryEntry</ReactorUwpEntryType>
