@@ -447,7 +447,7 @@ public static partial class ReactorApp
             // 存在一个 Application 实例，再 Activator.CreateInstance 一次会在
             // Application 基构造里抛 E_UNEXPECTED(0x8000FFFF)，包成
             // TargetInvocationException 冒到 FirstChance。
-            // WinUI 3 时代这条只是噪音；UWP 下它发生在 OnLaunched → BootstrapWinUi2Resources
+            // WinUI 3 时代这条只是噪音；UWP 下它发生在启动资源引导
             // → 构造 XamlControlsResources 的路径上，正好落在启动关键区，必须跳过。
             if (typeof(global::Windows.UI.Xaml.Application).IsAssignableFrom(t)) continue;
             if (t.GetConstructor(global::System.Type.EmptyTypes) is null) continue;
@@ -1712,17 +1712,24 @@ public partial class ReactorApplication : Application, IXamlMetadataProvider
         // XamlControlsResources，即资源在构造期就绪）。
         //
         // 本工程没有 XAML 编译管线（csproj xaml-free，无生成 InitializeComponent），
-        // 只能程序化合并字典。2026-11-08 实测把 BootstrapWinUi2Resources() 放进
-        // 构造期末尾（已先调 XamlControlsXamlMetaDataProvider.Initialize）会失败：
-        // 失败点是 Application.Resources 的 getter 本身（不是 Add 字典），
-        //   ABI.Windows.UI.Xaml.IApplicationMethods.get_Resources
-        //   → COMException 0x8000FFFF (E_UNEXPECTED)
-        // 紧接着 XAML stowed exception 0xc000027b（Windows.UI.Xaml.dll），
-        // 进程在 OnLaunched 之前退出（crash-firstchance.txt 存有完整托管栈）。
+        // 只能程序化合并字典。2026-11-08 实测两处都太早：
+        //   • 构造期末尾（已先调 XamlControlsXamlMetaDataProvider.Initialize）：
+        //     Application.Resources 的 getter 本身抛
+        //     ABI.Windows.UI.Xaml.IApplicationMethods.get_Resources
+        //     → COMException 0x8000FFFF (E_UNEXPECTED)，随后 XAML stowed
+        //     exception 0xc000027b，进程在 OnLaunched 之前退出。
+        //   • Application.Start 回调里 new ReactorApplication() 返回之后、回调
+        //     返回之前：同一个 getter、同一个 HRESULT，同样 0xc000027b。
         // 也就是说：构造期 Resources 属性不可用是 UWP 投影的约束，官方能这么写
         // 是因为 InitializeComponent 走的是 XAML 运行时内部加载，不经过该属性。
-        // 因此资源引导保留在 OnLaunched（见 BootstrapWinUi2Resources），必须早于
-        // 任何 WinUI 控件创建：先 Initialize 元数据 provider，再合并资源字典。
+        //
+        // 唯一实测可用的更早时机是"构造期只排队、回调返回后由 UI 队列执行"：
+        //   DispatcherQueue.TryEnqueue → 实测排在 Application.Start 回调之后、
+        //   OnLaunched 之前（probe：CTOR_ENQUEUED → QUEUE_BEGIN → QUEUE_END →
+        //   ONLAUNCHED），且此时 Resources 已可访问。这样资源在 OnLaunched 与任何
+        //   控件创建之前就绪，最接近官方"构造期就绪"的可见语义。
+        // StartPrimaryUi 开头保留同步兜底：若某条激活路径没经过该队列，仍保证
+        // 控件创建前资源已就绪（与旧行为一致，不会更差）。
 
         UnhandledException += (_, e) =>
         {
@@ -1749,6 +1756,10 @@ public partial class ReactorApplication : Application, IXamlMetadataProvider
         this.Resuming += (_, _) => ReactorApp.RaiseResuming();
         this.EnteredBackground += (_, e) => ReactorApp.RaiseEnteredBackground(e);
         this.LeavingBackground += (_, e) => ReactorApp.RaiseLeavingBackground(e);
+
+        // 资源引导的时机见本构造函数开头的注释：构造期不能碰 Resources，
+        // 只把引导排到 UI 队列；StartPrimaryUi 另有同步兜底。
+        Windows.System.DispatcherQueue.GetForCurrentThread()?.TryEnqueue(BootstrapWinUi2Resources);
     }
 
     /// <summary>
@@ -1780,8 +1791,9 @@ public partial class ReactorApplication : Application, IXamlMetadataProvider
     /// <remarks>
     /// <para>
     /// 顺序不能反：provider 未初始化时构造 <c>XamlControlsResources</c> 会抛
-    /// <c>E_UNEXPECTED</c>（0x8000FFFF）。时机也不能提前到构造函数——
-    /// 实测见 <see cref="ReactorApplication"/> 构造函数的注释。
+    /// <c>E_UNEXPECTED</c>（0x8000FFFF）。时机见 <see cref="ReactorApplication"/> 构造函数：
+    /// 构造期与 Application.Start 回调内都不能碰 Resources；引导由构造函数排队到 UI 队列，
+    /// 实测在 OnLaunched 之前执行，StartPrimaryUi 开头另有同步兜底。
     /// </para>
     /// <para>
     /// 与旧仓 <c>ReactorApplication.BootstrapWinUi2</c> 一致。缺了它的症状：
@@ -1888,9 +1900,9 @@ public partial class ReactorApplication : Application, IXamlMetadataProvider
     /// </summary>
     private void StartPrimaryUi(Microsoft.UI.Reactor.LaunchActivation activation)
     {
-        // WinUI 2 资源引导必须在这里、且早于任何窗口/控件创建（P3(UWP)，理由见构造函数
-        // 处那段注释与 BootstrapWinUi2Resources 的说明）。
-        BootstrapWinUi2Resources();
+        // 兜底：正常路径下资源引导已由构造函数排入 UI 队列、在 OnLaunched 之前完成；
+        // 若某条激活形状没有经过该队列，至少在这里同步补做，保证任何控件创建前资源就绪。
+        if (!_winUi2Bootstrapped) BootstrapWinUi2Resources();
 
         // Capture the UI dispatcher first thing so anything below — including
         // a startup callback that itself opens windows — sees the right

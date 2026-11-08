@@ -118,7 +118,7 @@ MuxControls 回指涉及文件（26）：Reactor.Advanced/Docking/Native/DockTab
 | `ReactorApp.UIDispatcher`：`Microsoft.UI.Dispatching.DispatcherQueue?` | `Windows.System.DispatcherQueue?`（[ReactorApp.cs:100](file:///c:/Users/gold/source/repos/ReactorForUWP/src/Reactor/Hosting/ReactorApp.cs#L100)） | 签名不同（平台类型；UWP 的 DispatcherQueue 即对应能力） |
 | `WindowMessageMonitor.ForWindow(Microsoft.UI.Xaml.Window)` | `ForWindow(Windows.UI.Xaml.Window)` | 签名不同（平台类型） |
 | `ReactorWindow.AppWindow`（`Microsoft.UI.Windowing.AppWindow`） | 无该属性；能力由 `SetSize`/`SetPosition`/`SetPositionPhysical`/`SetTitle`/`IsVisible`/`State`/`Activated` 等公开成员提供（内部 `UwpWindowOps`） | 缺失（类型身份不可伪造，B-023） |
-| 顶级语句入口（`Program.cs` 直接写 `ReactorApp.Run`） | 需要 `public` 命名空间类型 + `Start()`，`Main` 由 `Reactor.UwpEntry.targets` 生成（与官方 UWP 模板 `App.g.i.cs` 的生成物同形） | 已一致（实现差异）；顶级语句本身可用，旧的"平台约束"结论已更正，见 B-022 |
+| 顶级语句入口（`Program.cs` 直接写 `ReactorApp.Run`） | `samples/ReactorGallery/Program.cs` 就是顶级语句 + 一次 `ReactorApp.Run`（官方 WinAppSDK 版；额外仅有 UWP 专属的单实例/协议步骤）；清单 `EntryPoint="Program"`，csproj 不声明 `StartupObject`/`ReactorUwpEntryType` | 已一致（2026-11-08 起为默认形态）；显式生成 `Program` 保留为可选，见 B-022 |
 
 > 审查方法：递归比对 `Hosting` 下官方 63 个 / 本仓 64 个 `.cs`（本仓多 `UwpWindowInterop.cs`）的 `public` 声明行（文本级）；`ReactorApp.cs` 全文 diff 仅含 WinUI3→UWP 的平台替换；`WindowSpec.cs`/`ReactorAppContext.cs` `Compare-Object` 差异为 0。
 
@@ -128,14 +128,14 @@ MuxControls 回指涉及文件（26）：Reactor.Advanced/Docking/Native/DockTab
 
 | 阶段 | 官方做什么（依据） | 本仓做什么 | 是否一致 | 不一致原因 |
 |---|---|---|---|---|
-| 进程入口 | XAML 构建任务生成 `namespace $safeprojectname$ { public static class Program { static void Main(string[] args) { Application.Start(...) } } }`，整体包在 `#if !DISABLE_XAML_GENERATED_MAIN` 内；`Main` 无访问修饰符（private）——规范 §7.1.2 明确"入口方法声明的可访问性被忽略"（`App.g.i.cs` 原文） | `Reactor.UwpEntry.targets` 在 `CoreCompile` 前生成同形 `namespace $(RootNamespace) { public static class Program { public static void Main() => <EntryType>.Start(); } }` | 一致（等价位置、同形） | 本仓 xaml-free，没有 XAML 构建任务；由 MSBuild 目标在等价位置生成。`Main` 写 `public` 只是显式化，规范语义无差别 |
+| 进程入口 | 官方模板由 XAML 构建任务生成 `namespace $safeprojectname$ { public static class Program { static void Main(string[] args) { … } } }`，整体包在 `#if !DISABLE_XAML_GENERATED_MAIN` 内；`Main` 无访问修饰符（规范 §7.1.2 明确"入口方法声明的可访问性被忽略"）。官方 WinAppSDK 示例（`samples/ReactorGallery/Program.cs`）则直接写顶级语句 + `ReactorApp.Run` | **默认**：`samples/ReactorGallery/Program.cs` 用顶级语句（与官方 WinAppSDK 示例同形），编译器合成 global 命名空间 `Program`；清单 `EntryPoint="Program"`，csproj 无 `StartupObject`、无 `ReactorUwpEntryType`。**可选**：`Reactor.UwpEntry.targets` 仍可在 `CoreCompile` 前生成同形 `namespace $(RootNamespace) { public static class Program { public static void Main() => <EntryType>.Start(); } }` | 一致（默认形态）；显式生成是可选超集 | UWP 官方模板因有 App.xaml 才生成 Main；本仓/官方 Reactor 示例都没有 App.xaml，直接用顶级语句即可（真实打包实测 hr=0，见 B-022） |
 | `Application.Start` / 同步上下文 / `new App()` | `Application.Start(p => { var context = new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread()); SynchronizationContext.SetSynchronizationContext(context); new App(); })`（`App.g.i.cs` 原文）。文档 Remarks："The callback runs in the same thread as the main view." | `StartApplication` 内 `Application.Start(_ => { var context = new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread()); SynchronizationContext.SetSynchronizationContext(context); new ReactorApplication(); })`（[ReactorApp.cs:733](file:///c:/Users/gold/source/repos/ReactorForUWP/src/Reactor/Hosting/ReactorApp.cs#L733)） | 一致 | 无；回调体逐语句同构 |
 | 进程级初始化 | 生成 `Main` 内无进程级初始化（`App.g.i.cs` 全文） | `RunOnSta` → `InitProcess`（`SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)` + `WinRT.ComWrappersSupport.InitializeComWrappers()`）→ `Options=...` → `Application.Start`（[ReactorApp.cs:720-738](file:///c:/Users/gold/source/repos/ReactorForUWP/src/Reactor/Hosting/ReactorApp.cs#L720-L738)） | 不一致（多两步） | 继承自官方 Reactor 的桌面入口：WinAppSDK 需要显式 DPI 与 ComWrappers。UWP 的 DPI 感知由平台管理，`SetProcessDpiAwarenessContext` 在 UWP 进程内失败只写 Debug 日志、不影响启动（本轮 Debug/Release 实跑正常）；`InitializeComWrappers` 幂等。位置放在 `Application.Start` 之前，符合"进程级状态必须先于 App 构造就绪" |
 | STA | 生成 `Main` **没有 `[STAThread]`**，也不另起线程（`App.g.i.cs` 原文） | `RunOnSta` 在 UWP 下原地执行 `action()`，不换线程（[ReactorApp.cs:1602](file:///c:/Users/gold/source/repos/ReactorForUWP/src/Reactor/Hosting/ReactorApp.cs#L1602)） | 一致（都不另起线程） | 2026-11-03 实测：另起 STA 线程再调 `Application.Start` 会抛 `COMException 0x8001010E`（Application statics 的线程归属），随后 `0xe0434352` fast-fail。保留方法签名只为调用点与官方结构一致 |
 | 配置写入 | 无配置，`App` 无参构造 | `ReactorApp.Options = options()` 在 `Application.Start` 之前写静态 | 一致（时机在 App 构造前） | 机制不同：`Application.Start` 的回调只能无参构造 `App`，配置只能经静态传递（官方 Reactor 同样如此） |
-| App 构造期 | `InitializeComponent(); Suspending += OnSuspending;`（模板 `App.xaml.cs`）。XML 注释："This is the first line of authored code executed, and as such is the logical equivalent of main() or WinMain()." | `IXamlMetadataProvider` 实现 + `UnhandledException` + `Suspending`/`Resuming`/`EnteredBackground`/`LeavingBackground` 订阅；**不做资源加载**（[ReactorApp.cs:1707-1746](file:///c:/Users/gold/source/repos/ReactorForUWP/src/Reactor/Hosting/ReactorApp.cs#L1707-L1746)） | 不一致（资源加载不在构造期） | 2026-11-08 实测：把 `BootstrapWinUi2Resources()` 前移到构造期末尾（已先 `XamlControlsXamlMetaDataProvider.Initialize()`）仍在 `Application.Resources` 的 **getter** 抛 `COMException 0x8000FFFF (E_UNEXPECTED)`（`ABI.Windows.UI.Xaml.IApplicationMethods.get_Resources`），随后 XAML stowed exception `0xc000027b`，`OnLaunched` 之前进程退出（栈见 `LocalState\crash-firstchance.txt`）。官方能写在构造期，是因为 `InitializeComponent` 走 XAML 运行时内部加载 App.xaml，不经过该托管属性——属 UWP 投影约束，不是设计选择 |
-| 资源引导 | WinUI 2 文档要求在 App.xaml 的 `Application.Resources` 放 `<XamlControlsResources/>`（Getting started with WinUI），由 `InitializeComponent` 在构造期加载 | `OnLaunched` → `StartPrimaryUi` 第一行 `BootstrapWinUi2Resources()`：`XamlControlsXamlMetaDataProvider.Initialize()` → `new XamlControlsResources(ControlsResourcesVersion.Version2)` 合并 → `WinUI2ThemeResources.Install`（三套字面 ThemeDictionaries）→ `SelfContainedNamedStyles.EnsureRegistered`；幂等，且早于 dispatcher 捕获与任何窗口/控件创建（[ReactorApp.cs:1786](file:///c:/Users/gold/source/repos/ReactorForUWP/src/Reactor/Hosting/ReactorApp.cs#L1786)、[ReactorApp.cs:1889](file:///c:/Users/gold/source/repos/ReactorForUWP/src/Reactor/Hosting/ReactorApp.cs#L1889)） | 不一致（晚一个阶段） | 原因同上（构造期 `Resources` 不可用）。功能等价：首次控件创建前完成。本轮读数 `THEME_RESOURCES loaded=Default:1718,Light:1283,HighContrast:1372 aliases=added=60 missing=0 mergeMs≈2633` |
-| `OnLaunched` → 建窗 → `Activate` | `Window.Current.Content is not Frame` → new Frame + `NavigationFailed` → `Window.Current.Content = rootFrame`；`if (e.PrelaunchActivated == false) { if (rootFrame.Content == null) rootFrame.Navigate(typeof(MainPage), e.Arguments); Window.Current.Activate(); }`（模板 `App.xaml.cs`） | `if (args.PrelaunchActivated) return;`（2026-11-08 对齐）→ `StartPrimaryUi(ParseLaunchActivation(args))` → 引导资源 → `UIDispatcher ??= DispatcherQueue.GetForCurrentThread()` → `RegisterUiThread()` → startup 回调 / legacy 桥 → `OpenWindowCore` → `new ReactorWindow` 挂载 → `_window.Activate()`（`_spec.ActivateOnOpen`；[ReactorWindow.cs:864-865](file:///c:/Users/gold/source/repos/ReactorForUWP/src/Reactor/Hosting/ReactorWindow.cs#L864-L865)） | 一致（内容先挂载、再 `Activate`；预启动不产生可见 UI） | 官方用 Frame 导航到 MainPage；本仓把声明式组件树直接挂到窗口内容，无导航栈。`PrelaunchActivated` 依据 [Handle app prelaunch](https://learn.microsoft.com/en-us/windows/uwp/launch-resume/handle-app-prelaunch)："Use this flag to run code that should only run when the user explicitly launches the app" |
+| App 构造期 | `InitializeComponent(); Suspending += OnSuspending;`（模板 `App.xaml.cs`）。XML 注释："This is the first line of authored code executed, and as such is the logical equivalent of main() or WinMain()." | `IXamlMetadataProvider` 实现 + `UnhandledException` + `Suspending`/`Resuming`/`EnteredBackground`/`LeavingBackground` 订阅；构造期只把资源引导 `DispatcherQueue.TryEnqueue(BootstrapWinUi2Resources)` 排进 UI 队列，**不直接访问 Resources**（[ReactorApp.cs:1707-1765](file:///c:/Users/gold/source/repos/ReactorForUWP/src/Reactor/Hosting/ReactorApp.cs#L1707-L1765)） | 部分一致（资源在构造期不可直接加载，但已排队到首个安全时机） | 2026-11-08 实测两处都太早：① 构造期末尾直接调 `BootstrapWinUi2Resources()`（已先 `XamlControlsXamlMetaDataProvider.Initialize()`）→ `Application.Resources` 的 **getter** 抛 `COMException 0x8000FFFF (E_UNEXPECTED)`（`ABI.Windows.UI.Xaml.IApplicationMethods.get_Resources`），随后 XAML stowed exception `0xc000027b`，`OnLaunched` 之前退出（栈见 `LocalState\crash-firstchance.txt`）；② 在 `Application.Start` 回调里 `new ReactorApplication()` 返回之后、回调返回之前调用 → 同一个 getter、同一个 HRESULT、同样 `0xc000027b`。官方能写在构造期，是因为 `InitializeComponent` 走 XAML 运行时内部加载 App.xaml，不经过该托管属性——属 UWP 投影约束，不是设计选择 |
+| 资源引导 | WinUI 2 文档要求在 App.xaml 的 `Application.Resources` 放 `<XamlControlsResources/>`；官方 Reactor 库把这份 XAML 内置在 `src/Reactor/Hosting/ReactorApplication.xaml`（`x:Class=Microsoft.UI.Reactor.ReactorApplication`），由 XAML 编译器在库内生成 `InitializeComponent`，`ReactorApplication` 构造期调用它——消费方不需要 App.xaml | 构造函数 `DispatcherQueue.TryEnqueue(BootstrapWinUi2Resources)`；`StartPrimaryUi` 开头 `if (!_winUi2Bootstrapped) BootstrapWinUi2Resources()` 作同步兜底。例行：`XamlControlsXamlMetaDataProvider.Initialize()` → `new XamlControlsResources(ControlsResourcesVersion.Version2)` 合并 → `WinUI2ThemeResources.Install`（三套字面 ThemeDictionaries）→ `SelfContainedNamedStyles.EnsureRegistered`（[ReactorApp.cs:1778-1847](file:///c:/Users/gold/source/repos/ReactorForUWP/src/Reactor/Hosting/ReactorApp.cs#L1778-L1847)） | 功能等价（资源在任何 `OnLaunched`/控件创建之前就绪）；时机晚于官方构造期 | 构造期 `Resources` 不可用（见上一行）。实测排队项在 `Application.Start` 回调返回后、`OnLaunched` 之前执行：`CTOR_ENQUEUED 46.429 → QUEUE_BEGIN 46.460 → QUEUE_END 50.438 → ONLAUNCHED 50.525`，且此时 `Resources` 可访问；引导耗时 3978 ms。兜底保证即使队列顺序变化也不会退化为"控件先建、资源后到" |
+| `OnLaunched` → 建窗 → `Activate` | `Window.Current.Content is not Frame` → new Frame + `NavigationFailed` → `Window.Current.Content = rootFrame`；`if (e.PrelaunchActivated == false) { if (rootFrame.Content == null) rootFrame.Navigate(typeof(MainPage), e.Arguments); Window.Current.Activate(); }`（模板 `App.xaml.cs`） | `if (args.PrelaunchActivated) return;`（2026-11-08 对齐）→ `StartPrimaryUi(ParseLaunchActivation(args))` → 资源兜底（正常已由构造期排队项完成）→ `UIDispatcher ??= DispatcherQueue.GetForCurrentThread()` → `RegisterUiThread()` → startup 回调 / legacy 桥 → `OpenWindowCore` → `new ReactorWindow` 挂载 → `_window.Activate()`（`_spec.ActivateOnOpen`；[ReactorWindow.cs:864-865](file:///c:/Users/gold/source/repos/ReactorForUWP/src/Reactor/Hosting/ReactorWindow.cs#L864-L865)） | 一致（内容先挂载、再 `Activate`；预启动不产生可见 UI） | 官方用 Frame 导航到 MainPage；本仓把声明式组件树直接挂到窗口内容，无导航栈。`PrelaunchActivated` 依据 [Handle app prelaunch](https://learn.microsoft.com/en-us/windows/uwp/launch-resume/handle-app-prelaunch)："Use this flag to run code that should only run when the user explicitly launches the app" |
 | 非 Launch 激活 | 模板不覆盖 `OnActivated`/`OnFileActivated` 等 | `OnActivated`/`OnFileActivated`/`OnSearchActivated`/… → `HandleActivation`：热激活转发 `ReactorApp.Activated`，冷激活走 `StartPrimaryUi`（[ReactorApp.cs:1858-1882](file:///c:/Users/gold/source/repos/ReactorForUWP/src/Reactor/Hosting/ReactorApp.cs#L1858-L1882)） | 不一致（多出） | 官方 Reactor 自身的多窗口/激活 API；模板没有这部分能力，属本仓超集 |
 | UI Dispatcher 捕获 | 无（模板不需要跨线程编组） | `OnLaunched` 捕获 `DispatcherQueue.GetForCurrentThread()` 存入 `ReactorApp.UIDispatcher`，并登记 UI 线程 | 不一致（多出） | Reactor 的跨线程 `setState`/窗口编组依赖进程级 UI 队列；官方 Reactor 同样持有 `UIDispatcher`，只是 WinUI 3 侧类型不同 |
 
@@ -151,21 +151,77 @@ MuxControls 回指涉及文件（26）：Reactor.Advanced/Docking/Native/DockTab
 | 入口方法可访问性 | 规范 §7.1.2："The declared accessibility of a method is ignored for the purposes of qualifying as a candidate entry point." 官方模板生成的 `Main` 本身就是 private（`App.g.i.cs`：`static void Main`） | 不需把 `Main` 写成 public；官方模板即反例 |
 | 顶级语句与显式 `Main` 冲突 | 规范 §7.1.5：若候选中有顶级语句，则**选择顶级语句**（优先于命名 `Main`） | 顶级语句 + `partial class Program { public static void Main() }`：编译 0 警告 0 错误，运行输出顶级语句 body（显式 `Main` 未执行） |
 | `StartupObject` | [Advanced C# compiler options / StartupObject](https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/compiler-options/advanced#startupobject)："This option can't be used for a project that includes top-level statements, even if that project contains one or more `Main` methods." 另见 [CS1558](https://learn.microsoft.com/en-us/dotnet/csharp/misc/cs1558) | `<StartupObject>Program</StartupObject>` → `error CS1558: "Program" does not have a suitable static Main method`（编译器只找命名 `Main`，看不到合成的 `«Main»`） |
-| 清单 `EntryPoint` 语义 | [Application (Windows 10)](https://learn.microsoft.com/en-us/uwp/schemas/appxpackage/uapmanifestschema/element-application)：`EntryPoint` 是 "The activatable class ID … normally the fully namespace-qualified name of a Windows Runtime type"；UWP 应用激活要求提供 `EntryPoint`。**没有**"必须 public"或"必须名为 Main"的表述 | 松散 MSIX 注册 + `IApplicationActivationManager` 四种取值：A `"Program"`（+public partial）、B `"Program"`（internal，无 partial）、C `"ReactorTopLevelProbe.EntryMarker"`（public 类型、无 Main）、D `"ReactorTopLevelProbe.NoSuchType"`（**不存在的类型**）→ 全部 `hr=0x00000000`，`LocalState\probe.log` 均出现 `TOPLEVEL_BEGIN`，进程存活、0 崩溃。说明 launch 路径执行 PE 入口点，不按 `EntryPoint` 解析托管类型 |
+| 清单 `EntryPoint` 语义 | [Application (Windows 10)](https://learn.microsoft.com/en-us/uwp/schemas/appxpackage/uapmanifestschema/element-application)：`EntryPoint` 是 "The activatable class ID … normally the fully namespace-qualified name of a Windows Runtime type"；UWP 应用激活要求提供 `EntryPoint`。**没有**"必须 public"或"必须名为 Main"的表述 | ① 探针（松散 MSIX + `IApplicationActivationManager`）四种取值：A `"Program"`（+public partial）、B `"Program"`（internal，无 partial）、C `"ReactorTopLevelProbe.EntryMarker"`（public 类型、无 Main）、D `"ReactorTopLevelProbe.NoSuchType"`（**不存在的类型**）→ 全部 `hr=0x00000000`。② 2026-11-08 **真实打包 + 松散注册复测**（`samples/ReactorGallery`，`Add-AppxPackage -Register` 后经 `ActivateApplication` 启动）：`EntryPoint="Program"` → `hr=0x00000000`、首页渲染、主题切换正常、崩溃 0；`EntryPoint="WinUIGalleryReactor.Program"`（**不存在的类型**）→ 同样 `hr=0x00000000`、`MAIN`/`RUN_BEGIN`/`THEME_APPLY` 正常。说明 launch 路径执行 PE 入口点，不按 `EntryPoint` 解析托管类型 |
 | `DISABLE_XAML_GENERATED_MAIN` | 官方符号：定义后 XAML 构建任务不再生成 `Program.Main`（`App.g.i.cs` 的 `#if !DISABLE_XAML_GENERATED_MAIN`）；[App lifecycle migration](https://learn.microsoft.com/en-us/windows/apps/windows-app-sdk/migrate-to-windows-app-sdk/guides/applifecycle) 与 [A Minimal UWP App](https://learn.microsoft.com/en-us/archive/technet-wiki/46573.a-minimal-uwp-app) 均以它关闭生成 Main | 未单独跑该符号；本轮探针工程本身无 App.xaml，不存在生成 Main |
 | 旧 `0x800F1000` 归因 | — | 本轮未能复现"EntryPoint 指向顶级语句合成类 → 0x800F1000"；同类松散注册下 A/B/C/D 全部启动。因此不能再把历史上的 `0x800F1000` 归因于 `EntryPoint` 的类型可见性；具体成因未查明，不作推断 |
 
-**可行做法与代价（按推荐度）：**
+**入口形态（2026-11-08 起）：**
 
-1. **显式生成 `Program`（本仓当前做法，推荐）**：`Reactor.UwpEntry.targets` 生成 `namespace <RootNamespace> { public static class Program { public static void Main() => <EntryType>.Start(); } }`。形状与官方 UWP 模板的 `App.g.i.cs` 生成物一致（public 类、项目命名空间内）；清单 `EntryPoint` 指向一个真实存在的 public 类型，符合 schema 的"WinRT 类型全限定名"语义。代价：应用把官方 body 包进 `public static class … { public static void Start() { … } }`（3 行包裹），并在 csproj 声明 `<ReactorUwpEntryType>`。
-2. **消费工程直接用顶级语句**：去掉 `<ReactorUwpEntryType>`，`Program.cs` 写顶级语句即可编译并启动（探针 A/B/D 已验证）。代价：(a) 不能设 `StartupObject`（官方文档明示）；(b) 合成 `Program` 位于 global 命名空间、internal，入口名 `«Main»` 不可引用（规范 §7.1.3），清单里没有一个符合 schema 语义的 WinRT 类型名可指（写 `"Program"` 只是靠 launch 不校验的未文档化行为）；(c) 若工程同时有 XAML 生成 Main，顶级语句会静默优先（§7.1.5），生成 Main 变成死代码——要用 `DISABLE_XAML_GENERATED_MAIN` 明确取舍；(d) 无法给入口方法加特性（如 `[STAThread]`）。
-3. **两者混用（不推荐）**：目标生成 `Program.Main` + 顶级语句 → 顶级语句静默胜出，生成的 `Main` 不执行，清单指向的 `Program` 与真实入口脱节，语义混乱。
+1. **默认：顶级语句**（与官方 WinAppSDK 示例同形，本仓 `samples/ReactorGallery/Program.cs` 已切换）。应用不需要额外类、不需要 `StartupObject`、不需要 `ReactorUwpEntryType`；清单写 `EntryPoint="Program"`（合成类的 global 命名空间类型名）。真实打包 + 松散注册实测 `hr=0x00000000`。代价（仍然失去的能力）见下节。
+2. **可选：显式生成 `Program`**：`Reactor.UwpEntry.targets` 生成 `namespace <RootNamespace> { public static class Program { public static void Main() => <EntryType>.Start(); } }`，与官方 UWP 模板 `App.g.i.cs` 生成物同形；需要清单 `EntryPoint` 指向真实 public 类型或需要按名引用入口时启用。代价：应用 body 包进 `public static class … { public static void Start() { … } }` 并声明 `<ReactorUwpEntryType>`。
+3. **不要混用**：显式生成 `Program.Main` + 顶级语句 → 顶级语句按 §7.1.5 静默胜出，生成的 `Main` 不执行，清单指向的类型与真实入口脱节。
 
-**遗留未验证**：Store 正式打包/认证阶段是否校验 `EntryPoint` 指向的类型存在（本轮只覆盖松散 MSIX 注册与本机激活）。
+**消费方最小入口示例（UWP，顶级语句）：**
+
+```csharp
+// Program.cs —— 全部代码；不需要 App.xaml、StartupObject 或 ReactorUwpEntryType
+using Microsoft.UI.Reactor;
+using Microsoft.UI.Reactor.Hosting;
+
+ReactorApp.Run<MyShell>("My App");
+```
+
+清单只需：
+
+```xml
+<Application Id="App" Executable="$targetnametoken$.exe" EntryPoint="Program">
+```
+
+对照：本轮之前的最小入口是 `public static class GalleryEntry { public static void Start() { ReactorApp.Run<…>(…); } }` + 生成器 + `<ReactorUwpEntryType>` + 清单指向生成类型——现在应用侧只剩上面一次调用。
+
+**顶级语句路径下失去的能力（实测/规范结论）：**
+
+| 能力 | 是否失去 | 原因与替代 |
+|---|---|---|
+| `[STAThread]` | 是 | 顶级语句不能给合成入口方法加特性（规范 §7.1.3 的 `«Main»` 不可引用）。UWP 的 `Application.Start` 本身在 UI/STA 线程上执行，不需要该特性；`RunOnSta` 在 UWP 下原地执行，实测无差异 |
+| 按名引用入口（如 `Program.Main`） | 是 | 合成类为 global 命名空间、internal，入口名 `«Main»` 为实现定义且应用内不可引用。需要按名引用时改用显式生成形态 |
+| `StartupObject` | 是 | 官方文档明示不能用于含顶级语句的工程（实测 CS1558）。替代：清单 `EntryPoint` + PE 入口点（本路径不依赖它选择入口） |
+| 清单 `EntryPoint` 指向"真实存在的 public 类型" | 是（可选形态可恢复） | 合成类名是 `Program`、位于 global 命名空间；`EntryPoint="Program"` 可用，且实测任意字符串都不影响激活。若合规上必须指向真实类型，用显式生成形态 |
+| XAML 生成 Main / `DISABLE_XAML_GENERATED_MAIN` | 不适用 | 本仓 xaml-free，没有 XAML 生成 Main；若应用带 App.xaml，仍可用该符号关闭生成 Main 并保留顶级语句 |
+
+**遗留未验证**：Store 正式打包/认证阶段是否校验 `EntryPoint` 指向的类型存在（本轮只覆盖松散 MSIX 注册、本机激活与真实打包布局）。
+
+**App.xaml 内置层：官方做法 → 本仓等价实现（2026-11-08）**
+
+| 问题 | 官方 Reactor（WinUI 3） | 本仓（UWP / xaml-free） |
+|---|---|---|
+| App.xaml 由谁提供 | 库自带 `src/Reactor/Hosting/ReactorApplication.xaml`：根元素 `<Application x:Class="Microsoft.UI.Reactor.ReactorApplication">`，`Application.Resources` 里放 `<XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />`。仓库里没有显式的 `<ApplicationDefinition>` 项——由 `UseWinUI=true` 的 XAML 默认项机制按根元素识别。消费方示例（`samples/ReactorGallery/Program.cs`）没有 App.xaml | 库内同样有 `src/Reactor/Hosting/ReactorApplication.xaml`，但它只是官方源码档案，不参与本仓构建（`Reactor.csproj` 不含 XAML 编译管线）。消费方同样没有 App.xaml |
+| 谁调 `InitializeComponent` | 官方 `ReactorApplication` 构造函数第一行 `InitializeComponent();`。上游注释原文："Loads ReactorApplication.xaml (which references XamlControlsResources) via the XAML-compiled, XBF-deserialized path. Under native AOT, constructing XamlControlsResources programmatically crashes — putting it in an Application-level XAML and letting the XAML runtime activate it through LoadComponent during Application construction matches what App.xaml-based projects do and is AOT-safe."（`src/Reactor/Hosting/ReactorApp.cs:1500-1507`） | 无 `InitializeComponent`。构造函数把 `BootstrapWinUi2Resources` 排进 UI 队列（理由与 HRESULT 见上表"App 构造期/资源引导"两行）。这是 xaml-free 前提下能做到的最早安全时机 |
+| 消费方还剩什么 | `Program.cs` 顶级语句 + `ReactorApp.Run<Shell>(...)`；无 App.xaml、无 `Application.Start`、无资源引导 | 完全相同：`Program.cs` 顶级语句 + `ReactorApp.Run<Shell>(...)`；无 App.xaml、无 `Application.Start`、无资源引导 |
+| 生命周期挂载 | `Application.Start` 回调里 `new ReactorApplication()`；`ReactorApplication` 订阅 Suspending/UnhandledException 等 | 相同：`ReactorApp.StartApplication` 同样在 `Application.Start` 回调里 `new ReactorApplication()`（[ReactorApp.cs:720-738](file:///c:/Users/gold/source/repos/ReactorForUWP/src/Reactor/Hosting/ReactorApp.cs#L720-L738)） |
+
+**结论**：不需要引入 XAML 编译依赖。官方用 XAML 编译只是为了 Native AOT 安全（避免程序化构造 `XamlControlsResources`），而本仓 UWP 侧在 `Application.Start` 回调之后、`OnLaunched` 之前程序化构造是可行的（实测 `hr=0x00000000`、主题三套字典合并、首页渲染正常）。消费方可见行为与官方一致：库承担"应用定义 + 资源初始化 + 生命周期挂载"。
+
+**启动耗时分段（Debug x64，`startup.log` 时间戳）：**
+
+| 阶段 | 改前（`OnLaunched` 首行同步引导 + 生成 `Program`） | 改后（构造期排队、`OnLaunched` 前执行 + 顶级语句） |
+|---|---|---|
+| `MAIN` → `RUN_BEGIN`（`InitProcess` 等） | 677 ms（00.918 → 01.595） | 64 ms（19.444 → 19.508，另有探针轮 31 ms） |
+| `RUN_BEGIN` → `THEME_APPLY`（资源引导 + 首次建窗/首帧） | 6054 ms | 4552 ms（探针轮）/ 5657 ms（常规轮） |
+| 其中资源合并 `mergeMs` | 2085 ms | 1451–2077 ms |
+| 资源引导整体（排队项内） | 未单独计时（与 OnLaunched 同段） | 3978 ms（探针轮，含 provider 初始化 + 合并 + 主题字典 + 命名样式） |
+
+读数说明：改后两轮差异较大，主要来自资源合并与机器负载；**没有稳定证据表明启动变快**。本次改动的收益是语义：资源在 `OnLaunched` 与任何控件创建之前就绪（更接近官方"构造期就绪"），而不是性能。资源引导仍在 UI 线程关键路径上，无法与首帧并行（UWP 的 `Application.Resources` 只能在 UI 线程访问）。
 
 **本轮验证读数（2026-11-08）：**
-- `dotnet build src/Reactor -c Debug|Release -p:Platform=x64 -p:RuntimeIdentifier=win-x64`：0 错误（仅 `Reactor.Advanced` 既有 MSB3277 警告）。
-- `dotnet build samples/ReactorGallery -c Debug|Release`：0 错误。
-- Debug / Release 各自松散注册 + `IApplicationActivationManager` 激活：`hr=0x00000000`；`startup.log` 依次出现 `MAIN`、`RUN_BEGIN`、`THEME_APPLY reason=Start`、`THEME_RESOURCES loaded=Default:1718,Light:1283,HighContrast:1372 aliases=added=60 missing=0`、`THEME_RESOLVE`、`TITLEBAR_LAYOUT`，崩溃事件 0。
+- `dotnet build src/Reactor -c Debug|Release -p:Platform=x64 -p:RuntimeIdentifier=win-x64`：0 错误、0 警告。
+- `dotnet build samples/ReactorGallery -c Debug|Release`：0 错误（3 条 `GalleryShell.cs` 既有 nullable 警告，非本轮引入）。
+- 入口形态实测（本轮最终形态：`Program.cs` 顶级语句、csproj 无 `ReactorUwpEntryType`）：
+  • `EntryPoint="Program"` + 真实打包布局 + 松散注册 → `ActivateApplication hr=0x00000000`，首页渲染、浅↔深切换正常、崩溃 0。
+  • `EntryPoint="WinUIGalleryReactor.Program"`（不存在的类型）→ 同样 `hr=0x00000000`，启动日志正常——证明 launch 路径不按 `EntryPoint` 解析托管类型。
+- Debug / Release 各自松散注册 + `IApplicationActivationManager` 激活：`hr=0x00000000`；`startup.log` 依次出现 `MAIN`、`RUN_BEGIN`、`THEME_APPLY reason=Start`、`THEME_RESOURCES loaded=Default:1718,Light:1283,HighContrast:1372 aliases=added=60 missing=0`、`THEME_RESOLVE`、`TITLEBAR_LAYOUT`，崩溃事件 0（本轮 Debug `22.239→28.692`，Release `27.527→32.273`）。
 - UIA 点击 `Switch to Light theme` → `Switch to Dark theme` → 再次出现 `Switch to Light theme`：Debug/Release 均通过；日志分别出现 `THEME_APPLY reason=SetMode:Light`、`reason=SetMode:Dark`。首页内容（`Reactor WinUI Gallery` / `Home` / `Fundamentals` / `Design` / `System` / `Basic Input` / `Collections`）在 UIA 树中可见。
-- 构造期资源引导实验：失败并已回退（`Application.Resources` getter `0x8000FFFF` → `0xc000027b`），完整证据见上表"App 构造期"行。
+- 资源引导时机实验（2026-11-08）：
+  ① 构造期末尾直接调用（已先 `XamlControlsXamlMetaDataProvider.Initialize()`）→ `Application.Resources` getter `COMException 0x8000FFFF`（`ABI.Windows.UI.Xaml.IApplicationMethods.get_Resources`）→ XAML stowed exception `0xc000027b`，`OnLaunched` 前退出（`crash-firstchance.txt` 存栈）。
+  ② `Application.Start` 回调里 `new ReactorApplication()` 返回之后、回调返回之前调用 → 同一个 getter、同一个 HRESULT、同样 `0xc000027b`。
+  ③ 构造期 `DispatcherQueue.TryEnqueue(BootstrapWinUi2Resources)` → **成功**：排队项在回调返回后、`OnLaunched` 前执行（`CTOR_ENQUEUED 46.429 → QUEUE_BEGIN 46.460 → QUEUE_END 50.438 → ONLAUNCHED 50.525`），`Resources` 可访问，首页渲染/主题切换正常、崩溃 0。当前实现用 ③，并在 `StartPrimaryUi` 保留同步兜底。

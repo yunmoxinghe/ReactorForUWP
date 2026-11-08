@@ -50,12 +50,11 @@
     <RootNamespace>WinUIGalleryReactor</RootNamespace>
     <AssemblyName>ReactorGallery</AssemblyName>
     <DefaultLanguage>en-US</DefaultLanguage>
-    <!-- 入口由框架生成（src/Reactor/build/Reactor.UwpEntry.targets）：本工程只提供
-         与官方等价的一个 public static void Start()，编译前会生成
-         namespace WinUIGalleryReactor { public static class Program } —— 与
-         Package.appxmanifest 的 EntryPoint="WinUIGalleryReactor.Program" 对应。
-         本工程不得再声明 Program/Main（CS0017）。 -->
-    <ReactorUwpEntryType>WinUIGalleryReactor.GalleryEntry</ReactorUwpEntryType>
+    <!-- 入口是 Program.cs 的顶级语句（与官方 WinAppSDK 版同形），编译器合成
+         global 命名空间的 Program；Package.appxmanifest 的 EntryPoint="Program"
+         与之对应。应用既不需要 App.xaml，也不需要 ReactorUwpEntryType /
+         StartupObject —— 显式生成 Program 仍是框架的可选能力
+         （src/Reactor/build/Reactor.UwpEntry.targets），本工程不启用。 -->
     <!-- 官方版本为 [LibraryImport] 源生成器开的安全开关；本移植的
          DeepLink/GalleryProtocol.cs 已不再有 P/Invoke，但 Docking 的原生桥
          仍需要它，故保留。 -->

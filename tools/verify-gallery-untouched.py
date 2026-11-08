@@ -46,9 +46,10 @@ LOC = os.path.join(ROOT, 'samples', 'ReactorGallery')
 
 # 这三个文件是 UWP 平台外壳：DeepLink 两个用 WinAppSDK 独占 API（AppInstance /
 # ActivationRegistrationManager / [LibraryImport]），UWP 上不存在；Program.cs
-# 把官方的顶级语句改成带命名空间的 public static Program + 显式 Main——UWP
-# 没有"可激活的 WinRT Application 类"这个对应物，入口必须自包含。
-# 除此之外所有 .cs 都只能是"官方原文 + 命名空间映射"。
+# 保持官方同形的顶级语句 + 一次 ReactorApp.Run，但加了崩溃日志/诊断埋点，
+# 并用 UWP 自己的单实例/协议步骤替换 WinAppSDK 的帮助类（入口机制本身已与官方
+# 一致，见 ADAPTATION-LOG 2026-11-08）。除此之外所有 .cs 都只能是"官方原文 +
+# 命名空间映射"。
 KNOWN_REWRITES = {
     'DeepLink/GalleryActivation.cs',
     'DeepLink/GalleryProtocol.cs',

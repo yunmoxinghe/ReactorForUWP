@@ -55,11 +55,15 @@ ComWrappers 下不可靠。4 处调用点改指。
    而它正是 `Application.Start` 认的那条线程）。按 WinUI 3 规则另起 STA 线程再调
    `Application.Start`，XAML statics 抛 `COMException 0x8001010E`「应用程序调用一个已为另一线程整理的接口」，
    随后 `0xe0434352` fast-fail。
-2. **`XamlControlsResources` 引导必须在 `OnLaunched`，不能在 `Application` 构造函数**。
-   2026-11-08 精确定位：失败点是构造期访问 `Application.Resources` 的 **getter**
+2. **`XamlControlsResources` 引导必须晚于 `Application.Start` 回调、早于 `OnLaunched`**。
+   2026-11-08 精确定位：失败点是访问 `Application.Resources` 的 **getter**
    （`ABI.Windows.UI.Xaml.IApplicationMethods.get_Resources`）抛 E_UNEXPECTED(0x8000FFFF)
-   → stowed exception 0xc000027b——不是"构造字典"本身。官方模板能在构造期加载
-   App.xaml，是因为 `InitializeComponent` 走 XAML 运行时内部加载，不经过该托管属性。
+   → stowed exception 0xc000027b——不是"构造字典"本身。两处实测都失败：构造期末尾
+   直接调用；`Application.Start` 回调里 `new ReactorApplication()` 返回后、回调返回前
+   调用。官方模板能在构造期加载 App.xaml，是因为 `InitializeComponent` 走 XAML 运行时
+   内部加载，不经过该托管属性。当前实现：构造函数 `DispatcherQueue.TryEnqueue(...)`
+   ——排队项实测在回调返回后、`OnLaunched` 前执行且 Resources 可访问；
+   `StartPrimaryUi` 开头保留同步兜底。
 3. **扫描宿主元数据 provider 要跳过 `Application` 子类**。应用类自身实现了
    `IXamlMetadataProvider`（由 `ReactorApplication` 带来），`FindXamlMetadataProviderInAssembly`
    扫到它并 `Activator.CreateInstance` 会二次构造 `Application` —— 进程内只允许一个，
@@ -117,9 +121,9 @@ UIElementCollection.Add ← ElementPool.ForceDetach ← ElementPool.Return
 
 | 生命周期步骤 | 归属 | 依据（代码行 / 文档） |
 |---|---|---|
-| 进程入口 `Main`（手写 / App.xaml 生成 / 框架按 `ReactorUwpEntryType` 生成）+ manifest `EntryPoint` | **项目**（`Main` 可由框架生成，`EntryPoint` 必须在清单里） | `samples/ReactorGallery/Package.appxmanifest`（`EntryPoint="WinUIGalleryReactor.Program"`）；生成器 `src/Reactor/build/Reactor.UwpEntry.targets` |
+| 进程入口 `Main`（顶级语句默认；可选手写 / App.xaml 生成 / 框架按 `ReactorUwpEntryType` 生成）+ manifest `EntryPoint` | **项目**（默认顶级语句无需额外声明，`EntryPoint` 必须在清单里；可选显式生成时由框架产出 `Main`） | `samples/ReactorGallery/Package.appxmanifest`（`EntryPoint="Program"`）；顶级语句入口 `samples/ReactorGallery/Program.cs`；可选生成器 `src/Reactor/build/Reactor.UwpEntry.targets`（真实打包+松散注册实测 hr=0x00000000，见 B-022） |
 | `Application.Start` + 创建 `Application` 子类 | 类库 | `ReactorApp.cs:733` |
-| WinUI 2 资源字典引导 | 类库（项目已合并则跳过） | `ReactorApp.cs:1792`（调用点 `ReactorApp.cs:1893`） |
+| WinUI 2 资源字典引导 | 类库（项目已合并则跳过） | `ReactorApp.cs:1778-1847`（调用点：构造函数 `TryEnqueue` + `StartPrimaryUi` 兜底） |
 | `IXamlMetadataProvider` 链 | 类库为主；项目有自定义 XAML 类型时由项目程序集提供 | `ReactorApp.cs:1475-1521` |
 | `OnLaunched` → 建首窗 | 类库 | `ReactorApp.cs:1838` |
 | `OnActivated` / `OnFileActivated` / `OnSearchActivated` / `OnShareTargetActivated` / `OnFileOpenPickerActivated` / `OnFileSavePickerActivated` / `OnCachedFileUpdaterActivated` / `OnWindowCreated` | 类库可覆盖，**当前未覆盖**（全仓只有 1 个 `protected override`） | [Application 方法表](https://learn.microsoft.com/en-us/uwp/api/windows.ui.xaml.application) |
@@ -130,11 +134,10 @@ UIElementCollection.Add ← ElementPool.ForceDetach ← ElementPool.Return
 | 关主窗口 / 退出进程 | 类库（`Close()` 被拒 0x8000000E 后补完关闭链 + `CoreApplication.Exit`） | `ReactorApp.cs:1159-1181` |
 | Capabilities / TargetDeviceFamily / VisualElements / 扩展点 / 包身份与签名 | **项目** | manifest 属于应用包，库无法注入 |
 
-结论：项目侧的最小硬清单只有两处 —— **csproj**（`UseUwp` + `Microsoft.UI.Xaml` + 原生桥 Content，
-可选 `ReactorUwpEntryType` 声明入口类型）、**manifest**（`EntryPoint` / `TargetDeviceFamily` /
-Capabilities / 激活扩展）。`Main` 默认由 `src/Reactor/build/Reactor.UwpEntry.targets` 按
-`ReactorUwpEntryType` 生成（应用只提供 `public static void Start()`，内部一句
-`ReactorApp.Run<TRoot>()`），手写 `Main` 仍保留可用。
+结论：项目侧的最小硬清单只有两处 —— **csproj**（`UseUwp` + `Microsoft.UI.Xaml` + 原生桥 Content）、**manifest**（`EntryPoint="Program"` / `TargetDeviceFamily` / Capabilities / 激活扩展）。
+入口默认是 **顶级语句**（`Program.cs` 直接 `ReactorApp.Run<TRoot>()`，与官方 WinAppSDK 示例同形），
+项目不需要额外类或 csproj 属性；显式生成 `Program`（`ReactorUwpEntryType`）仍是库的可选能力，
+供"清单必须指向真实 public 类型/需要按名引用入口"的场景使用。
 其余生命周期全部落在类库内，其中四项「类库能改但现在没做」：
 非 Launch 激活、激活参数、Suspend/Resume、多视图。
 

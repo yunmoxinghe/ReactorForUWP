@@ -1,23 +1,21 @@
 <Project>
   <!--
-    UWP 入口生成（opt-in）。
+    UWP 入口生成（可选）。
 
-    背景：官方 UWP 模板（VS 2026 Windows_UAP_NET_BlankXamlApplication）的进程入口
-    由 XAML 构建任务生成：App.g.i.cs 里是
-      namespace $safeprojectname$ { public static class Program { static void Main(...) } }
+    默认入口形态是**顶级语句**（与官方 WinAppSDK 示例的 Program.cs 同形）：
+    应用只写 ReactorApp.Run，编译器合成 global 命名空间的 internal partial class
+    Program，清单 EntryPoint 写 "Program" 即可。2026-11-08 在真实打包 + 松散注册
+    下实测：hr=0x00000000，首页渲染与主题切换正常；把 EntryPoint 写成不存在的
+    "WinUIGalleryReactor.Program" 同样 hr=0x00000000，证明该字段在这条启动路径上
+    不解析托管类型（详见 ADAPTATION-LOG 与 BLOCKERS B-022）。
+
+    本文件是另一种可选形态：与官方 UWP 模板（VS 2026
+    Windows_UAP_NET_BlankXamlApplication）的 XAML 生成物同形，显式生成
+    namespace $safeprojectname$ { public static class Program { static void Main(...) } }
     （整体包在 #if !DISABLE_XAML_GENERATED_MAIN 内；Main 无访问修饰符——C# 规范
-    §7.1.2 明确入口方法的可访问性被忽略）。本仓是 xaml-free 工程，没有 XAML
-    生成物，所以在等价位置生成同形的 Program，应用只写官方等价的
-    ReactorApp.Run 调用。
-
-    关于顶级语句（2026-11-08 联网核实 + UWP 探针，详见 ADAPTATION-LOG 与
-    BLOCKERS B-022）：顶级语句在 UWP 里**可以启动**——清单 EntryPoint 是
-    "可激活类 ID / WinRT 类型全限定名"，不要求 public 或名为 Main，launch
-    路径执行 PE 入口点、不按 EntryPoint 解析托管类型（四种取值实测均
-    hr=0x00000000）。真正的限制是：StartupObject 不能用于顶级语句工程
-    （官方文档明示，实测 CS1558），且合成 Program 在 global 命名空间、
-    internal、入口名 «Main» 不可引用（C# 规范 §7.1.3）。所以本文件保留显式
-    生成：形状与官方 UWP 模板生成物一致，清单可指向真实的 public 类型。
+    §7.1.2 明确入口方法的可访问性被忽略）。需要"清单 EntryPoint 指向本项目里真实
+    存在的 public 类型"、或需要按名引用入口时启用；它不是默认，应用无需额外类或
+    csproj 属性即可启动。
 
     用法（均在应用 csproj 里）：
       <ReactorUwpEntryType>MyApp.AppEntry</ReactorUwpEntryType>
@@ -25,9 +23,10 @@
       <ReactorUwpEntryNamespace>MyApp</ReactorUwpEntryNamespace>
         — 生成 Program 的命名空间，默认 $(RootNamespace)；清单 EntryPoint 要与之对应。
 
-    应用不要自己再声明同名 Program（类型重复）。若写顶级语句，它会按 §7.1.5
+    应用不要自己再声明同名 Program（类型重复）。若同时写顶级语句，它会按 §7.1.5
     静默优先于生成的 Main（编译不报错），生成入口成为死代码——两种入口形态
-    不要混用。
+    不要混用。StartupObject 不能用于顶级语句工程（官方文档明示，实测 CS1558），
+    所以顶级语句路径无法通过它选择入口。
 
     注意：这不是 XAML 编译。生成的文件只有一条 Main → 应用入口方法，不引入
     ApplicationDefinition/InitializeComponent，也不改变 Reactor 的 xaml-free 边界。
