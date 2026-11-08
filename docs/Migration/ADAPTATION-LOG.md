@@ -405,7 +405,7 @@ ReactorApp.Run<MyShell>("My App");
 
 **不能。** 能同源的只有 Reactor 的组件/DSL/Hooks/`ReactorApp.Run` 这一层（Gallery 87/124 个差异文件可归一化为纯命名空间替换，25 个仅换行差异）。差的代码集中在三类：
 
-1. **平台命名空间前缀**：`Microsoft.UI.Xaml[.Media]`、`Microsoft.UI.Text`、`Microsoft.UI.Composition`、`Microsoft.UI.Input`、`Microsoft.UI.Dispatching`。UWP 没有命名空间别名机制，只能逐文件改 using/全限定名（机械可自动化）。
+1. **平台命名空间前缀**：`Microsoft.UI.Xaml[.Media]`、`Microsoft.UI.Text`、`Microsoft.UI.Composition`、`Microsoft.UI.Input`、`Microsoft.UI.Dispatching`。准确说法是：C# **有**命名空间/类型级别的 using 别名（`using X = A.B;` 合法），但别名名必须是一个**单个标识符**，不能把带点的 `Microsoft.UI.Xaml` 名字本身重定向；因此全限定写法、`x:Name` 生成的字段类型、按字符串反射取类型名、扩展方法都无法用别名覆盖。简单名类型的桥接已由 `MigrationBridge/Usings.cs` 承担（13 条），剩余部分仍需逐文件改 using/全限定名（机械可自动化）。
 2. **WinUI 3 独有 API**：`AppWindow`、`AppInstance`、`ActivationRegistrationManager`、`DisplayArea`、`OverlappedPresenter`、`InputNonClientPointerSource` 等。本仓用 UWP 等价物桥接或自实现，源码形态必然分叉。
 3. **同名不同类型/行为的兼容层**：句柄类（`Border` 等）、静态枚举镜像、`Microsoft.UI.Colors` 转发、`TitleBar : Grid`、自包含 `ItemsView` 系列、静态 `ScrollViewer`、`AppWindow` 缺失。这些不是机械改名能消除的。
 
@@ -439,3 +439,267 @@ ReactorApp.Run<MyShell>("My App");
 
 - 已完成：Gallery/Reactor csproj 的 AOT 开关与 `GlobalPropertiesToRemove`（见“AOT 构建开关”），默认构建行为不变。
 - 未实施、需批准：上述“最小对齐方案”（`PlatformNamespaces`/`PlatformEntry`/`PlatformWindow` 抽层）、任何新增 shim、任何 AOT 相关公开 API 调整。按用户约束，本轮停在此处。
+
+---
+
+## 2026-11-08 行为审计：本仓 vs WinUI 2 / 官方 UWP 入口
+
+审计口径：对照 `microsoft-ui-xaml` `release/2.8` 源码、本机 WinUI 2.8.7 运行结果、以及本仓实现；只读为主，实测探针在临时目录完成并已清理。
+
+分类：①机制不同、可观察行为相同；②可观察行为不同；③无法对照（缺证据）。
+
+### A. 主题资源层
+
+| 条目 | WinUI 2 行为 | 本仓行为 | 分类 | 调用方可见的边界/触发条件 | 依据 |
+|---|---|---|---|---|---|
+| 三套 ThemeDictionaries 的内容 | `Common_themeresources_any.xaml` 内 `Default`/`Light`/`HighContrast` 各自声明 Brush；Brush 的 `Color` 在字典内用 `{StaticResource ColorKey}` 或 `{ThemeResource SystemAccentColor*}` | `WinUI2ThemeOverrides.xaml` 以 4376 个 `x:Key` 复制同三套字典；生成期把字典内 `StaticResource` 别名链解析成同主题字面 Color，只保留 `SystemAccentColor*`/`SystemColor*` 等 `ThemeResource` | ① | 视觉结果一致；但 `Application.Resources` 多出一份 merged dictionary，`TryGetValue`/枚举 `ThemeDictionaries` 能看到本仓的键与字面值；依赖 Brush 实例身份的代码（比较引用、往 `ConditionalWeakTable` 里以 Brush 为键）会拿到不同实例 | `WinUI2ThemeResources.cs` `Install()`；`WinUI2ThemeOverrides.xaml` 头注释；官方文件 37-40/145-148/294-297/402-405/554-557 行 |
+| 每主题 Brush 实例身份 | 每个主题字典各有一份 Brush；切主题时 XAML 运行时换字典，控件拿到另一实例 | 本仓每个主题也是独立字典、独立 Brush 实例；但字面 Color 使实例与官方不是同一对象 | ① | 只比较颜色值/类型时看不出；`ReferenceEquals`、`==`（Brush 未重写相等）、把 Brush 当缓存键、序列化资源值（字面 Color vs `{StaticResource}` 表达式）会看出 | 同上；`ThemeRef` 缓存键 `(key,theme)` |
+| `{ThemeResource}` 解析时序 | 运行时绑定，主题切换时由 XAML 同步重算 | Reactor 自管 `ThemeRef`：`(key,theme)→Brush` 缓存，根元素 `ActualThemeChanged` 时清缓存并 `RequestRender()`，下一渲染帧才重算 | ②（时序） | 主题切换的同一 tick 内读取依赖 `ThemeRef` 的属性/截图，会看到旧值；官方 `{ThemeResource}` 在事件送达时通常已重算 | `Theme.cs` `ResolveForTheme`/`InvalidateResolutionCache`；`ReactorHost.cs` `AttachThemeListener`/`OnActualThemeChanged` |
+| 高对比度 | `HighContrast` 字典用 `SystemColorWindowTextColor` 等系统色；HC 切换由平台驱动，所有控件即时响应 | 覆盖字典的 HC 分支同样写 `{ThemeResource SystemColor*}`；但 `ThemeRef` 只处理 `Default`/`Light`/`Dark`，HC 下走 `Default` 回退 | ② | HC 打开时，平台控件（走 ThemeDictionaries）正确；Reactor 用 `ThemeRef` 解析的属性会拿到 Default 颜色，可能低于 HC 对比度要求 | `Theme.cs` `ResolveForThemeUncached`（只查主题名→`Default`）；`WinUI2ThemeOverrides.xaml` HC 段 |
+| `RequestedTheme` 子树继承 | `FrameworkElement.RequestedTheme` 在子树内覆盖；该子树内 `{ThemeResource}` 按该主题解析 | `GetEffectiveThemeName` 先看自身 `RequestedTheme`、再走视觉树祖先、再 `ActualTheme`、再 `Application.RequestedTheme`；解析结果进 `ThemeRef` 缓存 | ①（首次解析）；②（运行期改子树主题） | 首次挂载一致；运行期对某子树改 `RequestedTheme`，本仓没有对应的缓存失效监听，直到下一次因其他原因重渲染才更新 | `Theme.cs` `GetEffectiveThemeName`；`ReactorHost.cs` 仅订阅根元素 |
+| 资源查找 `TryGetValue` | 标准 `ResourceDictionary` 查找：本地条目 → merged dictionaries → 父作用域 | `ResourceLookup.TryFind` 用 `TryGetValue`（与平台一致）；`ThemeRef` 另用 `TryFindOwnEntry` 遍历字典自身条目，规避 UWP 主题子字典 `TryGetValue` 回退父作用域的问题 | ① | 消费方用 `TryGetValue` 查一个只存在于平台主题子字典的键，可能因 UWP 回退语义命中父作用域；本仓 `TryFindOwnEntry` 只服务内部 `ThemeRef`，不改变消费方看到的平台行为 | `ResourceLookup.cs` L57-L103；`Theme.cs` `TryResolveFromThemeDictionaries` 注释 |
+| 角色别名层（12 `SubtleButton*` + 8 `ReactorTitleBarButton*`） | WinUI 2.8 没有这些键（属 WinUI 3 `Button_themeresources`/`TitleBar_themeresources`） | 通过 `SelfContainedNamedStyles.EnsureRegistered` 写入应用资源：按 `Default`/`Light`/`HighContrast` 从平台语义 Brush 回填，缺失时用字面回退 Brush | ②（新增键） | `Application.Resources` 能查到这些键；消费方若自带同名键，`EnsureRegistered` 只在 `SubtleButtonStyle` 已存在时整体跳过，别名仍可能被追加；键集合与官方 WinUI 2 不同 | `SelfContainedNamedStyles.cs` `SubtleAliases`/`TitleBarAliases`/`EnsureRegistered` |
+| 命名按钮样式 | WinUI 2.8 无 `SubtleButtonStyle`/`TitleBar*ButtonStyle` | 用 WinUI 3 原版模板结构注册 3 个 `Style(typeof(Button))`；模板内嵌 `AnimatedIcon`，状态由 VSM + C# 兜底 | ②（新增类型） | `Resources["SubtleButtonStyle"]` 在本仓有值、在 WinUI 2 为缺失；消费方按 WinUI 3 名取样式会成功但视觉细节可能与 WinUI 3 不同（动画源/状态驱动由本仓兜底） | 同上；`AttemptsKey`/`VariantKey` 诊断键 |
+| `WinUI3StyleIdentity` | WinUI 2 要求 `Style.TargetType` 是平台原生类型（有 CClassInfo）；CLR 镜像类型不能用于 UWP XAML | 把 CLR 镜像 Style 的 `TargetType` 规范化为平台真类型（GridViewItem/ListViewItem/ComboBoxItem/FlipViewItem/ListBoxItem），`BasedOn` 最多追 8 层 | ① | 应用样式结果一致；反射读 `Style.TargetType` 得到平台类型而非源码里写的镜像类型；`BasedOn` 超过 8 层不再规范化，可能抛原生校验错误 | `WinUI3StyleIdentity.cs` `Normalize`/`MaxBasedOnDepth` |
+| `PopupTheme` | WinUI 2 的 Flyout 主题继承宿主；跨 `Popup` 边界时不一定带过去（官方 issue #6577 记录的差异） | Flyout/MenuFlyout 打开时把 `target.ActualTheme` 写到内容根 `RequestedTheme`；`ContentDialog` 走 V1 协议 | ①/② | 与官方 WinUI 3 对齐；与 WinUI 2 原生 Flyout 相比，跨 Popup 的主题继承更“强制”，消费方若依赖原生继承差异可观察到 | `PopupTheme.cs` |
+
+### B. `WinUI3Shims` 逐项
+
+| 条目 | WinUI 2 行为 | 本仓行为 | 分类 | 调用方可见的边界/触发条件 | 依据 |
+|---|---|---|---|---|---|
+| `Border` | WinUI 2 的真实控件是 `Windows.UI.Xaml.Controls.Border`（`FrameworkElement`，可进树） | `Microsoft.UI.Xaml.Controls.Border` 是 sealed 句柄，内部持有平台 Border，只转发 `BorderBrush`/`BorderThickness`/`CornerRadius`/`Child`/`Background`/`Padding`/`Margin` 等子集；有从平台 Border 的显式转换 | ② | `border is UIElement`/`as FrameworkElement` 为 false；`new Border()` 不可用（ctor 私有）；`VisualTreeHelper` 直接传句柄会经隐式/显式转换落到平台元素，但存进 `object`/`UIElement` 变量后失效；`FindName` 返回平台元素，不能转成句柄；`Transitions`/`BackgroundSizing` 等官方成员不存在 | `Microsoft.UI.Xaml.Controls.CompatControls.cs` L60-L120 |
+| `SymbolIcon` | WinUI 2 真实控件是 `Windows.UI.Xaml.Controls.SymbolIcon`（`IconElement`） | 句柄，暴露子集并转发到平台控件 | ② | 同上；`is SymbolIcon`、`FindName`、样式/模板、命中测试都按平台元素而非句柄 | 同上文件后半 |
+| `AutoSuggestBox` | WinUI 2 真实控件是 `Windows.UI.Xaml.Controls.AutoSuggestBox`（`Control`） | 句柄，暴露子集；平台控件仍是真实的 `Windows.UI.Xaml.Controls.AutoSuggestBox` | ② | 同上；`sender as AutoSuggestBox` 在事件回调里为 null（sender 是平台控件）；`ItemsSource`/事件若句柄未转发则不可用 | 同上；文件头注释 L22-L30 |
+| `ScrollViewer` | WinUI 2 的真实控件是 `Windows.UI.Xaml.Controls.ScrollViewer`；`Microsoft.UI.Xaml.Controls.ScrollViewer` 不存在 | `Microsoft.UI.Xaml.Controls.ScrollViewer` 是 `static class`，只转发 `Set*Scroll*` 附加属性方法 | ② | `new ScrollViewer()`、`ScrollViewer sv;`、`sender as ScrollViewer`、`ScrollViewer.Get*`（若未实现 getter）都编译失败；只能写附加属性 | 同上 L27-L28 |
+| 8 个枚举镜像 + `PlacementMode` | 平台 enum（`Windows.UI.Xaml.Controls.*`） | `static class`，字段是平台 enum 常量（`public static readonly`） | ② | `var o = Orientation.Vertical` 可用且类型是平台 enum；`Orientation o;`、`default(Orientation)`、`Enum.Parse(typeof(Orientation))`、`case Orientation.Vertical:`、`is Orientation` 全部失败；反射看到的类型名不同 | `Microsoft.UI.Xaml.Controls.CompatEnums.cs`、`Primitives.CompatEnums.cs` |
+| `Microsoft.UI.Colors` | WinUI 2 只有 `Windows.UI.Colors`，返回 `Windows.UI.Color`；WinUI 3 的 `Microsoft.UI.Colors` 返回 `Microsoft.UI.Color` | 转发到 `Windows.UI.Colors`，返回 `Windows.UI.Color` | ②（类型身份） | `var c = Colors.Red` 可用且值与官方一致；显式声明 `Microsoft.UI.Color` 在本仓不存在；把颜色存进 `Microsoft.UI.Color` 容器/互操作边界会失败 | `Microsoft.UI.Colors.cs` |
+| `PipsPagerWrapMode` | WinUI 2 的枚举位于 `Windows.UI.Xaml.Controls` | 同样放在 `Windows.UI.Xaml.Controls`，不提供 `Microsoft.UI.Xaml.Controls` 版本 | ② | 官方代码写 `Microsoft.UI.Xaml.Controls.PipsPagerWrapMode` 在本仓编译失败；值本身相同 | `PipsPagerWrapMode.cs` |
+| `TitleBar` | WinUI 2 没有 `Microsoft.UI.Xaml.Controls.TitleBar`；官方 WinUI 3 的 `TitleBar : Control` | 本仓是 `Grid` 派生的自绘标题栏（按钮/拖拽区/图标），不是 `Control` | ② | `TitleBar is Control` false；`Template`/`OnApplyTemplate`/`ControlTemplate` 不适用；样式/模板应用、`VisualTreeHelper` 子层级、自动化 peer、`ExtendsContentIntoTitleBar` 等 Control 语义不同 | `TitleBar.cs` 类声明；陷阱表 |
+| `ItemsView` / `ItemContainer` / `SelectorBar` / `AnnotatedScrollBar` / `LinedFlowLayout` | 官方是原生虚拟化/选择/焦点/动画/无障碍控件（WinUI 3） | 自包含复刻：`ScrollViewer + ItemsRepeater` / `Grid` / `Grid + StackPanel` / `StackLayout` 派生 | ② | 显式类型可用但行为不同：选择 API、键盘/焦点、项回收、动画、AutomationPeer、`LinedFlowLayout` 不按行打包（可变宽项不换行） | 各文件类声明与注释 |
+| `Microsoft.UI.Xaml.Media.AcrylicBrush`/`RadialGradientBrush` | WinUI 2 在 `Microsoft.UI.Xaml.Media` 真实存在 | 本仓直接使用 WinUI 2 类型，不另造 | ① | 无差异（这是 WinUI 2 原生能力） | 官方 WinUI 2 文档/源码 |
+
+### C. 入口、清单与生命周期（官方 UWP 模板 vs 本仓）
+
+实测探针：临时工程 `$env:TEMP\EntryProbe\UwpApp`（从提交 `65fa0a7` 取官方模板，`App.xaml` 挂 `XamlControlsResources`，App 构造函数与 `OnLaunched` 各读一次 `Application.Current.Resources`）。VS MSBuild 构建、松散注册、激活；日志取自 `LocalState\entryprobe.log`：
+
+```
+CTOR_BEGIN
+CTOR_PRE_INIT_RESOURCES EX COMException hr=0x8000FFFF
+CTOR_AFTER_INITIALIZE_COMPONENT
+CTOR_POST_INIT_RESOURCES EX COMException hr=0x8000FFFF
+CTOR_POST_INIT_TEXTFILL EX COMException hr=0x8000FFFF
+ONLAUNCHED_BEGIN prelaunch=False
+ONLAUNCHED_RESOURCES OK count=0 textFill=Windows.UI.Xaml.Media.SolidColorBrush
+ONLAUNCHED_ACTIVATED
+```
+
+| 条目 | WinUI 2/官方模板行为 | 本仓行为 | 分类 | 调用方可见的边界/触发条件 | 依据 |
+|---|---|---|---|---|---|
+| 入口形态 | 官方 `App.g.i.cs` 生成 `public static class Program { static void Main(string[]) { Application.Start(p => { var context = new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread()); SynchronizationContext.SetSynchronizationContext(context); new App(); }); } }` | 顶级语句 + `ReactorApp.Run(...)`；`Run` 内同样 `Application.Start(_ => { var context = new DispatcherQueueSynchronizationContext(...); SetSynchronizationContext(context); new ReactorApplication(); })` | ① | 逐句同构（类名/入口函数名不同）；消费方代码看不到差异 | `ReactorApp.cs` L728-L739；`git show 65fa0a7:UwpApp/obj/.../App.g.i.cs` |
+| 清单 `EntryPoint` | 模板写 `EntryPoint="<Namespace>.App"`（真实 public 类型） | 写 `EntryPoint="Program"`（顶级语句合成类，global 命名空间、internal） | ①（运行时）；②（工具/合规） | 激活不解析该字段：实测把值改成任意字符串（乃至不存在的类型）仍 `hr=0x00000000`；会被读取的场景是清单检查、应用合规/认证工具、按名反射找入口的工具。应用代码本身观察不到 | 本仓 `Package.appxmanifest`；ADAPTATION-LOG 上节“入口形态”实测记录 |
+| 构造期读应用资源 | 构造期（`InitializeComponent` 前后）读 `Application.Current.Resources` 均抛 `COMException 0x8000FFFF (E_UNEXPECTED)`；`OnLaunched` 时可读（`Resources.Count` 为 0，因为只数本地条目；`TextFillColorPrimaryBrush` 经 merged dictionaries 可解析） | 构造期与 `Application.Start` 回调内同样抛 `0x8000FFFF`，随后可能 `0xc000027b`；`DispatcherQueue.TryEnqueue` 引导在 `OnLaunched` 前完成 | ① | 两边在构造函数里读都失败——“官方能读、本仓不能”不成立；差别只在可用时刻：官方 App.xaml 由 XAML 框架在 ctor 返回后、首个 `DispatcherQueue` 回调前物化（`InitializeComponent` 本身不含 `LoadComponent`），本仓在同一窗口排队引导；消费方没有 API 能在这段窗口里观察（`Application.Current.Resources` 在两边同样坏） | 上述探针日志；`ReactorApp.cs` L1707-L1762 注释（2026-11-08 实测） |
+| 资源就绪相对 `OnLaunched` | XAML 框架在 ctor 返回后、首个 `DispatcherQueue` 回调前物化 `App.xbf`，`OnLaunched` 时已就绪 | 队列回调排在 `Application.Start` 回调之后、`OnLaunched` 之前；`StartPrimaryUi` 另有同步兜底 | ① | 消费方在 `OnLaunched` 或启动回调里第一次读资源，两边都成功；在构造期读，两边都失败 | 探针顺序 `CTOR_ENQUEUED → QUEUE_BEGIN → QUEUE_END → ONLAUNCHED`（`ReactorApp.cs` L1726-L1730） |
+| `PrelaunchActivated` | 官方模板 `if (e.PrelaunchActivated == false) { Navigate; Activate; }` | `OnLaunched` 首行 `if (args.PrelaunchActivated) return;`，不建窗、不置启动标记，等真正启动再来 | ① | 预启动阶段两边都不显示窗口、不激活；消费方观察不到差异 | `ReactorApp.cs` L1850-L1858 |
+| `Activate` 顺序 | 建 Frame → 导航 → `Window.Current.Activate()` | 资源兜底 → 启动回调 → 开窗/挂载 → `MountAndActivate`（激活发生在窗口内容挂载之后，同一 `OnLaunched` 内） | ① | 激活都发生在首帧内容就绪之后；消费方若在 `OnLaunched` 里同步检查 `Window.Current.Visible`，两边时序一致 | `ReactorApp.cs` `StartPrimaryUi`；`MountAndActivate` |
+| 生命周期事件订阅 | 官方模板只订阅 `Suspending` | 额外订阅 `Resuming`/`EnteredBackground`/`LeavingBackground`，并转发给 Reactor 的事件 | ①（新增转发） | 消费方多拿到几个事件；不改变官方事件本身的触发时机 | `ReactorApp.cs` L1755-L1758 |
+
+### D. 高频控件默认值/模板抽查
+
+| 控件/资源 | WinUI 2 | 本仓 | 分类 | 边界 | 依据 |
+|---|---|---|---|---|---|
+| `TextFillColorPrimary` | Default `#FFFFFF`，Light `#E4000000` | 覆盖字典同值 | ① | 直接查资源值/渲染颜色一致；若用 `{StaticResource}` 引用该键，本仓得到字面 Color 生成的 Brush 实例 | 官方 `Common_themeresources_any.xaml`；本仓覆盖字典 |
+| `AccentFillColorDefaultBrush` | Default `{ThemeResource SystemAccentColorLight2}`，Light `{ThemeResource SystemAccentColorDark1}` | 同 | ① | 跟随系统强调色变化；两边都走 ThemeResource | 同上 |
+| 控件模板 | 由平台 `XamlControlsResources` 提供（本仓不替换模板） | 同样来自平台；只覆盖资源键与 3 个自定义 Button 样式 | ① | 默认模板/视觉状态一致；被覆盖的资源键会改变用到它们的模板颜色 | `ReactorApp.cs` `BootstrapWinUi2Resources` 只合并字典；`SelfContainedNamedStyles` 只加 3 个样式 |
+
+### E. 回归清单（本仓引入，不是 UWP 平台限制）
+
+1. **`ThemeRef` 不处理高对比度**：HC 下回退 `Default`，使用 `ThemeRef` 的属性会低于系统对比度。修复方向：`ResolveForThemeUncached` 先查 `"HighContrast"`，再按平台 `Application.HighContrast` 状态选择；或在 HC 变化时清缓存。
+2. **子树 `RequestedTheme` 运行期变更不失效缓存**：`ThemeRef` 缓存不会因为某子树改主题而清空。修复方向：监听需要主题的元素 `ActualThemeChanged`（不只根），或把主题名参与每次解析而不缓存。
+3. **主题切换晚一帧**：`ActualThemeChanged` → 清缓存 → `RequestRender()` 异步重渲染。官方 `{ThemeResource}` 同步重算。修复方向：主题事件里同步重算已挂载元素的 `ThemeRef` 值，再请求渲染。
+4. **`EntryPoint="Program"` 与清单/工具链**：运行时无影响，但合规/认证工具可能要求真实 public 类型；修复方向：启用已有的显式生成 `Program` 形态（`Reactor.UwpEntry.targets`），或把 `EntryPoint` 改成真实类型。
+5. **资源键集合多出 4376 + 别名键**：不是错误，但会让“枚举/比较 `Application.Resources`”的消费方看到不同集合；若目标是“完全不可见”，需要改为不合并到 `Application.Resources` 而走内部查找（代价是 `{ThemeResource}`/平台控件拿不到）。
+
+### F. 判断：若目标是“调用方看不出差别”
+
+- **必须改**：① `ThemeRef` HC 回退；② 主题切换同步性；③ 子树 `RequestedTheme` 失效。这三项会让同一段代码在主题/高对比度场景下产生可见差异。
+- **可以接受（但有边界）**：静态枚举镜像、`Microsoft.UI.Colors` 返回 `Windows.UI.Color`、`ScrollViewer` 静态类、资源键新增——只要消费方按“值/调用”使用，不按“类型身份/反射/枚举”使用。
+- **无法在不改消费方代码的前提下消除**：`Border`/`SymbolIcon`/`AutoSuggestBox` 句柄、`TitleBar : Grid`、`ItemsView` 系列复刻。它们的差异来自“WinUI 3 类型在 WinUI 2 不存在”，要真正一致只能让消费方改用平台类型名（`Windows.UI.Xaml.Controls.*`）或整个应用改用 WinAppSDK；本仓无法同时提供“同名 + 同类型”。
+- **入口层**：形态、时序、`PrelaunchActivated`、`Activate` 顺序与官方模板同构；唯一差异是清单 `EntryPoint` 字符串与资源键集合，运行时不可观察（实测任意 `EntryPoint` 均可激活）。
+
+---
+
+## 2026-11-09 入口对齐实验：构造期访问 Application.Resources
+
+**背景**：要求“在 `ReactorApplication` 构造函数里访问 `Application.Resources` / `XamlControlsResources` 与官方 UWP 模板一致——读得到、不抛异常、不崩进程”。
+
+### 实验 1：官方 UWP XAML 模板（真实 XAML 编译）
+
+- 工程来自 VS 自带模板 `Windows_UAP_NET_BlankXamlApplication`（SDK-style + `UseUwp`），`App.xaml` 的 `Application.Resources` 放 `XamlControlsResources`，`App` 构造函数中 `InitializeComponent()` 之后读取 `Resources`。
+- 构建：`dotnet build` **失败**（`CS5001` 无 `Main`、`CS0103` 无 `InitializeComponent`）——确认 .NET SDK 的 `dotnet build` 不运行 UWP XAML 编译器；必须用 VS MSBuild（`...\MSBuild\Current\Bin\MSBuild.exe`）才能生成 `.g.i.cs`/XBF。
+- VS MSBuild 构建成功，松散注册后激活 `hr=0x00000000`，进程存活，崩溃事件 0。实测日志：
+  ```
+  E1 ctor enter
+  E2 InitializeComponent ok
+  E3X Resources System.Runtime.InteropServices.COMException hr=0x8000FFFF
+  E5X Application.Current.Resources ... hr=0x8000FFFF
+  L1 OnLaunched
+  L2 Resources count=669
+  L3 activated
+  ```
+- **结论：官方模板在 App 构造函数里读 `Application.Resources` 同样抛 `0x8000FFFF`。** 反编译 `CSharpAppPass1.cs` 确认：Application 模板生成的 `InitializeComponent` 只有 `_contentLoaded` 守卫与 DEBUG 钩子，**不含 `LoadComponent`**；`App.xbf` 由 XAML 框架在 ctor 返回后、首个 `DispatcherQueue` 回调前物化（实测 ctor 内 `TryEnqueue` 回调里资源已就绪，且早于 `ONLAUNCHED_BEGIN`）。该属性在 `Application.Start` 回调（含 App 构造与 `ReactorApplication` 构造）期间不可用，首个可用点是 `OnLaunched`。这不是本仓入口形态的差异。
+
+### 实验 2：不引入 XAML 编译的两条替代路径（本仓内探针）
+
+在 `ReactorApplication` 构造函数中依次尝试：
+
+1. `XamlReader.Load("<ResourceDictionary .../>")`：成功（返回空字典），随后读 `Application.Resources` 仍 `0x8000FFFF`。
+2. `Resources = new ResourceDictionary()`（只写后读）：**setter 本身**也抛 `0x8000FFFF`。
+
+两条路径均无法让构造期资源可读；进程可捕获异常继续启动，但属性不可用。
+
+### 结论与影响
+
+- “构造期读得到”在 UWP 上不可实现，官方模板行为一致；因此 `ApplicationDefinition` + `.g.i.cs` 的 XAML 编译形态**对本目标没有帮助**，且会给构建引入 VS MSBuild 依赖（`dotnet build` 不可用）。按用户要求，未实施该改造。
+- 本仓现状相对官方并非“延后得更晚”：官方在构造期根本没有资源；本仓用 `DispatcherQueue.TryEnqueue` 在 `OnLaunched` 之前完成合并，已比官方更早。
+- 消费方零样板保持不变；`xaml-free` 构建边界不变。
+- 待用户确认新的验收标准（建议：以 `OnLaunched` 第一行为可读点，且库在 `OnLaunched` 前完成合并）。
+
+## 2026-11-09 WinUI 3 独有控件盘点、搬运顺序与 WrapPanel 试点
+
+### 0. 基线与判据
+
+- WinUI 3 官方镜像：`C:\Users\gold\source\repos\参考仓库\microsoft-ui-xaml-winui3`，`main` @ `54d01b80dabf2b9818c3e6b85eed818fe827e4ee`。
+- WinUI 2 官方镜像：`...\microsoft-ui-xaml-winui2`，`release/2.8` @ `771c6af668646e9df50a7c9c6d31710d5e8d3f5f`。
+- **可用性判据以 2.8.7 NuGet 投影为准**：`docs/Migration/compile/mux-2.8.7-types.txt`（本仓实际引用的 `Microsoft.UI.Xaml 2.8.7` winmd 类型快照）。`release/2.8` 分支 HEAD 含未随 2.8.7 发布的 `TitleBar` 源码，不能作为“WinUI 2 已有”的依据。
+- **“搬源码”的准确含义**：官方控件是 C++/IDL/XAML 实现，不能作为二进制引用。搬运 = 按官方文件与方法结构逐段翻译为 C#，文件头记录官方路径 + commit；`*.xaml` 模板因本工程 xaml-free 不能搬，只能程序化重建或自绘。这是与“复制官方 .cs”不同的成本来源。
+
+### A. 清单 A —— WinUI 3 独有 / WinUI 2 缺失控件
+
+| 控件/类型 | 2.8.7 有无 | 本仓状态 | 差异 | 搬运判断 |
+|---|---|---|---|---|
+| `WrapPanel`（`WrapPanelItemsStretch`） | 无 | **已搬（本次试点）** | 无行为差异；仅命名空间、预览标记、DP 注册方式不同 | **直接搬源码**（官方 ~160 行 C++，零 WinUI 3 独有 API） |
+| `ItemsView`（+2 枚举/2 args） | 无 | 已搬（`WinUI3Shims/ItemsView.cs`，`ScrollViewer`+`ItemsRepeater`） | 无 item transition/增量加载；`Extended` 等同 `Multiple`（无 Shift 范围）；`ScrollView` 属性暴露的是 `ScrollViewer` | 已搬；剩余为行为补全 |
+| `ItemContainer` | 无 | 已搬（`Grid` 自绘） | 无官方模板/视觉状态/动画；`Grid` 基类而非 `Control` | 必须换 API（模板→自绘） |
+| `SelectorBar`（+`SelectorBarItem`/args） | 无 | 已搬（`Grid` 自绘） | 无官方模板动画与部分键盘行为 | 已搬；剩余为行为补全 |
+| `AnnotatedScrollBar`（+Label/args） | 无 | 已搬（`Grid`+`StackPanel` 自绘） | **无与滚动容器的双向同步**、无 detail label 浮层、无平滑滚动 | 必须换 API（`ScrollController`→`ScrollViewer` 事件） |
+| `LinedFlowLayout` | 无 | 部分搬（派生 `StackLayout`） | **无行打包**、无 aspect-ratio、无按行虚拟化 | **直接搬算法**（官方 8.1k 行），去掉 `ItemCollectionTransitionProvider` |
+| `TitleBar`（+`TitleBarTemplateSettings`） | 无（release/2.8 有源码但未发布） | 已搬（`Grid` 自绘） | 无模板、无系统标题按钮集成、高度计算与官方不同 | 必须换 API（窗口标题栏子系统） |
+| `FlowLayout` | 无（WinUI 3 `MUX_PREVIEW`） | 未搬 | 依赖 `VirtualizingLayout`（WinUI 2 已具备）；依赖 `ItemCollectionTransitionProvider`（WinUI 3 独有） | **直接搬算法**（~1.9k 行），去掉 transition |
+| `PipsPager.WrapMode` | 控件有，属性无 | 仅枚举 shim（`PipsPagerWrapMode.cs`） | 底层仍是 WinUI 2 `PipsPager`，无法真正换行 | 必须换 API（重写 PipsPager 或自绘分页器） |
+| `InfoBar.Opened` / `TeachingTip.Opened` | 无对应 args/事件 | 未搬 | 控件来自 WinUI 2，事件不存在 | 必须换 API（自绘控件） |
+| `SystemBackdropElement` | 无 | 未搬 | UWP 无 `SystemBackdrop`/`MicaController`/`DesktopAcrylicController`；`AcrylicBrush` 语义不同 | **不适用**（平台无法实现），只能近似 |
+| `TableView` 族 | 无 | 未搬 | 依赖 `LinedFlowLayout`/`ItemContainer`/内部 `SortIndicator`/`ResizeGripper`/adapters；镜像 184 文件 ~3.4 MB | **BLOCKED**（地基不具备） |
+| `Charts` | 无 | 未搬 | 镜像 `controls/dev/Charts` 下无实现文件，证据不足 | **UNVERIFIED** |
+| `MicaBackdrop` / `DesktopAcrylicBackdrop` | 无 | 未搬 | UWP 只有 `AcrylicBrush`，无 `SystemBackdrop` 基类 | 不适用 |
+| `InkCanvas` / `InkToolbar` / `MapControl` | UWP 平台已有 | 已有（`Windows.UI.Xaml.Controls` / `.Maps`） | WinUI 3 只是同源重宿 | 不适用（无需搬） |
+
+### B. 清单 B —— WinUI 2 / 官方 Reactor 控件覆盖
+
+结论先行：**官方 Reactor 的公开控件面在本仓是 100% 同名覆盖**（`Dsl.cs` 174 个工厂方法、67 处控件描述符引用全部编译通过），不存在“官方有、本仓整块缺失”的元素。真实差异只有两类：底层控件被替换/降级，以及自包含 shim 的行为不完整。
+
+| 类别 | 控件 | 本仓状态 |
+|---|---|---|
+| 真实 WinUI 2 控件 | `AnimatedIcon`、`AnimatedVisualPlayer`、`BreadcrumbBar`、`ColorPicker`、`Expander`、`InfoBadge`、`InfoBar`、`NavigationView`、`NumberBox`、`ParallaxView`、`PersonPicture`、`PipsPager`、`RadioButtons`、`RatingControl`、`RefreshContainer`、`SwipeControl`、`TabView`、`TeachingTip`、`TreeView`、`WebView2`、`ItemsRepeater`、`MenuBar`/`SplitButton`/`DropDownButton`/`ToggleSplitButton`、`CommandBarFlyout` | 直通真实控件，属性/事件由官方包装层驱动 |
+| 真实 UWP 平台控件 | `Button`/`TextBox`/`ComboBox`/`ListView`/`Pivot`/`CalendarView`/`MediaPlayerElement`/`VariableSizedWrapGrid` 等 ~50 种 | 直通平台控件 |
+| 自包含 shim | `ItemsView`、`ItemContainer`、`SelectorBar`、`AnnotatedScrollBar`、`TitleBar`、`LinedFlowLayout`、`PipsPagerWrapMode` | 行为见清单 A |
+| 句柄/静态转发（不是控件实现） | `Border`、`SymbolIcon`、`AutoSuggestBox`（`as` 句柄别名）；`ScrollViewer`（静态转发类） | 类型身份与官方不同，按值/调用使用无差异（见 2026-11-08 审计） |
+| 降级/替换 | `ScrollView`→平台 `ScrollViewer`；`LinedFlowLayout`→`StackLayout`；`ItemsView.ScrollView` 返回 `ScrollViewer` | 已在 ADAPTATION-LOG 登记 |
+| 官方与本仓均未暴露（可增补，非迁移缺口） | `TwoPaneView`、`PagerControl`、`SwipeItem`/`SwipeItems`、`NavigationViewItem`/`TabViewItem`/`TreeViewItem`、`CommandBarFlyoutCommandBar`、`MonochromaticOverlayPresenter`、`RecyclePool`/`SelectionModel` | 官方 Reactor 没有对应工厂；要加属于“新增能力”，不是“迁移遗漏” |
+
+### C. 搬运顺序（收益 / 成本）
+
+| 排序 | 条目 | 源码规模 | WinUI 3 独有 API | 新 shim | Composition/动画/新布局 | 结论 |
+|---|---|---|---|---|---|---|
+| 1 | `WrapPanel` | ~160 行 C++ | 0 | 否 | 无 | **直接搬源码**（已完成） |
+| 2 | `FlowLayout` | ~1.9k 行 C++ | 低（`ItemCollectionTransitionProvider` 可去） | 否 | 依赖 `VirtualizingLayout`（WinUI 2 有） | 直接搬算法 |
+| 3 | `LinedFlowLayout` 补全 | ~8.1k 行 C++ + args | 中（items info 事件） | 否 | 依赖 `VirtualizingLayoutContext`（有） | 直接搬算法，需分批 |
+| 4 | `AnnotatedScrollBar` 补全 | 19 文件 ~106 KB | 中（`ScrollController`→`ScrollViewer`） | 否 | 平滑滚动动画需 Composition | 必须换 API |
+| 5 | `ItemContainer` 补全 | 小 | 中（模板→自绘） | 否 | 视觉状态过渡 | 必须换 API |
+| 6 | `PipsPager.WrapMode` | 中 | 高（需重写控件） | 否 | 无 | 必须换 API |
+| 7 | `SystemBackdropElement` | 小 | 高（无 `SystemBackdrop`） | 需 | 是 | 不适用 |
+| 8 | `TableView` | ~3.4 MB / 184 文件 | 极高 | 多个内部类型 | 是 | BLOCKED（先补 3/5 再说） |
+
+### D. 试点结论
+
+- **完成 1 个完整试点**：`src/Reactor/WinUI3Shims/WrapPanel.cs`，逐段翻译官方 `MeasureOverride`/`ArrangeOverride`/`UpdateRows` 与 `UvMeasure`/`UvRect`/`Row`；保留遍历顺序、Collapsed 跳过、最后一项拉伸逻辑。`dotnet build -c Debug` 与 `-c Release` 均为 0 警告 0 错误。
+- **试点未闭环项（如实记录）**：未做运行期验证。Gallery 没有宿主任意 `FrameworkElement` 的示例入口，验证需要先决定是否给 Reactor 增加 `WrapPanelElement`（属新增公开 API，超出“搬运”范围）。本次只完成源码级搬运 + 双配置编译。
+- **试点得到的两条成本结论**：
+  1. “换 API”通常不是主要成本；主要成本是**C++/IDL → C# 的逐行翻译量**，以及**XAML 模板不能搬**（`Control` 派生控件的模板行为只能自绘）。
+  2. 越靠后的控件越依赖 WinUI 3 独有的布局/过渡抽象（`ItemCollectionTransitionProvider`、`SystemBackdrop`），一旦依赖这些，就不是“小部分换 API”，而是重建地基。
+- **下一步（待用户确认）**：① 是否为 `WrapPanel` 增加 Reactor 元素与 Gallery 示例以完成运行验证；② 按 C 表顺序继续 2（`FlowLayout`）与 3（`LinedFlowLayout`）；③ 是否接受 `SystemBackdropElement`/`TableView` 长期 BLOCKED。
+
+## 2026-11-09 入口门禁：库内 Application 根 XAML（Nested）与目标 A 实测
+
+**问题**：能否让库自带 `Application` 根 XAML（默认按 Page 编译 → `Application.LoadComponent(this, "ms-appx:///GateLib/ReactorApplication.xaml", ComponentResourceLocation.Nested)`），在构造函数里调用，使构造期资源可用（目标 B）？
+
+**探针**：`artifacts/entry-gate`（临时工程，验证后删除）。`GateLib`（库）+ `GateProbe`（消费方，`ProbeApp : GateLib.ReactorApplication`，零样板）。VS MSBuild 构建，松散注册 + `IApplicationActivationManager` 激活。
+
+### B 路线实测（构造期 `LoadComponent`）
+
+| 步骤 | 观测 | 结果 |
+|---|---|---|
+| 构造期 `InitializeComponent()`（生成的 `.g.i.cs` 确认为 `Nested` 形态） | `COMException hr=0x8000FFFF` | 失败 |
+| 构造期读 `Resources` | `COMException hr=0x8000FFFF` | 失败（与官方模板一致） |
+| `OnLaunched` 读 `Resources.Count` | `0` | 库自带的 Application XAML 从未被框架物化 |
+| `OnLaunched` 用同一 URI / `Nested` 重试 `LoadComponent` | `XamlParseException hr=0x802B000A` | 失败（差异说明见下） |
+| 激活 / 进程 / 崩溃 | `hr=0x00000000`、进程存活、事件日志 0 | 不崩，但资源缺失 |
+
+生成的代码（`GateLib/obj/.../ReactorApplication.g.i.cs`）与官方生成代码同形：
+
+```
+global::System.Uri resourceLocator = new global::System.Uri("ms-appx:///GateLib/ReactorApplication.xaml");
+global::Windows.UI.Xaml.Application.LoadComponent(this, resourceLocator,
+    global::Windows.UI.Xaml.Controls.Primitives.ComponentResourceLocation.Nested);
+```
+
+**关于“启动后重试”的差异（如实记录）**：另一路探针（`LibApp`，`x:Class` 与实例类型一致）报告同一 `LoadComponent` 换到 `OnLaunched` 成功；本探针在 `ProbeApp : GateLib.ReactorApplication` 这个派生实例上重试得到 `0x802B000A`。两者不冲突于“构造期失败”这一主结论；重试差异的候选原因是派生实例与 `x:Class` 不一致，本探针未继续拆分，不作为结论依据。
+
+### C 路线实测（库内 `ResourceDictionary` XAML，运行时 `Source` 合并）
+
+| 步骤 | 观测 | 结果 |
+|---|---|---|
+| 普通 `ResourceDictionary`（仅自定义 Brush）`Source=ms-appx:///GateLib/GatePlain.xaml` | 自定义键可解析 | 成功 |
+| 同一字典内嵌 `<muxc:XamlControlsResources />` | `COMException hr=0x80004005` | 失败 |
+| 程序化 `new XamlControlsResources()` 合并（先 `XamlControlsXamlMetaDataProvider.Initialize()`） | `SystemControlBackgroundAltHighBrush` 可解析 | 成功 |
+
+结论：C 只有“用 XAML 承载自定义字典”这一半成立；主题字典不能写在 XAML 里，只能程序化构造。相对现状没有可测收益，且需要 VS MSBuild，故不实施。
+
+### A 路线实测（现状形态，零样板）
+
+同一探针切到现库机制：构造期只 `DispatcherQueue.GetForCurrentThread()?.TryEnqueue(Bootstrap)`，不读 `Resources`、不调 `InitializeComponent`。实测日志（激活 `hr=0x00000000`，崩溃 0）：
+
+```
+A1 ctor enter
+A2 enqueued
+M2 start callback
+M3 ProbeApp created
+Q1 bootstrap begin
+Q2 provider initialized
+Q3 mergedCount=1 hasSystemControlBrush=True
+L1 OnLaunched
+L2 mergedCount=1 hasSystemControlBrush=True
+L3 activated
+```
+
+即：构造期资源不可用（若读则 `0x8000FFFF`）但进程不崩；队列回调在 `OnLaunched` 之前完成合并，`OnLaunched` 首行资源已可解析；消费方 `ProbeApp` 没有任何入口代码。
+
+### 官方行为（反编译 + 探针，另一路结论）
+
+- `CSharpAppPass1.cs` 显示：Application 模板生成的 `InitializeComponent` 只包含 `_contentLoaded` 守卫与 DEBUG 钩子，**不含 `LoadComponent`**。
+- `App.xbf` 进 PRI（`Files/App.xbf`），由 XAML 框架在 ctor 返回后、首个 `DispatcherQueue` 回调前物化；实测 ctor 内 `TryEnqueue` 回调里资源已就绪，且早于 `ONLAUNCHED_BEGIN`。
+- 因此“官方在构造期能读资源”不成立；目标 B 是超出官方的增强，且已被门禁证伪。
+
+### 本轮结论
+
+- 目标 B：**不可行**（构造期 `0x8000FFFF`）。不引入 VS MSBuild，不把 `src/Reactor` 改成 XAML 编译形态。
+- 目标 C：**无收益**（主题字典不能写在 XAML 里；普通字典可写但不改变可用时机）。
+- 保留现状（目标 A）：xaml-free + `DispatcherQueue.TryEnqueue` + `StartPrimaryUi` 同步兜底，执行窗口与官方物化 `App.xaml` 的窗口相同。
+- 本轮**未修改** `src/Reactor` 任何入口代码；仅新增本探针与台账记录。`EntryPoint="Program"` vs `App` 按最小改动保持原样（实测两者都能激活，无行为后果）。
+
+### 端到端验证（画廊，2026-11-09）
+
+- `src/Reactor` Debug / Release：均为 0 警告 0 错误。
+- `samples/ReactorGallery` Debug x64：0 错误（3 个既有警告，`MSB3277`/`CS8604`/`CS8619`，与本轮无关）。
+- 松散注册 + `IApplicationActivationManager`：`hr=0x00000000`、pid=14908、进程存活且 `Responding=True`、崩溃事件 0、包状态 `Ok`。
+- `startup.log`：`MAIN → RUN_BEGIN → THEME_APPLY reason=Start mode=System theme=Dark changed=True → THEME_RESOURCES loaded=Default:1718,Light:1283,HighContrast:1372 → TITLEBAR_LAYOUT ...`，首页渲染完成。
+- 浅↔深切换与 `ActualThemeChanged` 次数沿用 2026-11-08 已验收结果；本轮未改主题代码，未重跑手动切换。
