@@ -131,7 +131,38 @@ internal static class WinUI2ThemeResources
         }
     }
 
+    /// <summary>
+    /// 优先用编译期生成的 C# 构造字典（零文本解析）；任何异常回落到原来的
+    /// 内嵌文本 <c>XamlReader.Load</c> 解析，保证不会回退成视觉缺陷。
+    /// </summary>
     private static ResourceDictionary? LoadOverrides(out string state)
+    {
+        try
+        {
+            var dictionary = GeneratedWinUI2ThemeOverrides.Build();
+            if (dictionary is null)
+                return LoadOverridesFallback(out state);
+
+            var counts = new List<string>();
+            foreach (var theme in Themes)
+            {
+                var themed = FindThemeDictionary(dictionary, theme);
+                counts.Add($"{theme}:{themed?.Count ?? -1}");
+            }
+            state = "generated:" + string.Join(',', counts);
+            return dictionary;
+        }
+        catch (Exception ex)
+        {
+            return LoadOverridesFallback(out state, ex);
+        }
+    }
+
+    /// <summary>
+    /// 原始实现：从内嵌资源读取 <c>WinUI2ThemeOverrides.xaml</c> 文本并
+    /// <c>XamlReader.Load</c>。仅作为生成器失败时的安全回退保留。
+    /// </summary>
+    private static ResourceDictionary? LoadOverridesFallback(out string state, Exception? cause = null)
     {
         var assembly = typeof(WinUI2ThemeResources).Assembly;
         string? resourceName = null;
@@ -170,7 +201,7 @@ internal static class WinUI2ThemeResources
             var themed = FindThemeDictionary(dictionary, theme);
             counts.Add($"{theme}:{themed?.Count ?? -1}");
         }
-        state = string.Join(',', counts);
+        state = (cause is null ? "fallback:" : "fallback-ex:" + cause.GetType().Name + ":") + string.Join(',', counts);
         return dictionary;
     }
 

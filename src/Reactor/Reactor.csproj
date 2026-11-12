@@ -221,6 +221,16 @@
          this assembly (spec 041 §10.4). It must never be packed into the
          nupkg — this rule has no purpose on consumer code and used to
          leak there when bundled into Reactor.Analyzers.dll. -->
+
+    <!-- Theme-overrides source generator (2026-11-12): compiles
+         WinUI3Shims/ThemeResources/WinUI2ThemeOverrides.xaml into a C# builder
+         so the framework no longer re-parses the 467KB text at every startup.
+         Runs only in THIS compilation (the xaml is framework-internal, not
+         shipped to consumers), so it is an Analyzer here and intentionally NOT
+         packed into analyzers/dotnet/cs below. -->
+    <ProjectReference Include="..\Reactor.ThemeOverrides.Generator\Reactor.ThemeOverrides.Generator.csproj"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <!-- Bundle Reactor.Wrappers.Abstractions.dll into this package's lib/ folder.
@@ -408,6 +418,25 @@
 
   <ItemGroup>
     <AdditionalFiles Include="$(ReactorLocStringsPath)**/*.resw" Condition="Exists('$(ReactorLocStringsPath)')" />
+    <!-- Surface $(ProjectDir) to analyzers/generators if a future fallback needs it. -->
+    <CompilerVisibleProperty Include="ProjectDir" />
+  </ItemGroup>
+
+  <!-- Feed the theme overrides to Reactor.ThemeOverrides.Generator. UWP's XAML
+       build claims .xaml files (and even *.xaml.txt — it strips the .txt suffix
+       and compiles them as XAML), so we copy the .xaml to a .themegen file whose
+       name contains no "xaml" substring, which keeps the XAML build from
+       hijacking it. The generator reads it through the public AdditionalText API
+       (no file IO, RS1035-compliant). The staged .themegen is git-ignored. -->
+  <Target Name="_StageThemeOverridesForGenerator"
+          BeforeTargets="BeforeCompile"
+          DependsOnTargets="PrepareForBuild">
+    <Copy SourceFiles="WinUI3Shims\ThemeResources\WinUI2ThemeOverrides.xaml"
+          DestinationFiles="ThemeGen\WinUI2ThemeOverrides.themegen" />
+  </Target>
+
+  <ItemGroup>
+    <AdditionalFiles Include="ThemeGen\WinUI2ThemeOverrides.themegen" />
   </ItemGroup>
 
 </Project>

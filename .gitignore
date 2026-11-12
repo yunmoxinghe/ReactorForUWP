@@ -76,3 +76,6 @@ tools/parity/official/
 # 调试探针归档：已从 samples/Reactor.Template 摘掉的 Probe*.cs，仅作取证样本留在
 # 本地，不进版本库（探针进主线的后果见 alpha.8「摘掉调试探针」那条提交）。
 tools/_probe-archive/
+
+# Generated theme-overrides source-gen input (copied from .xaml at build time)
+src/Reactor/ThemeGen/WinUI2ThemeOverrides.themegen
