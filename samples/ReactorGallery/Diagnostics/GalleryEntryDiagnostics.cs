@@ -101,6 +101,12 @@ internal static class GalleryEntryDiagnostics
                 Log("SUBTLE_ALIASES " + (appRes is not null
                     && appRes.TryGetValue("Reactor.SelfContainedNamedStyles.Aliases", out var aliasInfo)
                         ? aliasInfo : "none"));
+                Log("SUBTLE_ALIASES_MS " + (appRes is not null
+                    && appRes.TryGetValue("Reactor.SelfContainedNamedStyles.AliasesMs", out var aliasesMs)
+                        ? aliasesMs : "none"));
+                Log("NAMED_STYLES_ENSURE_MS " + (appRes is not null
+                    && appRes.TryGetValue("Reactor.SelfContainedNamedStyles.EnsureMs", out var ensureMs)
+                        ? ensureMs : "none"));
                 Log("SUBTLE_ATTEMPTS " + (appRes is not null
                     && appRes.TryGetValue("Reactor.SelfContainedNamedStyles.Attempts", out var attempts)
                         ? attempts : "none"));

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Markup;
@@ -113,10 +114,18 @@ internal static class SelfContainedNamedStyles
         if (resources.TryGetValue(SubtleButtonStyleKey, out var existing)
             && existing is Style) return;
 
+        var started = Stopwatch.StartNew();
+
         var bundle = new ResourceDictionary();
         bundle[RegistrationKey] = true;
 
         var summary = new List<string>();
+        // 60 次别名查找共用同一批主题字典自身条目快照。原先每次都线性枚举
+        // 每份 1283~1718 条的主题子字典（逐条跨 WinRT 边界），是启动期主要开销。
+        // 快照按需建立、只覆盖下面的循环（bundle 在循环结束后才并入资源树），
+        // 不存在过期问题。
+        var indexCache = new Microsoft.UI.Reactor.Core.OwnEntryIndexCache();
+        var aliasWatch = Stopwatch.StartNew();
         // 诊断：把「普通 / Disabled」两组角色画刷的实际颜色发布出来，用来区分
         // 「VSM 没切到 Disabled」和「两个画刷解析成了同一种颜色」这两种故障。
         var brushReport = new List<string>();
@@ -128,7 +137,7 @@ internal static class SelfContainedNamedStyles
             foreach (var (alias, semantic) in SubtleAliases)
             {
                 // 主路径：拿平台该主题字典里的语义画刷实例（共享、随主题切换）。
-                var brush = FindThemeBrush(resources, theme, semantic);
+                var brush = FindThemeBrush(resources, theme, semantic, indexCache);
                 if (brush is not null) fromPlatform++;
                 else
                 {
@@ -142,7 +151,7 @@ internal static class SelfContainedNamedStyles
 
             foreach (var (alias, semantic) in TitleBarAliases)
             {
-                var brush = FindThemeBrush(resources, theme, semantic);
+                var brush = FindThemeBrush(resources, theme, semantic, indexCache);
                 if (brush is not null) fromPlatform++;
                 else
                 {
@@ -169,6 +178,8 @@ internal static class SelfContainedNamedStyles
             bundle.ThemeDictionaries[theme] = aliases;
             summary.Add($"{theme}:platform={fromPlatform}/embedded={embedded}");
         }
+        aliasWatch.Stop();
+        bundle["Reactor.SelfContainedNamedStyles.AliasesMs"] = aliasWatch.ElapsedMilliseconds;
         bundle[AliasesKey] = string.Join(" ", summary);
         bundle[BrushReportKey] = string.Join(" ", brushReport);
 
@@ -207,6 +218,9 @@ internal static class SelfContainedNamedStyles
         // 「平台编译好的按钮模板是否自带动画状态机」变成日志里的事实，而不是推断。
         try { bundle[AnimatedIconProbeKey] = ProbeAnimatedIcon(resources); }
         catch (Exception probeEx) { bundle[AnimatedIconProbeKey] = "PROBE_FAILED " + probeEx; }
+
+        started.Stop();
+        bundle["Reactor.SelfContainedNamedStyles.EnsureMs"] = started.ElapsedMilliseconds;
     }
 
     /// <summary>
@@ -516,12 +530,14 @@ internal static class SelfContainedNamedStyles
     /// <summary>
     /// 在应用资源树里按主题名找语义画刷。遍历方式与框架的
     /// <c>ThemeRef.TryResolveFromThemeDictionaries</c> 一致：先本字典的
-    /// ThemeDictionaries，再递归 MergedDictionaries。键类型不保证是 string，
+    /// ThemeDictionaries，再倒序递归 MergedDictionaries。键类型不保证是 string，
     /// 所以统一 ToString 比较，并带 Dark→Default 之外的显式主题名。
     /// </summary>
-    private static Brush? FindThemeBrush(ResourceDictionary appResources, string theme, string key)
+    private static Brush? FindThemeBrush(
+        ResourceDictionary appResources, string theme, string key,
+        Microsoft.UI.Reactor.Core.OwnEntryIndexCache indexCache)
     {
-        static Brush? Walk(ResourceDictionary rd, string theme, string key, int depth)
+        Brush? Walk(ResourceDictionary rd, string theme, string key, int depth)
         {
             if (depth > 4) return null;
 
@@ -531,8 +547,9 @@ internal static class SelfContainedNamedStyles
                     continue;
                 // 与套用一致：主题子字典必须本地枚举比对——TryGetValue 在子字典
                 // 没有此键时会回退到父/应用作用域并按当前应用主题返回实例。
+                // 这里用批次快照把「每次查找枚举一次」降为「每份字典枚举一次」。
                 if (kv.Value is ResourceDictionary themed
-                    && Microsoft.UI.Reactor.Core.ResourceLookup.TryFindOwnEntry(themed, key, out var value)
+                    && indexCache.TryFindOwnEntry(themed, key, out var value)
                     && value is Brush brush)
                     return brush;
             }

@@ -84,14 +84,17 @@ internal static class WinUI2ThemeResources
         var started = Stopwatch.StartNew();
         ResourceDictionary? overrides;
         string loadState;
+        long tLoad;
         try
         {
             overrides = LoadOverrides(out loadState);
+            tLoad = started.ElapsedMilliseconds;
         }
         catch (Exception ex)
         {
             overrides = null;
             loadState = "load-failed:" + ex.GetType().Name;
+            tLoad = started.ElapsedMilliseconds;
         }
 
         if (overrides is null)
@@ -102,6 +105,7 @@ internal static class WinUI2ThemeResources
 
         var aliasState = AddRoleAliases(overrides);
         overrides[MarkerKey] = true;
+        var tAlias = started.ElapsedMilliseconds;
 
         try
         {
@@ -112,14 +116,18 @@ internal static class WinUI2ThemeResources
             Report(appResources, "merge-failed:" + ex.GetType().Name);
             return;
         }
+        var tAdd = started.ElapsedMilliseconds;
 
         // 资源树换了内容：丢掉 ThemeRef 的 (键,主题) 解析缓存，否则启动期若已有
         // 解析在安装前发生过，Dark/Light 都会继续返回平台冻结实例。
         Microsoft.UI.Reactor.Core.ThemeRef.InvalidateResolutionCache();
+        var tInv = started.ElapsedMilliseconds;
 
         started.Stop();
         Report(appResources,
-            $"loaded={loadState} themes={string.Join('/', Themes)} aliases={aliasState} mergeMs={started.ElapsedMilliseconds}");
+            $"loaded={loadState} themes={string.Join('/', Themes)} aliases={aliasState} mergeMs={started.ElapsedMilliseconds} "
+            + $"seg=load:{tLoad} alias:{tAlias - tLoad} add:{tAdd - tAlias} inv:{tInv - tAdd} "
+            + $"[{GeneratedWinUI2ThemeOverrides.Diagnostics}]");
     }
 
     private static void Report(ResourceDictionary appResources, string text)
@@ -214,17 +222,22 @@ internal static class WinUI2ThemeResources
         var added = 0;
         var missing = 0;
         var seen = new HashSet<string>(StringComparer.Ordinal);
+
+        // 60 次查找共用同一批自身条目快照。原先每次查找都线性枚举主题子字典
+        // （每份 1283~1718 条，逐条跨 WinRT 边界），Debug 实测这一段占 5.8 秒。
+        var indexCache = new Microsoft.UI.Reactor.Core.OwnEntryIndexCache();
+        var themedByTheme = FindAllThemeDictionaries(overrides);
+
         foreach (var theme in Themes)
         {
-            var themed = FindThemeDictionary(overrides, theme);
-            if (themed is null) continue;
+            if (!themedByTheme.TryGetValue(theme, out var themed)) continue;
 
             foreach (var (alias, semantic) in RoleAliases)
             {
                 // 只在本字典主题内取值：主题子字典的 TryGetValue 会回退到应用
                 // 作用域并按当前应用主题返回实例（见 ResourceLookup.TryFindOwnEntry）。
                 // Light 只保存与 Default 不同的键，缺键时显式回落到 Default。
-                if (TryFindOwnThemeValue(overrides, theme, semantic, out var raw)
+                if (TryFindOwnThemeValue(indexCache, themedByTheme, theme, semantic, out var raw)
                     && raw is SolidColorBrush source)
                 {
                     var clone = new SolidColorBrush(source.Color);
@@ -242,29 +255,40 @@ internal static class WinUI2ThemeResources
         return $"added={added} missing={missing} unique={seen.Count}";
     }
 
+    /// <summary>一次性取出三套主题子字典，避免批次里反复枚举 ThemeDictionaries。</summary>
+    private static Dictionary<string, ResourceDictionary> FindAllThemeDictionaries(ResourceDictionary overrides)
+    {
+        var result = new Dictionary<string, ResourceDictionary>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in overrides.ThemeDictionaries)
+        {
+            var name = entry.Key?.ToString();
+            if (name is not null && entry.Value is ResourceDictionary themed)
+                result[name] = themed;
+        }
+        return result;
+    }
+
     /// <summary>
     /// 在本字典指定的主题子字典里按**自身条目**查找；缺键时（Light/HighContrast
     /// 只存差异）回落到 Default 子字典。不使用 <c>TryGetValue</c>，避免它回退到
     /// 应用作用域。
     /// </summary>
     private static bool TryFindOwnThemeValue(
-        ResourceDictionary overrides, string theme, string key, out object? value)
+        Microsoft.UI.Reactor.Core.OwnEntryIndexCache indexCache,
+        Dictionary<string, ResourceDictionary> themedByTheme,
+        string theme, string key, out object? value)
     {
-        var themed = FindThemeDictionary(overrides, theme);
-        if (themed is not null
-            && Microsoft.UI.Reactor.Core.ResourceLookup.TryFindOwnEntry(themed, key, out value))
+        if (themedByTheme.TryGetValue(theme, out var themed)
+            && indexCache.TryFindOwnEntry(themed, key, out value))
         {
             return true;
         }
 
-        if (!string.Equals(theme, "Default", StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(theme, "Default", StringComparison.OrdinalIgnoreCase)
+            && themedByTheme.TryGetValue("Default", out var fallback)
+            && indexCache.TryFindOwnEntry(fallback, key, out value))
         {
-            var fallback = FindThemeDictionary(overrides, "Default");
-            if (fallback is not null
-                && Microsoft.UI.Reactor.Core.ResourceLookup.TryFindOwnEntry(fallback, key, out value))
-            {
-                return true;
-            }
+            return true;
         }
 
         value = null;
@@ -284,9 +308,13 @@ internal static class WinUI2ThemeResources
         var overrides = FindInstalledOverrides();
         if (overrides is null) return null;
 
+        // 同一批最多 3 次主题查找：共用一份快照，避免逐主题全表枚举。
+        var indexCache = new Microsoft.UI.Reactor.Core.OwnEntryIndexCache();
+        var themedByTheme = FindAllThemeDictionaries(overrides);
+
         foreach (var theme in Themes)
         {
-            if (TryFindOwnThemeValue(overrides, theme, colorKey, out var value) && value is Color)
+            if (TryFindOwnThemeValue(indexCache, themedByTheme, theme, colorKey, out var value) && value is Color)
                 return colorKey;
         }
         return null;

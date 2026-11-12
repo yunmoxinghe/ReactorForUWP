@@ -158,6 +158,8 @@ public sealed class ThemeOverridesGenerator : IIncrementalGenerator
         sb.AppendLine();
         sb.AppendLine($"internal static class {ClassName}");
         sb.AppendLine("{");
+        sb.AppendLine("    // Lightweight startup breakdown, surfaced through WinUI2ThemeResources.ReportKey.");
+        sb.AppendLine("    internal static string Diagnostics = \"\";");
     }
 
     private static string EmitNullBody(StringBuilder sb)
@@ -171,6 +173,7 @@ public sealed class ThemeOverridesGenerator : IIncrementalGenerator
     {
         sb.AppendLine("    internal static global::Windows.UI.Xaml.ResourceDictionary? Build()");
         sb.AppendLine("    {");
+        sb.AppendLine("        var __sw = global::System.Diagnostics.Stopwatch.StartNew();");
         sb.AppendLine("        var root = new global::Windows.UI.Xaml.ResourceDictionary();");
 
         foreach (var theme in Themes)
@@ -182,7 +185,8 @@ public sealed class ThemeOverridesGenerator : IIncrementalGenerator
             sb.AppendLine($"        root.ThemeDictionaries[\"{theme}\"] = {v};");
         }
 
-        sb.AppendLine("        MergeThemeResourceFragment(root);");
+        sb.AppendLine("        var __tLit = __sw.ElapsedMilliseconds;");
+        sb.AppendLine("        MergeThemeResourceFragment(root, __sw, __tLit);");
         sb.AppendLine("        return root;");
         sb.AppendLine("    }");
         sb.AppendLine();
@@ -335,10 +339,15 @@ public sealed class ThemeOverridesGenerator : IIncrementalGenerator
         sb.Append(fragText.Replace("\"", "\"\""));
         sb.AppendLine("\";");
         sb.AppendLine();
-        sb.AppendLine("    private static void MergeThemeResourceFragment(global::Windows.UI.Xaml.ResourceDictionary root)");
+        sb.AppendLine("    private static void MergeThemeResourceFragment(global::Windows.UI.Xaml.ResourceDictionary root, global::System.Diagnostics.Stopwatch sw, long tLit)");
         sb.AppendLine("    {");
+        sb.AppendLine("        var __t0 = sw.ElapsedMilliseconds;");
         sb.AppendLine("        if (!(global::Windows.UI.Xaml.Markup.XamlReader.Load(ThemeResourceFragment) is global::Windows.UI.Xaml.ResourceDictionary fragment))");
+        sb.AppendLine("        {");
+        sb.AppendLine("            Diagnostics = \"fragLoad=FAILED lit=\" + tLit;");
         sb.AppendLine("            return;");
+        sb.AppendLine("        }");
+        sb.AppendLine("        var __tLoad = sw.ElapsedMilliseconds - __t0;");
         sb.AppendLine("        foreach (var theme in new[] { \"Default\", \"Light\", \"HighContrast\" })");
         sb.AppendLine("        {");
         sb.AppendLine("            if (!(fragment.ThemeDictionaries[theme] is global::Windows.UI.Xaml.ResourceDictionary src)) continue;");
@@ -348,6 +357,8 @@ public sealed class ThemeOverridesGenerator : IIncrementalGenerator
         sb.AppendLine("                dst[entry.Key] = entry.Value;");
         sb.AppendLine("            }");
         sb.AppendLine("        }");
+        sb.AppendLine("        var __tMerge = sw.ElapsedMilliseconds - __t0 - __tLoad;");
+        sb.AppendLine("        Diagnostics = \"lit=\" + tLit + \" fragLoad=\" + __tLoad + \" fragMerge=\" + __tMerge + \" buildTotal=\" + sw.ElapsedMilliseconds;");
         sb.AppendLine("    }");
     }
 
