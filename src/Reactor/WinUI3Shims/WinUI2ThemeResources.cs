@@ -89,10 +89,11 @@ internal static class WinUI2ThemeResources
         var started = Stopwatch.StartNew();
         ResourceDictionary? overrides;
         string loadState;
+        bool isGenerated = false;
         long tLoad;
         try
         {
-            overrides = LoadOverrides(out loadState);
+            overrides = LoadOverrides(out loadState, out isGenerated);
             tLoad = started.ElapsedMilliseconds;
         }
         catch (Exception ex)
@@ -106,6 +107,36 @@ internal static class WinUI2ThemeResources
         {
             Report(appResources, loadState + " (平台字典保持原样)");
             return;
+        }
+
+        // HighContrast 的 1372 键（1097 个 {ThemeResource SystemColor*}）只在系统
+        // 真的启用高对比时才会被查到。生成路径把它拆成独立片段：当前已是高对比
+        // 就立即补装；否则挂系统事件延迟补装，订阅失败则立即补齐，绝不留下空字典。
+        var hcState = "n/a";
+        if (isGenerated)
+        {
+            bool hcNow;
+            try
+            {
+                // 只用于启动这一刻的探测；延迟触发不用它的事件（AOT 下订阅会失败）。
+                hcNow = new global::Windows.UI.ViewManagement.AccessibilitySettings().HighContrast;
+            }
+            catch { hcNow = false; }
+
+            if (hcNow)
+            {
+                GeneratedWinUI2ThemeOverrides.EnsureHighContrast(overrides);
+                hcState = "eager";
+            }
+            else if (AttachHighContrastDeferred(overrides))
+            {
+                hcState = "deferred";
+            }
+            else
+            {
+                GeneratedWinUI2ThemeOverrides.EnsureHighContrast(overrides);
+                hcState = "eager-subscribe-failed";
+            }
         }
 
         var aliasState = AddRoleAliases(overrides, indexCache ?? new Microsoft.UI.Reactor.Core.OwnEntryIndexCache());
@@ -130,9 +161,52 @@ internal static class WinUI2ThemeResources
 
         started.Stop();
         Report(appResources,
-            $"loaded={loadState} themes={string.Join('/', Themes)} aliases={aliasState} mergeMs={started.ElapsedMilliseconds} "
+            $"loaded={loadState} themes={string.Join('/', Themes)} hc={hcState} aliases={aliasState} mergeMs={started.ElapsedMilliseconds} "
             + $"seg=load:{tLoad} alias:{tAlias - tLoad} add:{tAdd - tAlias} inv:{tInv - tAdd} "
             + $"[{GeneratedWinUI2ThemeOverrides.Diagnostics}]");
+    }
+
+    private static global::Windows.UI.ViewManagement.UISettings? s_uiSettings;
+
+    /// <summary>
+    /// 系统颜色变化（含高对比开关）时补齐 HighContrast 字典。
+    /// <para>不使用 <c>AccessibilitySettings.HighContrastChanged</c>：实测 Native AOT
+    /// 下它的 WinRT 事件源订阅抛 COMException 0x80070490（ERROR_NOT_FOUND，
+    /// <c>EventSource.Subscribe</c>），而 <c>UISettings.ColorValuesChanged</c> 在本
+    /// 应用的主题监听里一直工作正常。这里不判断 HighContrast 属性，任何系统颜色
+    /// 变化都无条件补装——<c>EnsureHighContrast</c> 自身幂等，宁可在深浅色切换时
+    /// 提前补一次，也不能在高对比切换时留下空字典。</para>
+    /// <para>事件在线程池线程回调，补装必须回到 UI 线程；补完后重写该主题的 20 个
+    /// 角色别名（原本从 Default 回落，此时应改为高对比语义色），并丢掉 ThemeRef
+    /// 解析缓存。用静态字段持有 UISettings，避免事件源被 GC 回收。</para>
+    /// </summary>
+    private static bool AttachHighContrastDeferred(ResourceDictionary overrides)
+    {
+        try
+        {
+            var settings = new global::Windows.UI.ViewManagement.UISettings();
+            settings.ColorValuesChanged += (_, _) =>
+            {
+                void Fill()
+                {
+                    try
+                    {
+                        GeneratedWinUI2ThemeOverrides.EnsureHighContrast(overrides);
+                        AddRoleAliases(overrides,
+                            new Microsoft.UI.Reactor.Core.OwnEntryIndexCache(), "HighContrast");
+                        Microsoft.UI.Reactor.Core.ThemeRef.InvalidateResolutionCache();
+                    }
+                    catch { /* 补装失败也不影响进程 */ }
+                }
+
+                var dispatcher = global::Microsoft.UI.Reactor.ReactorApp.UIDispatcher;
+                if (dispatcher is not null) dispatcher.TryEnqueue(Fill);
+                else Fill();
+            };
+            s_uiSettings = settings;
+            return true;
+        }
+        catch { return false; }
     }
 
     private static void Report(ResourceDictionary appResources, string text)
@@ -148,25 +222,32 @@ internal static class WinUI2ThemeResources
     /// 优先用编译期生成的 C# 构造字典（零文本解析）；任何异常回落到原来的
     /// 内嵌文本 <c>XamlReader.Load</c> 解析，保证不会回退成视觉缺陷。
     /// </summary>
-    private static ResourceDictionary? LoadOverrides(out string state)
+    private static ResourceDictionary? LoadOverrides(out string state, out bool isGenerated)
     {
+        isGenerated = false;
         try
         {
             var dictionary = GeneratedWinUI2ThemeOverrides.Build();
             if (dictionary is null)
                 return LoadOverridesFallback(out state);
 
+            isGenerated = true;
             var counts = new List<string>();
             foreach (var theme in Themes)
             {
                 var themed = FindThemeDictionary(dictionary, theme);
-                counts.Add($"{theme}:{themed?.Count ?? -1}");
+                // 生成路径的 HighContrast 是延迟占位，0 不是缺键；显式标出来，
+                // 避免诊断看上去像键级 parity 回退。
+                counts.Add(string.Equals(theme, "HighContrast", StringComparison.Ordinal)
+                    ? $"{theme}:deferred({themed?.Count ?? -1})"
+                    : $"{theme}:{themed?.Count ?? -1}");
             }
             state = "generated:" + string.Join(',', counts);
             return dictionary;
         }
         catch (Exception ex)
         {
+            isGenerated = false;
             return LoadOverridesFallback(out state, ex);
         }
     }
@@ -224,7 +305,8 @@ internal static class WinUI2ThemeResources
     /// </summary>
     private static string AddRoleAliases(
         ResourceDictionary overrides,
-        Microsoft.UI.Reactor.Core.OwnEntryIndexCache indexCache)
+        Microsoft.UI.Reactor.Core.OwnEntryIndexCache indexCache,
+        string? onlyTheme = null)
     {
         var added = 0;
         var missing = 0;
@@ -236,6 +318,9 @@ internal static class WinUI2ThemeResources
 
         foreach (var theme in Themes)
         {
+            // 延迟补装高对比时只重写该主题，Default/Light 的别名保持不变。
+            if (onlyTheme is not null
+                && !string.Equals(theme, onlyTheme, StringComparison.OrdinalIgnoreCase)) continue;
             if (!themedByTheme.TryGetValue(theme, out var themed)) continue;
 
             foreach (var (alias, semantic) in RoleAliases)

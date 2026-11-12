@@ -165,6 +165,7 @@ public sealed class ThemeOverridesGenerator : IIncrementalGenerator
     private static string EmitNullBody(StringBuilder sb)
     {
         sb.AppendLine("    internal static global::Windows.UI.Xaml.ResourceDictionary? Build() => null;");
+        sb.AppendLine("    internal static void EnsureHighContrast(global::Windows.UI.Xaml.ResourceDictionary root) { }");
         sb.AppendLine("}");
         return sb.ToString();
     }
@@ -180,14 +181,38 @@ public sealed class ThemeOverridesGenerator : IIncrementalGenerator
         {
             var v = ThemeVar(theme);
             sb.AppendLine($"        var {v} = new global::Windows.UI.Xaml.ResourceDictionary();");
-            foreach (var line in literal[theme])
-                sb.AppendLine("        " + line);
+            // HighContrast 只在系统真的启用高对比时才有意义：启动期不构造它的
+            // 字面值，字典先留空占位，由 EnsureHighContrast 按需补装。
+            if (!string.Equals(theme, "HighContrast", StringComparison.Ordinal))
+                foreach (var line in literal[theme])
+                    sb.AppendLine("        " + line);
             sb.AppendLine($"        root.ThemeDictionaries[\"{theme}\"] = {v};");
         }
 
         sb.AppendLine("        var __tLit = __sw.ElapsedMilliseconds;");
         sb.AppendLine("        MergeThemeResourceFragment(root, __sw, __tLit);");
         sb.AppendLine("        return root;");
+        sb.AppendLine("    }");
+        sb.AppendLine();
+
+        // 高对比字典的按需补装。启动时它不是「缺键」而是「延迟」：占位字典仍在
+        // ThemeDictionaries 里，系统切到高对比时由 WinUI2ThemeResources 调用本方法
+        // 填满，再补一次角色别名并失效 ThemeRef 解析缓存。
+        sb.AppendLine("    private static bool __hcDone;");
+        sb.AppendLine("    internal static void EnsureHighContrast(global::Windows.UI.Xaml.ResourceDictionary root)");
+        sb.AppendLine("    {");
+        sb.AppendLine("        if (__hcDone) return;");
+        sb.AppendLine("        __hcDone = true;");
+        sb.AppendLine("        var __sw = global::System.Diagnostics.Stopwatch.StartNew();");
+        sb.AppendLine("        if (!(root.ThemeDictionaries[\"HighContrast\"] is global::Windows.UI.Xaml.ResourceDictionary hcDict)) return;");
+        foreach (var line in literal["HighContrast"])
+            sb.AppendLine("        " + line);
+        sb.AppendLine("        var __tLit = __sw.ElapsedMilliseconds;");
+        sb.AppendLine("        if (!(global::Windows.UI.Xaml.Markup.XamlReader.Load(HighContrastFragment) is global::Windows.UI.Xaml.ResourceDictionary fragment)) return;");
+        sb.AppendLine("        var __tLoad = __sw.ElapsedMilliseconds - __tLit;");
+        sb.AppendLine("        if (fragment.ThemeDictionaries[\"HighContrast\"] is global::Windows.UI.Xaml.ResourceDictionary src)");
+        sb.AppendLine("            foreach (var entry in src) hcDict[entry.Key] = entry.Value;");
+        sb.AppendLine("        Diagnostics += \" hcLit=\" + __tLit + \" hcLoad=\" + __tLoad + \" hcMerge=\" + (__sw.ElapsedMilliseconds - __tLit - __tLoad) + \" hcTotal=\" + __sw.ElapsedMilliseconds;");
         sb.AppendLine("    }");
         sb.AppendLine();
     }
@@ -325,20 +350,35 @@ public sealed class ThemeOverridesGenerator : IIncrementalGenerator
     private static void EmitFragmentAndMerge(
         StringBuilder sb, Dictionary<string, List<XElement>> dynamicEls)
     {
-        var fragRoot = new XElement(Ns + "ResourceDictionary",
-            new XAttribute(XNamespace.Xmlns + "x", XNs),
-            new XElement(Ns + "ResourceDictionary.ThemeDictionaries",
-                Themes.Select(theme => (object)new XElement(Ns + "ResourceDictionary",
-                    new XAttribute(Xns + "Key", theme),
-                    dynamicEls[theme]))));
+        static string MakeFragment(string[] themes, Dictionary<string, List<XElement>> els)
+        {
+            return new XElement(Ns + "ResourceDictionary",
+                new XAttribute(XNamespace.Xmlns + "x", XNs),
+                new XElement(Ns + "ResourceDictionary.ThemeDictionaries",
+                    themes.Select(theme => (object)new XElement(Ns + "ResourceDictionary",
+                        new XAttribute(Xns + "Key", theme),
+                        els[theme])))).ToString(SaveOptions.DisableFormatting);
+        }
 
-        var fragText = fragRoot.ToString(SaveOptions.DisableFormatting);
+        void EmitConst(string name, string text)
+        {
+            sb.AppendLine($"    private const string {name} = @\"");
+            // Inside a verbatim string literal every double-quote must be doubled.
+            sb.Append(text.Replace("\"", "\"\""));
+            sb.AppendLine("\";");
+            sb.AppendLine();
+        }
 
-        sb.AppendLine("    private const string ThemeResourceFragment = @\"");
-        // Inside a verbatim string literal every double-quote must be doubled.
-        sb.Append(fragText.Replace("\"", "\"\""));
-        sb.AppendLine("\";");
-        sb.AppendLine();
+        // 启动片段只含 Default / Light 的动态条目（约 230 条）。
+        EmitConst("ThemeResourceFragment", MakeFragment(new[] { "Default", "Light" }, dynamicEls));
+
+        // HighContrast 的 1097 个 {ThemeResource SystemColor*} 条目只在系统启用
+        // 高对比时才会被查到，启动期解析并逐条合并不产生任何可见收益。拆成独立
+        // 片段，由 EnsureHighContrast 在系统确实处于高对比（或运行中切过去）时
+        // 一次性补装。
+        sb.AppendLine("    // HighContrast: deferred until the OS actually runs in high contrast.");
+        EmitConst("HighContrastFragment", MakeFragment(new[] { "HighContrast" }, dynamicEls));
+
         sb.AppendLine("    private static void MergeThemeResourceFragment(global::Windows.UI.Xaml.ResourceDictionary root, global::System.Diagnostics.Stopwatch sw, long tLit)");
         sb.AppendLine("    {");
         sb.AppendLine("        var __t0 = sw.ElapsedMilliseconds;");
@@ -348,7 +388,7 @@ public sealed class ThemeOverridesGenerator : IIncrementalGenerator
         sb.AppendLine("            return;");
         sb.AppendLine("        }");
         sb.AppendLine("        var __tLoad = sw.ElapsedMilliseconds - __t0;");
-        sb.AppendLine("        foreach (var theme in new[] { \"Default\", \"Light\", \"HighContrast\" })");
+        sb.AppendLine("        foreach (var theme in new[] { \"Default\", \"Light\" })");
         sb.AppendLine("        {");
         sb.AppendLine("            if (!(fragment.ThemeDictionaries[theme] is global::Windows.UI.Xaml.ResourceDictionary src)) continue;");
         sb.AppendLine("            if (!(root.ThemeDictionaries[theme] is global::Windows.UI.Xaml.ResourceDictionary dst)) continue;");
