@@ -37,6 +37,20 @@ internal static class GalleryEntryDiagnostics
     private static bool _logStarted;
 
     /// <summary>
+    /// 全量启动自检只在 Debug 默认开启。发布构建（尤其 Native AOT）默认关闭，
+    /// 需要现场排查时可设 REACTOR_GALLERY_FULL_DIAG=1 重新打开。
+    /// </summary>
+    private static bool FullDiagnosticsEnabled()
+    {
+#if DEBUG
+        return true;
+#else
+        try { return Environment.GetEnvironmentVariable("REACTOR_GALLERY_FULL_DIAG") == "1"; }
+        catch { return false; }
+#endif
+    }
+
+    /// <summary>
     /// 正版启动序列里 <c>ReactorApp.Run</c> 的 configure 回调：在根组件挂载前
     /// 注册互操作处理器、启动主题与看门狗，并排一次一次性自检。
     /// </summary>
@@ -59,6 +73,15 @@ internal static class GalleryEntryDiagnostics
         {
             try
             {
+                var appRes = Windows.UI.Xaml.Application.Current?.Resources;
+                // 这一整块是画廊的启动自检，不属于产品路径：4 次语义画刷解析、
+                // Style/ContentPresenter 探针、ApplicationView 读取，以及 1 秒
+                // 定时器下对整棵可视树的递归遍历和动画状态机探测。端到端实测它
+                // 占启动 250ms 以上，定时器还会在首帧之后继续占用 UI 线程。
+                // Release / Native AOT 默认关闭；Debug 保留全量，或显式设置
+                // REACTOR_GALLERY_FULL_DIAG=1 在任意配置下打开。
+                if (FullDiagnosticsEnabled())
+                {
                 foreach (var key in new[]
                 {
                     "TextFillColorPrimaryBrush", "ControlFillColorDefaultBrush",
@@ -69,7 +92,6 @@ internal static class GalleryEntryDiagnostics
                     var darkB = Microsoft.UI.Reactor.Core.ThemeRef.Resolve(key, true) as Windows.UI.Xaml.Media.SolidColorBrush;
                     Log($"THEME {key} light={lightB?.Color.ToString() ?? "null"} dark={darkB?.Color.ToString() ?? "null"}");
                 }
-                var appRes = Windows.UI.Xaml.Application.Current?.Resources;
                 if (appRes is not null
                     && appRes.TryGetValue("SubtleButtonStyle", out var subtle)
                     && subtle is Windows.UI.Xaml.Style subtleStyle)
@@ -210,10 +232,10 @@ internal static class GalleryEntryDiagnostics
                     catch (Exception layoutEx) { Log("TITLEBAR_LAYOUT_FAILED " + layoutEx.GetType().Name + " " + layoutEx.Message); }
                 };
                 layoutTimer.Start();
+                }
 
-                // 常量开销的一次性自检：只读修复报告与两套语义画刷解析值。
-                // 不再自动切换主题、不再遍历整棵资源树 / 可视树 —— 那些是
-                // 定位问题的临时诊断，留在启动路径上会造成明显卡顿。
+                // 保留两行最小诊断：无论配置如何都能核验「走的是编译期生成字典」
+                // 与三主题语义取值，且开销只有一次资源读取 + 两次已缓存的解析。
                 Log("THEME_RESOURCES " + (appRes is not null
                     && appRes.TryGetValue("Reactor.WinUI2ThemeResources", out var repair)
                         ? repair : "none"));

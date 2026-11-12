@@ -184,8 +184,16 @@ public static string Activate(string aumid, string arguments) {
         return string.Format("hr=0x{0:X8} pid=0 (COMException: {1})", ex.ErrorCode, ex.Message);
     }
 }
+
+// 端到端墙钟：UWP 窗口由 ApplicationView 托管，Get-Process.MainWindowHandle
+// 恒为 0，只能枚举顶层窗口按 pid + IsWindowVisible 判定「用户看见窗口」的时刻。
+public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+[DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc cb, IntPtr lParam);
+[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
+[DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
 '@
 $aumid = "$($pkg.PackageFamilyName)!App"
+$tActivate = Get-Date
 $actResult = [Win32Gallery.AppLauncher]::Activate($aumid, $null)
 Write-Host "==> ActivateApplication: $actResult"
 
@@ -193,7 +201,40 @@ Write-Host "==> ActivateApplication: $actResult"
 # 入口外壳（UWP 重写，登记在案）只在包私有 LocalState 写 MAIN / RUN_BEGIN /
 # RUN_RETURNED，异常时写 RUN_THROW。官方示例里一个埋点都没有。
 # 早期把日志写仓库根目录 + catch{} 吞异常，导致"日志不存在"什么都证明不了。
-Start-Sleep -Seconds 5
+
+# 5a. 端到端墙钟：从 ActivateApplication 到「属于本进程的可见顶层窗口」。
+# 库内部日志只覆盖 MAIN -> THEME_RESOLVE，既没算激活/进程加载，也没算首帧；
+# 用户感知的是整段，所以这里补上外部视角的终点。轮询与原本的 5 秒等待合并，
+# 不额外增加部署耗时。
+$appPid = 0
+if ($actResult -match 'pid=(\d+)') { $appPid = [uint32]$Matches[1] }
+$tWindow = $null
+$pollMs = 0
+if ($appPid -gt 0) {
+    $global:measurePid = $appPid
+    $global:measureFound = $false
+    $enumCb = [Win32Gallery.AppLauncher+EnumWindowsProc]{
+        param([IntPtr]$hWnd, [IntPtr]$lParam)
+        [uint32]$winPid = 0
+        [void][Win32Gallery.AppLauncher]::GetWindowThreadProcessId($hWnd, [ref]$winPid)
+        if ($winPid -eq $global:measurePid -and
+            [Win32Gallery.AppLauncher]::IsWindowVisible($hWnd)) {
+            $global:measureFound = $true
+            return $false
+        }
+        return $true
+    }
+    $poll = [Diagnostics.Stopwatch]::StartNew()
+    while (-not $global:measureFound -and $poll.ElapsedMilliseconds -lt 15000) {
+        [void][Win32Gallery.AppLauncher]::EnumWindows($enumCb, [IntPtr]::Zero)
+        if (-not $global:measureFound) { Start-Sleep -Milliseconds 10 }
+    }
+    $pollMs = $poll.ElapsedMilliseconds
+    if ($global:measureFound) { $tWindow = Get-Date }
+}
+# 仍等够 5 秒，让延迟诊断（1s 定时器 + 250ms 状态机）写完日志。
+$remaining = 5 - [int][math]::Floor($pollMs / 1000)
+if ($remaining -gt 0) { Start-Sleep -Seconds $remaining }
 Write-Host ""
 if (Test-Path $startupLog) {
     Write-Host "==> startup log: $startupLog"
@@ -217,6 +258,31 @@ Write-Host "==> 本次激活之后的崩溃事件：$($crashes.Count)"
 foreach ($c in $crashes) {
     $m = ($c.Message -replace "`r`n", ' ') -replace '\s+', ' '
     Write-Host "    $($c.TimeCreated.ToString('HH:mm:ss')) $($m.Substring(0, [Math]::Min(220, $m.Length)))"
+}
+
+# ---- 6. 端到端分解 ----
+# 把外部墙钟与 startup.log 的内部时间戳对齐，避免只报「库内一小段变快了」
+# 却与用户看到的整段启动体验脱节。
+if ($tWindow -and (Test-Path $startupLog)) {
+    $logLines = @(Get-Content $startupLog)
+    function Get-LogTime([string]$pattern) {
+        $hit = $logLines | Where-Object { $_ -match $pattern } | Select-Object -First 1
+        if ($hit -and $hit -match '^\[(\d{2}:\d{2}:\d{2}\.\d{3})\]') {
+            return [datetime]::ParseExact($Matches[1], 'HH:mm:ss.fff', $null)
+        }
+        return $null
+    }
+    $tMain = Get-LogTime '] MAIN'
+    $tResolve = Get-LogTime '] THEME_RESOLVE'
+    $total = [int]($tWindow - $tActivate).TotalMilliseconds
+    $preMain = if ($tMain) { [int]($tMain - $tActivate).TotalMilliseconds } else { -1 }
+    # 窗口创建由 Window.Activate() 决定，诊断回调是排进 UI 队列的，可能晚于
+    # 窗口出现；所以主分解用 MAIN->window，不用会给出负值的 RESOLVE->window。
+    $appToWindow = if ($tMain) { [int]($tWindow - $tMain).TotalMilliseconds } else { -1 }
+    $inApp = if ($tMain -and $tResolve) { [int]($tResolve - $tMain).TotalMilliseconds } else { -1 }
+    Write-Host "==> END_TO_END activate->window=${total}ms  (process-activation=${preMain}ms, MAIN->window=${appToWindow}ms; MAIN->THEME_RESOLVE=${inApp}ms)"
+} elseif (-not $tWindow) {
+    Write-Host "==> END_TO_END 未捕获到可见窗口（15s 超时，pid=$appPid）"
 }
 
 Write-Host ""
