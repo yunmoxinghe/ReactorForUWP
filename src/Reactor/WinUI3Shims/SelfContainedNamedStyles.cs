@@ -104,8 +104,12 @@ internal static class SelfContainedNamedStyles
     /// <summary>
     /// 幂等地把「角色别名层 + 样式层」合并进应用资源。必须在
     /// XamlControlsResources 已挂载、且任何控件挂载之前调用。
+    /// <paramref name="indexCache"/> 与 <c>WinUI2ThemeResources.Install</c> 共用，
+    /// 复用它已经建好的主题字典自身条目快照。
     /// </summary>
-    internal static void EnsureRegistered(ResourceDictionary resources)
+    internal static void EnsureRegistered(
+        ResourceDictionary resources,
+        Microsoft.UI.Reactor.Core.OwnEntryIndexCache? indexCache = null)
     {
         if (resources is null) return;
 
@@ -124,7 +128,7 @@ internal static class SelfContainedNamedStyles
         // 每份 1283~1718 条的主题子字典（逐条跨 WinRT 边界），是启动期主要开销。
         // 快照按需建立、只覆盖下面的循环（bundle 在循环结束后才并入资源树），
         // 不存在过期问题。
-        var indexCache = new Microsoft.UI.Reactor.Core.OwnEntryIndexCache();
+        var indexCacheOrLocal = indexCache ?? new Microsoft.UI.Reactor.Core.OwnEntryIndexCache();
         var aliasWatch = Stopwatch.StartNew();
         // 诊断：把「普通 / Disabled」两组角色画刷的实际颜色发布出来，用来区分
         // 「VSM 没切到 Disabled」和「两个画刷解析成了同一种颜色」这两种故障。
@@ -137,7 +141,7 @@ internal static class SelfContainedNamedStyles
             foreach (var (alias, semantic) in SubtleAliases)
             {
                 // 主路径：拿平台该主题字典里的语义画刷实例（共享、随主题切换）。
-                var brush = FindThemeBrush(resources, theme, semantic, indexCache);
+                var brush = FindThemeBrush(resources, theme, semantic, indexCacheOrLocal);
                 if (brush is not null) fromPlatform++;
                 else
                 {
@@ -151,7 +155,7 @@ internal static class SelfContainedNamedStyles
 
             foreach (var (alias, semantic) in TitleBarAliases)
             {
-                var brush = FindThemeBrush(resources, theme, semantic, indexCache);
+                var brush = FindThemeBrush(resources, theme, semantic, indexCacheOrLocal);
                 if (brush is not null) fromPlatform++;
                 else
                 {

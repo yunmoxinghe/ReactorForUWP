@@ -1912,11 +1912,15 @@ public partial class ReactorApplication : Application, IXamlMetadataProvider
         // 自包含、每主题字面值的完整字典（三套 ThemeDictionaries，内部无
         // StaticResource），标签键覆盖平台条目；主题切换仍由原生 {ThemeResource}
         // 与元素级 RequestedTheme 完成。
-        global::Microsoft.UI.Reactor.Compat.WinUI2ThemeResources.Install(Resources);
+        // 资源引导是同一批启动期查找：Install 的 60 次角色别名查找与
+        // EnsureRegistered 的 60 次语义画刷查找共用一份自身条目快照，避免
+        // 两处各自把三份 1283~1718 条的主题字典重新枚举一遍。
+        var indexCache = new global::Microsoft.UI.Reactor.Core.OwnEntryIndexCache();
+        global::Microsoft.UI.Reactor.Compat.WinUI2ThemeResources.Install(Resources, indexCache);
 
         // 顺序不能反：自包含字典必须先挂上，别名层与 Style 里的 {ThemeResource}
         // 才能在 XamlReader.Load / 首次 mount 时查到键。
-        global::Microsoft.UI.Reactor.Compat.SelfContainedNamedStyles.EnsureRegistered(Resources);
+        global::Microsoft.UI.Reactor.Compat.SelfContainedNamedStyles.EnsureRegistered(Resources, indexCache);
     }
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)

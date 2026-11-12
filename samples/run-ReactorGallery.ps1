@@ -6,12 +6,21 @@
 # 所以松散注册前要先补清单、拷资源、生成 resources.pri），但名字全部按 ReactorGallery 写死。
 #
 # 用法：
-#   powershell -ExecutionPolicy Bypass -File samples/run-ReactorGallery.ps1            # x64
+#   powershell -ExecutionPolicy Bypass -File samples/run-ReactorGallery.ps1            # x64 / Debug
 #   powershell -ExecutionPolicy Bypass -File samples/run-ReactorGallery.ps1 -Platform arm64
+#   powershell -ExecutionPolicy Bypass -File samples/run-ReactorGallery.ps1 -Configuration Release
+#   powershell -ExecutionPolicy Bypass -File samples/run-ReactorGallery.ps1 -Aot       # x64 / Release / Native AOT publish 布局
 param(
     [ValidateSet('x64', 'arm64')]
-    [string]$Platform = 'x64'
+    [string]$Platform = 'x64',
+    [ValidateSet('Debug', 'Release')]
+    [string]$Configuration = 'Debug',
+    [switch]$Aot,
+    # 诊断用：跳过 makepri 重生成，沿用布局里已有的 resources.pri。
+    [switch]$SkipPri
 )
+
+if ($Aot -and $Configuration -ne 'Release') { $Configuration = 'Release' }
 
 $ErrorActionPreference = 'Stop'
 # Add-AppxPackage 的进度刷屏会盖掉真正的报错。
@@ -19,14 +28,23 @@ $ProgressPreference = 'SilentlyContinue'
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $projDir  = Join-Path $repoRoot "samples/ReactorGallery"
-$layout   = Join-Path $projDir "bin/$Platform/Debug/net10.0-windows10.0.26100.0/win-$Platform"
+$tfmDir   = Join-Path $projDir "bin/$Platform/$Configuration/net10.0-windows10.0.26100.0/win-$Platform"
+# Native AOT 的 publish 产物在 publish/ 子目录；普通 build 直接用 TFM 布局。
+$layout   = if ($Aot) { Join-Path $tfmDir 'publish' } else { $tfmDir }
 $manifest = Join-Path $layout "AppxManifest.xml"
 $srcManifest = Join-Path $projDir "Package.appxmanifest"
 $exe      = Join-Path $layout "ReactorGallery.exe"
 
 if (-not (Test-Path $exe)) {
-    throw "找不到 $exe`n先构建：dotnet build samples/ReactorGallery/ReactorGallery.csproj -c Debug -p:Platform=$Platform -p:RuntimeIdentifier=win-$Platform"
+    $hint = if ($Aot) {
+        "dotnet publish samples/ReactorGallery/ReactorGallery.csproj -c Release -p:Platform=$Platform -p:RuntimeIdentifier=win-$Platform -p:ReactorAot=true"
+    } else {
+        "dotnet build samples/ReactorGallery/ReactorGallery.csproj -c $Configuration -p:Platform=$Platform -p:RuntimeIdentifier=win-$Platform"
+    }
+    throw "找不到 $exe`n先构建：$hint"
 }
+$flavor = if ($Aot) { "$Configuration / Native AOT" } else { $Configuration }
+Write-Host "==> 布局 $layout（$flavor）"
 
 # ---- 1. 清单：CLI 构建只出 exe/dll，没有 AppxManifest.xml，从源清单补一份可注册的 ----
 # 始终从源清单重新生成（覆盖旧布局清单），确保 Package.appxmanifest 的改动
@@ -82,35 +100,40 @@ foreach ($seg in @('Images', 'Assets')) {
 # 实测 WER minidump 里留有 `0,80070002,<layout>\resources.pri`（ERROR_FILE_NOT_FOUND）。
 # 同仓 UwpLifecycleProbe/run-probe.ps1:133-154 已验证这套 makepri 做法是必需且可行的。
 $priPath = Join-Path $layout 'resources.pri'
-$makepri = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin\10.0.26100.0\x64\makepri.exe'
-if (-not (Test-Path $makepri)) {
-    $makepri = Get-ChildItem (Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin') `
-        -Recurse -Filter 'makepri.exe' -ErrorAction SilentlyContinue |
-        Where-Object FullName -Match '\\x64\\' | Select-Object -First 1 -ExpandProperty FullName
-}
-if (-not $makepri) {
-    $makepri = Get-ChildItem (Join-Path $env:USERPROFILE '.nuget\packages\microsoft.windows.sdk.buildtools') `
-        -Recurse -Filter 'makepri.exe' -ErrorAction SilentlyContinue |
-        Where-Object FullName -Match '\\x64\\' | Select-Object -First 1 -ExpandProperty FullName
-}
-if (-not $makepri) { throw '找不到 makepri.exe（Windows SDK 或 Microsoft.Windows.SDK.BuildTools 包）' }
+if ($SkipPri) {
+    if (-not (Test-Path $priPath)) { throw "-SkipPri 指定了但布局里没有 $priPath" }
+    Write-Host "==> 沿用已有 resources.pri（-SkipPri）"
+} else {
+    $makepri = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin\10.0.26100.0\x64\makepri.exe'
+    if (-not (Test-Path $makepri)) {
+        $makepri = Get-ChildItem (Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin') `
+            -Recurse -Filter 'makepri.exe' -ErrorAction SilentlyContinue |
+            Where-Object FullName -Match '\\x64\\' | Select-Object -First 1 -ExpandProperty FullName
+    }
+    if (-not $makepri) {
+        $makepri = Get-ChildItem (Join-Path $env:USERPROFILE '.nuget\packages\microsoft.windows.sdk.buildtools') `
+            -Recurse -Filter 'makepri.exe' -ErrorAction SilentlyContinue |
+            Where-Object FullName -Match '\\x64\\' | Select-Object -First 1 -ExpandProperty FullName
+    }
+    if (-not $makepri) { throw '找不到 makepri.exe（Windows SDK 或 Microsoft.Windows.SDK.BuildTools 包）' }
 
-# 每次部署都重生成：Assets/ControlImages 变动后资源索引必须跟着更新。
-# makepri 会往 stderr 写进度，配合 $ErrorActionPreference='Stop' 会误判为失败，临时降级。
-$priName = $x.Package.Identity.Name
-$configPath = Join-Path $layout 'priconfig.xml'
-$prevEap = $ErrorActionPreference
-$ErrorActionPreference = 'Continue'
-try {
-    & $makepri createconfig /cf $configPath /dq en-US /o 2>&1 | Out-Null
-    & $makepri new /pr $layout /cf $configPath /of $priPath /in $priName /o 2>&1 | Out-Null
-} finally {
-    $ErrorActionPreference = $prevEap
+    # 每次部署都重生成：Assets/ControlImages 变动后资源索引必须跟着更新。
+    # makepri 会往 stderr 写进度，配合 $ErrorActionPreference='Stop' 会误判为失败，临时降级。
+    $priName = $x.Package.Identity.Name
+    $configPath = Join-Path $layout 'priconfig.xml'
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        & $makepri createconfig /cf $configPath /dq en-US /o 2>&1 | Out-Null
+        & $makepri new /pr $layout /cf $configPath /of $priPath /in $priName /o 2>&1 | Out-Null
+    } finally {
+        $ErrorActionPreference = $prevEap
+    }
+    if (-not (Test-Path $priPath)) {
+        throw "makepri 未生成 $priPath（WinUI 2 资源解析会失败并 0xc000027b 闪退）"
+    }
+    Write-Host "==> resources.pri 已生成（makepri, in=$priName）"
 }
-if (-not (Test-Path $priPath)) {
-    throw "makepri 未生成 $priPath（WinUI 2 资源解析会失败并 0xc000027b 闪退）"
-}
-Write-Host "==> resources.pri 已生成（makepri, in=$priName）"
 
 # ---- 3. 先卸掉同 Identity 的旧注册（换目录或重构建后避免冲突） ----
 [xml]$manifestXml = Get-Content $manifest

@@ -75,8 +75,13 @@ internal static class WinUI2ThemeResources
 
     /// <summary>
     /// 在 <c>XamlControlsResources</c> 合并进应用资源之后调用。幂等。
+    /// <paramref name="indexCache"/> 可由调用方与紧随其后的
+    /// <c>SelfContainedNamedStyles.EnsureRegistered</c> 共享，避免两处各自
+    /// 把同一批主题子字典重新枚举一遍。
     /// </summary>
-    internal static void Install(ResourceDictionary appResources)
+    internal static void Install(
+        ResourceDictionary appResources,
+        Microsoft.UI.Reactor.Core.OwnEntryIndexCache? indexCache = null)
     {
         if (appResources is null) return;
         if (appResources.TryGetValue(ReportKey, out _)) return;
@@ -103,7 +108,7 @@ internal static class WinUI2ThemeResources
             return;
         }
 
-        var aliasState = AddRoleAliases(overrides);
+        var aliasState = AddRoleAliases(overrides, indexCache ?? new Microsoft.UI.Reactor.Core.OwnEntryIndexCache());
         overrides[MarkerKey] = true;
         var tAlias = started.ElapsedMilliseconds;
 
@@ -217,15 +222,16 @@ internal static class WinUI2ThemeResources
     /// 把 WinUI 3 的角色别名写进同一份字典：直接复制本字典同主题语义画刷的
     /// 字面 Color/Opacity，保证别名与语义层在同一主题下取值一致。
     /// </summary>
-    private static string AddRoleAliases(ResourceDictionary overrides)
+    private static string AddRoleAliases(
+        ResourceDictionary overrides,
+        Microsoft.UI.Reactor.Core.OwnEntryIndexCache indexCache)
     {
         var added = 0;
         var missing = 0;
         var seen = new HashSet<string>(StringComparer.Ordinal);
 
-        // 60 次查找共用同一批自身条目快照。原先每次查找都线性枚举主题子字典
+        // 60 次查找共用调用方给的批次快照。原先每次查找都线性枚举主题子字典
         // （每份 1283~1718 条，逐条跨 WinRT 边界），Debug 实测这一段占 5.8 秒。
-        var indexCache = new Microsoft.UI.Reactor.Core.OwnEntryIndexCache();
         var themedByTheme = FindAllThemeDictionaries(overrides);
 
         foreach (var theme in Themes)
