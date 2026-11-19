@@ -1742,27 +1742,26 @@ public static partial class ReactorApp
 /// </summary>
 public partial class ReactorApplication : Application, IXamlMetadataProvider
 {
-    // XAML metadata provider for Reactor's own types.
-    //
-    // Historically this was resolved with Type.GetType("<...Reactor_XamlTypeInfo.
-    // XamlMetaDataProvider>") + Activator.CreateInstance, guarded by a
-    // [DynamicDependency]. That generated provider never materializes in this build:
-    // no target in the repo emits it, the XAML compiler leaves XamlTypeInfo.g.cs empty,
-    // and ILC reported IL2036 ("Unresolved type ... in DynamicDependencyAttribute")
-    // on every publish. The lookup therefore always returned null and fell through to
-    // the WinUI2 provider below — while the string-based Type.GetType and Activator
-    // call still made ILC's --scanreflection conservatively root extra EETypes and
-    // method bodies.
-    //
-    // Reference the concrete type directly so the whole chain is statically reachable
-    // under Native AOT. (UWP/WinUI2 provider is in Microsoft.UI.Xaml.XamlTypeInfo;
-    // Windows.UI.Xaml.XamlTypeInfo is WinUI3-only.)
+    // XAML metadata provider for Reactor's own types. Framework MSBuild now emits
+    // Reactor_XamlTypeInfo.XamlMetaDataProvider; resolve and preserve it using the same
+    // assembly-qualified lookup as the official implementation. The generated provider
+    // chains to WinUI2's XamlControls provider (see XamlTypeInfo.g.cs); if a build does
+    // not run the Framework XAML compiler, retain the WinUI2 provider fallback.
     private IXamlMetadataProvider? _reactorProvider;
 
     private IXamlMetadataProvider ReactorProvider => _reactorProvider ??= CreateReactorProvider();
 
+    [DynamicDependency(DynamicallyAccessedMemberTypes.PublicConstructors,
+        "Microsoft.UI.Reactor.Reactor_XamlTypeInfo.XamlMetaDataProvider", "Reactor")]
     private static IXamlMetadataProvider CreateReactorProvider()
-        => new Microsoft.UI.Xaml.XamlTypeInfo.XamlControlsXamlMetaDataProvider();
+    {
+        var providerType = global::System.Type.GetType(
+            "Microsoft.UI.Reactor.Reactor_XamlTypeInfo.XamlMetaDataProvider, Reactor",
+            throwOnError: false);
+        return providerType is null
+            ? new Microsoft.UI.Xaml.XamlTypeInfo.XamlControlsXamlMetaDataProvider()
+            : (IXamlMetadataProvider)global::System.Activator.CreateInstance(providerType)!;
+    }
 
     // Fallback provider covering types WinUI may look up by-string that are not in the
     // generated library provider (e.g. user-defined types in the consuming project
@@ -1828,8 +1827,10 @@ public partial class ReactorApplication : Application, IXamlMetadataProvider
         // App.xbf 由 XAML 框架在 ctor 返回后、首个 DispatcherQueue 回调前物化
         // （即资源在构造期仍不可读，0x8000FFFF）。
         //
-        // 本工程没有 XAML 编译管线（csproj xaml-free，无生成 InitializeComponent），
-        // 只能程序化合并字典。2026-11-08 实测两处都太早：
+        // 本工程现已由 Framework MSBuild 编译 ReactorApplication.xaml 并打包 XBF，
+        // 但生成物是 Page/Nested LoadComponent 形态；P3 实测构造期调用该
+        // InitializeComponent 会在 Application.Resources 访问处失败，因此此处
+        // 不调用它，仍使用已验证的程序化资源引导。2026-11-08 实测两处都太早：
         //   • 构造期末尾（已先调 XamlControlsXamlMetaDataProvider.Initialize）：
         //     Application.Resources 的 getter 本身抛
         //     ABI.Windows.UI.Xaml.IApplicationMethods.get_Resources

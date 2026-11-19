@@ -2,7 +2,7 @@
 
 日期：2026-11-19  
 分支：`rebuild/p0p1`  
-状态：计划已确定；最小编译探针已落盘，尚未取得构建与运行证据。
+状态：P0/P1 Framework MSBuild 编译与打包有历史通过记录；P2 冷启动通过但未证明根 XBF 被加载；P3 Page/Nested 构造期 `InitializeComponent` 失败并已回退。真正 ApplicationDefinition 路径尚未验证。
 
 ## 1. 目标
 
@@ -83,7 +83,7 @@ Reactor/Hosting/ReactorApplication.xbf
 
 原来的 `<Page Remove="Hosting\ReactorApplication.xaml" />` 已移除，因此官方 XAML 可重新进入默认 XAML 项。
 
-**这只是探针，不代表切换成功。** 直接调用 VS `MSBuild.exe` 曾被命令策略拦截，目前尚无真实 XAML 编译结果。手写文件仍保留在磁盘上用于回退。
+**本节是 2026-11-19 执行前的状态说明，已被后续记录取代。** Framework MSBuild 已生成 `.g.cs`、`.g.i.cs` 与 XBF，XBF 已进入包；但该 XAML 被编为 Page/Nested，P3 实测构造期调用其 `LoadComponent` 失败。P2 冷启动走的是程序化资源引导，不代表根 XBF 实际参与运行。手写文件仍保留作回退。
 
 ## 4. 分阶段执行
 
@@ -182,7 +182,7 @@ P0–P2 全部通过后，再按小批次处理：
   - nupkg 清单确认 `lib/net11.0-windows10.0.26100/Reactor/Hosting/ReactorApplication.xbf`（656 B）。
   - 最小应用输出也出现 `Reactor/Hosting/ReactorApplication.xbf`。
 - **桥本身可用**：`uwp-bridge.exe` 由 `dotnet build -c Release` 编出，一次性 `-Build` 模式能正确调用 VS MSBuild 并返回完整日志。
-- **P2 运行取证**：本次 `net11.0` Debug 产物已松散注册并冷启动成功。
+- **P2 冷启动取证（有限通过）**：本次 `net11.0` Debug 产物已松散注册并冷启动成功；该结果证明当前启动路径可运行，不证明 `ReactorApplication.xbf`/生成 `InitializeComponent` 被执行。完整 P2 门槛第 2 项仍未满足，不能写成“根 XAML 加载通过”。
   - 注册前先 `Remove-AppxPackage` 卸载了指向 `Release/net10.0/publish`（11/17 旧版）的旧注册，再用 `Add-AppxPackage -Register` 注册本次布局 `bin/x64/Debug/net11.0-windows10.0.26100.0/win-x64/AppxManifest.xml`。
   - `InstallLocation` 确认指向本次 net11 Debug 布局；`IsDevelopmentMode=True`、`Status=Ok`。
   - 启动后进程 `UwpTemplateReactor` (PID 18588) 的 `Path` 为本次布局内 `UwpTemplateReactor.exe`，`ApplicationFrameHost` 窗口标题「UWP 模板」，`Responding=True`，最近 3 分钟无 `Application Error` / `W ER` / `.NET Runtime` 崩溃事件。
@@ -202,4 +202,4 @@ P0–P2 全部通过后，再按小批次处理：
 
 ### 下一步
 
-P0/P1/P2 均已通过，可进入 P3：删除手写 `ReactorApplication.AppXaml.cs` 的 `InitializeComponent` 编译引用、撤资源引导、清理 XBF 私有宿主。执行前先备份当前可运行版本，逐项删除后重新走 P0→P2 验证；`[ReactorXaml]` 的 `B-025` 独立处理，不与官方 XAML 混同。正式发布（签名 MSIX）仍需受信任证书，另行解决。
+不得按旧计划删除手写回退/程序化资源引导，也不得在构造期重新调用 Page/Nested 生成的 `InitializeComponent`。先在隔离最小工程验证真正 `ApplicationDefinition` 的 XAML 编译模板、Application 类型归属、XBF/PRI 发现、入口唯一性和既有顶级语句/App.xaml 冲突；在该原型通过且纯代码消费端运行闭环通过之前，保留当前可运行的 dispatcher bootstrap。`[ReactorXaml]` 的 `B-025` 独立处理。正式发布（签名 MSIX）仍需受信任证书，另行解决。

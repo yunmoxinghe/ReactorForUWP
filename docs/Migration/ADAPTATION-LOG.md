@@ -1,4 +1,4 @@
-﻿# ADAPTATION-LOG — 适配修改日志
+# ADAPTATION-LOG — 适配修改日志
 
 > 每次修改官方代码（含布局调整）必须在此登记。字段：日期 / 文件或编号 / 原因 / 原实现 → 新实现 / 语义是否变化。
 > 阶段 1 原则上是纯复制，本表应只有布局类条目；出现第二种类型的条目说明越界了。
@@ -964,4 +964,19 @@ L3 activated
 - 手写 `ReactorApplication.AppXaml.cs` 与 `<Compile Remove>` 已恢复；构造函数不再调 `InitializeComponent()`；官方 XAML 仍正常编译、XBF 仍入包（P0/P1 成果保留）。
 - 临时改动的中间 manifest/recipe 已从 `.p3bak` 还原；遗留 `AppX.p3old`、`AppX/.winapp/debug`、`.debug` manifest 属中间产物，不影响源码。
 
-**后续**：XAML-first 停在 P2（产物级对齐官方：XAML 编译 + XBF 打包 + 运行通过）。P3「构造期由 XAML 物化控件资源」这条路在本机 SDK 下被证明不可行；若要继续靠拢官方，方向应是让 XAML 编成 `ApplicationDefinition` 模板（去掉 Page/Nested 形态的 LoadComponent），或维持现有 C# 资源引导（已验证稳定），不要再直接在构造期调 Page 形态的 `InitializeComponent()`。
+**后续（状态更正，2026-11-20）**：P0/P1 的编译与打包通过；P2 只证明含 XBF 布局可由当前 C# dispatcher bootstrap 冷启动，并未证明 `ReactorApplication.xbf` 被运行时加载。P3 当前 Page/Nested `InitializeComponent()` 构造期失败，已回退；真正 `ApplicationDefinition` 与 PRI/入口语义仍需隔离原型，不得将其可行性假定为结论。程序化资源引导继续作为已验证的运行路径。
+
+
+## 2026-11-20 XAML metadata provider 接回 Framework MSBuild 生成表
+
+**修改文件**：`src/Reactor/Hosting/ReactorApp.cs`（官方来源文件，最初 `OriginalHash` 保留于 `FILE-MAPPING.csv`，状态继续为 `MODIFIED`）。
+
+**原因**：Framework MSBuild 已生成 `Microsoft.UI.Reactor.Reactor_XamlTypeInfo.XamlMetaDataProvider`；生成的 `XamlTypeInfo.g.cs` 类型表包含 `ReactorApplication`、`XamlControlsResources` 等，并在 `OtherProviders` 中委托给 WinUI 2 的 `XamlControlsXamlMetaDataProvider`。但 ReactorApplication 原实现直接实例化 WinUI 2 provider，跳过自身 XAML 编译器生成的类型表。官方 `ReactorApp.cs` 有相同场景的程序集限定查找与 `DynamicDependency` 保活实现。
+
+**原实现与新实现**：原实现固定返回 `new Microsoft.UI.Xaml.XamlTypeInfo.XamlControlsXamlMetaDataProvider()`；新实现按官方方式查找 `Microsoft.UI.Reactor.Reactor_XamlTypeInfo.XamlMetaDataProvider, Reactor`，对其公有构造函数应用 `DynamicDependency`，找到时实例化生成 provider；没有 Framework XAML 生成物时继续回退到 WinUI 2 provider。同步更正构造函数注释中“本工程没有 XAML 编译管线”的失实描述：当前 XAML 已编译/打包，但输出是 Page/Nested 形态，P3 构造期加载曾失败，所以当前不调用它。
+
+**行为语义**：预期 metadata 查询会先看 Reactor 自身生成类型，再由生成 provider 转发 WinUI 2 控件类型；没有生成表的构建仍保持旧 WinUI 2 provider 行为。此改动不调用 `InitializeComponent`，不改变程序化资源引导和消费者入口。metadata 运行时命中与 AOT 保活效果尚未验证，不标记为通过。
+
+**验证**：本轮读取的生成 `XamlTypeInfo.g.cs` 可见 Reactor/XamlControlsResources 类型表及 WinUI 2 `OtherProviders` 转发。执行 `dotnet build src/Reactor/Reactor.csproj -c Release --no-restore` 失败：`TimePickerElement.Descriptor.g.cs`、`DatePickerElement.Descriptor.g.cs` 报 `CS8600`，并有 `NU1510`；错误位于生成 wrapper，不是 `ReactorApp.cs`，但整体 build 仍判失败。本轮没有重跑 UWP 启动、metadata 查询或 Native AOT/trim。
+
+**未解决**：完成 Framework MSBuild 构建后，以最小 consumer 观测 `ReactorProvider` 实际类型及 `GetXamlType` 查询结果；之后单独验证 AOT/trimming。ApplicationDefinition/根 XAML 运行时物化是另一问题，不由本次 provider 变更解决。
