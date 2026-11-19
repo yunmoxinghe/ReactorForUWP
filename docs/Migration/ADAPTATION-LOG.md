@@ -937,3 +937,26 @@ L3 activated
 - **页面渲染时序**：用户报「页面还没渲染就出窗口」。连拍 40 帧（`tools/startup-frames/`，首帧即可截起）尺寸完全一致、均为完整页面，未复现空白窗口中间态。源码侧确认顺序正确：`ReactorWindow.MountAndActivate`（`ReactorWindow.cs:847-868`）先 `_host.Mount()`（首帧同步渲染，`ReactorHost.cs:933-945`），再 `_window.Activate()`；`OnLaunched → StartPrimaryUi → OpenWindowCore`（`ReactorApp.cs:2111-2185`）全同步，无异步队列把渲染推到出窗之后。故本次未观察到该异常形态，需用户明确「页面没渲染」的具体表现（空白／无内容／旧内容闪现／某控件缺失），再按运行时证据定位，不做猜测性修改。
 - `winapp run --debug-output` 的日志（`%LOCALAPPDATA%\Temp\winapp-dumps\debug-<PID>-*.log`）只有 WarpPal `80004002` 与首次异常 `0x40080201`，无 Reactor 启动探针；不据此判定渲染失败。
 - `--detach` 与 `--debug-output` 互斥；`WinAppDeployCmd` 只支持远程设备（本机 EXIT 87），不能替代 `winapp run`。
+
+## 2026-11-19 P3 Step A+B — 切官方 InitializeComponent，删手写兼容层
+
+**回退点**：`78184c1`（P0/P1/P2 通过的能跑状态）；本步提交 `f63c384`。
+
+**改动文件**（3 个）：
+- `src/Reactor/Hosting/ReactorApplication.AppXaml.cs`：删除（手写 `InitializeComponent` 兼容层，61 行）。
+- `src/Reactor/Reactor.csproj`：移除 `<Compile Remove="Hosting\ReactorApplication.AppXaml.cs" />` 及「暂时保留作回退」注释。
+- `src/Reactor/Hosting/ReactorApp.cs`：① `ReactorApplication()` 构造函数调编译器生成的 `InitializeComponent()`；② `TryBootstrapCompiledResources` 加 `XamlControlsResources` 判重。
+
+**修改原因**：官方 Reactor 的 `ReactorApplication` 在构造期调 `InitializeComponent()` 加载 `XamlControlsResources`。P0 已恢复 UWP XAML 编译，手写兼容层成了重复实现。目标是把控件资源层的职责交回官方 XAML，减少私有兼容设施。
+
+**关键事实校正**：切换前注释断言「官方 Application 模板生成的 InitializeComponent 只含 _contentLoaded 守卫、不含 LoadComponent」。但本机 VS 16/18 SDK（10.0.26100.9457）生成产物 `obj/x64/Debug/net11.../Hosting/ReactorApplication.g.i.cs:36-37` 实际含 `Application.LoadComponent(this, "ms-appx:///Reactor/Hosting/ReactorApplication.xaml", ComponentResourceLocation.Nested)`——是 Page 形态的真实加载，不是空操作。历史推理作为决策记录保留在构造函数注释里，并标明以本机产物为准。
+
+**原实现与新实现的区别**：
+- 原：控件资源层由 `BootstrapWinUi2Resources` 用 C# `new XamlControlsResources() + Version2` 构造，排到 UI 队列执行；官方 XAML 虽已编译但无人调用其 `InitializeComponent`。
+- 新：构造期 `InitializeComponent()` 先由 XAML 运行时物化 `XamlControlsResources` 为 `Application.Resources`；Bootstrap 的 compiled 路径与纯 C# 路径都先判重，已是该类型则不再 new 一份。
+
+**是否改变官方语义**：向官方靠拢——构造期由 XAML 加载控件资源，与官方一致。保留的偏差：`ReactorApplication.xaml` 被本机编成 Page 形态（Nested）而非 ApplicationDefinition，加载时机在构造期显式调用；主题覆盖/命名样式/平台修补层继续由 `BootstrapWinUi2Resources` 提供（官方无此层，属 UWP 适配，按计划保留不误删）。
+
+**验证状态**：
+- 编译：`uwp-bridge -Build Reactor.csproj -c Debug -p x64`，exitCode=0（`tools/p3-step-ab-build.log`）。
+- **未做运行取证**：用户要求「先别跑 UI 测试」。P3 通过门槛（资源行为一致、无新增启动回退）尚未验证，不能标记完成。待允许后用 `winapp run` 跑最小应用，验 `Application.Resources` 是单一 XamlControlsResources、主题字典齐全、首帧正常。
