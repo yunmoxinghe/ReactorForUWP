@@ -5,7 +5,7 @@
 
 ## 结论摘要
 
-**消费方保持纯代码入口、不手写 `App.xaml` 是可行且当前已有实现的目标；“库内根 XAML 已按官方机制实际加载”则尚未实现/证明。** 当前工程用 Framework MSBuild 生成并打包 `ReactorApplication.xbf`，但 `ReactorApplication` 构造函数不调用生成的 `InitializeComponent()`，应用实际依赖 dispatcher 队列上的 C# 资源引导。构造期调用当前 `Page/Nested` 生成器入口已有失败记录。因此，“XBF 存在/已打包/应用冷启动成功”不能表述为“根 XAML 已加载”。
+**消费方保持纯代码入口、不手写 `App.xaml` 已在隔离运行探针中实现；库内根 XAML 自动加载也已证明可行，但仅限物理文件基名为 `App.xaml` 的 `ApplicationDefinition` 原型。** 当前产品仍把 `Hosting/ReactorApplication.xaml` 编为 Page/Nested 并走 C# dispatcher bootstrap；从官方源路径生成 App.xaml basename 的可复用 MSBuild/NuGet 链尚未打通。因此，不能把原型通过写成产品已对齐。
 
 当前 `ReactorApplication` 的 metadata provider 还有一个明确的可修复差异：Framework MSBuild 已生成 `Reactor_XamlTypeInfo.XamlMetaDataProvider`，但运行时主 provider 曾直接创建 WinUI 控件 provider，跳过 Reactor 自己的生成类型表。2026-11-20 已按官方同类的反射查找与 `DynamicDependency` 保活方式接回生成 provider；本轮构建尚未成功，因此运行时效果仍待验证。
 
@@ -21,7 +21,7 @@
 
 | 审计面 | 现状 | 可直接对齐/差异边界 |
 |---|---|---|
-| 根 XAML 与 Application 初始化 | Framework MSBuild 编译和 XBF 打包有 2026-11-19 记录；冷启动走队列引导；`Page/Nested` 构造期 `LoadComponent` 有失败记录。 | 不改消费者入口即可保留纯代码启动。真正由 UWP `ApplicationDefinition` 自动物化资源仍需隔离原型，不能把现有 `Page` 项直接改型。 |
+| 根 XAML 与 Application 初始化 | 物理 basename 为 `App.xaml` 的库 `ApplicationDefinition` 已在隔离纯代码 consumer 中实测自动加载；现有产品仍为 Page/Nested + 队列 bootstrap。 | 机制可行且无需 consumer `App.xaml`；从官方源路径生成 App.xaml basename 的生产 MSBuild alias、XBF/PRI/NuGet 链未通过验证，不能直接把现有 Page 项改型。 |
 | Resources、主题、样式 | 运行时先装 WinUI 2 `XamlControlsResources`，再合入自包含主题覆盖和补充样式；不需要消费者 `App.xaml`。 | 常用 Default/Light 路径已有代码及历史探针；高对比度、缺失资源键、直接 `ThemeRef` 路径与专用 Acrylic/Reveal 资源仍未全测。UWP 默认模板是 WinUI 2，不是 WinUI 3 模板。 |
 | 控件类型身份/API | 简单 C# 类型名已有 buildTransitive aliases 指向平台原生 UWP 类型；WinUI 2 专属控件映射到 MUX；WinUI 3 独有控件以 shim 近似。 | sealed 类型、DependencyProperty 所有者、`Style.TargetType`、视觉树、XAML metadata 和 Automation 身份不是同一 runtime class，alias/facade 不能伪造。`ItemsView`、`TitleBar` 等 shim 不承诺原生身份。 |
 | 渲染、布局、输入、动画 | Reactor 的 Element→Descriptor/handler→Reconciler mount/update 架构保留；`ScrollViewElement`/`ItemsView` 走经典 `ScrollViewer`。 | WinUI 2 ScrollView/ScrollPresenter 有 loose 与 MSIX 首次布局崩溃的历史实测，经典控件规避它但丢失部分 AnchorRatio/现代滚动语义。WrapPanel、Composition 动画、高对比度等尚有未验证区域。 |
@@ -33,12 +33,14 @@
 ## 根 XAML 的证据边界
 
 - 官方 `src/Reactor/Hosting/ReactorApplication.xaml` 声明 `Application.Resources` 中的 `XamlControlsResources`，官方 `ReactorApp` 构造路径调用 `InitializeComponent()`。
-- 本地 `src/Reactor/Reactor.csproj` 恢复了 `ReactorApplication.xaml` 的 Framework XAML 编译与 XBF 包装，且将 XBF 复制进包/消费输出的记录存在。
-- 当前本地生成文件把此 XAML 编成 `Page/Nested`，生成 `InitializeComponent()` 内调用 `Application.LoadComponent(...)`；本地 ReactorApplication 构造函数不调用它，仍队列引导 `BootstrapWinUi2Resources`。
-- `docs/Migration/ADAPTATION-LOG.md` 的 P3 记录了构造期调用该生成入口导致 XAML stowed exception（`0xC000027B`）及资源访问 `0x8000FFFF`，随后已回退。现有 P2 启动/页面显示记录证明的是 C# 引导路径，不证明该 XBF 被实际加载。
-- `notes/reference/app-xaml-entry-reverse.md` 已记录 UWP `ApplicationDefinition` 会使用与 Page 不同的生成模板（无 `LoadComponent` 的 `InitializeComponent`、可能生成 `Main`）。但“由 NuGet 在消费者项目注入 ApplicationDefinition”涉及 Application 类型归属、PRI/XBF 资源索引、入口重复/顶级语句冲突，尚无端到端证明。
+- 现有产品 `src/Reactor/Reactor.csproj` 将 `Hosting/ReactorApplication.xaml` 编为 Page/Nested 并打包相同物理名的 XBF；`ReactorApplication` 构造函数不调用生成的 `InitializeComponent()`，仍由 dispatcher 回调调用 `BootstrapWinUi2Resources`。
+- **2026-11-20 runtime probe：**只在隔离副本把同一 XAML 以 `App.xaml` 名称作为库项目的唯一 `ApplicationDefinition` 编译；纯代码 consumer 仍只调用 `ReactorApp.Run<TextOnlyRoot>()`，没有自己的 `App.xaml`、没有自定义 Application 类、没有手写 `InitializeComponent`。输出中的 `Reactor/App.xbf`（669 B）被 UWP 启动路径自动读取：XAML 中 `RequestedTheme="Dark"` 在首个队列回调读回 `Dark`，LocalState 观测文件成功写入，进程仍在运行且无启动崩溃。原 `Hosting/ReactorApplication.xaml` 已逐字节恢复。此证据证明 UWP 的 ApplicationDefinition 根加载机制可承载库内 XAML，并且纯代码消费入口可保留；它不等于正式 NuGet/MSBuild 路径已实现，也未验收所有资源键或控件视觉。
+- 同一 XAML 作为名为 `Hosting/ReactorApplication.xaml` 的库 ApplicationDefinition 时，之前的 marker 探针没有观测到 marker；当前证据指向 **`App.xaml` 文件基名是根发现契约的一部分**，而不只是把任意 XAML 编成 ApplicationDefinition。
+- **尚未通过的工程化路线：**对原物理文件设 `Link/TargetPath=App.xaml`，即使清理 Reactor Debug `bin/obj`，Framework 编译仍报 `CS2001`（找不到 `ReactorApplication.g.i.cs`）；预声明 `obj/App.xaml` 并在编译前复制的临时 target 虽记录了复制路径，XAML 编译仍报 `WMC9999`（同一路径文件未找到）。这些均为 `.work/xamlrootprobe` 探针，不是产品改动；不能据此直接改生产 target。
+- consumer 自己提供 `App.xaml`、同时保留库侧 Page/Nested XAML 的另一隔离组在启动回调前于 `Windows.UI.Xaml.dll` 崩溃，WER 为 `0xC000027B`。这与双重 Application/XAML 初始化冲突相符，但因果尚未隔离，不能把它当作根名 probe 的必然结果。
+- 物理 `App.xaml` 原型的 XAML/C# 编译成功；完整 MSIX recipe 仍因 `WinAppSdkGenerateAppxPackageRecipe` 中 `MRMSupportLibrary.GetLocation` 空引用报 `APPX0002`。松散注册运行证明不受此包 recipe 阻塞，但正式包的 XBF/PRI 复制与 PackageReference 端到端仍待完成。
 
-**决定：** 不把 Page/Nested `InitializeComponent()` 接回构造函数；不要求消费者根代码修改；不直接向消费项目注入 ApplicationDefinition。下一步只在隔离最小原型中验证真正 ApplicationDefinition 路径及其包/入口语义。未通过前保持已运行的程序化引导。
+**决定：** 不把 Page/Nested `InitializeComponent()` 接回构造函数，不修改消费者入口，也不移除当前 bootstrap。下一步把已通过的 `App.xaml` basename 原型做成可复现的构建/包输出链，再用干净 PackageReference consumer 验证；完成前只将它标记为“运行机制已证实、产品集成未完成”。
 
 ## 本轮源码适配
 

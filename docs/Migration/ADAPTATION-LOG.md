@@ -980,3 +980,20 @@ L3 activated
 **验证**：本轮读取的生成 `XamlTypeInfo.g.cs` 可见 Reactor/XamlControlsResources 类型表及 WinUI 2 `OtherProviders` 转发。执行 `dotnet build src/Reactor/Reactor.csproj -c Release --no-restore` 失败：`TimePickerElement.Descriptor.g.cs`、`DatePickerElement.Descriptor.g.cs` 报 `CS8600`，并有 `NU1510`；错误位于生成 wrapper，不是 `ReactorApp.cs`，但整体 build 仍判失败。本轮没有重跑 UWP 启动、metadata 查询或 Native AOT/trim。
 
 **未解决**：完成 Framework MSBuild 构建后，以最小 consumer 观测 `ReactorProvider` 实际类型及 `GetXamlType` 查询结果；之后单独验证 AOT/trimming。ApplicationDefinition/根 XAML 运行时物化是另一问题，不由本次 provider 变更解决。
+
+
+## 2026-11-20 — ApplicationDefinition `App.xaml` basename runtime probe（机制通过，产品集成未通过）
+
+**目的：** 用户要求纯代码 consumer 保持 `ReactorApp.Run<T>()`，同时让框架根 XAML 像官方一样由 UWP 应用启动路径自动读取；不修改 consumer 的入口或根代码。
+
+**已证实的运行机制：** 在 `.work/xamlrootprobe` 隔离副本中，将 `Hosting/ReactorApplication.xaml` 的原内容临时复制为库项目根 `App.xaml`，只把这一个 XAML 作为 `ApplicationDefinition` 编译，并排除原 Page 项。XAML 加入一次性 `RequestedTheme="Dark"` 标记。编译输出包含 `Reactor/App.xbf`（669 B），同步生成了纯代码 consumer 输出。consumer 的 `Program.cs` 只调用 `ReactorApp.Run<TextOnlyRoot>()`，没有自己的 `App.xaml`、自定义 Application 类型或 `InitializeComponent`。通过 `Add-AppxPackage -Register` 激活唯一测试包后，应用 DispatcherQueue 回调读到 `Application.Current.RequestedTheme == Dark` 并写入 LocalState；进程仍运行，启动时无崩溃。该读数证明 UWP 根加载器实际应用了 `App.xaml` 的 XAML 属性，而不是仅证明 XBF 存在。
+
+**重要限制：** 该 probe 临时改变的是 MSBuild 看到的物理文件 basename，不是已落地的生产构建改动。原 `src/Reactor/Hosting/ReactorApplication.xaml` SHA-256 为 `7C852E4317DFC452998F07F26F1297941BE3C1810256B726FA17ACB3A7027FFF`，脚本完成后 hash 相同；`src/Reactor/App.xaml` 不存在；所有 probe 包已卸载。`FILE-MAPPING.csv` 无需变更，因为本轮没有改动任何跟踪的官方源码/项目文件。
+
+**尝试及失败：**
+- 用 `Link=App.xaml` / `TargetPath=App.xaml` 映射原始物理名 `ReactorApplication.xaml`，包括清除 Reactor Debug `bin/obj` 后重试，仍由 C# 编译报 `CS2001`：缺 `obj/.../ReactorApplication.g.i.cs`；此路线不视为可用。
+- 预声明 `obj/.../App.xaml` ApplicationDefinition 并在 XAML 编译前把源复制进去。Build 日志确认 stage target 执行且报告了目的路径，但 Framework XAML compiler 仍报 `WMC9999`：该路径的 App.xaml 不存在。该项 target 顺序/文件身份仍未查明，不迁入产品。
+- consumer 自带 `App.xaml` 而库侧仍保留 Page/Nested XAML 的对照运行，在回调前于 `Windows.UI.Xaml.dll` 崩溃，WER 异常 `0xC000027B`；它与双重 Application/XAML 初始化冲突相符，但因果尚未隔离，不作为确定根因。
+- 物理 `App.xaml` 原型在 XAML/C# 编译后，完整 MSIX recipe 因 `WinAppSdkGenerateAppxPackageRecipe` 的 `MRMSupportLibrary.GetLocation` 空引用报 `APPX0002`。松散布局能用于本机运行 probe；正式 NuGet/MSIX 资源/PRI 链仍未验证。其余 build 读数含既有 `NU1510`、两个生成 wrapper `CS8600` warning。
+
+**处置与下一步：** 不把当前 Page/Nested `InitializeComponent()` 接回 `ReactorApplication` 构造函数，不改 consumer 根代码，不移除当前 dispatcher bootstrap 或手写回退。继续研究一个可重复、保持官方 XAML 源文件名与内容不变的 build-time `App.xaml` alias，并验证包内 `Reactor/App.xbf` / consumer PRI；成功后再做干净 PackageReference 运行与 XamlControlsResources/控件验证。当前可标记为“UWP App.xaml basename 根加载机制已实测”，不能标记“产品根 XAML 已对齐”。

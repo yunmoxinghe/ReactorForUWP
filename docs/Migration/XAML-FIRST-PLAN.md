@@ -2,7 +2,7 @@
 
 日期：2026-11-19  
 分支：`rebuild/p0p1`  
-状态：P0/P1 Framework MSBuild 编译与打包有历史通过记录；P2 冷启动通过但未证明根 XBF 被加载；P3 Page/Nested 构造期 `InitializeComponent` 失败并已回退。真正 ApplicationDefinition 路径尚未验证。
+状态：P0/P1 Framework MSBuild 编译与打包有历史通过记录；P2 当前 C# bootstrap 冷启动通过；P3 Page/Nested 构造期 `InitializeComponent` 失败并已回退。2026-11-20 隔离 probe 证明库内物理 basename 为 `App.xaml` 的 ApplicationDefinition 可被纯代码 consumer 自动加载（`RequestedTheme=Dark`），但原文件到该 basename 的生产构建 alias、NuGet/PRI 复制链尚未打通。
 
 ## 1. 目标
 
@@ -202,4 +202,13 @@ P0–P2 全部通过后，再按小批次处理：
 
 ### 下一步
 
-不得按旧计划删除手写回退/程序化资源引导，也不得在构造期重新调用 Page/Nested 生成的 `InitializeComponent`。先在隔离最小工程验证真正 `ApplicationDefinition` 的 XAML 编译模板、Application 类型归属、XBF/PRI 发现、入口唯一性和既有顶级语句/App.xaml 冲突；在该原型通过且纯代码消费端运行闭环通过之前，保留当前可运行的 dispatcher bootstrap。`[ReactorXaml]` 的 `B-025` 独立处理。正式发布（签名 MSIX）仍需受信任证书，另行解决。
+不得按旧计划删除手写回退/程序化资源引导，也不得在构造期重新调用 Page/Nested 生成的 `InitializeComponent`。真正 `ApplicationDefinition` 的 `App.xaml` basename 根加载及纯代码 consumer 已在隔离原型中通过；下一步解决官方源 XAML 到该 basename 的稳定 build alias、XBF/PRI/NuGet 输出路径与完整打包。以上生产链验证通过前，保留当前 dispatcher bootstrap。`[ReactorXaml]` 的 `B-025` 独立处理；正式发布（签名 MSIX）仍需受信任证书，另行解决。
+
+
+## 2026-11-20 补充：App.xaml basename 根加载 probe
+
+**运行机制已实测通过（仅隔离原型）：** 将 `Hosting/ReactorApplication.xaml` 的相同内容临时以物理 `App.xaml` 名称作为 Reactor 库唯一 `ApplicationDefinition` 编译；consumer 代码只有 `ReactorApp.Run<TextOnlyRoot>()`，无 consumer `App.xaml`、无自定义 Application 类或手写初始化器。生成的 `Reactor/App.xbf` 为 669 B；XAML 设置的 `RequestedTheme="Dark"` 在应用首个 DispatcherQueue 回调中读回为 `Dark`，LocalState 观测文件落盘，进程持续运行。源 `ReactorApplication.xaml` 的 SHA-256 前后相同，临时 `src/Reactor/App.xaml` 已清除。
+
+**不能据此宣告产品完成：** 原始文件 `Hosting/ReactorApplication.xaml` 直接设 `Link/TargetPath=App.xaml`，clean 后仍报 `CS2001`（缺 `ReactorApplication.g.i.cs`）；预声明 `obj/App.xaml` 并在 XAML 编译前复制的临时 target，Framework XAML compiler 仍报 `WMC9999` 找不到该中间文件。物理 `App.xaml` 原型的完整 consumer Build 也在 MSIX recipe 阶段因 `MRMSupportLibrary.GetLocation` 空引用报 `APPX0002`；XAML/C# 产物与松散注册 runtime probe 可用，但正式包链未通过。
+
+**下一步：** 在不改 consumer 根代码、不改官方源 XAML 内容的前提下，继续解决可重复的 MSBuild `App.xaml` alias 与库包/consumer PRI 资源路径；随后用干净 PackageReference consumer 检查 `XamlControlsResources`、metadata、控件创建和视觉。当前产品继续保留 C# dispatcher bootstrap；不把 Page/Nested `InitializeComponent` 接回构造函数，也不删除手写回退层。
