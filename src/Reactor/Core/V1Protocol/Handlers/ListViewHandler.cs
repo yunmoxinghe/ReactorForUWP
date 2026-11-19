@@ -39,6 +39,7 @@ internal sealed class ListViewHandler : IElementHandler<ListViewElement, WinUI.L
                 .ForControl(listView, lv.ItemContainerStyle);
 
         Reconciler.SetElementTag(listView, lv);
+        reconciler.CaptureContextForHost(listView);
 
         // DataTemplate with a ContentControl shell — we populate its Content on demand
         listView.ItemTemplate = Reconciler.SharedContentControlTemplate.Value;
@@ -62,6 +63,7 @@ internal sealed class ListViewHandler : IElementHandler<ListViewElement, WinUI.L
             if (items is not null && args.ItemIndex >= 0 && args.ItemIndex < items.Length
                 && args.ItemContainer.ContentTemplateRoot is ContentControl cc)
             {
+                using var realization = reconciler.EnterRealization((UIElement)sender!);
                 using var realizationTheme = reconciler.EnterRealizationTheme(args.ItemContainer);
                 var ctrl = reconciler.Mount(items[args.ItemIndex], requestRerender);
                 cc.Content = ctrl;

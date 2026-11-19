@@ -44,6 +44,41 @@ public sealed class ThemeOverridesGenerator : IIncrementalGenerator
     private static readonly XNamespace Xns = XNamespace.Get(XNs);
     private static readonly string[] Themes = { "Default", "Light", "HighContrast" };
 
+    /// <summary>
+    /// 编译期解析出的画刷：主题名 -> (键, ARGB, 不透明度, 是否字面值)。
+    /// 动态画刷（<c>{ThemeResource SystemColor*}</c>）也要登记：运行时据此判断
+    /// 「这个键确实属于本主题字典」，从而可以安全地做 O(1) 的 <c>TryGetValue</c>。
+    /// </summary>
+    private sealed class LiteralBrushTable
+    {
+        internal readonly List<(string Key, uint Argb, double Opacity, bool IsLiteral)> Default = new();
+        internal readonly List<(string Key, uint Argb, double Opacity, bool IsLiteral)> Light = new();
+        internal readonly List<(string Key, uint Argb, double Opacity, bool IsLiteral)> HighContrast = new();
+
+        internal List<(string Key, uint Argb, double Opacity, bool IsLiteral)> For(string theme) => theme switch
+        {
+            "Light" => Light,
+            "HighContrast" => HighContrast,
+            _ => Default,
+        };
+    }
+
+    /// <summary>每套主题里 <c>&lt;Color&gt;</c> 条目的键（画刷↔颜色配对用）。</summary>
+    private sealed class ColorKeyTable
+    {
+        internal readonly List<string> Default = new();
+        internal readonly List<string> Light = new();
+        internal readonly List<string> HighContrast = new();
+
+        internal List<string> For(string theme) => theme switch
+        {
+            "Light" => Light,
+            "HighContrast" => HighContrast,
+            _ => Default,
+        };
+    }
+
+
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
         // The .xaml (or its .txt copy) is supplied via @(AdditionalFiles) on
@@ -93,6 +128,14 @@ public sealed class ThemeOverridesGenerator : IIncrementalGenerator
             ["Light"] = new(),
             ["HighContrast"] = new(),
         };
+        var literalBrushes = new LiteralBrushTable();
+        var colorKeys = new ColorKeyTable();
+        var entryCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Default"] = 0,
+            ["Light"] = 0,
+            ["HighContrast"] = 0,
+        };
 
         try
         {
@@ -121,13 +164,16 @@ public sealed class ThemeOverridesGenerator : IIncrementalGenerator
                 foreach (var entry in themeRd.Elements())
                 {
                     ct.ThrowIfCancellationRequested();
+                    // 带 x:Key 的条目才算字典条目（XBF 里的条目数就是这些）。
+                    if (entry.Attribute(Xns + "Key") is not null)
+                        entryCounts[themeKey] = entryCounts[themeKey] + 1;
                     switch (entry.Name.LocalName)
                     {
                         case "SolidColorBrush":
-                            ClassifySolidColorBrush(entry, lit, dyn, dictVar);
+                            ClassifySolidColorBrush(entry, lit, dyn, dictVar, literalBrushes.For(themeKey));
                             break;
                         case "Color":
-                            ClassifyColor(entry, lit, dyn, dictVar);
+                            ClassifyColor(entry, lit, dyn, dictVar, colorKeys.For(themeKey));
                             break;
                         case "LinearGradientBrush":
                             ClassifyLinearGradientBrush(entry, lit, dyn, dictVar);
@@ -144,6 +190,7 @@ public sealed class ThemeOverridesGenerator : IIncrementalGenerator
 
         EmitBuild(sb, literal);
         EmitFragmentAndMerge(sb, dynamicEls);
+        EmitLookupTables(sb, literalBrushes, colorKeys, entryCounts);
         sb.AppendLine("}");
         return sb.ToString();
     }
@@ -166,6 +213,10 @@ public sealed class ThemeOverridesGenerator : IIncrementalGenerator
     {
         sb.AppendLine("    internal static global::Windows.UI.Xaml.ResourceDictionary? Build() => null;");
         sb.AppendLine("    internal static void EnsureHighContrast(global::Windows.UI.Xaml.ResourceDictionary root) { }");
+        sb.AppendLine("    internal static int ThemeEntryCount(string theme) => -1;");
+        sb.AppendLine("    internal static bool TryGetLiteralBrush(string theme, string key, out uint argb, out double opacity) { argb = 0; opacity = 0; return false; }");
+        sb.AppendLine("    internal static bool OwnsBrushKey(string theme, string key) => false;");
+        sb.AppendLine("    internal static string? FindPairedColorKey(string brushKey) => null;");
         sb.AppendLine("}");
         return sb.ToString();
     }
@@ -220,7 +271,8 @@ public sealed class ThemeOverridesGenerator : IIncrementalGenerator
     // ───────────────────────── literal emitters ─────────────────────────
 
     private static void ClassifySolidColorBrush(
-        XElement el, List<string> lit, List<XElement> dyn, string dictVar)
+        XElement el, List<string> lit, List<XElement> dyn, string dictVar,
+        List<(string Key, uint Argb, double Opacity, bool IsLiteral)> table)
     {
         var key = el.Attribute(Xns + "Key")?.Value;
         if (key is null)
@@ -231,27 +283,37 @@ public sealed class ThemeOverridesGenerator : IIncrementalGenerator
         {
             // No Color attribute (element syntax) — keep verbatim to be safe.
             dyn.Add(el);
+            table.Add((key, 0, 1.0, false));
             return;
         }
         if (IsMarkup(color) || !color.StartsWith("#", StringComparison.Ordinal))
         {
             // ThemeResource / StaticResource / named color -> live binding.
             dyn.Add(el);
+            table.Add((key, 0, 1.0, false));
             return;
         }
 
         var opacity = el.Attribute("Opacity")?.Value;
         var (a, r, g, b) = ParseHexColor(color);
+        var op0 = 1.0;
         var line = new StringBuilder();
         line.Append($"{dictVar}[\"{Escape(key)}\"] = new global::Windows.UI.Xaml.Media.SolidColorBrush {{ Color = global::Windows.UI.ColorHelper.FromArgb(0x{a:X2}, 0x{r:X2}, 0x{g:X2}, 0x{b:X2})");
         if (opacity is not null && double.TryParse(opacity, NumberStyles.Float, CultureInfo.InvariantCulture, out var op))
+        {
+            op0 = op;
             line.Append($", Opacity = {op.ToString(CultureInfo.InvariantCulture)}");
+        }
         line.Append(" };");
         lit.Add(line.ToString());
+        // 编译期索引：运行时就查这张表，不再枚举主题字典（见 EmitLookupTables）。
+        table.Add((key, ((uint)a << 24) | ((uint)r << 16) | ((uint)g << 8) | b,
+            op0, true));
     }
 
     private static void ClassifyColor(
-        XElement el, List<string> lit, List<XElement> dyn, string dictVar)
+        XElement el, List<string> lit, List<XElement> dyn, string dictVar,
+        List<string> colorKeyTable)
     {
         var key = el.Attribute(Xns + "Key")?.Value;
         if (key is null)
@@ -262,11 +324,13 @@ public sealed class ThemeOverridesGenerator : IIncrementalGenerator
         {
             // ThemeResource / named color (e.g. "Transparent") -> keep live.
             dyn.Add(el);
+            colorKeyTable.Add(key);
             return;
         }
 
         var (a, r, g, b) = ParseHexColor(value);
         lit.Add($"{dictVar}[\"{Escape(key)}\"] = global::Windows.UI.ColorHelper.FromArgb(0x{a:X2}, 0x{r:X2}, 0x{g:X2}, 0x{b:X2});");
+        colorKeyTable.Add(key);
     }
 
     private static void ClassifyLinearGradientBrush(
@@ -402,6 +466,151 @@ public sealed class ThemeOverridesGenerator : IIncrementalGenerator
         sb.AppendLine("    }");
     }
 
+    // ───────────────────────── compile-time lookup tables ─────────────────────────
+
+    /// <summary>
+    /// 把「主题名 -> 字面画刷的 ARGB/不透明度」和「颜色键集合」在编译期固化下来。
+    /// </summary>
+    /// <remarks>
+    /// <para>动机：启动期要在三份主题子字典（Default 1718 / Light 1283 /
+    /// HighContrast 1372 条）里查 20 个角色别名的语义画刷。每个条目都要跨一次
+    /// WinRT 边界，全表枚举一次就是 4000+ 次跨界调用；实测这一段在 XBF 路径上
+    /// 占 187 ms、在生成路径上占 93 ms。</para>
+    /// <para>但这些语义画刷的颜色在 WinUI 2.8 上游主题文件里就是<b>字面量</b>
+    /// （Default / Light 两套），编译期已经解析过一次，完全没必要再在运行时
+    /// 枚举。HighContrast 的语义画刷是 <c>{ThemeResource SystemColor*}</c>，
+    /// 不是字面值，那一套仍然走运行时查找——但只有系统真的启用高对比时才会用到。</para>
+    /// <para>颜色↔画刷配对（<c>XxxBrush</c> ↔ <c>Xxx</c>）同理：哪些键是
+    /// <c>&lt;Color&gt;</c> 条目，编译期就知道，不必每次配对都全表枚举。</para>
+    /// </remarks>
+    private static void EmitLookupTables(
+        StringBuilder sb,
+        LiteralBrushTable brushes,
+        ColorKeyTable colorKeys,
+        Dictionary<string, int> entryCounts)
+    {
+        sb.AppendLine("    // ── compile-time theme lookup tables (see ThemeOverridesGenerator) ──");
+        sb.AppendLine();
+
+        foreach (var theme in Themes)
+        {
+            var varName = theme switch
+            {
+                "Light" => "__litLight",
+                "HighContrast" => "__litHighContrast",
+                _ => "__litDefault",
+            };
+            var rows = brushes.For(theme)
+                .OrderBy(e => e.Key, StringComparer.Ordinal)
+                .ToList();
+            sb.AppendLine($"    private static readonly (string Key, uint Argb, double Opacity, bool IsLiteral)[] {varName} =");
+            sb.AppendLine("        new (string Key, uint Argb, double Opacity, bool IsLiteral)[]");
+            sb.AppendLine("        {");
+            foreach (var row in rows)
+            {
+                sb.AppendLine($"            (\"{Escape(row.Key)}\", 0x{row.Argb:X8}u, {FD(row.Opacity)}, {(row.IsLiteral ? "true" : "false")}),");
+            }
+            sb.AppendLine("        };");
+            sb.AppendLine();
+        }
+
+        // 颜色键：三套主题的并集（配对只看「这个颜色键存不存在」）。
+        var allColorKeys = colorKeys.Default
+            .Concat(colorKeys.Light)
+            .Concat(colorKeys.HighContrast)
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(k => k, StringComparer.Ordinal)
+            .ToList();
+        sb.AppendLine("    private static readonly string[] __colorKeys = new string[]");
+        sb.AppendLine("    {");
+        foreach (var key in allColorKeys)
+            sb.AppendLine($"        \"{Escape(key)}\",");
+        sb.AppendLine("    };");
+        sb.AppendLine();
+
+        sb.AppendLine("    // 每套主题的条目总数（带 x:Key 的元素）。运行时用它判断");
+        sb.AppendLine("    // 「这份主题字典是不是完整的」：完整时 TryGetValue 不会回退到");
+        sb.AppendLine("    // 应用作用域，可以安全地做 O(1) 查找。");
+        sb.AppendLine($"    private static readonly int[] __themeEntryCounts = new int[] {{ {entryCounts["Default"]}, {entryCounts["Light"]}, {entryCounts["HighContrast"]} }};");
+        sb.AppendLine();
+
+        sb.AppendLine("    internal static int ThemeEntryCount(string theme) => theme switch");
+        sb.AppendLine("    {");
+        sb.AppendLine("        \"Light\" => __themeEntryCounts[1],");
+        sb.AppendLine("        \"HighContrast\" => __themeEntryCounts[2],");
+        sb.AppendLine("        _ => __themeEntryCounts[0],");
+        sb.AppendLine("    };");
+        sb.AppendLine();
+
+        sb.AppendLine("    /// <summary>编译期已知的字面画刷颜色；查不到说明该键是动态的（ThemeResource）。</summary>");
+        sb.AppendLine("    internal static bool TryGetLiteralBrush(string theme, string key, out uint argb, out double opacity)");
+        sb.AppendLine("    {");
+        sb.AppendLine("        var table = theme switch");
+        sb.AppendLine("        {");
+        sb.AppendLine("            \"Light\" => __litLight,");
+        sb.AppendLine("            \"HighContrast\" => __litHighContrast,");
+        sb.AppendLine("            _ => __litDefault,");
+        sb.AppendLine("        };");
+        sb.AppendLine("        int lo = 0, hi = table.Length - 1;");
+        sb.AppendLine("        while (lo <= hi)");
+        sb.AppendLine("        {");
+        sb.AppendLine("            int mid = lo + ((hi - lo) >> 1);");
+        sb.AppendLine("            int cmp = string.CompareOrdinal(table[mid].Key, key);");
+        sb.AppendLine("            if (cmp == 0)");
+        sb.AppendLine("            {");
+        sb.AppendLine("                if (!table[mid].IsLiteral) { argb = 0; opacity = 0; return false; }");
+        sb.AppendLine("                argb = table[mid].Argb;");
+        sb.AppendLine("                opacity = table[mid].Opacity;");
+        sb.AppendLine("                return true;");
+        sb.AppendLine("            }");
+        sb.AppendLine("            if (cmp < 0) lo = mid + 1; else hi = mid - 1;");
+        sb.AppendLine("        }");
+        sb.AppendLine("        argb = 0;");
+        sb.AppendLine("        opacity = 0;");
+        sb.AppendLine("        return false;");
+        sb.AppendLine("    }");
+        sb.AppendLine();
+
+        sb.AppendLine("    /// <summary>该主题字典里是否定义了这个画刷键（字面或动态都算）。</summary>");
+        sb.AppendLine("    internal static bool OwnsBrushKey(string theme, string key)");
+        sb.AppendLine("    {");
+        sb.AppendLine("        var table = theme switch");
+        sb.AppendLine("        {");
+        sb.AppendLine("            \"Light\" => __litLight,");
+        sb.AppendLine("            \"HighContrast\" => __litHighContrast,");
+        sb.AppendLine("            _ => __litDefault,");
+        sb.AppendLine("        };");
+        sb.AppendLine("        int lo = 0, hi = table.Length - 1;");
+        sb.AppendLine("        while (lo <= hi)");
+        sb.AppendLine("        {");
+        sb.AppendLine("            int mid = lo + ((hi - lo) >> 1);");
+        sb.AppendLine("            int cmp = string.CompareOrdinal(table[mid].Key, key);");
+        sb.AppendLine("            if (cmp == 0) return true;");
+        sb.AppendLine("            if (cmp < 0) lo = mid + 1; else hi = mid - 1;");
+        sb.AppendLine("        }");
+        sb.AppendLine("        return false;");
+        sb.AppendLine("    }");
+        sb.AppendLine();
+
+        sb.AppendLine("    /// <summary>画刷键到同名颜色键的配对（XxxBrush -> Xxx）；没有配对返回 null。</summary>");
+        sb.AppendLine("    internal static string? FindPairedColorKey(string brushKey)");
+        sb.AppendLine("    {");
+        sb.AppendLine("        const string suffix = \"Brush\";");
+        sb.AppendLine("        if (!brushKey.EndsWith(suffix, System.StringComparison.Ordinal)) return null;");
+        sb.AppendLine("        var colorKey = brushKey.Substring(0, brushKey.Length - suffix.Length);");
+        sb.AppendLine("        int lo = 0, hi = __colorKeys.Length - 1;");
+        sb.AppendLine("        while (lo <= hi)");
+        sb.AppendLine("        {");
+        sb.AppendLine("            int mid = lo + ((hi - lo) >> 1);");
+        sb.AppendLine("            int cmp = string.CompareOrdinal(__colorKeys[mid], colorKey);");
+        sb.AppendLine("            if (cmp == 0) return colorKey;");
+        sb.AppendLine("            if (cmp < 0) lo = mid + 1; else hi = mid - 1;");
+        sb.AppendLine("        }");
+        sb.AppendLine("        return null;");
+        sb.AppendLine("    }");
+        sb.AppendLine();
+    }
+
     // ───────────────────────── helpers ─────────────────────────
 
     private static bool IsMarkup(string s) => s.Length > 0 && (s[0] == '{' || s[0] == '}');
@@ -464,6 +673,9 @@ public sealed class ThemeOverridesGenerator : IIncrementalGenerator
     }
 
     private static string F(double d) => d.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>double 字面量（带 d 后缀，避免和 int 混淆）。</summary>
+    private static string FD(double d) => d.ToString("R", CultureInfo.InvariantCulture) + "d";
 
     private static string Escape(string s) => s.Replace("\\", "\\\\").Replace("\"", "\\\"");
 }

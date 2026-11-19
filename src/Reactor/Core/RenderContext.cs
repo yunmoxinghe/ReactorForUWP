@@ -26,6 +26,28 @@ public sealed class RenderContext
     // retained delegate can say so instead of reporting a context that never rendered.
     private bool _ownerReleased;
 
+    // This component's diagnostic id: the componentId of ReactorEventSource.ComponentRendered
+    // and of the Microsoft-UI-Reactor-Perf spans and StateChange. 0 until first asked for; then
+    // fixed for the context's lifetime (a hot-reload instance swap moves the context, so it keeps
+    // the id). Assigned lazily so a process nobody traces never takes one.
+    private long _diagnosticId;
+
+    /// <summary>The diagnostic id, or 0 when none was assigned yet.</summary>
+    internal long DiagnosticId => Volatile.Read(ref _diagnosticId);
+
+    /// <summary>
+    /// The diagnostic id, assigning one on first use. Thread-safe: a state setter can ask from a
+    /// worker thread while the UI thread renders.
+    /// </summary>
+    internal long EnsureDiagnosticId()
+    {
+        long id = Volatile.Read(ref _diagnosticId);
+        if (id != 0) return id;
+        long fresh = ComponentRenderTrace.NextId();
+        long prior = Interlocked.CompareExchange(ref _diagnosticId, fresh, 0);
+        return prior == 0 ? fresh : prior;
+    }
+
     /// <summary>
     /// The <see cref="Microsoft.UI.Reactor.ReactorWindow"/> whose host renders this context, as
     /// recorded by that host's reconciler at the last <c>BeginRender</c>; <c>null</c> when the
@@ -210,6 +232,8 @@ public sealed class RenderContext
                         global::System.Diagnostics.Tracing.EventLevel.Verbose,
                         Diagnostics.ReactorEventSource.Keywords.State))
                     Diagnostics.ReactorEventSource.Log.StateChange("UseState", typeof(T).Name, changed);
+                if (Diagnostics.ReactorPerfTrace.StateEnabled)
+                    Diagnostics.ReactorPerfTrace.StateChange((ulong)EnsureDiagnosticId(), "UseState", changed);
                 if (changed) _requestRerender?.Invoke();
             }
             else
@@ -221,6 +245,8 @@ public sealed class RenderContext
                         global::System.Diagnostics.Tracing.EventLevel.Verbose,
                         Diagnostics.ReactorEventSource.Keywords.State))
                     Diagnostics.ReactorEventSource.Log.StateChange("UseState", typeof(T).Name, changed);
+                if (Diagnostics.ReactorPerfTrace.StateEnabled)
+                    Diagnostics.ReactorPerfTrace.StateChange((ulong)EnsureDiagnosticId(), "UseState", changed);
                 if (changed) _requestRerender?.Invoke();
             }
         }
@@ -289,6 +315,8 @@ public sealed class RenderContext
                         global::System.Diagnostics.Tracing.EventLevel.Verbose,
                         Diagnostics.ReactorEventSource.Keywords.State))
                     Diagnostics.ReactorEventSource.Log.StateChange("UseReducer", typeof(T).Name, changed);
+                if (Diagnostics.ReactorPerfTrace.StateEnabled)
+                    Diagnostics.ReactorPerfTrace.StateChange((ulong)EnsureDiagnosticId(), "UseReducer", changed);
                 if (changed) _requestRerender?.Invoke();
             }
             else
@@ -302,6 +330,8 @@ public sealed class RenderContext
                         global::System.Diagnostics.Tracing.EventLevel.Verbose,
                         Diagnostics.ReactorEventSource.Keywords.State))
                     Diagnostics.ReactorEventSource.Log.StateChange("UseReducer", typeof(T).Name, changed);
+                if (Diagnostics.ReactorPerfTrace.StateEnabled)
+                    Diagnostics.ReactorPerfTrace.StateChange((ulong)EnsureDiagnosticId(), "UseReducer", changed);
                 if (changed) _requestRerender?.Invoke();
             }
         }
@@ -370,6 +400,8 @@ public sealed class RenderContext
                     changed = !EqualityComparer<TState>.Default.Equals(prev, next);
                     if (changed) h.Value = next;
                 }
+                if (Diagnostics.ReactorPerfTrace.StateEnabled)
+                    Diagnostics.ReactorPerfTrace.StateChange((ulong)EnsureDiagnosticId(), "UseReducer", changed);
                 if (changed) _requestRerender?.Invoke();
             }
             else
@@ -377,7 +409,10 @@ public sealed class RenderContext
                 if (MarshalIfOffUIThread("UseReducer", () => Dispatch(action))) return;
                 var prev = h.Value;
                 var next = reducer(prev, action);
-                if (!EqualityComparer<TState>.Default.Equals(prev, next))
+                bool changed = !EqualityComparer<TState>.Default.Equals(prev, next);
+                if (Diagnostics.ReactorPerfTrace.StateEnabled)
+                    Diagnostics.ReactorPerfTrace.StateChange((ulong)EnsureDiagnosticId(), "UseReducer", changed);
+                if (changed)
                 {
                     h.Value = next;
                     _requestRerender?.Invoke();
@@ -879,9 +914,21 @@ public sealed class RenderContext
         if (_hookIndex >= _hooks.Count)
         {
             var resolvedScope = ResolvePersistedScope(scope);
-            T initial = (resolvedScope is not null && resolvedScope.TryGet<T>(key, out var cached))
-                ? cached
-                : initialValue;
+            object? cached = null;
+            bool found = resolvedScope switch
+            {
+                WindowPersistedScope window => window.TryGetValue(key, out cached),
+                ApplicationPersistedScope application => application.TryGetValue(key, out cached),
+                _ => false,
+            };
+            T initial = initialValue;
+            if (found)
+            {
+                if (cached is T typed)
+                    initial = typed;
+                else if (cached is null && default(T) is null)
+                    initial = default!;
+            }
             _hooks.Add(new PersistedHookState<T>(initial) { PersistKey = key, Scope = resolvedScope });
         }
 
@@ -910,7 +957,10 @@ public sealed class RenderContext
         void Setter(T newValue)
         {
             if (MarshalIfOffUIThread("UsePersisted", () => Setter(newValue))) return;
-            if (!EqualityComparer<T>.Default.Equals(h.Value, newValue))
+            bool changed = !EqualityComparer<T>.Default.Equals(h.Value, newValue);
+            if (Diagnostics.ReactorPerfTrace.StateEnabled)
+                Diagnostics.ReactorPerfTrace.StateChange((ulong)EnsureDiagnosticId(), "UsePersisted", changed);
+            if (changed)
             {
                 h.Value = newValue;
                 _requestRerender?.Invoke();
@@ -1328,41 +1378,41 @@ public sealed class RenderContext
     // ════════════════════════════════════════════════════════════════
 
     /// <summary>
-    /// Returns the app-global <see cref="ColorScheme"/> — <see cref="ColorScheme.Light"/>
-    /// or <see cref="ColorScheme.Dark"/>, read from
-    /// <c>Application.Current.RequestedTheme</c>.
+    /// Returns the window's effective <see cref="ColorScheme"/> — <see cref="ColorScheme.Light"/>
+    /// or <see cref="ColorScheme.Dark"/>, resolved by
+    /// <see cref="Microsoft.UI.Reactor.Hosting.WindowTheme.Effective"/>: the window content
+    /// root's <c>ActualTheme</c> first, falling back to
+    /// <c>Application.Current.RequestedTheme</c> when it is Default.
     /// <para>
-    /// The value is re-evaluated on every render — when the app theme changes,
+    /// UWP 下 <c>Application.Current.RequestedTheme</c> 运行时不可写，应用内切主题只能写
+    /// 元素级 <c>RequestedTheme</c>。只读应用级主题会让本 hook 永远返回启动时的值 ——
+    /// 与官方 <c>AppThemeManager.GetIsDarkTheme()</c>（<c>App.xaml.cs:172-183</c>）不一致。
+    /// 改走窗口根有效主题后，<c>BackdropApplier.SyncRootTheme</c> 每帧
+    /// 同步 <c>Window.Content.RequestedTheme</c>，本 hook 便自然跟随应用内主题切换。
+    /// </para>
+    /// <para>
+    /// The value is re-evaluated on every render — when the window theme changes,
     /// <see cref="Microsoft.UI.Reactor.Hosting.ReactorHost"/> triggers a re-render so this hook
     /// naturally picks up the new value.
     /// </para>
     /// <para>
-    /// This hook does <b>not</b> observe per-element <c>RequestedTheme</c> overrides: it
-    /// consults the application, not the calling component's position in the tree, so a
-    /// component inside a <c>.RequestedTheme(Dark)</c> subtree still reports the app theme.
+    /// This hook still does <b>not</b> observe per-element <c>RequestedTheme</c> overrides: it
+    /// consults the window root, not the calling component's position in the tree, so a
+    /// component inside a <c>.RequestedTheme(Dark)</c> subtree still reports the window theme.
     /// It also never returns <see cref="ColorScheme.HighContrast"/> in a running app — use
     /// <see cref="UseHighContrast"/> for forced-colors mode.
     /// </para>
     /// </summary>
     public ColorScheme UseColorScheme()
     {
-        // App-global only. Application.Current.RequestedTheme is Light or Dark, so
-        // FromActualTheme never reaches its ElementTheme.Default branch (and therefore
-        // never reports HighContrast) unless Application.Current is null. Reading the
-        // calling component's FrameworkElement.ActualTheme instead would make this
-        // subtree-aware, but RenderContext has no element reference at hook time.
-        var theme = Windows.UI.Xaml.Application.Current?.RequestedTheme;
-        var elementTheme = theme switch
-        {
-            Windows.UI.Xaml.ApplicationTheme.Dark => Windows.UI.Xaml.ElementTheme.Dark,
-            Windows.UI.Xaml.ApplicationTheme.Light => Windows.UI.Xaml.ElementTheme.Light,
-            _ => Windows.UI.Xaml.ElementTheme.Default,
-        };
-        return ColorSchemeContext.FromActualTheme(elementTheme);
+        // WindowTheme.Effective 恒为 Light / Dark（不返回 Default），所以
+        // FromActualTheme 不会走到 HighContrast 分支；要判强制颜色模式用 UseHighContrast。
+        return ColorSchemeContext.FromActualTheme(
+            Microsoft.UI.Reactor.Hosting.WindowTheme.Effective);
     }
 
     /// <summary>
-    /// Convenience wrapper — returns <c>true</c> when the app-global color
+    /// Convenience wrapper — returns <c>true</c> when the window's effective color
     /// scheme is <see cref="ColorScheme.Dark"/>. Exactly
     /// <c>UseColorScheme() == ColorScheme.Dark</c>, so it inherits that hook's
     /// semantics: it does not observe per-element <c>RequestedTheme</c>.
@@ -2724,9 +2774,20 @@ public sealed class RenderContext
         return false;
     }
 
-    private static bool DepsEqual(object[] prev, object[] next)
+    /// <summary>
+    /// Determines whether two dependency arrays are equal.
+    /// </summary>
+    /// <param name="prev">The previous dependency snapshot, or null if none exists.</param>
+    /// <param name="next">The current dependencies.</param>
+    /// <returns>
+    /// <see langword="true"/> if <paramref name="prev"/> is non-null and both arrays have
+    /// the same length and equal corresponding elements using <c>object.Equals</c>;
+    /// otherwise, <see langword="false"/>.
+    /// </returns>
+    internal static bool DepsEqual(object?[]? prev, object?[] next)
     {
-        if (prev.Length != next.Length) return false;
+        if (prev is null || prev.Length != next.Length) return false;
+        if (ReferenceEquals(prev, next)) return true;
         for (int i = 0; i < prev.Length; i++)
         {
             if (!Equals(prev[i], next[i])) return false;

@@ -120,14 +120,12 @@ public sealed partial class Reconciler
             && !themeWave)
         {
             DebugElementsSkipped++;
-            // Refresh Tag so the event trampoline dispatches into the new element's
-            // closure on next click/value-change. Gated on HasCallbacks so we skip
-            // the DependencyProperty write entirely for leaves with no handlers
-            // (TextBlock, Image, Border, etc.) — which is most of them.
-            if (newEl.HasCallbacks && control is FrameworkElement tagFeSE)
-                SetElementTag(tagFeSE, newEl);
+            // Refresh live callbacks and native flyout ownership. Inert display
+            // leaves (TextBlock, Image, Border, etc.) still avoid the DP write.
+            if ((newEl.HasCallbacks || IsFlyoutDecorator(newEl)) && control is FrameworkElement tagFeSE)
+                RefreshElementTagOnSkip(tagFeSE, oldEl, newEl);
             else if (CallSiteChangedOnSkip(oldEl, newEl) && control is FrameworkElement srcFeSE)
-                RefreshCallSiteTagOnSkip(srcFeSE, newEl);   // spec 010 — keep the reported line live
+                RefreshElementTagOnSkip(srcFeSE, oldEl, newEl);   // spec 010 — keep the reported line live
             if (global::Microsoft.UI.Reactor.Hosting.ReactorFeatures.DevtoolsSupported && Diagnostics.ReactorSourcePublisher.IsEnabled
                 && CallSiteChangedOnSkip(oldEl, newEl))
                 PublishSourceOnSkip(control, newEl);
@@ -143,6 +141,10 @@ public sealed partial class Reconciler
             if ((HasGestureOrDragSlots(modifiers) || HasGestureOrDragSlots(oldModifiers))
                 && control is FrameworkElement gestFeSE)
                 RefreshGestureDragStateOnSkip(gestFeSE, oldModifiers, modifiers);
+            // A virtualized host's own skipped element re-snapshots here at its own depth
+            // (no-op for every other control or a decorator sharing it, and
+            // allocation-free when nothing changed).
+            RefreshContextCaptureOnSkip(control, newEl, effectiveTheme);
             // No validation refresh here, deliberately (issue #1262). A `.Validate()`
             // verdict is republished only by a component that re-rendered, and that
             // component's output is on the dirty ancestor path, which this arm declines
@@ -190,6 +192,21 @@ public sealed partial class Reconciler
             _contextScope.Push(ctxValues);
             ctxCount = ctxValues.Count;
         }
+        bool providerChanged = !Element.ContextValuesEqual(oldEl.ContextValues, ctxValues);
+        if (providerChanged)
+            EnterProviderChange();
+        bool themeChanged = (oldModifiers?.RequestedTheme ?? ElementTheme.Default)
+            != (modifiers?.RequestedTheme ?? ElementTheme.Default);
+        if (themeChanged)
+            EnterThemeChange();
+
+        // Virtualized hosts realize rows outside this traversal; keep their provider
+        // snapshot current (no-op for every other control, and for a decorator that
+        // shares the host's control — the host element's own Update refreshes it).
+        RefreshContextCapture(control, newEl, effectiveTheme);
+
+        var prevReconcilingElement = _reconcilingElement;
+        _reconcilingElement = newEl;
 
         UIElement? result;
         bool registeredType = false;
@@ -306,8 +323,12 @@ public sealed partial class Reconciler
                 .ObserveAfterSetters(preModCtl);
         }
 
+        // Set by BorderElement's built-in descriptor when it already released or replaced a removed
+        // Background modifier before native setters ran; clearing here would discard both.
+        var keepRemovedBackground = _backgroundRemovalHandled.Count > 0
+            && _backgroundRemovalHandled.Remove(control) && ReferenceEquals(target, control);
         if ((modifiers is not null || oldModifiers is not null) && target is FrameworkElement fe)
-            ApplyModifiers(fe, oldModifiers, modifiers ?? new ElementModifiers(), requestRerender);
+            ApplyModifiers(fe, oldModifiers, modifiers ?? new ElementModifiers(), requestRerender, keepRemovedBackground);
         if (target is FrameworkElement dragFe)
             ApplyDragAttached(dragFe, newEl.GetAttached<DragAttached>());
         // Issue #1262 — re-bind (or withdraw) the attached verdict. The old element is
@@ -340,7 +361,7 @@ public sealed partial class Reconciler
         // Re-apply the caption-derived default after modifiers have run so a
         // label change ("+ 1" → "+ 2") updates UIA Name when the author never
         // set an explicit name. No-ops when the author did.
-        if (target is FrameworkElement captionFe)
+        if (target is FrameworkElement captionFe && modifiers?.AutomationName is null)
             UpdateDefaultAutomationName(
                 captionFe,
                 ResolveCaptionForElement(oldEl),
@@ -395,10 +416,19 @@ public sealed partial class Reconciler
         }
         finally
         {
+            _reconcilingElement = prevReconcilingElement;
+            if (themeChanged)
+                ExitThemeChange();
+            if (providerChanged)
+                ExitProviderChange();
             if (ctxCount > 0)
                 _contextScope.Pop(ctxCount);
             _ambientRequestedTheme = prevAmbientTheme;
             _themeWaveActive = prevThemeWave;
+            // A throw between the descriptor's mark and its consumption above must not leave
+            // the set holding this control.
+            if (_backgroundRemovalHandled.Count > 0)
+                _backgroundRemovalHandled.Remove(control);
         }
 
         return result;
@@ -1304,7 +1334,7 @@ public sealed partial class Reconciler
             }
             if (index >= viewSource.ItemCount) continue;
 
-            var oldItemElement = GetElementTag(cc);
+            var oldItemElement = GetMountedElement(cc);
             var newItemElement = BuildKeyedItemView(viewSource, index);
 
             // ReconcileV1Child updates in place when it can and remounts otherwise, and either way
@@ -1312,7 +1342,7 @@ public sealed partial class Reconciler
             // during a resource refresh), so the old item's effects and refs are cleaned up.
             // Untagged content was already unmounted by an orphan or parked-container sweep: replace it,
             // never unmount it again.
-            var priorKey = cc.Content is FrameworkElement priorFe ? GetElementTag(priorFe)?.Key : null;
+            var priorKey = cc.Content is FrameworkElement priorFe ? GetMountedElement(priorFe)?.Key : null;
             var next = ReconcileV1Child(oldItemElement, newItemElement,
                 oldItemElement is null ? null : cc.Content as UIElement, requestRerender);
             EnsureItemIdentity(next, newItemElement, priorKey, updated: true);
@@ -1472,7 +1502,7 @@ public sealed partial class Reconciler
     /// </summary>
     internal void UnmountOrphanedContainer(WinUI.ListViewBase listViewBase, WinPrim.SelectorItem container, ContentControl cc)
     {
-        if (GetElementTag(cc) is null) return;
+        if (GetMountedElement(cc) is null) return;
         if (container.Content is ReactorRow row)
         {
             bool inList = GetListState(listViewBase) is { } state
@@ -1625,14 +1655,14 @@ public sealed partial class Reconciler
     /// then rebuild it in new order — reusing matched nodes and creating fresh ones.
     /// </summary>
     private void DiffTreeViewNodes(
-        IList<WinUI.TreeViewNode> liveNodes,
+        IList<MuxControls.TreeViewNode> liveNodes,
         TreeViewNodeData[] oldData,
         TreeViewNodeData[] newData,
         Action requestRerender)
     {
         // Snapshot: map old Content → (live node, old data index).
         // Use the old data array for indexing since liveNodes mirrors it 1:1.
-        var liveByContent = new Dictionary<string, (WinUI.TreeViewNode Node, int OldIdx)>(oldData.Length);
+        var liveByContent = new Dictionary<string, (MuxControls.TreeViewNode Node, int OldIdx)>(oldData.Length);
         for (int i = 0; i < oldData.Length && i < liveNodes.Count; i++)
             liveByContent.TryAdd(oldData[i].Content, (liveNodes[i], i));
 
@@ -1688,7 +1718,7 @@ public sealed partial class Reconciler
     /// </summary>
 #pragma warning disable CS0618 // legacy TreeViewNodeData.ContentElement path (see issue #447)
     private void ReconcileTreeNodeContent(
-        WinUI.TreeViewNode liveNode,
+        MuxControls.TreeViewNode liveNode,
         TreeViewNodeData? oldData,
         TreeViewNodeData newData,
         Action requestRerender)

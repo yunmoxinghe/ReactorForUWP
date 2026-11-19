@@ -18,6 +18,29 @@ namespace Microsoft.UI.Reactor.Core.V1Protocol;
 // property, and the shared ContentControl item template) rather than duplicating it.
 internal static class TemplatedListLifecycle
 {
+    /// <summary>
+    /// Normalizes a container style written by a user <c>.Set(g => g.ItemContainerStyle = ...)</c>
+    /// lambda. Such a write lands in ApplyControlSetters/ApplySetters (the tail of
+    /// mount/update), AFTER the descriptor setter that normally routes through
+    /// WinUI3StyleIdentity.ForControl — so without this it bypasses normalization
+    /// and a bare Style keeps no BasedOn, falling back to the legacy UWP tile
+    /// template instead of the WinUI 2/3 implicit Fluent card template.
+    /// Idempotent: WithPlatformBase is a no-op once BasedOn is attached.
+    /// </summary>
+    private static void NormalizeUserSetContainerStyle(WinUI.GridView gv)
+    {
+        if (gv.ItemContainerStyle is not null)
+            gv.ItemContainerStyle = global::Microsoft.UI.Reactor.Compat.WinUI3StyleIdentity
+                .ForControl(gv, gv.ItemContainerStyle);
+    }
+
+    private static void NormalizeUserSetContainerStyle(WinUI.ListView lv)
+    {
+        if (lv.ItemContainerStyle is not null)
+            lv.ItemContainerStyle = global::Microsoft.UI.Reactor.Compat.WinUI3StyleIdentity
+                .ForControl(lv, lv.ItemContainerStyle);
+    }
+
     internal static UIElement Mount(Reconciler reconciler, TemplatedListElementBase el, Action requestRerender)
     {
         return el.ControlKind switch
@@ -52,6 +75,7 @@ internal static class TemplatedListLifecycle
         if (header is not null) listView.Header = header;
 
         Reconciler.SetElementTag(listView, el);
+        reconciler.CaptureContextForHost(listView);
         listView.ItemTemplate = Reconciler.SharedContentControlTemplate.Value;
 
         listView.ContainerContentChanging += (sender, args) =>
@@ -119,6 +143,7 @@ internal static class TemplatedListLifecycle
             listView.SelectedIndex = selectedIndex;
         }
         el.ApplyControlSetters(listView);
+        NormalizeUserSetContainerStyle(listView);
         return listView;
     }
 
@@ -137,6 +162,7 @@ internal static class TemplatedListLifecycle
         if (header is not null) gridView.Header = header;
 
         Reconciler.SetElementTag(gridView, el);
+        reconciler.CaptureContextForHost(gridView);
         gridView.ItemTemplate = Reconciler.SharedContentControlTemplate.Value;
 
         gridView.ContainerContentChanging += (sender, args) =>
@@ -187,6 +213,7 @@ internal static class TemplatedListLifecycle
             gridView.SelectedIndex = selectedIndex;
         }
         el.ApplyControlSetters(gridView);
+        NormalizeUserSetContainerStyle(gridView);
         return gridView;
     }
 
@@ -267,6 +294,7 @@ internal static class TemplatedListLifecycle
             lv.SelectedIndex = selectedIndex;
         }
         n.ApplyControlSetters(lv);
+        NormalizeUserSetContainerStyle(lv);
         return null;
     }
 
@@ -290,6 +318,7 @@ internal static class TemplatedListLifecycle
             gv.SelectedIndex = selectedIndex;
         }
         n.ApplyControlSetters(gv);
+        NormalizeUserSetContainerStyle(gv);
         return null;
     }
 
@@ -394,7 +423,7 @@ internal static class TemplatedListLifecycle
             if (oldHasControl && ci < fv.Items.Count && fv.Items[ci] is UIElement existingCtrl
                 && reconciler.CanUpdate(oldItemElement, newView))
             {
-                var priorKey = existingCtrl is FrameworkElement priorFe ? Reconciler.GetElementTag(priorFe)?.Key : null;
+                var priorKey = existingCtrl is FrameworkElement priorFe ? Reconciler.GetMountedElement(priorFe)?.Key : null;
                 var replacement = reconciler.UpdateHostedChild(oldItemElement, newItemElement, existingCtrl, requestRerender);
                 if (replacement is not null && replacement != existingCtrl)
                     fv.Items[ci] = replacement;

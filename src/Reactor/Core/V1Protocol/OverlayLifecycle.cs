@@ -1,7 +1,9 @@
-using System.Diagnostics.CodeAnalysis;
+﻿using System.Diagnostics.CodeAnalysis;
 using Microsoft.UI.Reactor.Hosting;
+using Microsoft.UI.Reactor.Core.Diagnostics;
 using Windows.UI.Xaml;
 using WinUI = Windows.UI.Xaml.Controls;
+using MuxControls = Microsoft.UI.Xaml.Controls;
 using WinPrim = Windows.UI.Xaml.Controls.Primitives;
 
 namespace Microsoft.UI.Reactor.Core.V1Protocol;
@@ -53,9 +55,53 @@ internal static class OverlayLifecycle
     // is poolable, so the placeholder can be recycled into an unrelated element
     // — ContentDialogHandler.Unmount takes the entry back out during the V1
     // unmount dispatch, which runs before the control reaches the pool.
-    private sealed record LiveContentDialog(WinUI.ContentDialog Dialog, ContentDialogThemeBinding Theme);
+    private sealed record LiveContentDialog(WinUI.ContentDialog Dialog, ContentDialogThemeBinding Theme, ContentDialogLifetime Lifetime);
 
     private static readonly global::System.Runtime.CompilerServices.ConditionalWeakTable<FrameworkElement, LiveContentDialog> s_liveDialogs = new();
+    private static readonly global::System.Runtime.CompilerServices.ConditionalWeakTable<FrameworkElement, ContentDialogLifetime> s_pendingDialogs = new();
+
+    // Terminal disposal does not unmount the ordinary tree. Keep pending and live
+    // dialogs reachable from their reconciler, including dialogs already closing.
+    internal sealed class ContentDialogLifetime(Reconciler owner, FrameworkElement anchor)
+    {
+        internal RoutedEventHandler? LoadedHandler;
+        internal WinUI.ContentDialog? Dialog;
+        internal ContentDialogThemeBinding? Theme;
+        internal bool Retired;
+
+        internal void DetachLoaded()
+        {
+            if (LoadedHandler is not { } handler) return;
+            anchor.Loaded -= handler;
+            LoadedHandler = null;
+            if (s_pendingDialogs.TryGetValue(anchor, out var pending) && ReferenceEquals(pending, this))
+                s_pendingDialogs.Remove(anchor);
+        }
+
+        internal void StopTracking()
+        {
+            DetachLoaded();
+            Theme?.Dispose();
+            owner.ContentDialogLifetimes?.Remove(this);
+        }
+
+        internal void Retire()
+        {
+            Retired = true;
+            StopTracking();
+            if (s_liveDialogs.TryGetValue(anchor, out var live) && ReferenceEquals(live.Lifetime, this))
+            {
+                s_liveDialogs.Remove(anchor);
+                Reconciler.ClearElementTag(anchor);
+            }
+            if (Dialog is not { } dialog) return;
+            Reconciler.ClearElementTag(dialog);
+            // Component cleanups still belong to DisposeCollectingPropagation's
+            // batch. Do not unmount here and run them re-entrantly or twice.
+            dialog.Content = null;
+            dialog.Hide();
+        }
+    }
 
     public static UIElement MountContentDialog(Reconciler reconciler, ContentDialogElement cdEl, Action requestRerender)
     {
@@ -80,6 +126,7 @@ internal static class OverlayLifecycle
         // No live dialog: never opened, still deferred waiting on XamlRoot, or
         // already dismissed. A rising edge above is the only way back.
         if (!s_liveDialogs.TryGetValue(fe, out var live)) return null;
+        if (live.Lifetime.Retired || reconciler.IsDisposingContentDialogs) return null;
         var dialog = live.Dialog;
 
         if (!n.IsOpen)
@@ -105,15 +152,28 @@ internal static class OverlayLifecycle
         if (dialog.Content is UIElement existing && reconciler.CanUpdate(o.Content, n.Content))
         {
             var replacement = reconciler.UpdateHostedChild(o.Content, n.Content, existing, requestRerender);
+            if (live.Lifetime.Retired || reconciler.IsDisposingContentDialogs)
+            {
+                if (replacement is not null) reconciler.UnmountChild(replacement);
+                return null;
+            }
             if (replacement is not null && !ReferenceEquals(dialog.Content, replacement))
                 dialog.Content = replacement;
         }
         else
         {
             if (dialog.Content is UIElement stale) reconciler.UnmountChild(stale);
-            dialog.Content = reconciler.Mount(n.Content, requestRerender) as UIElement;
+            if (live.Lifetime.Retired || reconciler.IsDisposingContentDialogs) return null;
+            var mounted = reconciler.Mount(n.Content, requestRerender) as UIElement;
+            if (live.Lifetime.Retired || reconciler.IsDisposingContentDialogs)
+            {
+                if (mounted is not null) reconciler.UnmountChild(mounted);
+                return null;
+            }
+            dialog.Content = mounted;
         }
 
+        if (live.Lifetime.Retired || reconciler.IsDisposingContentDialogs) return null;
         live.Theme.ApplySetters(n);
         return null;
     }
@@ -144,9 +204,12 @@ internal static class OverlayLifecycle
     /// </summary>
     internal static WinUI.ContentDialog? TryTakeLiveContentDialog(FrameworkElement anchor)
     {
+        if (s_pendingDialogs.TryGetValue(anchor, out var pending))
+            pending.Retire();
         if (!s_liveDialogs.TryGetValue(anchor, out var live)) return null;
         s_liveDialogs.Remove(anchor);
         live.Theme.Dispose();
+        live.Lifetime.Retired = true;
         return live.Dialog;
     }
 
@@ -156,6 +219,11 @@ internal static class OverlayLifecycle
 
     private static void ShowContentDialog(Reconciler reconciler, ContentDialogElement cdEl, FrameworkElement anchor, Action requestRerender)
     {
+        if (reconciler.IsDisposingContentDialogs) return;
+        if (s_pendingDialogs.TryGetValue(anchor, out var pending))
+            pending.Retire();
+        var lifetime = new ContentDialogLifetime(reconciler, anchor);
+        (reconciler.ContentDialogLifetimes ??= []).Add(lifetime);
         // Source XamlRoot from the placeholder so the dialog routes to the
         // window that owns the anchor. If the anchor isn't attached yet
         // (mount-time IsOpen=true) defer via Loaded — falling back to
@@ -165,7 +233,7 @@ internal static class OverlayLifecycle
         {
             void OnLoaded(object sender, RoutedEventArgs _)
             {
-                anchor.Loaded -= OnLoaded;
+                lifetime.DetachLoaded();
                 // Re-read the current element from the anchor's Tag in case
                 // IsOpen was toggled back to false (or the element was
                 // replaced) before Loaded fired.
@@ -184,16 +252,22 @@ internal static class OverlayLifecycle
                 // sees the winner even within one dispatcher tick.
                 var tag = Reconciler.GetElementTag(anchor);
                 var alreadyShowing = s_liveDialogs.TryGetValue(anchor, out var live) && live is not null;
-                if (!ShouldStartDeferredDialog(tag, alreadyShowing))
+                if (lifetime.Retired || reconciler.IsDisposingContentDialogs
+                    || !ShouldStartDeferredDialog(tag, alreadyShowing))
+                {
+                    lifetime.StopTracking();
                     return;
+                }
                 var deferredRoot = anchor.XamlRoot
                     ?? ReactorApp.PrimaryWindow?.NativeWindow.Content?.XamlRoot;
-                ShowContentDialogCore(reconciler, (ContentDialogElement)tag!, anchor, deferredRoot, requestRerender);
+                ShowContentDialogCore(reconciler, (ContentDialogElement)tag!, anchor, deferredRoot, requestRerender, lifetime);
             }
+            lifetime.LoadedHandler = OnLoaded;
+            s_pendingDialogs.Add(anchor, lifetime);
             anchor.Loaded += OnLoaded;
             return;
         }
-        ShowContentDialogCore(reconciler, cdEl, anchor, anchor.XamlRoot, requestRerender);
+        ShowContentDialogCore(reconciler, cdEl, anchor, anchor.XamlRoot, requestRerender, lifetime);
     }
 
     /// <summary>
@@ -256,7 +330,39 @@ internal static class OverlayLifecycle
     internal static bool IsAttributionOnlyTag(UIElement control, Element tag)
         => control is WinUI.ContentDialog && tag is ContentDialogElement;
 
-    private static async void ShowContentDialogCore(Reconciler reconciler, ContentDialogElement cdEl, FrameworkElement anchor, XamlRoot? xamlRoot, Action requestRerender)
+    /// <summary>
+    /// 把官方 XAML 级弹窗样式接到代码创建的 <c>ContentDialog</c> 上。
+    /// </summary>
+    /// <remarks>
+    /// <para>官方模板 <c>Dialogs/ExternalOpenDialog.xaml:5</c> 首行就是
+    /// <c>Style="{StaticResource DefaultContentDialogStyle}"</c>——它是 XAML 类，
+    /// <c>InitializeComponent()</c> 在 XBF 物化期把这份 Style 解析并钉到实例上。
+    /// 本框架的 <c>ContentDialog(...)</c> 是声明式元素，最终由这里 <c>new</c> 出
+    /// 原生控件；不补这一行就只能等隐式样式，弹出/关闭会退化成无过渡的瞬切。</para>
+    /// <para>样式来源：WinUI 2 <c>dev/CommonStyles/ContentDialog_themeresources.xaml:71</c>
+    /// 的 <c>x:Key="DefaultContentDialogStyle"</c>，其 ControlTemplate 在 :85-129
+    /// 定义了 <c>DialogShowingStates</c> 的两条 VisualTransition（ScaleX/ScaleY +
+    /// LayoutRoot.Opacity），即官方弹窗的缩放淡入淡出动画；:69 另有基于它的隐式样式。</para>
+    /// <para><c>ResourceDictionary.TryGetValue</c> 走 XAML 资源查找链（含
+    /// <c>MergedDictionaries</c> 与平台默认资源），与 XAML 里 <c>StaticResource</c>
+    /// 的解析一致。找不到或类型不符时不动 <c>Style</c>，保留隐式样式作为回落，
+    /// 绝不因为样式缺失让弹窗打不开。</para>
+    /// <para>调用点排在 <c>ApplySetters</c> 之前，所以调用方 <c>.Set(c => c.Style = ...)</c>
+    /// 仍然能覆盖这份默认值。</para>
+    /// </remarks>
+    private static bool ApplyContentDialogStyle(WinUI.ContentDialog dialog)
+    {
+        var resources = Application.Current?.Resources;
+        if (resources is null
+            || !resources.TryGetValue("DefaultContentDialogStyle", out var value)
+            || value is not Style style)
+            return false;
+
+        dialog.Style = style;
+        return true;
+    }
+
+    private static async void ShowContentDialogCore(Reconciler reconciler, ContentDialogElement cdEl, FrameworkElement anchor, XamlRoot? xamlRoot, Action requestRerender, ContentDialogLifetime lifetime)
     {
         var dialog = new WinUI.ContentDialog
         {
@@ -265,17 +371,41 @@ internal static class OverlayLifecycle
             IsPrimaryButtonEnabled = cdEl.IsPrimaryButtonEnabled,
             IsSecondaryButtonEnabled = cdEl.IsSecondaryButtonEnabled,
         };
+        // Resolve the style before the first template realization so WinUI's
+        // entrance animation survives ShowAsync (microsoft-ui-xaml#8476).
+        // Keep app-level implicit styles, including those in merged dictionaries.
+        // Caller setters still run last and may supply their own style.
+        var appResources = Application.Current.Resources;
+        if (appResources.TryGetValue(typeof(WinUI.ContentDialog), out var implicitValue)
+            && implicitValue is Style implicitStyle)
+            dialog.Style = implicitStyle;
+        else if (appResources.TryGetValue("DefaultContentDialogStyle", out var defaultStyle)
+            && defaultStyle is Style style)
+            dialog.Style = style;
         if (cdEl.SecondaryButtonText is not null) dialog.SecondaryButtonText = cdEl.SecondaryButtonText;
         if (cdEl.CloseButtonText is not null) dialog.CloseButtonText = cdEl.CloseButtonText;
         if (xamlRoot is not null) dialog.XamlRoot = xamlRoot;
+
+        // 官方 XAML 类在 InitializeComponent 里就挂上的 Style，这里补上。
+        // 排在 ApplySetters 之前，调用方 .Set(c => c.Style = ...) 仍可覆盖。
+        ApplyContentDialogStyle(dialog);
         TagDialogForDiagnostics(dialog, cdEl);
         // Resolve callbacks through the anchor's live Tag the way Flyout/Popup do,
         // rather than capturing the mount-time element: the dialog re-renders
         // while open so those closures go stale, and clearing the tag is how
         // unmount teardown suppresses an OnClosed it did not mean to raise.
-        dialog.Opened += (_, _) => (Reconciler.GetElementTag(anchor) as ContentDialogElement)?.OnOpened?.Invoke();
+        void OnOpened(object? _, object? __)
+        {
+            // Hide before Opened need not cancel a queued native ShowAsync.
+            if (lifetime.Retired || reconciler.IsDisposingContentDialogs)
+                dialog.Hide();
+            else
+                (Reconciler.GetElementTag(anchor) as ContentDialogElement)?.OnOpened?.Invoke();
+        }
         var theme = new ContentDialogThemeBinding(anchor, dialog);
-        var liveDialog = new LiveContentDialog(dialog, theme);
+        lifetime.Dialog = dialog;
+        lifetime.Theme = theme;
+        var liveDialog = new LiveContentDialog(dialog, theme, lifetime);
         // Publish before showing so the very next render can reach the dialog.
         s_liveDialogs.AddOrUpdate(anchor, liveDialog);
         // The visible dialog describes the element too, not only its collapsed placeholder: an
@@ -291,20 +421,28 @@ internal static class OverlayLifecycle
         // re-open has installed a newer dialog over it.
         bool ownsClose;
         WinUI.ContentDialogResult winUiResult;
+        dialog.Opened += OnOpened;
         try
         {
             theme.Apply(cdEl);
-            dialog.Content = reconciler.MountDialogContent(anchor, cdEl.Content, requestRerender, dialog.RequestedTheme);
+            dialog.Content = reconciler.MountDialogContent(
+                anchor, cdEl.Content, requestRerender, dialog.RequestedTheme, lifetime);
             // ApplySetters last so caller .Set(...) wins (including theme/XamlRoot).
             theme.ApplySetters(cdEl);
+            if (lifetime.Retired)
+            {
+                dialog.Content = null;
+                return;
+            }
             winUiResult = await dialog.ShowAsync();
         }
         finally
         {
+            dialog.Opened -= OnOpened;
             // In a finally so it also runs when ShowAsync throws — WinUI rejects
             // a second dialog on the same XamlRoot — which would otherwise strand
             // the tracking entry and leak the content subtree mounted above.
-            theme.Dispose();
+            lifetime.StopTracking();
             ownsClose = s_liveDialogs.TryGetValue(anchor, out var tracked) && ReferenceEquals(tracked, liveDialog);
             if (ownsClose) s_liveDialogs.Remove(anchor);
             // A caller can keep the dialog through .Set(...); a closed dialog must not keep
@@ -332,11 +470,91 @@ internal static class OverlayLifecycle
 
     // ── Flyout ──────────────────────────────────────────────────────────
 
+    // A retained native flyout must not keep its old target or callbacks alive.
+    private static DependencyProperty? s_flyoutOwnerProperty;
+    private static DependencyProperty FlyoutOwnerProperty => s_flyoutOwnerProperty ??=
+        DependencyProperty.RegisterAttached("FlyoutOwner", typeof(object), typeof(OverlayLifecycle), new PropertyMetadata(null));
+
+    private static FrameworkElement? FlyoutTarget(WinPrim.FlyoutBase? flyout) =>
+        s_flyoutOwnerProperty is { } property && flyout?.GetValue(property) is WeakReference<FrameworkElement> reference
+        && reference.TryGetTarget(out var target) ? target : null;
+
+    /// <summary>Clears the installed flyout's owner when its target releases its identity.</summary>
+    internal static void ForgetFlyoutOwner(FrameworkElement target)
+    {
+        if (s_flyoutOwnerProperty is { } property && Reconciler.GetFlyoutOnControl(target) is { } flyout)
+            flyout.ClearValue(property);
+    }
+
+    // A fresh target takes over a descendant's flyout, including one mounted through Memo.
+    // On an existing target only the outermost update may patch the installed flyout.
+    private static bool PrepareFlyout(Reconciler reconciler, FrameworkElement target,
+        Element? oldElement, out WinPrim.FlyoutBase? existing)
+    {
+        existing = null;
+        if (oldElement is not null && (!Reconciler.TryGetReactorState(target, out var state)
+            || state.ActiveFlyoutUpdates != 1)) return false;
+
+        existing = Reconciler.GetFlyoutOnControl(target);
+        if (existing is null || !ReferenceEquals(FlyoutTarget(existing), target))
+        {
+            existing = null;
+            return true;
+        }
+        if (oldElement is not null) return true;
+
+        ReleaseFlyout(reconciler, target, existing);
+        if (DiagnosticLog.IsWarningEnabled)
+            DiagnosticLog.Warning(LogCategory.Reactor, "Flyout.NestedTarget",
+                "Nested flyout decorators share a target; only the outermost flyout is attached.");
+        existing = null;
+        return true;
+    }
+
+    private static void InstallFlyout(Reconciler reconciler, FrameworkElement target, WinPrim.FlyoutBase flyout)
+    {
+        flyout.SetValue(FlyoutOwnerProperty, new WeakReference<FrameworkElement>(target));
+        if (flyout is WinUI.Flyout contentFlyout)
+        {
+            contentFlyout.Opened += static (sender, _) => LiveFlyoutElement(sender)?.OnOpened?.Invoke();
+            contentFlyout.Closed += static (sender, _) => LiveFlyoutElement(sender)?.OnClosed?.Invoke();
+        }
+        reconciler.SetFlyoutOnControl(target, flyout);
+    }
+
+    /// <summary>Unmounts the native flyout attached to this decorator's target.</summary>
+    internal static void ReleaseFlyout(Reconciler reconciler, FrameworkElement target, Element? element)
+    {
+        if (element is not null && ReferenceEquals(element, Reconciler.GetMountedElement(target))
+            && Reconciler.GetFlyoutOnControl(target) is { } flyout && ReferenceEquals(FlyoutTarget(flyout), target))
+            ReleaseFlyout(reconciler, target, flyout);
+    }
+
+    private static void ReleaseFlyout(Reconciler reconciler, FrameworkElement target, WinPrim.FlyoutBase flyout)
+    {
+        flyout.ClearValue(FlyoutOwnerProperty);
+        if (flyout is WinUI.Flyout contentFlyout)
+        {
+            if (contentFlyout.Content is UIElement content) reconciler.UnmountChild(content);
+            contentFlyout.Content = null;
+            if (contentFlyout.OverlayInputPassThroughElement is UIElement passThrough) reconciler.UnmountChild(passThrough);
+            contentFlyout.OverlayInputPassThroughElement = null;
+        }
+        if (ReferenceEquals(Reconciler.GetFlyoutOnControl(target), flyout))
+            Reconciler.ClearFlyoutOnControl(target);
+    }
+
+    private static FlyoutElement? LiveFlyoutElement(object? sender) =>
+        sender is WinUI.Flyout flyout && FlyoutTarget(flyout) is { } target
+        && ReferenceEquals(Reconciler.GetFlyoutOnControl(target), flyout)
+            ? Reconciler.GetMountedElement(target) as FlyoutElement : null;
+
     public static UIElement? MountFlyout(Reconciler reconciler, FlyoutElement flyEl, Action requestRerender)
     {
         var target = reconciler.Mount(flyEl.Target, requestRerender);
         if (target is FrameworkElement targetFe)
         {
+            PrepareFlyout(reconciler, targetFe, null, out _);
             var flyoutContent = reconciler.Mount(flyEl.FlyoutContent, requestRerender);
             var flyout = new WinUI.Flyout
             {
@@ -351,18 +569,11 @@ internal static class OverlayLifecycle
             if (flyEl.OverlayInputPassThroughElement is not null
                 && reconciler.Mount(flyEl.OverlayInputPassThroughElement, requestRerender) is DependencyObject pt)
                 flyout.OverlayInputPassThroughElement = pt;
-            Reconciler.SetElementTag(targetFe, flyEl);
-            // Route handlers through the target's Tag so Update() refreshing the tag to the
-            // new FlyoutElement causes subsequent Opened/Closed to fire the current delegates —
-            // capturing flyEl directly would freeze handlers to the mount-time element.
-            if (flyEl.OnOpened is not null)
-                flyout.Opened += (_, _) => (Reconciler.GetElementTag(targetFe) as FlyoutElement)?.OnOpened?.Invoke();
-            if (flyEl.OnClosed is not null)
-                flyout.Closed += (_, _) => (Reconciler.GetElementTag(targetFe) as FlyoutElement)?.OnClosed?.Invoke();
+            Reconciler.SetDecoratorElementTag(targetFe, flyEl);
             // SetFlyoutOnControl wires .Flyout on Button/SplitButton targets so
             // clicking opens the flyout natively; non-button targets fall back
             // to SetAttachedFlyout metadata (opened only by an explicit show).
-            reconciler.SetFlyoutOnControl(targetFe, flyout);
+            InstallFlyout(reconciler, targetFe, flyout);
             Reconciler.ApplySetters(flyEl.Setters, flyout);
             if (flyEl.IsOpen) ShowFlyoutWhenReady(targetFe, flyout, IsFlyoutStillRequestingOpen);
         }
@@ -385,9 +596,9 @@ internal static class OverlayLifecycle
 
         if (updated is FrameworkElement targetFe)
         {
-            Reconciler.SetElementTag(targetFe, n);
-            // Read back from whichever slot SetFlyoutOnControl wrote to.
-            var existingFlyout = Reconciler.GetFlyoutOnControl(targetFe);
+            if (!PrepareFlyout(reconciler, targetFe, updated == targetControl ? o : null, out var existingFlyout))
+                return updated == targetControl ? null : updated;
+            Reconciler.SetDecoratorElementTag(targetFe, n);
 
             if (existingFlyout is WinUI.Flyout flyout)
             {
@@ -405,16 +616,6 @@ internal static class OverlayLifecycle
                 if (flyout.ShowMode != n.ShowMode) flyout.ShowMode = n.ShowMode;
                 if (flyout.AreOpenCloseAnimationsEnabled != n.AreOpenCloseAnimationsEnabled)
                     flyout.AreOpenCloseAnimationsEnabled = n.AreOpenCloseAnimationsEnabled;
-                if (o.OnOpened is null && n.OnOpened is not null)
-                {
-                    var openedTarget = targetFe;
-                    flyout.Opened += (_, _) => (Reconciler.GetElementTag(openedTarget) as FlyoutElement)?.OnOpened?.Invoke();
-                }
-                if (o.OnClosed is null && n.OnClosed is not null)
-                {
-                    var closedTarget = targetFe;
-                    flyout.Closed += (_, _) => (Reconciler.GetElementTag(closedTarget) as FlyoutElement)?.OnClosed?.Invoke();
-                }
                 Reconciler.ApplySetters(n.Setters, flyout);
             }
             else
@@ -428,13 +629,7 @@ internal static class OverlayLifecycle
                     AreOpenCloseAnimationsEnabled = n.AreOpenCloseAnimationsEnabled,
                 };
                 FlyoutPlacement.Apply(newFlyout, n.Placement);
-                // Route handlers through the target's Tag (already set to n above) so future
-                // Update() calls that refresh the tag keep Opened/Closed pointing at the
-                // current FlyoutElement's delegates.
-                var handlerTarget = targetFe;
-                newFlyout.Opened += (_, _) => (Reconciler.GetElementTag(handlerTarget) as FlyoutElement)?.OnOpened?.Invoke();
-                newFlyout.Closed += (_, _) => (Reconciler.GetElementTag(handlerTarget) as FlyoutElement)?.OnClosed?.Invoke();
-                reconciler.SetFlyoutOnControl(targetFe, newFlyout);
+                InstallFlyout(reconciler, targetFe, newFlyout);
                 Reconciler.ApplySetters(n.Setters, newFlyout);
             }
             // Open through the installed flyout itself (ShowAt), never ShowAttachedFlyout:
@@ -450,12 +645,12 @@ internal static class OverlayLifecycle
 
     // ── MenuBar ─────────────────────────────────────────────────────────
 
-    public static WinUI.MenuBar MountMenuBar(Reconciler reconciler, MenuBarElement mbEl)
+    public static MuxControls.MenuBar MountMenuBar(Reconciler reconciler, MenuBarElement mbEl)
     {
-        var menuBar = new WinUI.MenuBar();
+        var menuBar = new MuxControls.MenuBar();
         foreach (var menuItem in mbEl.Items)
         {
-            var mbi = new WinUI.MenuBarItem { Title = menuItem.Title };
+            var mbi = new MuxControls.MenuBarItem { Title = menuItem.Title };
             foreach (var flyoutItem in menuItem.Items) mbi.Items.Add(MenuCommandFactory.CreateMenuFlyoutItem(flyoutItem, reconciler));
             menuBar.Items.Add(mbi);
         }
@@ -463,7 +658,7 @@ internal static class OverlayLifecycle
         return menuBar;
     }
 
-    public static UIElement? UpdateMenuBar(Reconciler reconciler, MenuBarElement o, MenuBarElement n, WinUI.MenuBar mb)
+    public static UIElement? UpdateMenuBar(Reconciler reconciler, MenuBarElement o, MenuBarElement n, MuxControls.MenuBar mb)
     {
         int oldCount = o.Items.Length;
         int newCount = n.Items.Length;
@@ -472,7 +667,7 @@ internal static class OverlayLifecycle
         // Patch shared top-level menus
         for (int i = 0; i < shared; i++)
         {
-            var mbi = (WinUI.MenuBarItem)mb.Items[i];
+            var mbi = (MuxControls.MenuBarItem)mb.Items[i];
             if (o.Items[i].Title != n.Items[i].Title)
                 mbi.Title = n.Items[i].Title;
             MenuCommandFactory.UpdateMenuFlyoutItems(mbi.Items, o.Items[i].Items, n.Items[i].Items, reconciler);
@@ -485,7 +680,7 @@ internal static class OverlayLifecycle
         // Add new top-level menus
         for (int i = shared; i < newCount; i++)
         {
-            var mbi = new WinUI.MenuBarItem { Title = n.Items[i].Title };
+            var mbi = new MuxControls.MenuBarItem { Title = n.Items[i].Title };
             foreach (var item in n.Items[i].Items)
                 mbi.Items.Add(MenuCommandFactory.CreateMenuFlyoutItem(item, reconciler));
             mb.Items.Add(mbi);
@@ -541,13 +736,14 @@ internal static class OverlayLifecycle
         var target = reconciler.Mount(mfEl.Target, requestRerender);
         if (target is FrameworkElement targetFe)
         {
+            PrepareFlyout(reconciler, targetFe, null, out _);
             var menuFlyout = new WinUI.MenuFlyout();
             foreach (var item in mfEl.Items) menuFlyout.Items.Add(MenuCommandFactory.CreateMenuFlyoutItem(item, reconciler));
-            Reconciler.SetElementTag(targetFe, mfEl);
+            Reconciler.SetDecoratorElementTag(targetFe, mfEl);
             // Use SetFlyoutOnControl so clicking a Button/SplitButton target opens
             // the flyout via .Flyout; non-button targets fall back to attached-flyout
             // metadata (still requires explicit ShowAttachedFlyout to open).
-            reconciler.SetFlyoutOnControl(targetFe, menuFlyout);
+            InstallFlyout(reconciler, targetFe, menuFlyout);
             Reconciler.ApplySetters(mfEl.Setters, menuFlyout);
         }
         return target;
@@ -569,10 +765,9 @@ internal static class OverlayLifecycle
 
         if (updated is FrameworkElement targetFe)
         {
-            Reconciler.SetElementTag(targetFe, n);
-            // Retrieve the existing MenuFlyout (from whichever slot SetFlyoutOnControl
-            // wrote to) and update items in place.
-            var existingFlyout = Reconciler.GetFlyoutOnControl(targetFe);
+            if (!PrepareFlyout(reconciler, targetFe, updated == targetControl ? o : null, out var existingFlyout))
+                return updated == targetControl ? null : updated;
+            Reconciler.SetDecoratorElementTag(targetFe, n);
             if (existingFlyout is WinUI.MenuFlyout mf)
             {
                 MenuCommandFactory.UpdateMenuFlyoutItems(mf.Items, o.Items, n.Items, reconciler);
@@ -583,7 +778,7 @@ internal static class OverlayLifecycle
                 // Flyout type changed or was missing — create fresh.
                 var menuFlyout = new WinUI.MenuFlyout();
                 foreach (var item in n.Items) menuFlyout.Items.Add(MenuCommandFactory.CreateMenuFlyoutItem(item, reconciler));
-                reconciler.SetFlyoutOnControl(targetFe, menuFlyout);
+                InstallFlyout(reconciler, targetFe, menuFlyout);
                 Reconciler.ApplySetters(n.Setters, menuFlyout);
             }
         }
@@ -653,20 +848,21 @@ internal static class OverlayLifecycle
         var target = reconciler.Mount(cbf.Target, requestRerender);
         if (target is FrameworkElement targetFe)
         {
-            var flyout = new WinUI.CommandBarFlyout();
+            PrepareFlyout(reconciler, targetFe, null, out _);
+            var flyout = new MuxControls.CommandBarFlyout();
             FlyoutPlacement.Apply(flyout, cbf.Placement);
             flyout.Opened += (_, _) => global::Microsoft.UI.Reactor.Compat.PopupTheme.ApplyToFlyout(flyout, targetFe);
             if (cbf.PrimaryCommands is not null)
                 foreach (var cmd in cbf.PrimaryCommands) flyout.PrimaryCommands.Add(MenuCommandFactory.CreateAppBarItem(cmd, reconciler));
             if (cbf.SecondaryCommands is not null)
                 foreach (var cmd in cbf.SecondaryCommands) flyout.SecondaryCommands.Add(MenuCommandFactory.CreateAppBarItem(cmd, reconciler));
-            Reconciler.SetElementTag(targetFe, cbf);
+            Reconciler.SetDecoratorElementTag(targetFe, cbf);
             // SetFlyoutOnControl (not SetAttachedFlyout) so clicking a Button/SplitButton
             // target opens the flyout natively, matching Flyout and MenuFlyout. WinUI's
             // own AttachedFlyout docs say the same: "To attach a flyout to a Button, use
             // Button.Flyout instead." An attached flyout only ever opens via an explicit
             // ShowAttachedFlyout call, which nothing here makes.
-            reconciler.SetFlyoutOnControl(targetFe, flyout);
+            InstallFlyout(reconciler, targetFe, flyout);
             Reconciler.ApplySetters(cbf.Setters, flyout);
             if (cbf.IsOpen) ShowFlyoutWhenReady(targetFe, flyout, IsStillRequestingOpen);
         }
@@ -692,24 +888,26 @@ internal static class OverlayLifecycle
 
         if (updated is FrameworkElement targetFe)
         {
-            Reconciler.SetElementTag(targetFe, n);
+            if (!PrepareFlyout(reconciler, targetFe, updated == targetControl ? o : null, out var installed))
+                return updated == targetControl ? null : updated;
+            Reconciler.SetDecoratorElementTag(targetFe, n);
             // Must read from the same slot mount wrote to — an attached-only lookup
             // returns null for a Button target and this would create a duplicate
             // flyout the user can never see while the live one keeps stale commands.
-            var existing = Reconciler.GetFlyoutOnControl(targetFe) as WinUI.CommandBarFlyout;
+            var existing = installed as MuxControls.CommandBarFlyout;
             var commandsChanged =
                 !ReferenceEquals(o.PrimaryCommands, n.PrimaryCommands) ||
                 !ReferenceEquals(o.SecondaryCommands, n.SecondaryCommands);
 
             if (existing is null)
             {
-                var flyout = new WinUI.CommandBarFlyout();
+                var flyout = new MuxControls.CommandBarFlyout();
                 FlyoutPlacement.Apply(flyout, n.Placement);
                 if (n.PrimaryCommands is not null)
                     foreach (var cmd in n.PrimaryCommands) flyout.PrimaryCommands.Add(MenuCommandFactory.CreateAppBarItem(cmd, reconciler));
                 if (n.SecondaryCommands is not null)
                     foreach (var cmd in n.SecondaryCommands) flyout.SecondaryCommands.Add(MenuCommandFactory.CreateAppBarItem(cmd, reconciler));
-                reconciler.SetFlyoutOnControl(targetFe, flyout);
+                InstallFlyout(reconciler, targetFe, flyout);
                 Reconciler.ApplySetters(n.Setters, flyout);
                 existing = flyout;
             }
@@ -772,7 +970,7 @@ internal static class OverlayLifecycle
             // target AND the target's current element still asks to be open — otherwise a
             // re-render that cleared IsOpen (or a recycled control) would pop a stale flyout.
             if (ReferenceEquals(Reconciler.GetFlyoutOnControl(target), flyout)
-                && stillRequestingOpen(Reconciler.GetElementTag(target)))
+                && stillRequestingOpen(Reconciler.GetMountedElement(target)))
             {
                 global::Microsoft.UI.Reactor.Compat.PopupTheme.ApplyToFlyout(flyout, target);
                 flyout.ShowAt(target);

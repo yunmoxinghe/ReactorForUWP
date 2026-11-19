@@ -1,4 +1,4 @@
-using System.Diagnostics.CodeAnalysis;
+﻿using System.Diagnostics.CodeAnalysis;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using WinUI = Windows.UI.Xaml.Controls;
@@ -27,6 +27,10 @@ public sealed record None<TElement, TControl>() : ChildrenStrategy<TElement, TCo
 /// <summary>Single-content host (Border, ContentControl, Viewbox). The
 /// engine mounts <paramref name="GetChild"/>'s result and assigns it via
 /// <paramref name="SetChild"/>.
+///
+/// <para>A null child on mount, or null on both sides of an update, leaves
+/// native content supplied through setters alone. Declare an Empty element
+/// to intentionally clear content without rendering a child.</para>
 ///
 /// <para><b>Structural reconcile:</b> set <see cref="GetCurrentChild"/> so
 /// the engine can read the existing slot value during <c>Update</c> and
@@ -303,7 +307,18 @@ public sealed record TemplatedItems<TItem, TElement, TControl>(
 public sealed record Imperative<TElement, TControl>(
     Action<MountContext, TElement, TElement, TControl> Reconcile) : ChildrenStrategy<TElement, TControl>
     where TElement : Element
-    where TControl : UIElement;
+    where TControl : UIElement
+{
+    /// <summary>Optional teardown for the children <see cref="Reconcile"/> mounted.
+    /// The engine has no view onto imperative slots, so when unmount dispatches to
+    /// the handler it calls this instead of walking them. Unmount each owned child
+    /// while it is still parented, then detach it. Declaring it does not tag every
+    /// control: a control without an element tag is torn down by the engine's
+    /// generic child walk, which must therefore be able to reach the owned children.
+    /// That walk also tears down what the handler does not own, so tag the control
+    /// (<see cref="Reconciler.SetElementTag"/>) when a slot can hold such UI.</summary>
+    public Action<UnmountContext, TControl>? Unmount { get; init; }
+}
 
 // ════════════════════════════════════════════════════════════════════════
 //  §14 Phase 3 finish — G3 children strategies (TreeView, TabView, Pivot)
@@ -328,10 +343,10 @@ public sealed record Imperative<TElement, TControl>(
 // per slot via CanUpdate.
 
 /// <summary>§14 Phase 3 finish — Port (8). Hierarchical children for
-/// <see cref="WinUI.TreeView"/>. The strategy declares only the data
+/// <see cref="MuxControls.TreeView"/>. The strategy declares only the data
 /// shape (a <see cref="TreeViewNodeData"/> tree); the engine builds a
-/// matching <see cref="WinUI.TreeViewNode"/> tree on
-/// <see cref="WinUI.TreeView.RootNodes"/>, mounting per-node
+/// matching <see cref="MuxControls.TreeViewNode"/> tree on
+/// <see cref="MuxControls.TreeView.RootNodes"/>, mounting per-node
 /// <c>ContentElement</c> through the reconciler when any node uses one.
 ///
 /// <para><b>MVP scope:</b> positional rebuild on Update — old
@@ -344,7 +359,7 @@ public sealed record TreeChildren<TElement, TControl>(
     Func<TElement, IReadOnlyList<TreeViewNodeData>> GetNodes)
     : ChildrenStrategy<TElement, TControl>, IItemsBinderStrategy
     where TElement : Element
-    where TControl : WinUI.TreeView
+    where TControl : MuxControls.TreeView
 {
     void IItemsBinderStrategy.Bind(FrameworkElement control, Element? oldElement, Element element, Reconciler reconciler, Action requestRerender, bool isMount)
     {
@@ -407,9 +422,9 @@ public sealed record TreeChildren<TElement, TControl>(
         return false;
     }
 
-    private static WinUI.TreeViewNode CreateTreeNode(TreeViewNodeData data, bool mountElements, Reconciler reconciler, Action requestRerender)
+    private static MuxControls.TreeViewNode CreateTreeNode(TreeViewNodeData data, bool mountElements, Reconciler reconciler, Action requestRerender)
     {
-        var node = new WinUI.TreeViewNode { IsExpanded = data.IsExpanded };
+        var node = new MuxControls.TreeViewNode { IsExpanded = data.IsExpanded };
         if (mountElements && data.ContentElement is not null)
             node.Content = reconciler.Mount(data.ContentElement, requestRerender);
         else
@@ -443,7 +458,7 @@ public sealed record TreeChildren<TElement, TControl>(
     }
 
     private static void RefreshTreeContent(
-        IList<WinUI.TreeViewNode> treeNodes, IReadOnlyList<TreeViewNodeData> oldData,
+        IList<MuxControls.TreeViewNode> treeNodes, IReadOnlyList<TreeViewNodeData> oldData,
         IReadOnlyList<TreeViewNodeData> newData, Reconciler reconciler, Action requestRerender)
     {
         for (int i = 0; i < treeNodes.Count && i < newData.Count; i++)
@@ -466,7 +481,7 @@ public sealed record TreeChildren<TElement, TControl>(
         }
     }
 
-    private static void UnmountTreeContent(IList<WinUI.TreeViewNode> nodes, Reconciler reconciler)
+    private static void UnmountTreeContent(IList<MuxControls.TreeViewNode> nodes, Reconciler reconciler)
     {
         for (int i = 0; i < nodes.Count; i++)
         {

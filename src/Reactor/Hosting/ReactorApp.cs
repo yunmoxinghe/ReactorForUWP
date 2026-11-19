@@ -801,13 +801,65 @@ public static partial class ReactorApp
             InitProcess();
             Options = options();
 
-            Application.Start(_ =>
-            {
-                var context = new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread());
-                SynchronizationContext.SetSynchronizationContext(context);
-                new TApp();
-            });
+            // 元数据 provider 的 Initialize 是纯托管注册，可提前到 Application.Start
+            // 之前（实测成功，省下引导回调里约 9ms）。控件资源字典不行：
+            // new XamlControlsResources() 在此时抛 COMException（XAML 运行时尚未
+            // 物化 App），实测预热尝试反而倒贴 33ms，已据此回退。
+            TryPrewarmXamlTypeInfo();
+
+            // 与 XAML 编译器生成的 Program.Main 完全同形（见下）。进程级初始化
+            // InitProcess 放在 Main 之前，不属于模板的 Application.Start 回调。
+            StartXamlApplication<TApp>();
         });
+    }
+
+    /// <summary>
+    /// Byte-for-byte equivalent of the <c>Program.Main</c> that
+    /// <c>Microsoft.Xaml.XamlCompiler.CodeGenerators.CSharpAppPass1</c> generates for
+    /// an app with an <c>App.xaml</c> (CsWinRT / modern UWP branch):
+    /// <c>Application.Start(p => { DispatcherQueueSynchronizationContext; new App(); })</c>.
+    /// </summary>
+    /// <remarks>
+    /// Keeping the callback as one shared method means the Reactor entry and the official
+    /// XAML-template entry cannot drift apart: the only extra work Reactor does is
+    /// <see cref="InitProcess"/> (DPI awareness + ComWrappers), which runs before Main,
+    /// and the process-wide <see cref="Options"/> assignment. Neither touches the
+    /// <c>Application.Start</c> callback, which is the part the XAML framework cares about.
+    /// Reference: <c>notes/reference/app-xaml-entry-reverse.md</c> §4.2 / §4.3.
+    /// </remarks>
+    internal static void StartXamlApplication<TApp>()
+        where TApp : ReactorApplication, new()
+    {
+        Application.Start(_ =>
+        {
+            var context = new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread());
+            SynchronizationContext.SetSynchronizationContext(context);
+            new TApp();
+        });
+    }
+
+    // ── WinUI 2 metadata prewarm ───────────────────────────────────────────
+
+    private static bool s_prewarmedXamlTypeInfo;
+
+    internal static bool XamlTypeInfoPrewarmed => s_prewarmedXamlTypeInfo;
+
+    /// <summary>
+    /// 把 <c>XamlControlsXamlMetaDataProvider.Initialize()</c> 提到
+    /// <c>Application.Start</c> 之前。它是纯托管静态注册，不碰 Application.Resources，
+    /// 因此不受「构造期 / Start 回调内不能读 Resources」的限制；引导回调因此可以
+    /// 跳过这一步。失败时引导路径会重新 Initialize，行为不变。
+    /// </summary>
+    private static void TryPrewarmXamlTypeInfo()
+    {
+        try
+        {
+            global::Microsoft.UI.Xaml.XamlTypeInfo.XamlControlsXamlMetaDataProvider.Initialize();
+            s_prewarmedXamlTypeInfo = true;
+        }
+        catch (Exception)
+        {
+        }
     }
 
     // ── window topology ───────────────────────────────────────────────────
@@ -1690,34 +1742,27 @@ public static partial class ReactorApp
 /// </summary>
 public partial class ReactorApplication : Application, IXamlMetadataProvider
 {
-    // The Reactor library's XAML build pipeline generates
-    // Microsoft.UI.Reactor.Reactor_XamlTypeInfo.XamlMetaDataProvider — a full provider
-    // that covers ReactorDefaultResources, XamlControlsResources, ResourceDictionary,
-    // system primitives, and chains to XamlControlsXamlMetaDataProvider for control
-    // types. That generated provider is the right primary delegate: it's AOT-safe,
-    // preserves type registration via compile-time code rather than runtime reflection,
-    // and correctly handles the schema-only lookups WinUI performs during Application
-    // startup when theme dictionaries load.
+    // XAML metadata provider for Reactor's own types.
     //
-    // We resolve the generated type at runtime because referencing the generated name
-    // directly would make the C# pre-compile (run by the XAML compiler itself) fail with
-    // CS0246 — the generated class doesn't exist yet when that check runs. The
-    // DynamicDependency keeps the type alive under AOT trimming.
+    // Historically this was resolved with Type.GetType("<...Reactor_XamlTypeInfo.
+    // XamlMetaDataProvider>") + Activator.CreateInstance, guarded by a
+    // [DynamicDependency]. That generated provider never materializes in this build:
+    // no target in the repo emits it, the XAML compiler leaves XamlTypeInfo.g.cs empty,
+    // and ILC reported IL2036 ("Unresolved type ... in DynamicDependencyAttribute")
+    // on every publish. The lookup therefore always returned null and fell through to
+    // the WinUI2 provider below — while the string-based Type.GetType and Activator
+    // call still made ILC's --scanreflection conservatively root extra EETypes and
+    // method bodies.
+    //
+    // Reference the concrete type directly so the whole chain is statically reachable
+    // under Native AOT. (UWP/WinUI2 provider is in Microsoft.UI.Xaml.XamlTypeInfo;
+    // Windows.UI.Xaml.XamlTypeInfo is WinUI3-only.)
     private IXamlMetadataProvider? _reactorProvider;
 
     private IXamlMetadataProvider ReactorProvider => _reactorProvider ??= CreateReactorProvider();
 
-    [DynamicDependency(DynamicallyAccessedMemberTypes.PublicConstructors,
-        "Microsoft.UI.Reactor.Reactor_XamlTypeInfo.XamlMetaDataProvider", "Reactor")]
     private static IXamlMetadataProvider CreateReactorProvider()
-    {
-        var t = global::System.Type.GetType("Microsoft.UI.Reactor.Reactor_XamlTypeInfo.XamlMetaDataProvider, Reactor", throwOnError: false);
-        return t is null
-            // UWP/WinUI2 的元数据 provider 位于 Microsoft.UI.Xaml.XamlTypeInfo
-            // （Windows.UI.Xaml.XamlTypeInfo 是 WinUI3 专属命名空间）。
-            ? new Microsoft.UI.Xaml.XamlTypeInfo.XamlControlsXamlMetaDataProvider()
-            : (IXamlMetadataProvider)global::System.Activator.CreateInstance(t)!;
-    }
+        => new Microsoft.UI.Xaml.XamlTypeInfo.XamlControlsXamlMetaDataProvider();
 
     // Fallback provider covering types WinUI may look up by-string that are not in the
     // generated library provider (e.g. user-defined types in the consuming project
@@ -1831,6 +1876,9 @@ public partial class ReactorApplication : Application, IXamlMetadataProvider
 
         // 资源引导的时机见本构造函数开头的注释：构造期不能碰 Resources，
         // 只把引导排到 UI 队列；StartPrimaryUi 另有同步兜底。
+        // §17 交错 A/B 实测：这段引导落在平台固定的「Application.Start 回调返回 →
+        // OnLaunched」准备期里，几乎是免费的；取消队列回调、改在 OnLaunched 内同步
+        // 做，平台准备期照旧 ~200ms 空等，引导再原样付一遍，反而慢 10~30ms。
         Windows.System.DispatcherQueue.GetForCurrentThread()?.TryEnqueue(BootstrapWinUi2Resources);
     }
 
@@ -1873,21 +1921,107 @@ public partial class ReactorApplication : Application, IXamlMetadataProvider
     /// 进程 0xc000027b 直接退出。
     /// </para>
     /// </remarks>
+    /// <summary>
+    /// 编译产物路径：布局根有 <c>ReactorAppResources.xbf</c> 时，用一次
+    /// <c>Application.LoadComponent</c> 原生物化三套主题字典、20 条角色别名与
+    /// 3 个命名样式，取代 C# 引导里的 <c>WinUI2ThemeResources.Install</c> +
+    /// <c>SelfContainedNamedStyles.EnsureRegistered</c>。
+    /// </summary>
+    /// <remarks>
+    /// <para><b>XamlControlsResources 故意不在 XBF 里</b>：实测由 XAML 编译器的
+    /// <c>Activate_0_XamlControlsResources()</c> new 出来的实例，其 ThemeDictionaries
+    /// 不像 C# <c>new XamlControlsResources()</c> + <c>ControlsResourcesVersion=Version2</c>
+    /// 那样完整装载；元素级 <c>RequestedTheme</c> 求值 <c>ControlCornerRadius</c>
+    /// 会抛 COMException 0x800F1000，首帧 reconcile 直接中断。控件资源这一层
+    /// 仍由本方法用 C# 构造（官方模板也要付同样的 ~40ms），XBF 只承载纯数据。</para>
+    /// <para>产物由 <c>tools/xbf-host</c> 经 VS XAML 编译器生成，构建期有同源哈希护栏。
+    /// 装载在构造函数排队的 DispatcherQueue 回调里做（构造期读 Resources 会
+    /// 0x8000FFFF，见 §18）。</para>
+    /// <para><b>失败即回落</b>：布局里没这个文件、PRI 没索引、类型表不全，或
+    /// 完整性检查没过，都返回 false 让 <see cref="BootstrapWinUi2Resources"/>
+    /// 走原来的纯 .NET 兼容路径。装载只作用在一个临时字典上，失败不留残骸。</para>
+    /// </remarks>
+    private const string CompiledAppResourcesUri = "ms-appx:///ReactorAppResources.xaml";
+
+    private bool TryBootstrapCompiledResources()
+    {
+        try
+        {
+            if (!ReactorApp.XamlTypeInfoPrewarmed)
+                global::Microsoft.UI.Xaml.XamlTypeInfo.XamlControlsXamlMetaDataProvider.Initialize();
+
+            var compiled = new global::Windows.UI.Xaml.ResourceDictionary();
+            global::Windows.UI.Xaml.Application.LoadComponent(
+                compiled,
+                new global::System.Uri(CompiledAppResourcesUri),
+                global::Windows.UI.Xaml.Controls.Primitives.ComponentResourceLocation.Application);
+
+            // 完整性：少任何一项都宁可回退，不能让 UI 带着半套资源启动。
+            // XBF 装载期会即时求值 Style Setter 里的 ThemeResource；若 XBF 不
+            // 自含（引用了平台控件资源键），整个 Style 会被静默丢弃，这里要能
+            // 具体指出是哪一个，避免又变成"看起来加载成功其实没样式"。
+            var themes = compiled.ThemeDictionaries.Count;
+            var missing = new global::System.Collections.Generic.List<string>();
+            if (themes < 3) missing.Add("themes");
+            if (!compiled.TryGetValue("SubtleButtonStyle", out var subtle)
+                || subtle is not global::Windows.UI.Xaml.Style) missing.Add("subtle");
+            if (!compiled.TryGetValue("TitleBarBackButtonStyle", out var back)
+                || back is not global::Windows.UI.Xaml.Style) missing.Add("back");
+            if (!compiled.TryGetValue("TitleBarPaneToggleButtonStyle", out var pane)
+                || pane is not global::Windows.UI.Xaml.Style) missing.Add("pane");
+            if (missing.Count > 0)
+                return false;
+
+            var appResources = Resources;
+            // 控件资源层保持 C# 构造，顺序与兼容路径一致：先 XamlControlsResources，
+            // 再 XBF 里编译好的主题字典 / 别名 / 样式。
+            var controls = new global::Microsoft.UI.Xaml.Controls.XamlControlsResources();
+            controls.ControlsResourcesVersion =
+                global::Microsoft.UI.Xaml.Controls.ControlsResourcesVersion.Version2;
+            appResources.MergedDictionaries.Add(controls);
+            appResources.MergedDictionaries.Add(compiled);
+
+            // 资源树换了内容，丢掉 ThemeRef 的 (键,主题) 解析缓存。
+            global::Microsoft.UI.Reactor.Core.ThemeRef.InvalidateResolutionCache();
+
+            return true;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+        {
+            return false;
+        }
+    }
+
     private void BootstrapWinUi2Resources()
     {
         if (_winUi2Bootstrapped) return;
         _winUi2Bootstrapped = true;
 
-        global::Microsoft.UI.Xaml.XamlTypeInfo.XamlControlsXamlMetaDataProvider.Initialize();
+        if (TryBootstrapCompiledResources())
+            return;
 
-        var dictionaries = Resources.MergedDictionaries;
-        var hasXamlControlsResources = false;
-        foreach (var dictionary in dictionaries)
+        if (!ReactorApp.XamlTypeInfoPrewarmed)
+            global::Microsoft.UI.Xaml.XamlTypeInfo.XamlControlsXamlMetaDataProvider.Initialize();
+
+        var appResources = Resources;
+        var dictionaries = appResources.MergedDictionaries;
+        // 官方 App.xbf 的 <Application.Resources><XamlControlsResources/></Application.Resources>
+        // 是把 XamlControlsResources 直接设为 Application.Resources 本身（它继承
+        // ResourceDictionary），**不是** MergedDictionaries 里的一项。§18 探针实测：
+        // 引导回调里 LoadComponent 成功后 Resources 就是该实例而 MergedDictionaries
+        // 为空，只查后者会误判"控件资源缺失"并再叠加一份，造成两套控件样式。
+        // 默认路径（程序化引导）Resources 仍是普通 ResourceDictionary，行为不变。
+        var hasXamlControlsResources =
+            appResources is global::Microsoft.UI.Xaml.Controls.XamlControlsResources;
+        if (!hasXamlControlsResources)
         {
-            if (dictionary is global::Microsoft.UI.Xaml.Controls.XamlControlsResources)
+            foreach (var dictionary in dictionaries)
             {
-                hasXamlControlsResources = true;
-                break;
+                if (dictionary is global::Microsoft.UI.Xaml.Controls.XamlControlsResources)
+                {
+                    hasXamlControlsResources = true;
+                    break;
+                }
             }
         }
 
@@ -2187,7 +2321,7 @@ public partial class ReactorApplication : Application, IXamlMetadataProvider
     // provider for any schema-only types the generated one doesn't carry. Returning null
     // here is the WinUI convention for "unknown type" even though the WinRT interface
     // types it as non-nullable.
-    public IXamlType GetXamlType(Type type)
+    public virtual IXamlType GetXamlType(Type type)
     {
         var t = ReactorProvider.GetXamlType(type);
         if (t is not null) return t;
@@ -2201,7 +2335,7 @@ public partial class ReactorApplication : Application, IXamlMetadataProvider
         return CoreProvider.GetXamlType(type)!;
     }
 
-    public IXamlType GetXamlType(string fullName)
+    public virtual IXamlType GetXamlType(string fullName)
     {
         var t = ReactorProvider.GetXamlType(fullName);
         if (t is not null) return t;
@@ -2215,7 +2349,7 @@ public partial class ReactorApplication : Application, IXamlMetadataProvider
         return CoreProvider.GetXamlType(fullName)!;
     }
 
-    public XmlnsDefinition[] GetXmlnsDefinitions()
+    public virtual XmlnsDefinition[] GetXmlnsDefinitions()
     {
         var reactor = ReactorProvider.GetXmlnsDefinitions();
         var host = HostAppProvider.GetXmlnsDefinitions();

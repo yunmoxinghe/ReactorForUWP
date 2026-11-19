@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <!--
     ════════════════════════════════════════════════════════════════════
@@ -20,7 +20,7 @@
     见 docs 与 UwpApp.csproj 注释）。Library 不会生成 AppX 布局，
     也不碰 samples/ 下任何现有工程。
 
-    为什么 TFM 与 <c>Reactor.uwp</c> 逐字一致（net10.0-windows10.0.26100.0 + UseUwp）：
+    为什么 TFM 与 <c>Reactor.uwp</c> 逐字一致（net11.0-windows10.0.26100.0 + UseUwp）：
     两条不一致就会出现"是投影不匹配还是 API 缺失"分不清的错误。
     下限写 19041 也是同一句理由：库声明的下限会传给消费方。
 
@@ -28,7 +28,7 @@
   -->
   <PropertyGroup>
     <OutputType>Library</OutputType>
-    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <TargetFramework>net11.0-windows10.0.26100.0</TargetFramework>
     <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
     <UseUwp>true</UseUwp>
     <Nullable>enable</Nullable>

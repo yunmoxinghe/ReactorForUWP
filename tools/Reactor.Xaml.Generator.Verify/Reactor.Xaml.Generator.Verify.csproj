@@ -1,0 +1,31 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <IsPackable>false</IsPackable>
+    <AppendTargetFrameworkToOutputPath>true</AppendTargetFrameworkToOutputPath>
+    <!-- Skip the repo-wide WinUI type-alias global usings (src/Reactor/build/Reactor.TypeAliases.targets),
+         this host only needs Roslyn, not Windows.UI.Xaml. -->
+    <_MicrosoftUIReactorTypeAliasesLoaded>true</_MicrosoftUIReactorTypeAliasesLoaded>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.9.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Reactor.Xaml.Generator\Reactor.Xaml.Generator.csproj" />
+    <!-- Sample.cs / ShellSkeleton.cs are read as TEXT by the harness (or fed to the CLI);
+         they reference Reactor/WinUI types this Roslyn-only host does not have, so they
+         must NOT be compiled into it. -->
+    <Compile Remove="Sample.cs" />
+    <None Include="Sample.cs" CopyToOutputDirectory="PreserveNewest" />
+    <Compile Remove="ShellSkeleton.cs" />
+    <None Include="ShellSkeleton.cs" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

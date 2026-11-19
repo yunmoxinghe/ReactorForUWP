@@ -42,7 +42,7 @@ namespace WinUIGalleryReactor;
 public static class GalleryProtocol
 {
     /// <summary>协议在系统里显示的名字。</summary>
-    public const string DisplayName = "WinUI Gallery (Reactor)";
+    public const string DisplayName = "Reactor WinUI 2 Gallery";
 
     /// <summary>True when this process runs under an MSIX package identity.</summary>
     /// <remarks>

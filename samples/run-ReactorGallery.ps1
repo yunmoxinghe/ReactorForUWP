@@ -17,7 +17,9 @@ param(
     [string]$Configuration = 'Debug',
     [switch]$Aot,
     # 诊断用：跳过 makepri 重生成，沿用布局里已有的 resources.pri。
-    [switch]$SkipPri
+    [switch]$SkipPri,
+    # 诊断用：不把预编译主题 XBF 注入布局（对照编译期生成字典那条路径）。
+    [switch]$SkipThemeXbf
 )
 
 if ($Aot -and $Configuration -ne 'Release') { $Configuration = 'Release' }
@@ -89,6 +91,23 @@ foreach ($seg in @('Images', 'Assets')) {
         Copy-Item (Join-Path $s '*') -Destination $t -Recurse -Force
         Write-Host "==> 拷 $seg -> $t"
     }
+}
+
+# 预编译主题字典（XBF）由**库侧**注入：Reactor 库自带这份预编译产物，
+# build/Reactor.ThemeXbf.targets 把它拷到应用输出根（= 包根），
+# makepri 随后把它索引成 Files/ReactorThemeOverrides.xbf，
+# Application.LoadComponent 用 ms-appx:///ReactorThemeOverrides.xaml 走 XBF 快路径。
+#
+# 脚本本身不再注入这个文件——消费方零配置是这一轮改动的目的。
+# -SkipThemeXbf 仍然有用：A/B 时它把布局根那份删掉，强制走「编译期生成字典」那条路径。
+$layoutXbf = Join-Path $layout "ReactorThemeOverrides.xbf"
+if ($SkipThemeXbf) {
+    if (Test-Path $layoutXbf) { Remove-Item $layoutXbf -Force }
+    Write-Host "==> -SkipThemeXbf：移除布局根的主题 XBF（走编译期生成路径）"
+} elseif (Test-Path $layoutXbf) {
+    Write-Host "==> 主题 XBF 已就位（库侧注入）：$layoutXbf"
+} else {
+    Write-Host "==> 注意：布局根没有主题 XBF，将走编译期生成路径"
 }
 
 # ---- 2b. resources.pri：缺它必闪退（0xc000027b），这是本脚本以前漏掉的关键一步 ----

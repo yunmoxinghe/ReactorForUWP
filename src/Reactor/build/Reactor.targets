@@ -312,4 +312,26 @@
   <Import Project="$(MSBuildThisFileDirectory)Reactor.UwpEntry.targets"
           Condition="'$(_ReactorUwpEntryTargetsLoaded)' != 'true'
                      and Exists('$(MSBuildThisFileDirectory)Reactor.UwpEntry.targets')" />
+
+  <!--
+    预编译主题覆盖字典（XBF）的分发。消费方零配置拿到 XBF：文件随包躺在包根的
+    theme\ 下，本文件把它拷进应用输出根（= UWP 包的根），由应用的 resources.pri
+    索引成 Files/ReactorThemeOverrides.xbf，运行时走 Application.LoadComponent 的
+    原生 XBF 读取器（零文本解析）。
+    仓库内 ProjectReference 消费方由根 Directory.Build.targets 导入同一文件。
+    详见该文件头部的机制说明。
+  -->
+  <Import Project="$(MSBuildThisFileDirectory)Reactor.ThemeXbf.targets"
+          Condition="'$(_ReactorThemeXbfTargetsLoaded)' != 'true'
+                     and Exists('$(MSBuildThisFileDirectory)Reactor.ThemeXbf.targets')" />
+
+  <!--
+    [ReactorXaml] 静态骨架 → 真 .xaml Page → XBF（对齐官方 UWP 模板的 InitializeComponent
+    原生装载路）。构建期 CLI 在 MarkupCompilePass1 前导出 .xaml，XAML 编译器编成 XBF，
+    运行时生成器的 Load_X() 用 Application.LoadComponent(uri, Nested) 吃它。
+    仓库内 ProjectReference 消费方由根 Directory.Build.targets 导入同一文件。
+  -->
+  <Import Project="$(MSBuildThisFileDirectory)Reactor.XamlGen.targets"
+          Condition="'$(_ReactorXamlGenTargetsLoaded)' != 'true'
+                     and Exists('$(MSBuildThisFileDirectory)Reactor.XamlGen.targets')" />
 </Project>

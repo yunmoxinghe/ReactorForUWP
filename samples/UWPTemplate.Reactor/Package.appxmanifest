@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:mp="http://schemas.microsoft.com/appx/2014/phone/manifest"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap5="http://schemas.microsoft.com/appx/manifest/uap/windows10/5"
+  IgnorableNamespaces="uap uap5 mp">
+
+  <!--
+    纯 Reactor 版 UWP 模板。Identity 用独立 GUID，与原安装的声明式
+    UWPTemplate（28AE62C8.FurryXiyi.UWPTemplate）区分，可并存注册、互不干扰。
+    Publisher 沿用 CN=gold（本机已信任的签名链）。
+    EntryPoint="App" 指向 App.cs 里的 global 命名空间 public sealed class App : ReactorApplication。
+  -->
+
+  <!--
+    与官方 UWP-Blank-Template/UWPTemplate.Package/Package.appxmanifest 的对齐边界。
+    已对齐：根命名空间（含 uap5）、IgnorableNamespaces、Properties/VisualElements 全部
+      可见字段、DefaultTile、Capabilities、Assets 全变体，以及 SplashScreen 的
+      uap5:Optional="true"（决定 splash 资源缺失时是否阻塞启动，属启动链口径）。
+    有意不对齐（照抄会坏）：
+      · Identity / PhoneIdentity / Publisher —— A/B 需要两个包并存注册，且签名证书不同；
+      · EntryPoint / Executable 的实际取值 —— 官方是 UWPTemplate.App（XAML App），
+        本工程是 global 命名空间的 App : ReactorApplication；
+      · 两处 DisplayName —— 官方走 ms-resource:AppDisplayName + Strings/*.resw 的 MRT，
+        本工程无 .resw、松散注册 pri 无该键，故硬编码同值「UWP 模板」（见笔记 §22）；
+      · Resources —— 官方 x-generate 是 wapproj 打包期占位符，本工程显式列 zh-CN/en-US，
+        语义等价；TargetDeviceFamily 用 19041/26100 与 csproj 及 SDK 一致。
+  -->
+  <Identity
+    Name="Microsoft.UI.Reactor.UwpTemplate"
+    Publisher="CN=gold"
+    Version="1.0.0.0" />
+
+  <mp:PhoneIdentity PhoneProductId="c0e9f3a1-2b7c-4d58-9f10-6e3a8b1c5d22" PhonePublisherId="00000000-0000-0000-0000-000000000000"/>
+
+  <!-- 原模板用 ms-resource:AppDisplayName（zh-CN="UWP 模板"）。本工程不走 MRT
+       （字符串在 C# 字典里、松散注册的 pri 无该资源），故直接写中文常量对齐可见结果。 -->
+  <Properties>
+    <DisplayName>UWP 模板</DisplayName>
+    <PublisherDisplayName>惜忆想睡觉</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Universal" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="ZH-CN" />
+    <Resource Language="en-US" />
+  </Resources>
+
+  <Applications>
+    <Application Id="App"
+      Executable="$targetnametoken$.exe"
+      EntryPoint="App">
+      <uap:VisualElements
+        DisplayName="UWP 模板"
+        Square150x150Logo="Assets\Square150x150Logo.png"
+        Square44x44Logo="Assets\Square44x44Logo.png"
+        Description="UWP WinUI2.8.7模板"
+        BackgroundColor="transparent">
+        <uap:DefaultTile
+          Wide310x150Logo="Assets\Wide310x150Logo.png"
+          Square71x71Logo="Assets\SmallTile.png"
+          Square310x310Logo="Assets\LargeTile.png" />
+        <uap:SplashScreen Image="Assets\SplashScreen.png" uap5:Optional="true" />
+      </uap:VisualElements>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <Capability Name="internetClient" />
+  </Capabilities>
+</Package>

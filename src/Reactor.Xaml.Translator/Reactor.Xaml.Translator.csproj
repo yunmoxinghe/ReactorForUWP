@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <AppendPlatformToOutputPath>false</AppendPlatformToOutputPath>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <RootNamespace>Microsoft.UI.Reactor.Xaml.Translator</RootNamespace>
+    <AssemblyName>Reactor.Xaml.Translator</AssemblyName>
+    <!-- Pure-syntax DSL->XAML translator. Has NO dependency on WinUI / Reactor
+         runtime / WinRT, so it runs in any plain Roslyn host (csc / dotnet) and
+         in the VS Framework MSBuild subprocess used to bake XBF. -->
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
+  </ItemGroup>
+
+</Project>

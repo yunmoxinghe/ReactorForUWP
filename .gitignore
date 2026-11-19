@@ -12,6 +12,9 @@ obj/
 AppPackages/
 BundleArtifacts/
 
+# [ReactorXaml] 构建期导出的 .xaml（Reactor.XamlGen.targets 每次构建全量重写，不是源码）
+ReactorXaml/
+
 # dotnet pack 的输出目录（publish.yml 用 -o artifacts，只在 CI 里当 artifact 上传）
 # 注意 *.nupkg 那条匹配不到 .snupkg，符号包会漏网，所以整个目录排掉
 artifacts/

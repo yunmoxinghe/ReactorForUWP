@@ -585,7 +585,9 @@ public partial class TitleBar : Grid
 
     private static Brush FallbackForeground()
     {
-        var isDark = Application.Current?.RequestedTheme == ApplicationTheme.Dark;
+        // 库级有效主题（窗口根 ActualTheme 优先）：应用内切主题时 Application.Current
+        // .RequestedTheme 仍是启动值，照它取会把浅色标题文字永远取成白色。
+        var isDark = Microsoft.UI.Reactor.Hosting.WindowTheme.IsDark;
         return new SolidColorBrush(isDark
             ? global::Windows.UI.Colors.White
             : global::Windows.UI.Colors.Black);

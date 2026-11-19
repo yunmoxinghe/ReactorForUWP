@@ -133,6 +133,28 @@ internal static class SelfContainedNamedStyles
         // 诊断：把「普通 / Disabled」两组角色画刷的实际颜色发布出来，用来区分
         // 「VSM 没切到 Disabled」和「两个画刷解析成了同一种颜色」这两种故障。
         var brushReport = new List<string>();
+        // 启动期热点（实测 270~370ms）：原来 20 个角色别名 × 3 主题，每个都要
+        // 完整跑一次 FindThemeBrush —— 递归遍历整棵 MergedDictionaries 资源树、
+        // 并为每份主题子字典建一次自身条目快照（1283~1718 条逐条跨 WinRT 边界）。
+        //
+        // 但 WinUI2ThemeResources.AddRoleAliases 在紧邻的上一步**已经把这同一批
+        // 20×3 个别名解析好并合并进资源树**（两份别名表逐字相同）。这就是官方
+        // 「编译期一次算好、启动期只装载」的等价物：直接复用那些 Brush 实例，
+        // 纯托管查表，零 WinRT 边界调用。只有某主题因高对比度延迟补装暂缺该
+        // 别名、或 Install 失败时才回落到原来的资源树查找，并按 (theme, semantic)
+        // 记忆化避免重复递归。
+        var brushCache = new Dictionary<(string Theme, string Key), Brush?>();
+        Brush? Lookup(string theme, string alias, string semantic)
+        {
+            if (WinUI2ThemeResources.TryGetResolvedRoleBrush(theme, alias, out var resolved))
+                return resolved;
+            var cacheKey = (theme, semantic);
+            if (brushCache.TryGetValue(cacheKey, out var cached)) return cached;
+            var found = FindThemeBrush(resources, theme, semantic, indexCacheOrLocal);
+            brushCache[cacheKey] = found;
+            return found;
+        }
+
         foreach (var theme in ThemeNames)
         {
             var aliases = new ResourceDictionary();
@@ -141,7 +163,7 @@ internal static class SelfContainedNamedStyles
             foreach (var (alias, semantic) in SubtleAliases)
             {
                 // 主路径：拿平台该主题字典里的语义画刷实例（共享、随主题切换）。
-                var brush = FindThemeBrush(resources, theme, semantic, indexCacheOrLocal);
+                var brush = Lookup(theme, alias, semantic);
                 if (brush is not null) fromPlatform++;
                 else
                 {
@@ -155,7 +177,7 @@ internal static class SelfContainedNamedStyles
 
             foreach (var (alias, semantic) in TitleBarAliases)
             {
-                var brush = FindThemeBrush(resources, theme, semantic, indexCacheOrLocal);
+                var brush = Lookup(theme, alias, semantic);
                 if (brush is not null) fromPlatform++;
                 else
                 {
@@ -218,13 +240,31 @@ internal static class SelfContainedNamedStyles
         if (LastLoadError is not null)
             bundle["Reactor.SelfContainedNamedStyles.Error"] = LastLoadError;
 
-        // 只读探针：把「AnimatedIcon.State 在运行时 XAML 下能否解析」与
-        // 「平台编译好的按钮模板是否自带动画状态机」变成日志里的事实，而不是推断。
-        try { bundle[AnimatedIconProbeKey] = ProbeAnimatedIcon(resources); }
-        catch (Exception probeEx) { bundle[AnimatedIconProbeKey] = "PROBE_FAILED " + probeEx; }
+        // 只读探针：7 次 XamlReader.Load + 多个控件实例化，实测占启动 28~37ms，
+        // 且结果只被画廊的 Debug 自检读取。Release / Native AOT 启动路径不再为它付税；
+        // 现场排查可用 REACTOR_ANIMATED_ICON_PROBE=1 或 DEBUG 构建重新打开。
+        if (ProbeEnabled())
+        {
+            try { bundle[AnimatedIconProbeKey] = ProbeAnimatedIcon(resources); }
+            catch (Exception probeEx) { bundle[AnimatedIconProbeKey] = "PROBE_FAILED " + probeEx; }
+        }
+        else
+        {
+            bundle[AnimatedIconProbeKey] = "skipped(DEBUG or REACTOR_ANIMATED_ICON_PROBE=1 to enable)";
+        }
 
         started.Stop();
         bundle["Reactor.SelfContainedNamedStyles.EnsureMs"] = started.ElapsedMilliseconds;
+    }
+
+    private static bool ProbeEnabled()
+    {
+#if DEBUG
+        return true;
+#else
+        try { return Environment.GetEnvironmentVariable("REACTOR_ANIMATED_ICON_PROBE") == "1"; }
+        catch { return false; }
+#endif
     }
 
     /// <summary>
@@ -516,7 +556,9 @@ internal static class SelfContainedNamedStyles
     /// <summary>XAML 运行时不可用时的保底：至少保持 WinUI 3 的 40×Stretch 透明按钮尺寸。</summary>
     private static Style BuildTitleBarFallbackStyle()
     {
-        var isDark = Application.Current?.RequestedTheme == ApplicationTheme.Dark;
+        // 与 TitleBar.FallbackForeground 同源：走库级窗口根有效主题，
+        // 不再只读应用启动时的 Application.Current.RequestedTheme。
+        var isDark = Microsoft.UI.Reactor.Hosting.WindowTheme.IsDark;
         var fg = new SolidColorBrush(isDark
             ? global::Windows.UI.Colors.White
             : global::Windows.UI.Colors.Black);
@@ -532,6 +574,28 @@ internal static class SelfContainedNamedStyles
     }
 
     /// <summary>
+    /// 在一份主题子字典里按<b>自身条目</b>找键。完整字典（条目数与编译期记录
+    /// 一致）且编译期确认拥有该键时走 O(1) 的 <c>TryGetValue</c>；否则用批次
+    /// 快照线性比对。
+    /// </summary>
+    private static bool TryFindOwnEntryFast(
+        ResourceDictionary themed,
+        string theme,
+        string key,
+        Microsoft.UI.Reactor.Core.OwnEntryIndexCache indexCache,
+        out object? value)
+    {
+        if (GeneratedWinUI2ThemeOverrides.OwnsBrushKey(theme, key)
+            && themed.Count == GeneratedWinUI2ThemeOverrides.ThemeEntryCount(theme)
+            && themed.TryGetValue(key, out value))
+        {
+            return true;
+        }
+
+        return indexCache.TryFindOwnEntry(themed, key, out value);
+    }
+
+    /// <summary>
     /// 在应用资源树里按主题名找语义画刷。遍历方式与框架的
     /// <c>ThemeRef.TryResolveFromThemeDictionaries</c> 一致：先本字典的
     /// ThemeDictionaries，再倒序递归 MergedDictionaries。键类型不保证是 string，
@@ -541,6 +605,17 @@ internal static class SelfContainedNamedStyles
         ResourceDictionary appResources, string theme, string key,
         Microsoft.UI.Reactor.Core.OwnEntryIndexCache indexCache)
     {
+        // 编译期字面值：Default / Light 两套主题的语义画刷颜色在 WinUI 2.8 上游
+        // 就是字面量，编译期已解析过。这里直接取值，既不用遍历资源树，也不用
+        // 建主题字典快照（那一段是启动期最大的单项开销）。
+        if (GeneratedWinUI2ThemeOverrides.TryGetLiteralBrush(theme, key, out var argb, out var opacity))
+        {
+            var literal = new SolidColorBrush(global::Windows.UI.Color.FromArgb(
+                (byte)(argb >> 24), (byte)(argb >> 16), (byte)(argb >> 8), (byte)argb));
+            if (opacity < 1.0) literal.Opacity = opacity;
+            return literal;
+        }
+
         Brush? Walk(ResourceDictionary rd, string theme, string key, int depth)
         {
             if (depth > 4) return null;
@@ -552,8 +627,10 @@ internal static class SelfContainedNamedStyles
                 // 与套用一致：主题子字典必须本地枚举比对——TryGetValue 在子字典
                 // 没有此键时会回退到父/应用作用域并按当前应用主题返回实例。
                 // 这里用批次快照把「每次查找枚举一次」降为「每份字典枚举一次」。
+                // 例外：这份主题字典是完整的那一份（条目数与编译期记录一致）且
+                // 编译期确认它拥有这个键时，TryGetValue 不会回退，可以 O(1) 取。
                 if (kv.Value is ResourceDictionary themed
-                    && indexCache.TryFindOwnEntry(themed, key, out var value)
+                    && TryFindOwnEntryFast(themed, theme, key, indexCache, out var value)
                     && value is Brush brush)
                     return brush;
             }

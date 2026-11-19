@@ -1,4 +1,5 @@
 ﻿using System.Diagnostics.CodeAnalysis;
+using Microsoft.UI.Reactor.Core.V1Protocol.Descriptor;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Controls.Primitives;
@@ -554,6 +555,7 @@ public abstract record Element
 
             (HyperlinkButtonElement ha, HyperlinkButtonElement hb) =>
                 ha.Content == hb.Content
+                && ha.ContentElement is null && hb.ContentElement is null
                 && ha.NavigateUri == hb.NavigateUri
                 && CommandBindings.CommandsEqual(ha.Command, hb.Command)
                 && SettersEqual(ha.Setters, hb.Setters),
@@ -561,6 +563,7 @@ public abstract record Element
             (RepeatButtonElement ra, RepeatButtonElement rb) =>
                 ra.Label == rb.Label
                 && ra.Delay == rb.Delay
+                && ra.ContentElement is null && rb.ContentElement is null
                 && ra.Interval == rb.Interval
                 && CommandBindings.CommandsEqual(ra.Command, rb.Command)
                 && SettersEqual(ra.Setters, rb.Setters),
@@ -568,6 +571,7 @@ public abstract record Element
             (ToggleButtonElement ta, ToggleButtonElement tb) =>
                 ta.Label == tb.Label
                 && ta.IsChecked == tb.IsChecked
+                && ta.ContentElement is null && tb.ContentElement is null
                 && CommandBindings.CommandsEqual(ta.Command, tb.Command)
                 && SettersEqual(ta.Setters, tb.Setters),
 
@@ -577,12 +581,14 @@ public abstract record Element
             // buttons fast-path too.
             (SplitButtonElement sa, SplitButtonElement sb) =>
                 sa.Label == sb.Label
+                && sa.ContentElement is null && sb.ContentElement is null
                 && ReferenceEquals(sa.Flyout, sb.Flyout)
                 && CommandBindings.CommandsEqual(sa.Command, sb.Command)
                 && SettersEqual(sa.Setters, sb.Setters),
 
             (ToggleSplitButtonElement tsa, ToggleSplitButtonElement tsb) =>
                 tsa.Label == tsb.Label
+                && tsa.ContentElement is null && tsb.ContentElement is null
                 && tsa.IsChecked == tsb.IsChecked
                 && ReferenceEquals(tsa.Flyout, tsb.Flyout)
                 && CommandBindings.CommandsEqual(tsa.Command, tsb.Command)
@@ -606,6 +612,7 @@ public abstract record Element
             (CheckBoxElement ca, CheckBoxElement cb) =>
                 ca.IsChecked == cb.IsChecked
                 && ca.Label == cb.Label
+                && ca.ContentElement is null && cb.ContentElement is null
                 && ca.IsThreeState == cb.IsThreeState
                 && ca.CheckedState == cb.CheckedState
                 && SettersEqual(ca.Setters, cb.Setters),
@@ -613,6 +620,7 @@ public abstract record Element
             (RadioButtonElement ra, RadioButtonElement rb) =>
                 ra.Label == rb.Label
                 && ra.IsChecked == rb.IsChecked
+                && ra.ContentElement is null && rb.ContentElement is null
                 && ra.GroupName == rb.GroupName
                 && SettersEqual(ra.Setters, rb.Setters),
 
@@ -920,7 +928,7 @@ public abstract record Element
                 pa.IsOpen == pb.IsOpen
                 && pa.IsLightDismissEnabled == pb.IsLightDismissEnabled,
 
-            // TitleBar: own-props check (ignore Content/RightHeader slots which
+            // TitleBar: own-props check (ignore LeftHeader/Content/RightHeader slots which
             // recurse as children). Without this, TitleBar flashes yellow on
             // every reconcile even when only descendants changed.
             (TitleBarElement ta, TitleBarElement tb) =>
@@ -3181,9 +3189,8 @@ public record RichTextInlineUIContainer : RichTextInline
 //  Button elements
 // ════════════════════════════════════════════════════════════════════════
 
-// Spec 058 §15 (P5.22) — fully bespoke (everything in Customize). Polymorphic content: a guarded
-// SingleContent over ContentElement (overwrites the auto unguarded one so a Label string isn't
-// clobbered) + Label OneWayConditional gated on ContentElement is null. IsEnabled gated on
+// Spec 058 §15 (P5.22) — polymorphic content is shared with the button family.
+// ContentElement is reconciled as a child subtree; Label remains the text fallback. IsEnabled gated on
 // !IsDisabledFocusable; IsDisabledFocusable coerces IsEnabled=true + Opacity. Click suppresses when
 // IsDisabledFocusable (Excluded so it isn't auto-surfaced). Replaces ButtonDescriptor.
 [global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(WinUI.Button), Exclude = new[] { "Click" })]
@@ -3251,19 +3258,7 @@ public partial record ButtonElement(string Label, Action? OnClick = null) : Elem
     private static partial global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<ButtonElement, WinUI.Button> Customize(
         global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<ButtonElement, WinUI.Button> d)
     {
-        // Guarded polymorphic content: SetChild only writes a non-null mounted child, so the
-        // string Label written by the gated OneWayConditional below is never clobbered.
-        d.Children = new global::Microsoft.UI.Reactor.Core.V1Protocol.SingleContent<ButtonElement, WinUI.Button>(
-            GetChild: static e => e.ContentElement,
-            SetChild: static (c, ui) => { if (ui is not null) c.Content = ui; })
-        {
-            GetCurrentChild = static c => c.Content as global::Windows.UI.Xaml.UIElement,
-        };
-        return d
-            .OneWayConditional(
-                get:         static e => e.Label,
-                set:         static (c, v) => c.Content = v,
-                shouldWrite: static e => e.ContentElement is null)
+        return d.WithContent(static e => e.ContentElement, static e => e.Label)
             .OneWayConditional(
                 get:         static e => e.EffectiveIsEnabled,
                 set:         static (c, v) => c.IsEnabled = v,
@@ -3301,7 +3296,7 @@ public partial record ButtonElement(string Label, Action? OnClick = null) : Elem
 // typed Command property still dispatches: the trampoline invokes OnClick when present, else the
 // command. (Was an auto-surfaced Click→OnClick before #637.)
 [global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(WinUI.HyperlinkButton), Exclude = new[] { "Click" })]
-[global::Microsoft.UI.Reactor.Wrappers.WrapAlias("Content", "Content")]  // Content as value (not child slot)
+[global::Microsoft.UI.Reactor.Wrappers.WrapManual("Content")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("Command")]
 public partial record HyperlinkButtonElement(string Content, Uri? NavigateUri = null, Action? OnClick = null) : Element
 {
@@ -3309,6 +3304,8 @@ public partial record HyperlinkButtonElement(string Content, Uri? NavigateUri = 
     /// <c>new HyperlinkButtonElement(cmd.Label) { Command = cmd }</c> record-init (issue #153; made uniform in
     /// issue #637). All paths dispatch + apply IsEnabled identically. See <see cref="ButtonElement.Command"/>.</summary>
     public Command? Command { get; init; }
+    /// <summary>Declarative content, taking precedence over the text value.</summary>
+    public Element? ContentElement { get; init; }
     internal Action<WinUI.HyperlinkButton>[] Setters { get; init; } = [];
     internal override bool HasCallbacks => global::Microsoft.UI.Reactor.Core.CommandBindings.EffectiveCallback(OnClick, Command) is not null;
 
@@ -3323,7 +3320,8 @@ public partial record HyperlinkButtonElement(string Content, Uri? NavigateUri = 
 
     private static partial global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<HyperlinkButtonElement, WinUI.HyperlinkButton> Customize(
         global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<HyperlinkButtonElement, WinUI.HyperlinkButton> d)
-        => d.HandCodedEvent<global::Microsoft.UI.Reactor.Core.V1Protocol.HyperlinkButtonEventPayload, global::Windows.UI.Xaml.RoutedEventHandler>(
+        => d.WithContent(static e => e.ContentElement, static e => e.Content)
+            .HandCodedEvent<global::Microsoft.UI.Reactor.Core.V1Protocol.HyperlinkButtonEventPayload, global::Windows.UI.Xaml.RoutedEventHandler>(
                 subscribe:        static (c, h) => c.Click += h,
                 callbackPresent:  static e => global::Microsoft.UI.Reactor.Core.CommandBindings.EffectiveCallback(e.OnClick, e.Command),
                 trampoline:       __ClickTrampoline,
@@ -3334,7 +3332,7 @@ public partial record HyperlinkButtonElement(string Content, Uri? NavigateUri = 
 
 // Spec 058 §15 (P5.4). Click Excluded + hand-coded (issue #637) — see HyperlinkButtonElement.
 [global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(WinPrim.RepeatButton), Exclude = new[] { "Click" })]
-[global::Microsoft.UI.Reactor.Wrappers.WrapAlias("Label", "Content")]
+[global::Microsoft.UI.Reactor.Wrappers.WrapManual("Label")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("Command")]
 public partial record RepeatButtonElement(string Label, Action? OnClick = null) : Element
 {
@@ -3344,6 +3342,8 @@ public partial record RepeatButtonElement(string Label, Action? OnClick = null) 
     /// <c>new RepeatButtonElement(cmd.Label) { Command = cmd }</c> record-init (issue #153; made uniform in
     /// issue #637). All paths dispatch + apply IsEnabled identically. See <see cref="ButtonElement.Command"/>.</summary>
     public Command? Command { get; init; }
+    /// <summary>Declarative content, taking precedence over the text value.</summary>
+    public Element? ContentElement { get; init; }
     internal Action<WinPrim.RepeatButton>[] Setters { get; init; } = [];
     internal override bool HasCallbacks => global::Microsoft.UI.Reactor.Core.CommandBindings.EffectiveCallback(OnClick, Command) is not null;
 
@@ -3358,7 +3358,8 @@ public partial record RepeatButtonElement(string Label, Action? OnClick = null) 
 
     private static partial global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<RepeatButtonElement, WinPrim.RepeatButton> Customize(
         global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<RepeatButtonElement, WinPrim.RepeatButton> d)
-        => d.HandCodedEvent<global::Microsoft.UI.Reactor.Core.V1Protocol.RepeatButtonEventPayload, global::Windows.UI.Xaml.RoutedEventHandler>(
+        => d.WithContent(static e => e.ContentElement, static e => e.Label)
+            .HandCodedEvent<global::Microsoft.UI.Reactor.Core.V1Protocol.RepeatButtonEventPayload, global::Windows.UI.Xaml.RoutedEventHandler>(
                 subscribe:        static (c, h) => c.Click += h,
                 callbackPresent:  static e => global::Microsoft.UI.Reactor.Core.CommandBindings.EffectiveCallback(e.OnClick, e.Command),
                 trampoline:       __ClickTrampoline,
@@ -3372,7 +3373,7 @@ public partial record RepeatButtonElement(string Label, Action? OnClick = null) 
 // IsChecked's source is CheckedState in 3-state mode else IsChecked, and Click reads back the
 // control value firing both callbacks. No event auto-surfaces (no OnClick). Replaces ToggleButtonDescriptor.
 [global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(WinPrim.ToggleButton))]
-[global::Microsoft.UI.Reactor.Wrappers.WrapAlias("Label", "Content")]
+[global::Microsoft.UI.Reactor.Wrappers.WrapManual("Label")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("IsThreeState")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("IsChecked")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("CheckedState")]
@@ -3395,6 +3396,8 @@ public partial record ToggleButtonElement(string Label, bool IsChecked = false, 
     /// issue #637). All paths fire the command on each toggle + apply IsEnabled identically.
     /// See <see cref="ButtonElement.Command"/>.</summary>
     public Command? Command { get; init; }
+    /// <summary>Declarative content, taking precedence over the text value.</summary>
+    public Element? ContentElement { get; init; }
     internal Action<WinPrim.ToggleButton>[] Setters { get; init; } = [];
     internal override bool HasCallbacks => OnIsCheckedChanged is not null || global::Microsoft.UI.Reactor.Core.CommandBindings.EffectiveCallback(OnCheckedStateChanged, Command) is not null;
 
@@ -3415,7 +3418,8 @@ public partial record ToggleButtonElement(string Label, bool IsChecked = false, 
 
     private static partial global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<ToggleButtonElement, WinPrim.ToggleButton> Customize(
         global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<ToggleButtonElement, WinPrim.ToggleButton> d)
-        => d.OneWay(
+        => d.WithContent(static e => e.ContentElement, static e => e.Label)
+            .OneWay(
                 get: static e => e.IsThreeState,
                 set: static (c, v) => c.IsThreeState = v)
             .OneWay<bool?>(
@@ -3430,30 +3434,31 @@ public partial record ToggleButtonElement(string Label, bool IsChecked = false, 
             .OneWayCommand(static e => e.Command);  // issue #153 — command metadata + IsEnabled applied field-aware
 }
 
-// Spec 058 §15 (P5.22) — Label→Content ([WrapAlias], which also suppresses the auto content slot
-// so Flyout isn't mis-mapped to Content). Flyout is a [WrapManual] OneWayBridged (CreateFlyoutForDescriptor
-// + reference-identity comparer). Children stay None. Replaces DropDownButtonDescriptor.
-[global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(WinUI.DropDownButton))]
-[global::Microsoft.UI.Reactor.Wrappers.WrapAlias("Label", "Content")]
+// Text/Element content uses the shared ContentControl strategy. Flyout remains
+// a separate OneWayBridged slot with a reference-identity comparer.
+[global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(MuxControls.DropDownButton))]
+[global::Microsoft.UI.Reactor.Wrappers.WrapManual("Label")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("Flyout")]
 public partial record DropDownButtonElement(string Label, Element? Flyout = null) : Element
 {
-    internal Action<WinUI.DropDownButton>[] Setters { get; init; } = [];
+    /// <summary>Declarative content, taking precedence over the text value.</summary>
+    public Element? ContentElement { get; init; }
+    internal Action<MuxControls.DropDownButton>[] Setters { get; init; } = [];
 
-    private static partial global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<DropDownButtonElement, WinUI.DropDownButton> Customize(
-        global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<DropDownButtonElement, WinUI.DropDownButton> d)
-        => d.OneWayBridged<Element?>(
+    private static partial global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<DropDownButtonElement, MuxControls.DropDownButton> Customize(
+        global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<DropDownButtonElement, MuxControls.DropDownButton> d)
+        => d.WithContent(static e => e.ContentElement, static e => e.Label)
+            .OneWayBridged<Element?>(
             get:         static e => e.Flyout,
             set:         static (c, v, rec, rr) => c.Flyout = rec.CreateFlyoutForDescriptor(v, rr),
             shouldWrite: static e => e.Flyout is not null,
             comparer:    global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.Descriptors.ElementReferenceComparer.Instance);
 }
 
-// Spec 058 §15 (P5.22) — Label→Content ([WrapAlias], suppresses the auto content slot). Click
-// (HandCodedEvent, Excluded so it isn't auto-surfaced) + Flyout (OneWayBridged) in Customize.
-// Children stay None. Replaces SplitButtonDescriptor.
-[global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(WinUI.SplitButton), Exclude = new[] { "Click" })]
-[global::Microsoft.UI.Reactor.Wrappers.WrapAlias("Label", "Content")]
+// Text/Element content uses the shared strategy. Click and Flyout retain their
+// hand-coded event and OneWayBridged paths.
+[global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(MuxControls.SplitButton), Exclude = new[] { "Click" })]
+[global::Microsoft.UI.Reactor.Wrappers.WrapManual("Label")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("Flyout")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("Command")]
 public partial record SplitButtonElement(string Label, Action? OnClick = null, Element? Flyout = null) : Element
@@ -3463,10 +3468,12 @@ public partial record SplitButtonElement(string Label, Action? OnClick = null, E
     /// issue #637). All paths dispatch the primary action + apply IsEnabled identically.
     /// See <see cref="ButtonElement.Command"/>.</summary>
     public Command? Command { get; init; }
-    internal Action<WinUI.SplitButton>[] Setters { get; init; } = [];
+    /// <summary>Declarative content, taking precedence over the text value.</summary>
+    public Element? ContentElement { get; init; }
+    internal Action<MuxControls.SplitButton>[] Setters { get; init; } = [];
     internal override bool HasCallbacks => global::Microsoft.UI.Reactor.Core.CommandBindings.EffectiveCallback(OnClick, Command) is not null;
 
-    private static readonly global::Windows.Foundation.TypedEventHandler<WinUI.SplitButton, WinUI.SplitButtonClickEventArgs> __ClickTrampoline = (s, _) =>
+    private static readonly global::Windows.Foundation.TypedEventHandler<MuxControls.SplitButton, MuxControls.SplitButtonClickEventArgs> __ClickTrampoline = (s, _) =>
     {
         if (global::Microsoft.UI.Reactor.Core.Reconciler.GetElementTag(s) is SplitButtonElement live)
         {
@@ -3475,9 +3482,10 @@ public partial record SplitButtonElement(string Label, Action? OnClick = null, E
         }
     };
 
-    private static partial global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<SplitButtonElement, WinUI.SplitButton> Customize(
-        global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<SplitButtonElement, WinUI.SplitButton> d)
-        => d.HandCodedEvent<global::Microsoft.UI.Reactor.Core.V1Protocol.SplitButtonEventPayload, global::Windows.Foundation.TypedEventHandler<WinUI.SplitButton, WinUI.SplitButtonClickEventArgs>>(
+    private static partial global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<SplitButtonElement, MuxControls.SplitButton> Customize(
+        global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<SplitButtonElement, MuxControls.SplitButton> d)
+        => d.WithContent(static e => e.ContentElement, static e => e.Label)
+            .HandCodedEvent<global::Microsoft.UI.Reactor.Core.V1Protocol.SplitButtonEventPayload, global::Windows.Foundation.TypedEventHandler<MuxControls.SplitButton, MuxControls.SplitButtonClickEventArgs>>(
                 subscribe:        static (c, h) => c.Click += h,
                 callbackPresent:  static e => global::Microsoft.UI.Reactor.Core.CommandBindings.EffectiveCallback(e.OnClick, e.Command),
                 trampoline:       __ClickTrampoline,
@@ -3491,11 +3499,10 @@ public partial record SplitButtonElement(string Label, Action? OnClick = null, E
             .OneWayCommand(static e => e.Command);  // issue #153 — command metadata + IsEnabled applied field-aware
 }
 
-// Spec 058 §15 (P5.22) — Label→Content ([WrapAlias], suppresses the auto content slot). IsChecked
-// (controlled via IsCheckedChanged — Excluded + handled in Customize) + Flyout (OneWayBridged).
-// Children stay None. Replaces ToggleSplitButtonDescriptor.
-[global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(WinUI.ToggleSplitButton), Exclude = new[] { "IsCheckedChanged" })]
-[global::Microsoft.UI.Reactor.Wrappers.WrapAlias("Label", "Content")]
+// Text/Element content uses the shared strategy. IsChecked remains controlled
+// via IsCheckedChanged, with Flyout in its separate OneWayBridged slot.
+[global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(MuxControls.ToggleSplitButton), Exclude = new[] { "IsCheckedChanged" })]
+[global::Microsoft.UI.Reactor.Wrappers.WrapManual("Label")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("IsChecked")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("Flyout")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("Command")]
@@ -3506,7 +3513,9 @@ public partial record ToggleSplitButtonElement(string Label, Optional<bool> IsCh
     /// issue #637). All paths fire the command on each toggle + apply IsEnabled identically.
     /// See <see cref="ButtonElement.Command"/>.</summary>
     public Command? Command { get; init; }
-    internal Action<WinUI.ToggleSplitButton>[] Setters { get; init; } = [];
+    /// <summary>Declarative content, taking precedence over the text value.</summary>
+    public Element? ContentElement { get; init; }
+    internal Action<MuxControls.ToggleSplitButton>[] Setters { get; init; } = [];
     internal override bool HasCallbacks => OnIsCheckedChanged is not null || global::Microsoft.UI.Reactor.Core.CommandBindings.Invokable(Command) is not null;
 
     // issue #637 — non-null gate marker for a command-only binding (Command set, no
@@ -3522,9 +3531,9 @@ public partial record ToggleSplitButtonElement(string Label, Optional<bool> IsCh
     // controlled write does not re-enter the callback. Dispatch precedence matches the rest of the
     // command-capable elements: a user OnIsCheckedChanged wins, else the typed Command is invoked.
     private static readonly global::Windows.Foundation.TypedEventHandler<
-        WinUI.ToggleSplitButton, WinUI.ToggleSplitButtonIsCheckedChangedEventArgs> __IsCheckedChangedTrampoline = (s, _) =>
+        MuxControls.ToggleSplitButton, MuxControls.ToggleSplitButtonIsCheckedChangedEventArgs> __IsCheckedChangedTrampoline = (s, _) =>
     {
-        var tsb = (WinUI.ToggleSplitButton)s!;
+        var tsb = (MuxControls.ToggleSplitButton)s!;
         var isChecked = tsb.IsChecked;
         if (!global::Microsoft.UI.Reactor.Core.Reconciler.TryGetReactorState(tsb, out var state)) return;
         if (global::Microsoft.UI.Reactor.Core.ChangeEchoSuppressor.ShouldSuppressEcho(state, isChecked)) return;
@@ -3535,9 +3544,10 @@ public partial record ToggleSplitButtonElement(string Label, Optional<bool> IsCh
             global::Microsoft.UI.Reactor.Core.CommandBindings.Invoke(cmd!);
     };
 
-    private static partial global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<ToggleSplitButtonElement, WinUI.ToggleSplitButton> Customize(
-        global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<ToggleSplitButtonElement, WinUI.ToggleSplitButton> d)
-        => d.HandCodedControlled<global::Microsoft.UI.Reactor.Core.V1Protocol.ToggleSplitButtonEventPayload, bool, global::Windows.Foundation.TypedEventHandler<WinUI.ToggleSplitButton, WinUI.ToggleSplitButtonIsCheckedChangedEventArgs>>(
+    private static partial global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<ToggleSplitButtonElement, MuxControls.ToggleSplitButton> Customize(
+        global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<ToggleSplitButtonElement, MuxControls.ToggleSplitButton> d)
+        => d.WithContent(static e => e.ContentElement, static e => e.Label)
+            .HandCodedControlled<global::Microsoft.UI.Reactor.Core.V1Protocol.ToggleSplitButtonEventPayload, bool, global::Windows.Foundation.TypedEventHandler<MuxControls.ToggleSplitButton, MuxControls.ToggleSplitButtonIsCheckedChangedEventArgs>>(
                 get:         static e => e.IsChecked,
                 set:         static (c, v) => c.IsChecked = v,
                 readBack:    static c => c.IsChecked,
@@ -3646,7 +3656,7 @@ public partial record TextBoxElement(
                 slotIsNull:       static p => p.SelectionChangedTrampoline is null,
                 setSlot:          static (p, h) => p.SelectionChangedTrampoline = h)
             // WinUI 2 / UWP platform control. WinUI 3 re-homes TextBox into
-            // Microsoft.UI.Xaml.Controls, but WinUI 2 never declared it there;
+            // Windows.UI.Xaml.Controls, but WinUI 2 never declared it there;
             // the only real WinRT TextBox on this target is
             // Windows.UI.Xaml.Controls.TextBox. A CLR mirror subclass carries no
             // winmd registration and must not be put into the UWP XAML tree.
@@ -3786,13 +3796,22 @@ public partial record AutoSuggestBoxElement(
     internal Action<WinUI.AutoSuggestBox>[] Setters { get; init; } = [];
     internal override bool HasCallbacks => OnTextChanged is not null || OnQuerySubmitted is not null || OnSuggestionChosen is not null;
 
+    // Echo suppression uses the spec 047 §8 value-diff arm, not the suppress counter.
+    // A programmatic Text write raises TextChanged with Reason=ProgrammaticChange, about
+    // 150 ms later and debounced (several writes can merge into one event). Every
+    // TextChanged, whatever its reason, consumes the pending arm, so the write's own echo
+    // spends it even though that echo never reaches the callback. No armOnMount: the
+    // Mount write's echo is a ProgrammaticChange too, so the reason filter drops it
+    // without an arm. (On the counter, the reason filter returned before the token
+    // was taken, so it stayed reserved and swallowed the user's next keystroke after
+    // every state write.)
     private static readonly global::Windows.Foundation.TypedEventHandler<WinUI.AutoSuggestBox, WinUI.AutoSuggestBoxTextChangedEventArgs>
         __TextChangedTrampoline = (s, args) =>
         {
-            if (args.Reason != WinUI.AutoSuggestionBoxTextChangeReason.UserInput) return;
             var asb = (WinUI.AutoSuggestBox)s!;
             if (!global::Microsoft.UI.Reactor.Core.Reconciler.TryGetReactorState(asb, out var state)) return;
-            if (global::Microsoft.UI.Reactor.Core.ChangeEchoSuppressor.ShouldSuppress(state)) return;
+            if (global::Microsoft.UI.Reactor.Core.ChangeEchoSuppressor.ShouldSuppressEcho(state, asb.Text)) return;
+            if (args.Reason != WinUI.AutoSuggestionBoxTextChangeReason.UserInput) return;
             (state.Element as AutoSuggestBoxElement)?.OnTextChanged?.Invoke(asb.Text);
         };
 
@@ -3900,7 +3919,8 @@ public partial record AutoSuggestBoxElement(
                 callback:    static e => e.OnTextChanged,
                 trampoline:  __TextChangedTrampoline,
                 slotIsNull:  static p => p.TextChangedTrampoline is null,
-                setSlot:     static (p, h) => p.TextChangedTrampoline = h)
+                setSlot:     static (p, h) => p.TextChangedTrampoline = h,
+                valueDiffEcho: true)
             .HandCodedEvent<global::Microsoft.UI.Reactor.Core.V1Protocol.AutoSuggestBoxEventPayload,
                 global::Windows.Foundation.TypedEventHandler<WinUI.AutoSuggestBox, WinUI.AutoSuggestBoxQuerySubmittedEventArgs>>(
                 subscribe:        static (c, h) => c.QuerySubmitted += h,
@@ -3922,12 +3942,12 @@ public partial record AutoSuggestBoxElement(
 }
 
 /// <summary>Check box element. <c>IsChecked</c> defaults to <see cref="Optional{T}.Unset"/> so the control owns its checked state until explicitly set.</summary>
-// Spec 058 §15 (P5.22) — Label→Content ([WrapAlias]), IsThreeState auto. IsChecked is the
+// Spec 058 §15 (P5.22) — text/Element content is shared; IsThreeState auto. IsChecked is the
 // multi-event controlled value (Checked/Unchecked/Indeterminate) with a dual callback
 // (OnCheckedStateChanged bool? OR OnIsCheckedChanged bool when HasValue); CheckedState folds
 // into that callback. Both bespoke → Customize (RadioButton precedent). Replaces CheckBoxDescriptor.
 [global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(WinUI.CheckBox))]
-[global::Microsoft.UI.Reactor.Wrappers.WrapAlias("Label", "Content")]
+[global::Microsoft.UI.Reactor.Wrappers.WrapManual("Label")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("IsChecked")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("CheckedState")]
 public partial record CheckBoxElement(
@@ -3939,12 +3959,15 @@ public partial record CheckBoxElement(
     public bool IsThreeState { get; init; }
     public bool? CheckedState { get; init; }
     public Action<bool?>? OnCheckedStateChanged { get; init; }
+    /// <summary>Declarative content, taking precedence over the text value.</summary>
+    public Element? ContentElement { get; init; }
     internal Action<WinUI.CheckBox>[] Setters { get; init; } = [];
     internal override bool HasCallbacks => OnIsCheckedChanged is not null || OnCheckedStateChanged is not null;
 
     private static partial global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<CheckBoxElement, WinUI.CheckBox> Customize(
         global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<CheckBoxElement, WinUI.CheckBox> d)
-        => d.Controlled<bool?, global::Windows.UI.Xaml.RoutedEventArgs>(
+        => d.WithContent(static e => e.ContentElement, static e => e.Label)
+            .Controlled<bool?, global::Windows.UI.Xaml.RoutedEventArgs>(
             get:         static e => e.IsChecked,
             set:         static (c, v) => c.IsChecked = v,
             subscribe:   static (fe, h) =>
@@ -3974,7 +3997,7 @@ public partial record CheckBoxElement(
 
 /// <summary>Radio button element. <c>IsChecked</c> defaults to <see cref="Optional{T}.Unset"/> so the control owns its checked state until explicitly set.</summary>
 [global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(WinUI.RadioButton))]  // spec 058 §15 (P5.4)
-[global::Microsoft.UI.Reactor.Wrappers.WrapAlias("Label", "Content")]
+[global::Microsoft.UI.Reactor.Wrappers.WrapManual("Label")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("IsChecked")]  // record bool vs control bool? — needs readBack ?? false
 public partial record RadioButtonElement(
     string Label,
@@ -3983,13 +4006,16 @@ public partial record RadioButtonElement(
     string? GroupName = null
 ) : Element
 {
+    /// <summary>Declarative content, taking precedence over the text value.</summary>
+    public Element? ContentElement { get; init; }
     internal Action<WinUI.RadioButton>[] Setters { get; init; } = [];
 
     // IsChecked is controlled via Checked + Unchecked; the record models it as a
     // non-nullable bool, the control as bool? — so readBack bridges null → false.
     private static partial global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<RadioButtonElement, WinUI.RadioButton> Customize(
         global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<RadioButtonElement, WinUI.RadioButton> d)
-        => d.Controlled<bool, global::Windows.UI.Xaml.RoutedEventArgs>(
+        => d.WithContent(static e => e.ContentElement, static e => e.Label)
+            .Controlled<bool, global::Windows.UI.Xaml.RoutedEventArgs>(
             get:         static e => e.IsChecked,
             set:         static (c, v) => c.IsChecked = v,
             subscribe:   static (fe, h) =>
@@ -4193,7 +4219,7 @@ public partial record ToggleSwitchElement(
 public partial record ToggleSwitchElement;
 
 /// <summary>Rating control element. <c>Value</c> defaults to <see cref="Optional{T}.Unset"/> so the control owns its rating until explicitly set.</summary>
-[global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(WinUI.RatingControl))]  // spec 058 §15 (P5.4)
+[global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(MuxControls.RatingControl))]  // spec 058 §15 (P5.4)
 public partial record RatingControlElement(
     Optional<double> Value = default,
     Action<double>? OnValueChanged = null
@@ -4206,12 +4232,12 @@ public partial record RatingControlElement(
     public double PlaceholderValue { get; init; } = -1;
     /// <summary>Integer rating to assume when the user first interacts. Defaults to 1. (WinUI's <c>InitialSetValue</c> is int.)</summary>
     public int InitialSetValue { get; init; } = 1;
-    internal Action<WinUI.RatingControl>[] Setters { get; init; } = [];
+    internal Action<MuxControls.RatingControl>[] Setters { get; init; } = [];
     internal override bool HasCallbacks => OnValueChanged is not null;
 }
 
 /// <summary>Color picker element. <c>Color</c> defaults to <see cref="Optional{T}.Unset"/> so the control owns its color until explicitly set.</summary>
-[global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(WinUI.ColorPicker))]  // spec 058 §15 (P5.4)
+[global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(MuxControls.ColorPicker))]  // spec 058 §15 (P5.4)
 public partial record ColorPickerElement(
     Optional<global::Windows.UI.Color> Color = default,
     Action<global::Windows.UI.Color>? OnColorChanged = null
@@ -4224,7 +4250,7 @@ public partial record ColorPickerElement(
     public bool IsColorChannelTextInputVisible { get; init; } = true;
     public bool IsHexInputVisible { get; init; } = true;
     /// <summary>Shape of the 2D color spectrum (Box or Ring). Defaults to <c>Box</c>.</summary>
-    public ColorSpectrumShape ColorSpectrumShape { get; init; } = ColorSpectrumShape.Box;
+    public MuxControls.ColorSpectrumShape ColorSpectrumShape { get; init; } = MuxControls.ColorSpectrumShape.Box;
     /// <summary>Minimum hue (0–359). Defaults to 0.</summary>
     public int MinHue { get; init; }
     /// <summary>Maximum hue (0–359). Defaults to 359.</summary>
@@ -4237,7 +4263,7 @@ public partial record ColorPickerElement(
     public int MinValue { get; init; }
     /// <summary>Maximum value/brightness (0–100). Defaults to 100.</summary>
     public int MaxValue { get; init; } = 100;
-    internal Action<WinUI.ColorPicker>[] Setters { get; init; } = [];
+    internal Action<MuxControls.ColorPicker>[] Setters { get; init; } = [];
     internal override bool HasCallbacks => OnColorChanged is not null;
 }
 
@@ -4318,11 +4344,11 @@ public partial record ProgressElement(double? Value = null) : Element  // null =
     public double Maximum { get; init; } = 100;
     public bool ShowError { get; init; }
     public bool ShowPaused { get; init; }
-    internal Action<WinUI.ProgressBar>[] Setters { get; init; } = [];
+    internal Action<MuxControls.ProgressBar>[] Setters { get; init; } = [];
 }
 
 // Spec 058 §15 (P5.4) — descriptor-only migration (replaces ProgressBarDescriptor).
-[global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(WinUI.ProgressBar))]
+[global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(MuxControls.ProgressBar))]
 public partial record ProgressElement;
 
 public partial record ProgressRingElement(double? Value = null) : Element
@@ -4331,14 +4357,14 @@ public partial record ProgressRingElement(double? Value = null) : Element
     public double Minimum { get; init; } = 0;
     public double Maximum { get; init; } = 100;
     public bool IsActive { get; init; } = true;
-    internal Action<WinUI.ProgressRing>[] Setters { get; init; } = [];
+    internal Action<MuxControls.ProgressRing>[] Setters { get; init; } = [];
 }
 
 // Spec 058 §15 (P5.4) — descriptor-only migration. The hand-written
 // ProgressRingDescriptor was deleted; the generator emits the descriptor from
 // this record (non-nullable IsActive/Minimum/Maximum/IsIndeterminate → unconditional
 // OneWay; nullable Value → OneWayConditional).
-[global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(WinUI.ProgressRing))]
+[global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(MuxControls.ProgressRing))]
 public partial record ProgressRingElement;
 
 // ════════════════════════════════════════════════════════════════════════
@@ -4396,22 +4422,41 @@ public partial record PersonPictureElement() : Element
     public string? ProfilePicture { get; init; }
     public bool IsGroup { get; init; }
     public int BadgeNumber { get; init; }
-    internal Action<WinUI.PersonPicture>[] Setters { get; init; } = [];
+    internal Action<MuxControls.PersonPicture>[] Setters { get; init; } = [];
 }
 
 // Spec 058 §15 (P5.4) — descriptor-only migration. ProfilePicture needs a bespoke
 // string→BitmapImage(Uri) conversion the generator can't infer, so it is handled
 // via [WrapManual] + the Customize hook; the rest auto-map.
-[global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(WinUI.PersonPicture))]
+[global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(MuxControls.PersonPicture))]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("ProfilePicture")]
 public partial record PersonPictureElement
 {
-    private static partial global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<PersonPictureElement, WinUI.PersonPicture> Customize(
-        global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<PersonPictureElement, WinUI.PersonPicture> d)
-        => d.OneWayConditional<string>(
-            static e => e.ProfilePicture!,
-            static (c, v) => c.ProfilePicture = new global::Windows.UI.Xaml.Media.Imaging.BitmapImage(new global::System.Uri(v, global::System.UriKind.RelativeOrAbsolute)),
-            static e => e.ProfilePicture is not null);
+    // Issue #1460: a null, empty, malformed, or relative value (WinRT image sources need
+    // an absolute URI) clears the picture so the control falls back to initials/glyph,
+    // instead of throwing mid-reconcile or leaving a stale image from a prior render.
+    private static partial global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<PersonPictureElement, MuxControls.PersonPicture> Customize(
+        global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<PersonPictureElement, MuxControls.PersonPicture> d)
+        => d.OneWay<string?>(
+            static e => e.ProfilePicture,
+            static (c, v) =>
+            {
+                if (TryParseProfilePictureUri(v, out var uri))
+                {
+                    c.ProfilePicture = new global::Windows.UI.Xaml.Media.Imaging.BitmapImage(uri);
+                }
+                else if (!ReferenceEquals(c.ReadLocalValue(MuxControls.PersonPicture.ProfilePictureProperty), DependencyProperty.UnsetValue))
+                {
+                    // Only clear an existing local value — a fresh control has nothing to reset.
+                    c.ClearValue(MuxControls.PersonPicture.ProfilePictureProperty);
+                }
+            });
+
+    internal static bool TryParseProfilePictureUri(string? value, [NotNullWhen(true)] out Uri? uri)
+    {
+        uri = null;
+        return !string.IsNullOrWhiteSpace(value) && Uri.TryCreate(value, UriKind.Absolute, out uri);
+    }
 }
 
 // Spec 058 §15 (P5.16) — Source auto-maps but all 4 events are bespoke typed-arg
@@ -4545,10 +4590,19 @@ public partial record RichEditBoxElement(
     internal override bool HasCallbacks => OnTextChanged is not null;
 
     // Text round-trips through the RichEditBox document (not a Text DP): the set
-    // writes Document.SetText (guarded on non-empty, manual BeginSuppress because
-    // SetText fires TextChanged asynchronously), readBack/trampoline read
-    // Document.GetText trimming a trailing \r. Reused verbatim from the hand-written
-    // descriptor so the deferred suppress-counter echo behaviour is identical.
+    // writes Document.SetText (skipped for an empty value), readBack/trampoline read
+    // it back through ReadDocumentText.
+    //
+    // Echo suppression uses the spec 047 §8 value-diff arm, not the suppress counter.
+    // SetText raises TextChanged asynchronously, so the arm is consumed by the next
+    // TextChanged after the write; it only drops that event when its readback equals
+    // the written text, so a write whose echo never comes (or is merged) can't
+    // swallow a real edit. The engine arms before calling set, on Update and, with
+    // armOnMount, on Mount too, since the Mount write echoes after the trampoline
+    // is wired. It clears the arm when set skipped the write. (The counter took
+    // one token from the engine's Update wrapper and a second one from set for a
+    // single TextChanged, so the user's next edit after every state write was
+    // dropped.)
     private static readonly global::Windows.UI.Xaml.RoutedEventHandler __TextChangedTrampoline = (s, _) =>
     {
         var r = (WinUI.RichEditBox)s!;
@@ -4571,16 +4625,45 @@ public partial record RichEditBoxElement(
                     c.Document.SetText(global::Windows.UI.Text.TextSetOptions.None, v);
                 }
             },
-            readBack:    static c =>
-            {
-                c.Document.GetText(global::Windows.UI.Text.TextGetOptions.None, out var text);
-                return text?.TrimEnd('\r') ?? "";
-            },
+            readBack:    static c => ReadDocumentText(c),
             subscribe:   static (c, h) => c.TextChanged += h,
             callback:    static e => e.OnTextChanged,
             trampoline:  __TextChangedTrampoline,
             slotIsNull:  static p => p.TextChangedTrampoline is null,
-            setSlot:     static (p, h) => p.TextChangedTrampoline = h);
+            setSlot:     static (p, h) => p.TextChangedTrampoline = h,
+            comparer:    DocumentTextComparer.Instance,
+            valueDiffEcho: true,
+            armOnMount:  true);
+
+    // GetText(None) returns every line break as \r and always ends with one more \r,
+    // the document's implicit final paragraph mark: "" reads back as "\r", "a" as
+    // "a\r", "a\n" as "a\r\r". Drop only that mark, so a trailing line break the
+    // text really has (written by state or typed by the user) survives the round
+    // trip, and "text" and "text\n" stay different values.
+    private static string ReadDocumentText(WinUI.RichEditBox box)
+    {
+        box.Document.GetText(global::Windows.UI.Text.TextGetOptions.None, out var raw);
+        if (string.IsNullOrEmpty(raw)) return "";
+        return raw[^1] == '\r' ? raw[..^1] : raw;
+    }
+
+    // The document stores every line break as \r, so "a\nb" reads back as "a\rb".
+    // Compare with \r\n and \n normalized to \r, so a multi-line write matches its
+    // own echo and isn't rewritten on every render. Trailing breaks still count.
+    private sealed class DocumentTextComparer : global::System.Collections.Generic.IEqualityComparer<string>
+    {
+        internal static readonly DocumentTextComparer Instance = new();
+
+        public bool Equals(string? x, string? y) =>
+            string.Equals(Normalize(x), Normalize(y), global::System.StringComparison.Ordinal);
+
+        public int GetHashCode(string obj) =>
+            global::System.StringComparer.Ordinal.GetHashCode(Normalize(obj));
+
+        private static string Normalize(string? s) =>
+            (s ?? "").Replace("\r\n", "\r", global::System.StringComparison.Ordinal)
+                .Replace('\n', '\r');
+    }
 }
 
 // ════════════════════════════════════════════════════════════════════════
@@ -4731,12 +4814,13 @@ public partial record ScrollViewerElement(Element Child) : Element
 /// <c>Microsoft.UI.Xaml.Controls.ScrollView</c>.
 ///
 /// <para><b>Why:</b> WinUI 2.8's ScrollView realizes through a native
-/// InteractionTracker/ScrollPresenter template that, in a loosely-registered
-/// UWP package, fails during first layout with an uncatchable stowed
-/// exception (<c>Windows.UI.Xaml.dll</c> 0xc000027b / combase 0x80004005).
-/// The classic ScrollViewer is fine on the same package. Keeping the record
-/// (and its <c>Scrolling*</c> property surface) lets all existing
-/// <c>ScrollView(...)</c> call sites stay source-compatible while the
+/// InteractionTracker/ScrollPresenter template that fails during first layout
+/// with an uncatchable stowed exception (<c>Windows.UI.Xaml.dll</c> 0xc000027b /
+/// combase 0x80004005). Verified 2026-11-17 to crash identically under both
+/// loose registration and a real signed MSIX install (IsDevelopmentMode=False),
+/// so it is deployment-shape independent. The classic ScrollViewer is fine.
+/// Keeping the record (and its <c>Scrolling*</c> property surface) lets all
+/// existing <c>ScrollView(...)</c> call sites stay source-compatible while the
 /// descriptor maps those settings onto the classic control.</para>
 ///
 /// Exposes the modern capability surface:
@@ -4772,10 +4856,11 @@ public partial record ScrollViewElement(Element Child) : Element
 /// <summary>Border element — a single-child container with brush/corner/thickness chrome.</summary>
 // Spec 058 §15 (P5.18) — Child is the single-content slot ([WrapContent]); CornerRadius and
 // BorderThickness are ergonomic double scalars converted to the WinUI structs ([WrapConvert]);
-// Background/BorderBrush auto-map (Brush is a supported reference). No events. Replaces the
-// hand-coded BorderHandler + the parallel hand-written BorderDescriptor.
+// BorderBrush auto-maps; unset Background restores a concrete modifier or releases local
+// precedence to theme styles. No events. Replaces BorderHandler + BorderDescriptor.
 [global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(WinUI.Border))]
 [global::Microsoft.UI.Reactor.Wrappers.WrapContent("Child")]
+[global::Microsoft.UI.Reactor.Wrappers.WrapManual("Background")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapConvert("CornerRadius")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapConvert("BorderThickness")]
 public partial record BorderElement(Element? Child) : Element
@@ -4785,18 +4870,39 @@ public partial record BorderElement(Element? Child) : Element
     public Brush? BorderBrush { get; init; }
     public double? BorderThickness { get; init; }
     internal Action<WinUI.Border>[] Setters { get; init; } = [];
+
+    private static partial global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<BorderElement, WinUI.Border> Customize(
+        global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<BorderElement, WinUI.Border> d)
+        => d.OneWay<(Brush? Record, Brush? Modifier)>(
+            // The modifier is part of the value so removing it (or the record) rewrites the
+            // remaining brush here, before native setters run. ApplyModifiers skips unchanged
+            // brushes and leaves the clear of a modifier this entry saw to it.
+            static e => e.Background is null && e.Modifiers?.Background is null
+                ? Optional<(Brush? Record, Brush? Modifier)>.Unset
+                : (e.Background, e.Modifiers?.Background),
+            static (border, brushes) => border.Background = brushes.Record ?? brushes.Modifier,
+            WinUI.Border.BackgroundProperty)
+        // Tell the reconciler the removed modifier was handled here, so ApplyModifiers keeps the
+        // brush this entry restored. A custom handler for BorderElement never marks it.
+        .ImperativeBridged(
+            static (_, _, _) => { },
+            static (ctx, border, oldEl, newEl) =>
+            {
+                if (oldEl.Modifiers?.Background is not null && newEl.Modifiers?.Background is null)
+                    ctx.Reconciler.MarkBackgroundRemovalHandled(border);
+            });
 }
 
 /// <summary>Expander element. <c>IsExpanded</c> defaults to <see cref="Optional{T}.Unset"/> so the control owns its expansion state until explicitly set.</summary>
-// Spec 058 §15 (P5.23) — ExpandDirection auto. Content + HeaderTemplate are both Element-typed so
+// Spec 058 §15 (P5.23) — ExpandDirection auto. Content + HeaderContent are both Element-typed so
 // auto content-slot detection is ambiguous → overwrite d.Children with SingleContent(Content) in
-// Customize. HeaderTemplate (ImperativeBridged, Element header wins), gated string Header, IsExpanded
+// Customize. HeaderContent (ImperativeBridged, Element header wins), gated string Header, IsExpanded
 // (counter-echo HandCodedControlled over Expanding + Collapsed event) are bespoke. ContentTransitions
 // (TransitionCollection) is Excluded (legacy gap — escape-hatched via setter). Replaces ExpanderDescriptor.
 [global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(MuxControls.Expander), Exclude = new[] { "ContentTransitions" })]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("Content")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("Header")]
-[global::Microsoft.UI.Reactor.Wrappers.WrapManual("HeaderTemplate")]
+[global::Microsoft.UI.Reactor.Wrappers.WrapManual("HeaderContent")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("IsExpanded")]
 public partial record ExpanderElement(
     string Header,
@@ -4806,8 +4912,8 @@ public partial record ExpanderElement(
 ) : Element
 {
     public MuxControls.ExpandDirection ExpandDirection { get; init; } = MuxControls.ExpandDirection.Down;
-    /// <summary>Custom Element header (overrides the string <see cref="Header"/>).</summary>
-    public Element? HeaderTemplate { get; init; }
+    /// <summary>Custom Element header overriding the string <see cref="Header"/>. This is a mounted child, not a DataTemplate.</summary>
+    public Element? HeaderContent { get; init; }
     /// <summary>Custom <c>TransitionCollection</c> applied to the expanding content area.</summary>
     public Windows.UI.Xaml.Media.Animation.TransitionCollection? ContentTransitions { get; init; }
     internal Action<MuxControls.Expander>[] Setters { get; init; } = [];
@@ -4842,22 +4948,22 @@ public partial record ExpanderElement(
             .ImperativeBridged(
                 mount: static (ctx, c, e) =>
                 {
-                    if (e.HeaderTemplate is null) return;
-                    var mounted = ctx.MountChild(e.HeaderTemplate);
+                    if (e.HeaderContent is null) return;
+                    var mounted = ctx.MountChild(e.HeaderContent);
                     if (mounted is not null) c.Header = mounted;
                 },
                 update: static (ctx, c, oldEl, newEl) =>
                 {
-                    if (oldEl.HeaderTemplate is null && newEl.HeaderTemplate is null) return;
+                    if (oldEl.HeaderContent is null && newEl.HeaderContent is null) return;
                     var existing = c.Header as global::Windows.UI.Xaml.UIElement;
                     var next = ctx.Reconciler.ReconcileV1Child(
-                        oldEl.HeaderTemplate, newEl.HeaderTemplate, existing, ctx.RequestRerender);
+                        oldEl.HeaderContent, newEl.HeaderContent, existing, ctx.RequestRerender);
                     if (!ReferenceEquals(existing, next))
                         c.Header = next;
                 },
                 unmount: static (ctx, c) =>
                 {
-                    if (Reconciler.GetElementTag(c) is not ExpanderElement { HeaderTemplate: not null }) return;
+                    if (Reconciler.GetElementTag(c) is not ExpanderElement { HeaderContent: not null }) return;
                     if (c.Header is global::Windows.UI.Xaml.UIElement child)
                         ctx.Reconciler.UnmountChild(child);
                     c.Header = null;
@@ -4865,7 +4971,7 @@ public partial record ExpanderElement(
             .OneWayConditional(
                 get:         static e => e.Header ?? string.Empty,
                 set:         static (c, v) => c.Header = v,
-                shouldWrite: static e => e.HeaderTemplate is null)
+                shouldWrite: static e => e.HeaderContent is null)
             .HandCodedControlled<global::Microsoft.UI.Reactor.Core.V1Protocol.ExpanderEventPayload, bool,
                 global::Windows.Foundation.TypedEventHandler<MuxControls.Expander, MuxControls.ExpanderExpandingEventArgs>>(
                 get:         static e => e.IsExpanded,
@@ -5200,12 +5306,13 @@ public partial record NavigationViewElement(
 }
 
 // Spec 058 §15 (P5.23) — Title/Subtitle/IsBackButtonVisible/IsBackButtonEnabled/
-// IsPaneToggleButtonVisible/AutoRefreshDragRegions auto-map. Content+RightHeader (NamedSlots → overwrite d.Children),
+// IsPaneToggleButtonVisible/AutoRefreshDragRegions auto-map. LeftHeader+Content+RightHeader (NamedSlots → overwrite d.Children),
 // Icon (Icon→IconSource via IconResolver transform), the window.SetTitleBar registration
 // (.Imperative) and the BackRequested/PaneToggleRequested events (Excluded) are bespoke.
 // Replaces TitleBarDescriptor.
 [global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(WinUI.TitleBar), Exclude = new[] { "BackRequested", "PaneToggleRequested" })]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("Content")]
+[global::Microsoft.UI.Reactor.Wrappers.WrapManual("LeftHeader")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("RightHeader")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("Icon")]
 public partial record TitleBarElement(
@@ -5256,6 +5363,8 @@ public partial record TitleBarElement(
     /// </remarks>
     public WindowTitleBarTheme? PreferredTheme { get; init; }
     public Element? Content { get; init; }
+    /// <summary>Custom content in the title bar's leading header slot.</summary>
+    public Element? LeftHeader { get; init; }
     public Element? RightHeader { get; init; }
     /// <summary>
     /// Icon shown in the title bar's leading slot. Mirrors WinUI 3
@@ -5299,6 +5408,13 @@ public partial record TitleBarElement(
     {
         d.Children = new global::Microsoft.UI.Reactor.Core.V1Protocol.NamedSlots<TitleBarElement, WinUI.TitleBar>(new[]
         {
+            new global::Microsoft.UI.Reactor.Core.V1Protocol.NamedSlot<TitleBarElement, WinUI.TitleBar>(
+                Name: "LeftHeader",
+                GetChild: static e => e.LeftHeader,
+                SetChild: static (c, ui) => c.LeftHeader = ui)
+            {
+                GetCurrentChild = static c => c.LeftHeader as global::Windows.UI.Xaml.UIElement,
+            },
             new global::Microsoft.UI.Reactor.Core.V1Protocol.NamedSlot<TitleBarElement, WinUI.TitleBar>(
                 Name: "Content",
                 GetChild: static e => e.Content,
@@ -5766,7 +5882,7 @@ public record GridViewElement(
 // Spec 058 §15 (P5.25) — TreeView. SelectionMode/CanDragItems/CanReorderItems auto-map. Nodes
 // (hierarchical TreeChildren strategy → overwrite d.Children), AllowDrop (base UIElement prop), and
 // the ItemInvoked/Expanding events (Excluded) are bespoke. Replaces TreeViewDescriptor.
-[global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(WinUI.TreeView), Exclude = new[] { "ItemInvoked", "Expanding" })]
+[global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(MuxControls.TreeView), Exclude = new[] { "ItemInvoked", "Expanding" })]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("Nodes")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("AllowDrop")]
 public partial record TreeViewElement(
@@ -5775,46 +5891,46 @@ public partial record TreeViewElement(
 {
     public Action<TreeViewNodeData>? OnItemInvoked { get; init; }
     public Action<TreeViewNodeData>? OnExpanding { get; init; }
-    public TreeViewSelectionMode SelectionMode { get; init; } = TreeViewSelectionMode.Single;
+    public MuxControls.TreeViewSelectionMode SelectionMode { get; init; } = MuxControls.TreeViewSelectionMode.Single;
     public bool CanDragItems { get; init; }
     public bool AllowDrop { get; init; }
     public bool CanReorderItems { get; init; }
-    internal Action<WinUI.TreeView>[] Setters { get; init; } = [];
+    internal Action<MuxControls.TreeView>[] Setters { get; init; } = [];
     internal override bool HasCallbacks => OnItemInvoked is not null || OnExpanding is not null;
 
-    private static readonly global::Windows.Foundation.TypedEventHandler<WinUI.TreeView, WinUI.TreeViewItemInvokedEventArgs>
+    private static readonly global::Windows.Foundation.TypedEventHandler<MuxControls.TreeView, MuxControls.TreeViewItemInvokedEventArgs>
         __ItemInvokedTrampoline = (s, args) =>
         {
-            var t = (WinUI.TreeView)s!;
-            if (args.InvokedItem is WinUI.TreeViewNode tvn && tvn.Content is TreeViewNodeData nodeData)
+            var t = (MuxControls.TreeView)s!;
+            if (args.InvokedItem is MuxControls.TreeViewNode tvn && tvn.Content is TreeViewNodeData nodeData)
                 (global::Microsoft.UI.Reactor.Core.Reconciler.GetElementTag(t) as TreeViewElement)?.OnItemInvoked?.Invoke(nodeData);
         };
 
-    private static readonly global::Windows.Foundation.TypedEventHandler<WinUI.TreeView, WinUI.TreeViewExpandingEventArgs>
+    private static readonly global::Windows.Foundation.TypedEventHandler<MuxControls.TreeView, MuxControls.TreeViewExpandingEventArgs>
         __ExpandingTrampoline = (s, args) =>
         {
-            var t = (WinUI.TreeView)s!;
+            var t = (MuxControls.TreeView)s!;
             if (args.Node.Content is TreeViewNodeData nodeData)
                 (global::Microsoft.UI.Reactor.Core.Reconciler.GetElementTag(t) as TreeViewElement)?.OnExpanding?.Invoke(nodeData);
         };
 
-    private static partial global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<TreeViewElement, WinUI.TreeView> Customize(
-        global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<TreeViewElement, WinUI.TreeView> d)
+    private static partial global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<TreeViewElement, MuxControls.TreeView> Customize(
+        global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<TreeViewElement, MuxControls.TreeView> d)
     {
-        d.Children = new global::Microsoft.UI.Reactor.Core.V1Protocol.TreeChildren<TreeViewElement, WinUI.TreeView>(static e => e.Nodes);
+        d.Children = new global::Microsoft.UI.Reactor.Core.V1Protocol.TreeChildren<TreeViewElement, MuxControls.TreeView>(static e => e.Nodes);
         return d
             .OneWay(
                 get: static e => e.AllowDrop,
                 set: static (c, v) => c.AllowDrop = v)
             .HandCodedEvent<global::Microsoft.UI.Reactor.Core.V1Protocol.TreeViewEventPayload,
-                global::Windows.Foundation.TypedEventHandler<WinUI.TreeView, WinUI.TreeViewItemInvokedEventArgs>>(
+                global::Windows.Foundation.TypedEventHandler<MuxControls.TreeView, MuxControls.TreeViewItemInvokedEventArgs>>(
                 subscribe:        static (c, h) => c.ItemInvoked += h,
                 callbackPresent:  static e => e.OnItemInvoked,
                 trampoline:       __ItemInvokedTrampoline,
                 slotIsNull:       static p => p.ItemInvokedTrampoline is null,
                 setSlot:          static (p, h) => p.ItemInvokedTrampoline = h)
             .HandCodedEvent<global::Microsoft.UI.Reactor.Core.V1Protocol.TreeViewEventPayload,
-                global::Windows.Foundation.TypedEventHandler<WinUI.TreeView, WinUI.TreeViewExpandingEventArgs>>(
+                global::Windows.Foundation.TypedEventHandler<MuxControls.TreeView, MuxControls.TreeViewExpandingEventArgs>>(
                 subscribe:        static (c, h) => c.Expanding += h,
                 callbackPresent:  static e => e.OnExpanding,
                 trampoline:       __ExpandingTrampoline,
@@ -5845,7 +5961,9 @@ public partial record FlipViewElement(
 /// content is reconciled live while the dialog is open.
 /// OnClosed reports how the dialog was dismissed — the button the user chose,
 /// or <see cref="ContentDialogResult.None"/> for a declared IsOpen = false. It
-/// does not fire when the dialog is torn down because its owner unmounted.
+/// does not fire when the dialog is torn down because its owner unmounted or
+/// its host/reconciler was disposed. Disposal also cancels deferred opens without
+/// OnOpened. State reset needed during teardown belongs in effect cleanup, not OnClosed.
 /// </summary>
 public record ContentDialogElement(
     string Title,
@@ -6297,7 +6415,7 @@ public partial record InfoBadgeElement() : Element
 
 public record MenuBarElement(MenuBarItemData[] Items) : Element
 {
-    internal Action<WinUI.MenuBar>[] Setters { get; init; } = [];
+    internal Action<MuxControls.MenuBar>[] Setters { get; init; } = [];
 }
 
 public record CommandBarElement(
@@ -6586,7 +6704,7 @@ public abstract record TemplatedTreeViewElementBase : Element
     /// <summary>Dispatches <c>OnExpanding</c> with the developer's own <c>T</c>.</summary>
     public abstract void InvokeExpanding(object item);
 
-    public abstract TreeViewSelectionMode GetSelectionMode();
+    public abstract MuxControls.TreeViewSelectionMode GetSelectionMode();
     public abstract bool GetCanDragItems();
     public abstract bool GetAllowDrop();
     public abstract bool GetCanReorderItems();
@@ -6618,11 +6736,11 @@ public record TemplatedTreeViewElement<T>(
     public Action<T>? OnExpanding { get; init; }
     /// <summary>Per-item initial-expansion selector. Defaults to collapsed.</summary>
     public Func<T, bool>? IsExpanded { get; init; }
-    public TreeViewSelectionMode SelectionMode { get; init; } = TreeViewSelectionMode.Single;
+    public MuxControls.TreeViewSelectionMode SelectionMode { get; init; } = MuxControls.TreeViewSelectionMode.Single;
     public bool CanDragItems { get; init; }
     public bool AllowDrop { get; init; }
     public bool CanReorderItems { get; init; }
-    internal Action<WinUI.TreeView>[] Setters { get; init; } = [];
+    internal Action<MuxControls.TreeView>[] Setters { get; init; } = [];
 
     public override IReadOnlyList<object> GetRoots() => Project(Items);
     public override IReadOnlyList<object>? GetChildren(object item)
@@ -6636,12 +6754,12 @@ public record TemplatedTreeViewElement<T>(
     public override void InvokeItemInvoked(object item) => OnItemInvoked?.Invoke((T)item);
     public override void InvokeExpanding(object item) => OnExpanding?.Invoke((T)item);
 
-    public override TreeViewSelectionMode GetSelectionMode() => SelectionMode;
+    public override MuxControls.TreeViewSelectionMode GetSelectionMode() => SelectionMode;
     public override bool GetCanDragItems() => CanDragItems;
     public override bool GetAllowDrop() => AllowDrop;
     public override bool GetCanReorderItems() => CanReorderItems;
     public override void ApplyControlSetters(object control) =>
-        Reconciler.ApplySetters(Setters, (WinUI.TreeView)control);
+        Reconciler.ApplySetters(Setters, (MuxControls.TreeView)control);
 
     internal override bool HasCallbacks => OnItemInvoked is not null || OnExpanding is not null;
     internal override bool HasSetters => Setters.Length > 0;
@@ -7433,13 +7551,13 @@ public record PopupElement(Element Child) : Element
     internal Action<WinPrim.Popup>[] Setters { get; init; } = [];
 }
 
-[global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(WinUI.RefreshContainer))]  // spec 058 §15 (P5.4)
+[global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(MuxControls.RefreshContainer))]  // spec 058 §15 (P5.4)
 public partial record RefreshContainerElement(Element Content) : Element
 {
     public Action? OnRefreshRequested { get; init; }
     /// <summary>Direction the user pulls to trigger refresh. Defaults to <c>TopToBottom</c>.</summary>
-    public RefreshPullDirection PullDirection { get; init; } = RefreshPullDirection.TopToBottom;
-    internal Action<WinUI.RefreshContainer>[] Setters { get; init; } = [];
+    public MuxControls.RefreshPullDirection PullDirection { get; init; } = MuxControls.RefreshPullDirection.TopToBottom;
+    internal Action<MuxControls.RefreshContainer>[] Setters { get; init; } = [];
     internal override bool HasCallbacks => OnRefreshRequested is not null;
 }
 
@@ -7468,7 +7586,7 @@ public record CommandBarFlyoutElement(
     /// than leaving a stale local value that would outrank a <c>Style</c> setter.
     /// </summary>
     public FlyoutPlacementMode Placement { get; init; } = FlyoutPlacementMode.Auto;
-    internal Action<WinUI.CommandBarFlyout>[] Setters { get; init; } = [];
+    internal Action<MuxControls.CommandBarFlyout>[] Setters { get; init; } = [];
 }
 
 // ════════════════════════════════════════════════════════════════════════
@@ -7573,15 +7691,15 @@ public partial record CalendarViewElement() : Element
 public record SwipeItemData(
     string Text,
     Action? OnInvoked = null,
-    Windows.UI.Xaml.Controls.IconSource? IconSource = null,
+    MuxControls.IconSource? IconSource = null,
     Windows.UI.Xaml.Media.Brush? Background = null,
     Windows.UI.Xaml.Media.Brush? Foreground = null,
-    Windows.UI.Xaml.Controls.SwipeBehaviorOnInvoked BehaviorOnInvoked = Windows.UI.Xaml.Controls.SwipeBehaviorOnInvoked.Auto);
+    MuxControls.SwipeBehaviorOnInvoked BehaviorOnInvoked = MuxControls.SwipeBehaviorOnInvoked.Auto);
 
 // Spec 058 §15 (P5.25) — SwipeControl. Content auto-maps (SingleContent). LeftItems/RightItems +
 // their modes build SwipeItems collections via a bespoke .Imperative → [WrapManual] + Customize.
 // Replaces SwipeControlDescriptor.
-[global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(WinUI.SwipeControl))]
+[global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(MuxControls.SwipeControl))]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("LeftItems")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("RightItems")]
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("LeftItemsMode")]
@@ -7590,27 +7708,27 @@ public partial record SwipeControlElement(Element Content) : Element
 {
     /// <summary>
     /// Items revealed when swiping from the left. When <see cref="LeftItemsMode"/> is
-    /// <see cref="Windows.UI.Xaml.Controls.SwipeMode.Execute"/>, WinUI supports only one item:
+    /// <see cref="MuxControls.SwipeMode.Execute"/>, WinUI supports only one item:
     /// Reactor keeps the first and ignores the rest (with a diagnostic warning).
     /// </summary>
     public SwipeItemData[]? LeftItems { get; init; }
     /// <summary>
     /// Items revealed when swiping from the right. When <see cref="RightItemsMode"/> is
-    /// <see cref="Windows.UI.Xaml.Controls.SwipeMode.Execute"/>, WinUI supports only one item:
+    /// <see cref="MuxControls.SwipeMode.Execute"/>, WinUI supports only one item:
     /// Reactor keeps the first and ignores the rest (with a diagnostic warning).
     /// </summary>
     public SwipeItemData[]? RightItems { get; init; }
-    public Windows.UI.Xaml.Controls.SwipeMode LeftItemsMode { get; init; } = Windows.UI.Xaml.Controls.SwipeMode.Reveal;
-    public Windows.UI.Xaml.Controls.SwipeMode RightItemsMode { get; init; } = Windows.UI.Xaml.Controls.SwipeMode.Reveal;
-    internal Action<WinUI.SwipeControl>[] Setters { get; init; } = [];
+    public MuxControls.SwipeMode LeftItemsMode { get; init; } = MuxControls.SwipeMode.Reveal;
+    public MuxControls.SwipeMode RightItemsMode { get; init; } = MuxControls.SwipeMode.Reveal;
+    internal Action<MuxControls.SwipeControl>[] Setters { get; init; } = [];
 
-    private static partial global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<SwipeControlElement, WinUI.SwipeControl> Customize(
-        global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<SwipeControlElement, WinUI.SwipeControl> d)
+    private static partial global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<SwipeControlElement, MuxControls.SwipeControl> Customize(
+        global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<SwipeControlElement, MuxControls.SwipeControl> d)
         => d.Imperative(
             mount: static (c, e) => ApplySwipeItems(c, null, e),
             update: static (c, o, n) => ApplySwipeItems(c, o, n));
 
-    private static void ApplySwipeItems(WinUI.SwipeControl control, SwipeControlElement? old, SwipeControlElement element)
+    private static void ApplySwipeItems(MuxControls.SwipeControl control, SwipeControlElement? old, SwipeControlElement element)
     {
         if (old is not null
             && ReferenceEquals(old.LeftItems, element.LeftItems)
@@ -7628,18 +7746,18 @@ public partial record SwipeControlElement(Element Content) : Element
 
     // WinUI's SwipeItems::Append throws E_INVALIDARG for a second item when Mode == Execute
     // (issue #1344), which would tear down the whole host via the render-error fallback.
-    internal static int EffectiveSwipeItemCount(int length, WinUI.SwipeMode mode)
-        => mode == WinUI.SwipeMode.Execute ? global::System.Math.Min(length, 1) : length;
+    internal static int EffectiveSwipeItemCount(int length, MuxControls.SwipeMode mode)
+        => mode == MuxControls.SwipeMode.Execute ? global::System.Math.Min(length, 1) : length;
 
     // Warn only on entering the truncated state (oldLength is null on mount), so inline arrays
     // re-created every render, or edits to the other side, don't repeat the warning.
-    internal static bool ShouldWarnSwipeItemTruncation(int? oldLength, WinUI.SwipeMode oldMode, int newLength, WinUI.SwipeMode newMode)
+    internal static bool ShouldWarnSwipeItemTruncation(int? oldLength, MuxControls.SwipeMode oldMode, int newLength, MuxControls.SwipeMode newMode)
     {
         if (EffectiveSwipeItemCount(newLength, newMode) == newLength) return false;
         return oldLength is not { } prev || EffectiveSwipeItemCount(prev, oldMode) == prev;
     }
 
-    private static WinUI.SwipeItems? CreateSwipeItems(SwipeItemData[]? data, WinUI.SwipeMode mode, string side, bool warn)
+    private static MuxControls.SwipeItems? CreateSwipeItems(SwipeItemData[]? data, MuxControls.SwipeMode mode, string side, bool warn)
     {
         if (data is not { Length: > 0 }) return null;
         int count = EffectiveSwipeItemCount(data.Length, mode);
@@ -7651,14 +7769,14 @@ public partial record SwipeControlElement(Element Content) : Element
                 $"SwipeControl.{side} has {data.Length} items but SwipeMode.Execute supports only one; " +
                 $"keeping the first item and ignoring {data.Length - count}.");
         }
-        var items = new WinUI.SwipeItems { Mode = mode };
+        var items = new MuxControls.SwipeItems { Mode = mode };
         for (int i = 0; i < count; i++) items.Add(CreateSwipeItem(data[i]));
         return items;
     }
 
-    private static WinUI.SwipeItem CreateSwipeItem(SwipeItemData data)
+    private static MuxControls.SwipeItem CreateSwipeItem(SwipeItemData data)
     {
-        var item = new WinUI.SwipeItem
+        var item = new MuxControls.SwipeItem
         {
             Text = data.Text,
             BehaviorOnInvoked = data.BehaviorOnInvoked,
@@ -7697,7 +7815,7 @@ public partial record AnimatedIconElement() : Element
 //  ParallaxView
 // ════════════════════════════════════════════════════════════════════════
 
-[global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(WinUI.ParallaxView))]  // spec 058 §15 (P5.6)
+[global::Microsoft.UI.Reactor.Wrappers.GenerateReactorDescriptor(typeof(MuxControls.ParallaxView))]  // spec 058 §15 (P5.6)
 [global::Microsoft.UI.Reactor.Wrappers.WrapContent("Child")]  // ParallaxView displays Child, not the inherited ContentControl.Content
 [global::Microsoft.UI.Reactor.Wrappers.WrapManual("Source")]  // Source is UIElement (unsupported value type) — mapped explicitly (reference-equality gate)
 public partial record ParallaxViewElement(Element Child) : Element
@@ -7710,10 +7828,10 @@ public partial record ParallaxViewElement(Element Child) : Element
     public double VerticalSourceStartOffset { get; init; }
     /// <summary>Vertical-axis source offset (in pixels) at which parallax ends. Defaults to 0 (auto).</summary>
     public double VerticalSourceEndOffset { get; init; }
-    internal Action<WinUI.ParallaxView>[] Setters { get; init; } = [];
+    internal Action<MuxControls.ParallaxView>[] Setters { get; init; } = [];
 
-    private static partial global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<ParallaxViewElement, WinUI.ParallaxView> Customize(
-        global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<ParallaxViewElement, WinUI.ParallaxView> d)
+    private static partial global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<ParallaxViewElement, MuxControls.ParallaxView> Customize(
+        global::Microsoft.UI.Reactor.Core.V1Protocol.Descriptor.ControlDescriptor<ParallaxViewElement, MuxControls.ParallaxView> d)
         => d.OneWayConditional(
             get:         static e => e.Source,
             set:         static (c, v) => c.Source = v!,

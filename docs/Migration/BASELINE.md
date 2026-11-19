@@ -7,11 +7,12 @@
 | 项 | 值 |
 |---|---|
 | 上游仓库 | https://github.com/microsoft/microsoft-ui-reactor |
-| 冻结 commit | `74791562c11792f7c0e2dd875f1e82b94d70b397` |
-| commit 日期/标题 | 2026-10-30，"Fix AutoSuggestBox empty suggestions and preserve native unmount callbacks (#1434)" |
+| 冻结 commit | `68892293142959bb51a36cdd497ed6d28f08c08d` |
+| commit 日期/标题 | 2026-11-13，"deps: Bump Microsoft.Testing.Extensions.HangDump from 2.5.2 to 2.5.3 (#1522)" |
+| 上一基线 | `74791562c11792f7c0e2dd875f1e82b94d70b397`（2026-10-30）；2026-11-17 合并 59 个 commit 后前滚，详见 ADAPTATION-LOG |
 | 本地克隆 | `C:\Users\gold\source\repos\参考仓库\microsoft-ui-reactor`（**只读**，禁止在其中改动） |
 | 冻结日期 | 2026-11-01 |
-| 漂移检查命令 | `git -C 'C:\Users\gold\source\repos\参考仓库\microsoft-ui-reactor' log -1 --format=%H` 必须等于上面 commit |
+| 漂移检查命令 | `git -C 'C:\Users\gold\source\repos\参考仓库\microsoft-ui-reactor' ls-remote origin refs/heads/main` 必须等于上面 commit（本地克隆工作树仍停在 74791562，仅作只读参考，不作为基线判据） |
 
 ## 阶段 1 复制范围（9 个项目，607 个项目文件 + 8 个根部文件 = 615 个文件）
 

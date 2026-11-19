@@ -82,6 +82,22 @@ namespace Microsoft.UI.Reactor.Hosting;
 /// 从 <c>ContentControl</c> 换成 <c>Frame</c>（见 <see cref="InstallStableRoot"/>），亚克力现在真正渲染。
 /// 配方本身沿用模板的 <c>TintOpacity=0.8</c> 深色磨砂观感。
 /// </para>
+/// <para>
+/// <b>2026-11-15 四次修正（库级主题接线，对齐 WinUI 2 / 官方模板）</b>：
+/// 官方 <c>App.xaml.cs:84-97</c> 的 <c>ApplyTheme()</c> 把主题写到
+/// <c>Window.Current.Content.RequestedTheme</c>；WinUI 2 的 <c>XamlWindowHandler</c> 也
+/// 只监听窗口根的 <c>ActualThemeChanged</c> 并读它的 <c>ActualTheme</c> 去调
+/// <c>MicaController::UpdateTheme</c>（本地
+/// <c>参考仓库/microsoft-ui-xaml-winui2/dev/Materials/Backdrop/SystemBackdropWindowHandler.cpp:198-207, 224-233</c>）。
+/// 本 applier 的 <c>_root</c> 正是 <c>Window.Content</c>，但此前应用内主题只写在
+/// Reactor 内容根 <c>_slot.Child</c>（DSL 的 <c>.RequestedTheme(...)</c>），窗口根恒为
+/// Default ⇒ Mica tint / fallback 刷 / 系统按钮都不跟随应用主题。
+/// 现在由 <see cref="SyncRootTheme"/> 在每帧 render 后把根树声明的主题同步到 <c>_root</c>，
+/// 并把窗口根的 <c>ActualThemeChanged</c> 常驻挂接（两种材质都挂，对齐官方
+/// <c>ApplyMaterial()</c> 的 <c>App.xaml.cs:106-111</c>），广播 <see cref="WindowTheme.Changed"/>。
+/// 同步只写 <c>RequestedTheme</c> 一个属性，不重建材质、不反复 Set 附加属性，
+/// 因此走 WinUI 2 自带的 250ms crossfade，不会触发「代码调用无动画瞬切」。
+/// </para>
 /// </remarks>
 internal sealed class BackdropApplier
 {
@@ -130,8 +146,16 @@ internal sealed class BackdropApplier
     // 模板做法：缓存一个自建 AcrylicBrush，切换材质不重建对象；主题变化只原地改
     // TintColor/FallbackColor。不使用平台共享主题资源（它不可改、不随应用主题重解析）。
     private AcrylicBrush? _acrylicBrush;
-    // 主题钩子只在「内置亚克力生效」期间挂接，Mica / None / 自定义 factory 时注销。
+    // 窗口根主题钩子常驻（Mica / Acrylic / None 都挂），对齐官方
+    // App.xaml.cs:106-111「无论 Mica 还是 Acrylic 都注册主题切换事件」。
+    // 早先只在内置亚克力生效期间挂，Mica 分支注销，导致 Mica 下窗口根
+    // 的主题事件没有任何库级消费者。
     private bool _themeHooked;
+
+    // 是否曾由库接管窗口根的 RequestedTheme。根树未声明 .RequestedTheme(...) 时
+    // 完全不碰 Window.Content —— app 可能像 GalleryTheme 那样自己按 WinUI 2 的方式
+    // 写窗口根，库不能每帧把它覆盖回 Default。
+    private bool _rootThemeOwned;
 
     // 只清理由本 applier 写上去的背景，不替应用擦掉它自己声明的 Background。
     private Brush? _appliedBrush;
@@ -187,11 +211,15 @@ internal sealed class BackdropApplier
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             VerticalContentAlignment = VerticalAlignment.Stretch,
         };
-        // 主题钩子不常驻：模板只在 Acrylic 分支挂 ActualThemeChanged，Mica 分支
-        // 先注销。挂接/注销由 Apply 按当前材质状态负责。
-
         // 唯一一次写 Window.Content。之后任何 render / 材质切换都不再碰它。
         _window.Content = _root;
+
+        // 窗口根 ActualThemeChanged 常驻挂接：WinUI 2 自己会接住同一事件重写
+        // Mica tint（SystemBackdropWindowHandler.cpp:198-207），库这边广播
+        // WindowTheme.Changed 并在内置亚克力分支原地改 tint。官方
+        // App.xaml.cs:106-111 明确「无论 Mica 还是 Acrylic 都注册主题切换事件」。
+        HookThemeChanges();
+
         setContentTarget(_slot);
     }
 
@@ -280,9 +308,9 @@ internal sealed class BackdropApplier
                     // MicaKind.BaseAlt 的对应物。不伪造 tint，明确记为降级。
                     Debug.WriteLine("[Reactor] BackdropKind.MicaAlt has no UWP counterpart; applying Mica (alt variant unavailable).");
                 }
-                // 模板顺序：Mica 分支先注销主题钩子、无条件把根 Background 置 null，
-                // 再 Set(true)。挂上之后 _root.Background 归 WinUI 2 所有，不留旧刷。
-                UnhookThemeChanges();
+                // 官方顺序：无条件把根 Background 置 null，再 Set(true)。挂上之后
+                // _root.Background 归 WinUI 2 所有，不留旧刷。主题钩子常驻，不在这里注销
+                // （App.xaml.cs:106-111 两种材质都挂）。
                 ApplyBackground(_root, null);
                 _appliedBrush = null;
                 SetMica(true);
@@ -294,12 +322,8 @@ internal sealed class BackdropApplier
                 SetMica(false);
                 bool applied = ApplyBackground(CurrentRoot(), backdrop);
                 _appliedBrush = applied ? backdrop : null;
-                // 只有「内置自建亚克力」需要随主题原地改 tint；自定义 factory 画刷
-                // 归调用方所有，绝不替它改颜色。
-                if (applied && nextKind == BackdropKind.DesktopAcrylic && nextFactory is null)
-                    HookThemeChanges();
-                else
-                    UnhookThemeChanges();
+                // 主题钩子常驻；OnRootActualThemeChanged 内部按「当前是否 Mica」+「画刷
+                // 是否为本 applier 自建」自行判断要不要改 tint，自定义 factory 画刷不代改。
             }
         }
         catch (global::System.Exception ex)
@@ -335,7 +359,7 @@ internal sealed class BackdropApplier
     {
         bool canTouchWindow = !windowClosed && !WindowSurfaceGone;
 
-        // 模板在 Mica 分支注销主题钩子；Reset 同理，避免宿主被复用后残留回调。
+        // 窗口根主题钩子常驻到 host 销毁；这里注销，避免宿主被复用后残留回调。
         UnhookThemeChanges();
 
         if (_window is null)
@@ -423,6 +447,40 @@ internal sealed class BackdropApplier
     }
 
     /// <summary>
+    /// 把 Reactor 根树声明的 <see cref="ElementTheme"/> 同步到窗口根（<c>Window.Content</c>
+    /// 的那层 Frame）。这是应用内主题能作用到 Mica 的唯一库级入口：
+    /// WinUI 2 的 <c>XamlWindowHandler</c> 只监听窗口根的 <c>ActualThemeChanged</c>
+    /// （<c>SystemBackdropWindowHandler.cpp:198-207, 224-233</c>），而 DSL 的
+    /// <c>.RequestedTheme(...)</c> 原本只落到 <c>_slot.Child</c>。
+    /// <para>
+    /// 只写 <c>RequestedTheme</c> 一个属性且幂等：不重建材质、不反复 Set
+    /// <c>BackdropMaterial</c> 附加属性。WinUI 2 收到事件后走自己的
+    /// <c>MicaController::Crossfade</c>（250ms），不会命中 <c>!oldBrush</c> 的
+    /// 「立即换刷」分支，也就没有代码调用造成的无动画瞬切。
+    /// </para>
+    /// <paramref name="declared"/> 为 <c>null</c> 时表示根树没声明主题：库从未接管过就
+    /// 完全不碰窗口根（app 可能像 GalleryTheme 那样自己写），接管过则归还 Default。
+    /// </summary>
+    internal void SyncRootTheme(ElementTheme? declared)
+    {
+        if (_root is null || WindowSurfaceGone) return;
+
+        if (declared is null)
+        {
+            if (!_rootThemeOwned) return;
+            _rootThemeOwned = false;
+            if (_root.RequestedTheme != ElementTheme.Default)
+                _root.RequestedTheme = ElementTheme.Default;
+            return;
+        }
+
+        _rootThemeOwned = true;
+        var value = declared.Value;
+        if (_root.RequestedTheme == value) return;
+        _root.RequestedTheme = value;
+    }
+
+    /// <summary>
     /// Toggles the WinUI 2 Mica attached property on the stable root. Pure
     /// property write — never re-parents anything. The attached property is the
     /// single source of truth: WinUI owns it and can change it, so we read it
@@ -449,8 +507,9 @@ internal sealed class BackdropApplier
     private Brush GetOrCreateAcrylicBrush()
         => _acrylicBrush ??= (AcrylicBrush)CreateWindowAcrylicBrush();
 
-    // 模板 App.xaml.cs:108-109 / 131-135：Mica 分支 -= 注销、Acrylic 分支 += 挂接，
-    // 且都先 -= 再 += 防重复。这里用 bool 等价实现，避免重复委托。
+    // 官方 App.xaml.cs:106-111：无论 Mica 还是 Acrylic 都在窗口根注册
+    // ActualThemeChanged，且先 -= 再 += 防重复。这里在 InstallStableRoot 挂一次、
+    // Reset 注销一次，用 bool 保证不会重复挂委托。
     private void HookThemeChanges()
     {
         if (_root is null || _themeHooked) return;
@@ -466,11 +525,15 @@ internal sealed class BackdropApplier
     }
 
     /// <summary>
-    /// 模板 App.xaml.cs:152-171：主题变化时只原地改同一个 AcrylicBrush 的
-    /// TintColor/FallbackColor，不换对象、不动可视树、不重建合成效果。
+    /// 模板 App.xaml.cs:147-171：主题变化时先刷新标题栏，再只原地改同一个
+    /// AcrylicBrush 的 TintColor/FallbackColor，不换对象、不动可视树、不重建合成效果。
     /// </summary>
     private void OnRootActualThemeChanged(FrameworkElement sender, object args)
     {
+        // 广播必须排在所有 early return 之前：Mica 分支下面会直接 return，但三大
+        // 金刚键仍要跟随窗口根主题。对齐官方 OnActualThemeChanged → CustomizeTitleBar()。
+        WindowTheme.NotifyChanged(sender.ActualTheme);
+
         if (_root is null || _acrylicBrush is null) return;
         // Mica 置位时 Background 归 WinUI 2 所有，别去改它写的刷。
         if (MuxControls.BackdropMaterial.GetApplyToRootOrPageBackground(_root)) return;

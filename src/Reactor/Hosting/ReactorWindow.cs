@@ -658,7 +658,9 @@ public sealed partial class ReactorWindow : IDisposable
         // UWP 移植：WinUI3 AppWindow → UWP 标准 API 桥接层（见 UwpWindowOps）。
         _appWindow = new UwpWindowOps(this, _hwnd, _appView);
         // UWP Window 无 Title 属性：标题走 ApplicationView.Title（不再用 Win32 SetWindowText 改子 HWND）。
-        if (_appView is { } av) av.Title = spec.Title;
+        // 显示名由系统自动追加，见 ResolveUwpViewTitle。
+        if (_appView is { } av && ResolveUwpViewTitle(spec.Title) is { } initialTitle)
+            av.Title = initialTitle;
 
         if (spec.Embed is { } embed)
         {
@@ -865,9 +867,38 @@ public sealed partial class ReactorWindow : IDisposable
             _window.Activate();
     }
 
+    /// <summary>
+    /// UWP 的 <c>ApplicationView.Title</c> 是「视图/文档标题」，不是完整窗口标题：
+    /// ApplicationFrameHost 会把窗口文本拼成
+    /// <c>&lt;ApplicationView.Title&gt; - &lt;清单 uap:VisualElements DisplayName&gt;</c>。
+    /// 官方 UWP 模板从不写这个属性（保持默认空），所以系统只显示一次应用名
+    /// （实测 <c>UWP 模板</c>）；若把应用显示名当作窗口标题写进去，就变成
+    /// <c>UWP 模板 - UWP 模板</c>。
+    /// </summary>
+    /// <remarks>
+    /// 这里只规范化「写进 ApplicationView.Title 的值」，不改 <c>WindowSpec.Title</c>：
+    /// spec 仍是调用方声明的完整标题，devtools / WindowSpec 自检 / SetTitle 的语义不变。
+    /// 返回 null 表示保持平台默认，调用方不要写这个属性。
+    /// </remarks>
+    private static string? ResolveUwpViewTitle(string? title)
+    {
+        if (string.IsNullOrEmpty(title)) return null;
+        string displayName;
+        try { displayName = global::Windows.ApplicationModel.Package.Current.DisplayName ?? string.Empty; }
+        catch { displayName = string.Empty; }
+        if (string.Equals(title, displayName, StringComparison.Ordinal)) return null;
+        // 框架默认占位标题：应用没有声明标题时也不该出现在系统窗口文本里。
+        if (string.Equals(title, "Reactor App", StringComparison.Ordinal)) return null;
+        return title;
+    }
+
     private void ApplyChrome(WindowSpec spec, bool isInitial)
     {
-        try { if (_appView is { } av) av.Title = spec.Title; }
+        try
+        {
+            if (_appView is { } av && ResolveUwpViewTitle(spec.Title) is { } chromeTitle)
+                av.Title = chromeTitle;
+        }
         catch (COMException ex) when (HResults.IsTeardownReentry(ex.HResult))
         {
             DiagnosticLog.SwallowedError(LogCategory.Hosting, "ReactorWindow.Title.set", ex);
@@ -3245,7 +3276,9 @@ public sealed partial class ReactorWindow : IDisposable
         var prev = Volatile.Read(ref _spec);
         if (!string.Equals(prev.Title, value, StringComparison.Ordinal))
             Volatile.Write(ref _spec, prev with { Title = value });
-        try { if (_appView is { } av) av.Title = value; }
+        // 传应用显示名 / 空串都表示「恢复平台默认」，写空串清掉先前的自定义视图标题；
+        // 直接把显示名写进去会让系统文本变成 "App - App"（见 ResolveUwpViewTitle）。
+        try { if (_appView is { } av) av.Title = ResolveUwpViewTitle(value) ?? string.Empty; }
         catch (COMException ex) when (HResults.IsTeardownReentry(ex.HResult))
         { DiagnosticLog.SwallowedError(LogCategory.Hosting, "ReactorWindow.SetTitle", ex); }
     }

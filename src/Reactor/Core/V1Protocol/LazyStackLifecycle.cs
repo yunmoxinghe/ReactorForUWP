@@ -44,6 +44,7 @@ internal static class LazyStackLifecycle
         Reconciler.ApplySetters(lazy.RepeaterSetters, repeater);
 
         var sv = reconciler._pool.TryRent(typeof(WinUI.ScrollViewer)) as WinUI.ScrollViewer ?? new WinUI.ScrollViewer();
+        reconciler.AttachContextCapture(factory, sv);
         sv.Content = repeater;
         sv.HorizontalScrollBarVisibility = lazy.Orientation == Windows.UI.Xaml.Controls.Orientation.Horizontal
             ? WinUI.ScrollBarVisibility.Auto
@@ -88,6 +89,7 @@ internal static class LazyStackLifecycle
                 repeater.ItemsSource = fresh.Source;
                 var factory = n.CreateFactory(reconciler, requestRerender, reconciler._pool);
                 n.AttachListStateToFactory(factory, fresh);
+                reconciler.AttachContextCapture(factory, sv);
                 repeater.ItemTemplate = WinUI2ElementFactoryBridge.Wrap(factory);
             }
             if (repeater.Layout is MuxControls.StackLayout layout)

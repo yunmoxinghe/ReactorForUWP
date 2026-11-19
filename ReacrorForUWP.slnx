@@ -15,4 +15,7 @@
     <Platform Solution="*|ARM64" Project="arm64" />
     <Deploy />
   </Project>
+  <!-- 纯 Reactor 版 UWP 模板：A/B 对照用。松散注册走 samples/run-UWPTemplate.Reactor.ps1，
+       不走 VS Deploy（本机无包身份时由脚本 Add-AppxPackage -Register 提供）。 -->
+  <Project Path="samples/UWPTemplate.Reactor/UWPTemplate.Reactor.csproj" />
 </Solution>

@@ -47,6 +47,35 @@
           Condition="'$(_ReactorUwpEntryTargetsLoaded)' != 'true'
                      and Exists('$(MSBuildThisFileDirectory)src\Reactor\build\Reactor.UwpEntry.targets')" />
 
+  <!--
+    预编译主题覆盖字典（XBF）的分发。Package consumers get this through
+    buildTransitive\Reactor.Uwp.targets, which imports it. In-repo consumers
+    (samples/ReactorGallery) use ProjectReference and never import a package's
+    assets, so the file has to be pulled in here. The copy is gated on
+    UseUwp+UseUwpTools, so only UWP applications get the file — libraries and
+    test projects are unaffected.
+  -->
+  <Import Project="$(MSBuildThisFileDirectory)src\Reactor\build\Reactor.ThemeXbf.targets"
+          Condition="'$(_ReactorThemeXbfTargetsLoaded)' != 'true'
+                     and Exists('$(MSBuildThisFileDirectory)src\Reactor\build\Reactor.ThemeXbf.targets')" />
+
+  <!--
+    XAML 编译管线检测：把纯 .NET 路径正式定位为「兼容实现」，缺管线时构建发
+    REACTOR001 警告。target 只对 UWP 应用生效（库/测试项目不受影响）。
+  -->
+  <Import Project="$(MSBuildThisFileDirectory)src\Reactor\build\Reactor.XamlPipeline.targets"
+          Condition="'$(_ReactorXamlPipelineTargetsLoaded)' != 'true'
+                     and Exists('$(MSBuildThisFileDirectory)src\Reactor\build\Reactor.XamlPipeline.targets')" />
+
+  <!--
+    [ReactorXaml] 静态骨架 → 真 .xaml Page → XBF（对齐官方 UWP 模板）。与包消费方共用
+    src/Reactor/build/Reactor.XamlGen.targets：构建期 CLI 在 MarkupCompilePass1 前导出
+    .xaml，XAML 编译器编成 XBF，运行时 Load_X() 用 LoadComponent(uri, Nested) 吃它。
+  -->
+  <Import Project="$(MSBuildThisFileDirectory)src\Reactor\build\Reactor.XamlGen.targets"
+          Condition="'$(_ReactorXamlGenTargetsLoaded)' != 'true'
+                     and Exists('$(MSBuildThisFileDirectory)src\Reactor\build\Reactor.XamlGen.targets')" />
+
   <!-- BeforeTargets 而不是 AfterTargets：MSB3277 是 ResolveAssemblyReferences
        任务自己打出来的，等它跑完再摘就晚了。
        匹配用 %(Filename) 而不是程序集名：那个 Reference 的 Include 是**完整路径**

@@ -56,7 +56,7 @@ try
     // The icon is declared once, here: it drives the caption/Alt-Tab icon, and the
     // shell's TitleBar inherits it rather than restating the path.
     GalleryEntryDiagnostics.Log("RUN_BEGIN");
-    ReactorApp.Run<GalleryShell, App>("WinUI Gallery (Reactor)",
+    ReactorApp.Run<GalleryShell, App>("Reactor WinUI 2 Gallery",
         icon: WindowIcon.FromPath("Assets/GalleryIcon.ico"),
         configure: GalleryEntryDiagnostics.Configure);
     GalleryEntryDiagnostics.Log("RUN_RETURNED");

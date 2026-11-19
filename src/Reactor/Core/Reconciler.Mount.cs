@@ -47,7 +47,7 @@ public sealed partial class Reconciler
 
         // A direct Mount from outside is an outermost frame for render-error propagation
         // (issue #1291), like a top-level Reconcile; recursive mounts just count.
-        using var entryFrame = EnterFrame();
+        using var entryFrame = EnterFrame(Diagnostics.ReactorPerfTrace.ReconcileEntries.Mount, element);
         // Where this mount's completed roots start, while an ErrorBoundary records them.
         int boundaryRootsStart = _boundaryMountRoots?.Count ?? -1;
 
@@ -78,8 +78,12 @@ public sealed partial class Reconciler
         bool pushedStagger = element.StaggerConfig is not null;
         if (pushedStagger)
             PushStaggerScope(element.StaggerConfig!.Delay);
+        var prevReconcilingElement = _reconcilingElement;
         try
         {
+        // The innermost element being mounted owns any virtualized-host context capture
+        // its handler registers (see CaptureContextForHost).
+        _reconcilingElement = element;
         // Publish the effective theme for the subtree — INSIDE the try so the finally
         // restores it on every exit (including an exception during child mount below).
         // Children mounted inside MountXxx and this element's own ApplyResourceOverrides
@@ -252,6 +256,7 @@ public sealed partial class Reconciler
         }
         finally
         {
+            _reconcilingElement = prevReconcilingElement;
             if (pushedStagger)
                 PopStaggerScope();
             if (ctxCount > 0)
@@ -648,9 +653,9 @@ public sealed partial class Reconciler
         return false;
     }
 
-    private WinUI.TreeViewNode CreateTreeNode(TreeViewNodeData data, bool mountElements, Action requestRerender)
+    private MuxControls.TreeViewNode CreateTreeNode(TreeViewNodeData data, bool mountElements, Action requestRerender)
     {
-        var node = new WinUI.TreeViewNode { IsExpanded = data.IsExpanded };
+        var node = new MuxControls.TreeViewNode { IsExpanded = data.IsExpanded };
 
         if (mountElements && data.ContentElement is not null)
         {
@@ -672,9 +677,9 @@ public sealed partial class Reconciler
 #pragma warning restore CS0618
 
     /// <summary>Backward-compatible overload for non-ContentElement code paths.</summary>
-    private static WinUI.TreeViewNode CreateTreeNode(TreeViewNodeData data)
+    private static MuxControls.TreeViewNode CreateTreeNode(TreeViewNodeData data)
     {
-        var node = new WinUI.TreeViewNode { Content = data, IsExpanded = data.IsExpanded };
+        var node = new MuxControls.TreeViewNode { Content = data, IsExpanded = data.IsExpanded };
         if (data.Children is not null)
             foreach (var child in data.Children) node.Children.Add(CreateTreeNode(child));
         return node;
@@ -712,6 +717,9 @@ public sealed partial class Reconciler
         if (viewSource is not null && args.ItemIndex >= 0 && args.ItemIndex < viewSource.ItemCount
             && args.ItemContainer.ContentTemplateRoot is ContentControl cc)
         {
+            // Realization runs from layout, outside the traversal — replay the
+            // host's provider stack so the row sees its ancestors' context.
+            using var realization = EnterRealization((UIElement)sender!);
             using var realizationTheme = EnterRealizationTheme(args.ItemContainer);
             // WinUI can re-realize a container without first raising the recycle event
             // for its previous row; unmount that row's view or its components leak.
@@ -902,6 +910,8 @@ public sealed partial class Reconciler
         };
         _componentNodes[wrapper] = node;
         _boundaryMountJournal?.Add(wrapper);
+        // Perf span: Render(), effects and the subtree mount (spans close on every exit).
+        using var perfSpan = BeginPerfComponentSpan(node, compElement, Diagnostics.ComponentRenderTrace.Reasons.Mount);
 
         // Pass the component's own wrapped rerender to children so that child state
         // changes propagate SelfTriggered up through all component ancestors.
@@ -987,6 +997,8 @@ public sealed partial class Reconciler
         };
         _componentNodes[wrapper] = node;
         _boundaryMountJournal?.Add(wrapper);
+        // Perf span: Render(), effects and the subtree mount (spans close on every exit).
+        using var perfSpan = BeginPerfComponentSpan(node, funcElement, Diagnostics.ComponentRenderTrace.Reasons.Mount);
 
         // Pass the component's own wrapped rerender to children so that child state
         // changes propagate SelfTriggered up through all component ancestors.
@@ -1071,6 +1083,8 @@ public sealed partial class Reconciler
         };
         _componentNodes[wrapper] = node;
         _boundaryMountJournal?.Add(wrapper);
+        // Perf span: Render(), effects and the subtree mount (spans close on every exit).
+        using var perfSpan = BeginPerfComponentSpan(node, memoElement, Diagnostics.ComponentRenderTrace.Reasons.Mount);
 
         // Pass the component's own wrapped rerender to children so that child state
         // changes propagate SelfTriggered up through all component ancestors.
@@ -1199,9 +1213,9 @@ public sealed partial class Reconciler
     // ── SwipeControl ──────────────────────────────────────────────────
 
 
-    private static SwipeItem CreateSwipeItem(SwipeItemData data)
+    private static MuxControls.SwipeItem CreateSwipeItem(SwipeItemData data)
     {
-        var si = new SwipeItem
+        var si = new MuxControls.SwipeItem
         {
             Text = data.Text,
             BehaviorOnInvoked = data.BehaviorOnInvoked,

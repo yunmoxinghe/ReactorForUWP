@@ -1,0 +1,115 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    ══════════════════════════════════════════════════════════════════════════
+    UWPTemplate 的「纯 Reactor」移植（A/B 对照用）。
+
+    对照目的：已安装的原 UWPTemplate（28AE62C8.FurryXiyi.UWPTemplate，声明式 XBF，
+    508ms）与 ReactorGallery（2546ms）走的是两条不同的启动链。本工程把同一个
+    「UWP 模板」这一极简 Surface 用纯 Reactor 重写——无 App.xaml、无 XAML 编译器、
+    UI 全用 Reactor 的 C# DSL（Factories.Grid/TextBlock/...），资源引导走框架的
+    BootstrapWinUi2Resources。用它和两份基线同口径比速度，隔离出变量：
+    纯 Reactor 启动链（窗口时序 §7#8 vs 资源引导 22ms）到底贡献了多少耗时。
+    ══════════════════════════════════════════════════════════════════════════
+  -->
+  <!--
+    属性顺序与取值对齐官方 UWPTemplate.csproj（UWP-Blank-Template 仓库）。
+    官方有的项全部照抄；末尾单列 4 项「Reactor 工程固有属性」——它们不是配置
+    偏差，而是本工程用 C# DSL + 框架引用所必需，删掉会直接编译失败 / 改掉程序集名。
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net11.0-windows10.0.26100.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
+    <Nullable>enable</Nullable>
+    <UseUwp>true</UseUwp>
+    <Platforms>x64;arm64</Platforms>
+    <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
+    <DefaultLanguage>zh-CN</DefaultLanguage>
+    <!-- 官方恒开 AOT + 按平台的 PublishProfile（见 Properties/PublishProfiles/）。
+         官方这一行是【工程内属性】，不是命令行 -p:PublishAot=true 全局属性，
+         不会传播到 ProjectReference 里的 netstandard2.0 源生成器/分析器，
+         故不触发 NETSDK1207（与 Gallery 用 ReactorAot 条件开关规避的是同一问题）。 -->
+    <PublishAot>True</PublishAot>
+    <PublishProfile>win-$(Platform).pubxml</PublishProfile>
+    <DisableRuntimeMarshalling>true</DisableRuntimeMarshalling>
+    <EnableMsixTooling>true</EnableMsixTooling>
+    <AppxPackageSigningEnabled>True</AppxPackageSigningEnabled>
+    <GenerateTemporaryStoreCertificate>True</GenerateTemporaryStoreCertificate>
+    <GenerateAppInstallerFile>False</GenerateAppInstallerFile>
+    <!-- [XAML-first P2] 仅运行时取证时由环境属性 ReactorXamlFirstVerify=true 打开；
+         默认关闭，避免普通 Build 因 AppX 打包变慢。必须写在本项目内，不能作为
+         全局 /p: 传给 ProjectReference，否则 Reactor 库也会触发 Pack 并产生 MSB4006 循环。 -->
+    <GenerateAppxPackageOnBuild Condition="'$(ReactorXamlFirstVerify)' == 'true'">True</GenerateAppxPackageOnBuild>
+    <AppxPackageSigningTimestampDigestAlgorithm>SHA256</AppxPackageSigningTimestampDigestAlgorithm>
+    <AppxAutoIncrementPackageRevision>False</AppxAutoIncrementPackageRevision>
+    <AppxSymbolPackageEnabled>False</AppxSymbolPackageEnabled>
+    <GenerateTestArtifacts>False</GenerateTestArtifacts>
+    <AppxBundle>Never</AppxBundle>
+    <HoursBetweenUpdateChecks>0</HoursBetweenUpdateChecks>
+    <AppxBundlePlatforms>x64|arm64</AppxBundlePlatforms>
+    <!-- 官方用上游作者的私有 pfx 签名（C:\Users\Furry_Xiyi\...），那是别人本机的
+         文件，本机不存在。无条件照抄会让签名失败，故加 Exists 条件：文件在就与
+         官方逐字一致，不在则回退 GenerateTemporaryStoreCertificate 的临时证书。 -->
+    <PackageCertificateKeyFile Condition="Exists('C:\Users\Furry_Xiyi\Documents\Furry_Moxiao.pfx')">C:\Users\Furry_Xiyi\Documents\Furry_Moxiao.pfx</PackageCertificateKeyFile>
+    <AllowUnsafeBlocks>True</AllowUnsafeBlocks>
+
+    <!-- ── 以下 4 项为 Reactor 工程固有属性，官方 csproj 没有，但不能删 ── -->
+    <!-- ImplicitUsings/UseUwpTools：C# DSL 依赖隐式 using；UseUwpTools 让 XAML
+         编译器与 MSIX 打包管线参与，缺了它 F5 会退化成跑裸 exe（0xc0000409）。 -->
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseUwpTools>true</UseUwpTools>
+    <!-- 程序集名必须与 Package.appxmanifest 的 EntryPoint、部署脚本里的
+         UwpTemplateReactor.exe 一致；官方同名项目可省，本工程改名了不能省。 -->
+    <RootNamespace>UwpTemplateReactor</RootNamespace>
+    <AssemblyName>UwpTemplateReactor</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.UI.Xaml" Version="2.8.7" />
+    <!-- 与原模板 UWPTemplate.csproj 完全同版本：真正的 SettingsCard / SettingsExpander
+         控件（CommunityToolkit.WinUI.Controls）。此前的手搓 Border 卡片不是同一个东西，
+         视觉差异的根因就在这里。包自带 .pri（SettingsCard.xbf / SettingsExpander.xbf /
+         Themes/Generic.xbf 模板）和 .xr.xml（XAML 类型注册），必须一并进布局并编入
+         resources.pri，否则控件无模板。 -->
+    <PackageReference Include="CommunityToolkit.Uwp.Controls.SettingsControls" Version="8.2.251219" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Reactor\Reactor.csproj" />
+    <ProjectReference Include="..\..\src\Reactor.Advanced\Reactor.Advanced.csproj" />
+
+    <!-- 让本消费工程能自行声明 [GenerateReactorWrapper]（把 CommunityToolkit 的
+         SettingsCard / SettingsExpander 变成一等 Reactor 元素）。生成器是
+         per-consumer 的：Reactor.csproj 只在自己编译时跑它，消费方要显式挂 Analyzer。
+         三件套与 Reactor.csproj 的注释（spec 058 §6 / §15.7）一致：
+           - Wrappers.Generator 作为 Analyzer（生成元素/工厂/descriptor）
+           - Wrappers.Abstractions 提供 [GenerateReactorWrapper] 等特性（PrivateAssets）
+           - SourceMap.Generator 作为 Analyzer（wrapper 工厂的调用点拦截） -->
+    <ProjectReference Include="..\..\src\Reactor.Wrappers.Generator\Reactor.Wrappers.Generator.csproj"
+                      OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\src\Reactor.Wrappers.Abstractions\Reactor.Wrappers.Abstractions.csproj"
+                      PrivateAssets="all" />
+    <ProjectReference Include="..\..\src\Reactor.SourceMap.Generator\Reactor.SourceMap.Generator.csproj"
+                      OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <!-- Phase C：把 [ReactorXaml] 静态骨架翻成 WinUI 2 XAML（Load_X → XBF / XamlReader）。 -->
+    <ProjectReference Include="..\..\src\Reactor.Xaml.Generator\Reactor.Xaml.Generator.csproj"
+                      OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 全套多尺度资源：原样取自官方 UWPTemplate 安装包（scale-100/125/150/200/400
+         及 SmallTile/LargeTile/SplashScreen 等）。manifest 用无后缀名引用，由 makepri
+         按屏选最匹配尺度，消除高 DPI 下的图标模糊。 -->
+    <Content Include="Assets\**\*" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 原生桥 DLL：走工程引用的项目必须自己声明一次，否则不进 AppX（同 ReactorGallery）。 -->
+    <Content Condition="Exists('$(MSBuildThisFileDirectory)..\..\Reactor.Uwp.Native\prebuilt\$(Platform)\Reactor.Uwp.Native.dll')"
+             Include="$(MSBuildThisFileDirectory)..\..\Reactor.Uwp.Native\prebuilt\$(Platform)\Reactor.Uwp.Native.dll">
+      <Link>Reactor.Uwp.Native.dll</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Visible>false</Visible>
+    </Content>
+  </ItemGroup>
+</Project>

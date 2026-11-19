@@ -27,7 +27,7 @@ internal sealed class GridViewHandler : IElementHandler<GridViewElement, WinUI.G
         var reconciler = ctx.Reconciler;
         var requestRerender = ctx.RequestRerender;
         // Realize the UWP platform GridView directly. WinUI 2 has no
-        // Microsoft.UI.Xaml.Controls.GridView, and a CLR mirror subclass has no
+        // Windows.UI.Xaml.Controls.GridView, and a CLR mirror subclass has no
         // native XAML metadata. The gallery's `is GridView` check binds to this
         // same platform type through the consumer alias layer.
         var gridView = new WinUI.GridView
@@ -42,6 +42,7 @@ internal sealed class GridViewHandler : IElementHandler<GridViewElement, WinUI.G
                 .ForControl(gridView, gv.ItemContainerStyle);
 
         Reconciler.SetElementTag(gridView, gv);
+        reconciler.CaptureContextForHost(gridView);
 
         gridView.ItemTemplate = Reconciler.SharedContentControlTemplate.Value;
 
@@ -64,6 +65,7 @@ internal sealed class GridViewHandler : IElementHandler<GridViewElement, WinUI.G
             if (items is not null && args.ItemIndex >= 0 && args.ItemIndex < items.Length
                 && args.ItemContainer.ContentTemplateRoot is ContentControl cc)
             {
+                using var realization = reconciler.EnterRealization((UIElement)sender!);
                 using var realizationTheme = reconciler.EnterRealizationTheme(args.ItemContainer);
                 var ctrl = reconciler.Mount(items[args.ItemIndex], requestRerender);
                 cc.Content = ctrl;

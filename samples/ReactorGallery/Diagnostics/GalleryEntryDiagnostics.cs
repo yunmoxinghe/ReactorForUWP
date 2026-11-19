@@ -56,6 +56,16 @@ internal static class GalleryEntryDiagnostics
     /// </summary>
     internal static void Configure(ReactorHost host)
     {
+        // UWP 窗口最小尺寸取平台下限：SetPreferredMinSize 的合法范围是
+        // 192×48 .. 500×500 effective pixels，超出会被系统 clamp。必须在
+        // Window.Activate 之前调用；configure 正好在 MountAndActivate 之前执行。
+        try
+        {
+            Windows.UI.ViewManagement.ApplicationView.GetForCurrentView()
+                .SetPreferredMinSize(new Windows.Foundation.Size(192, 48));
+        }
+        catch (Exception minEx) { Log("SET_PREFERRED_MIN_SIZE_FAILED " + minEx.Message); }
+
         XamlInterop.Register(host.Reconciler);
         // DockManager is constructed directly (no factory), so its handler must be
         // registered up front for the Docking gallery page to mount.

@@ -2,15 +2,18 @@
 
   <PropertyGroup>
     <!-- [UWP-ADAPT 阶段2②] TFM/投影模式切换（原因与语义见 docs/Migration/ADAPTATION-LOG.md）：
-         net10.0-windows10.0.22621.0+UseWinUI(WinUI3/WinAppSDK) → net10.0-windows10.0.26100.0+UseUwp(UWP/WinUI2 投影)，
+         net11.0-windows10.0.22621.0+UseWinUI(WinUI3/WinAppSDK) → net11.0-windows10.0.26100.0+UseUwp(UWP/WinUI2 投影)，
          对齐本仓 Reactor.uwp 既有形态；MinVersion 17763→19041 与仓内 UwpApp/示例一致；
-         SupportedOSPlatformVersion 随 UseWinUI 一并移除（UWP 投影下由 UseUwp 管理）。 -->
-    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+         SupportedOSPlatformVersion 随 UseWinUI 一并移除（UWP 投影下由 UseUwp 管理）。
+         [上游 68892293] LangVersion 15 for `closed` hierarchies; polyfill in Core/Polyfills/ClosedTypeAttributes.cs; requires .NET 11 SDK. -->
+    <TargetFramework>net11.0-windows10.0.26100.0</TargetFramework>
+    <LangVersion>15</LangVersion>
     <RootNamespace>Microsoft.UI.Reactor</RootNamespace>
     <AssemblyName>Reactor</AssemblyName>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <UseUwp>true</UseUwp>
+    <UseUwpTools>true</UseUwpTools>
     <!-- [UWP-ADAPT 阶段2②] WinUI 2 的 WebView2 控件在事件签名里公开
          Microsoft.Web.WebView2.Core.*；该包只在本属性为 true 时才引用
          lib_manual/*/Microsoft.Web.WebView2.Core.Projection.dll（默认判定看
@@ -148,7 +151,7 @@
     <PackageReference Include="System.Drawing.Common" />
     <PackageReference Include="MessageFormat" />
     <!-- [UWP-ADAPT 阶段2①] WinUI 2 控件库（UWP 侧对应 WinAppSDK.WinUI 的投影，2.8.7 起提供
-         net8.0-windows 投影程序集，与 UseUwp 的 net10.0-windows TFM 兼容）。 -->
+         net11.0-windows 投影程序集，与 UseUwp 的 net11.0-windows TFM 兼容）。 -->
     <PackageReference Include="Microsoft.UI.Xaml" />
     <!-- [UWP-ADAPT 阶段2②] WinUI 2 的 WebView2 控件在事件签名里公开
          Microsoft.Web.WebView2.Core.* 类型；WinAppSDK 时代这些类型随 WindowsAppSDK
@@ -231,6 +234,24 @@
     <ProjectReference Include="..\Reactor.ThemeOverrides.Generator\Reactor.ThemeOverrides.Generator.csproj"
                       OutputItemType="Analyzer"
                       ReferenceOutputAssembly="false" />
+    <!-- [ReactorXaml] XAML-skeleton source generator (2026-11-14): compiles the
+         STATIC subset of a [ReactorXaml]-annotated DSL method into a WinUI 2 XAML
+         string + Load_X() helper, so the runtime can materialize the static UI tree
+         via XamlReader.Load instead of reconciling it in C# (eliminates the
+         first-frame reconcile cost). Runs on consumer code (where the DSL call
+         sites live), so it is an Analyzer here and packed into analyzers/dotnet/cs
+         below. See tools/Reactor.Xaml.Generator.Verify for the harness. -->
+    <ProjectReference Include="..\Reactor.Xaml.Generator\Reactor.Xaml.Generator.csproj"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false" />
+    <!-- Reactor.Xaml.Cli: build-time tool that emits real .xaml Page files from
+         [ReactorXaml] methods so the UWP XAML compiler can bake them to XBF
+         (the official-template path). It is NOT an analyzer — it runs as a
+         separate dotnet process during the consumer's build. ReferenceOutputAssembly=false
+         + PrivateAssets=all so it is never referenced by / flowed into consumers. -->
+    <ProjectReference Include="..\Reactor.Xaml.Cli\Reactor.Xaml.Cli.csproj"
+                      ReferenceOutputAssembly="false"
+                      PrivateAssets="all" />
   </ItemGroup>
 
   <!-- Bundle Reactor.Wrappers.Abstractions.dll into this package's lib/ folder.
@@ -252,11 +273,23 @@
     </ItemGroup>
   </Target>
 
-  <!-- 2026-11-08：移除了官方的 ReactorApplication.xbf 打包目标。
-       UWP 侧没有 WinUI 3 的 XAML 编译产物（全仓不生成 .xbf，ReactorApplication.xaml
-       在 UWP 下也没有代码隐藏引用），该目标只会让 dotnet pack 必定失败。
-       消费方 UWP 应用自带 App.xaml，不需要这个 Application 子类。详见
-       docs/Migration/ADAPTATION-LOG.md 发布链路修复条目。 -->
+  <!-- [UWP-ADAPT XAML-first] 恢复官方 _PackReactorApplicationXbf 的最小 UWP 适配。
+       官方 ReactorApplication.xaml 已重新进入 UWP XAML 编译；VS Framework MSBuild
+       会把生成的 ReactorApplication.xbf 放到 $(TargetDir)Reactor\Hosting\。
+       NuGet 默认不收 .xbf，必须显式允许该扩展，否则消费方 LoadComponent 找不到资源。
+       路径与官方保持一致：lib/<tfm>/Reactor/Hosting/ReactorApplication.xbf。 -->
+  <PropertyGroup>
+    <TargetsForTfmSpecificBuildOutput>$(TargetsForTfmSpecificBuildOutput);_PackReactorApplicationXbf</TargetsForTfmSpecificBuildOutput>
+    <AllowedOutputExtensionsInPackageBuildOutputFolder>$(AllowedOutputExtensionsInPackageBuildOutputFolder);.xbf</AllowedOutputExtensionsInPackageBuildOutputFolder>
+  </PropertyGroup>
+  <Target Name="_PackReactorApplicationXbf">
+    <Error Condition="!Exists('$(TargetDir)Reactor\Hosting\ReactorApplication.xbf')"
+           Text="ReactorApplication.xbf was not found at '$(TargetDir)Reactor\Hosting\ReactorApplication.xbf'. Build src/Reactor with Visual Studio MSBuild before packing." />
+    <ItemGroup>
+      <BuildOutputInPackage Include="$(TargetDir)Reactor\Hosting\ReactorApplication.xbf"
+                            TargetPath="Reactor\Hosting\ReactorApplication.xbf" />
+    </ItemGroup>
+  </Target>
 
   <!-- Bundle the analyzer + source-generator DLLs into the framework package
        so consumers get them automatically. See spec 022 §5. The analyzer
@@ -283,6 +316,10 @@
          processed; the authoring attributes ship in lib/ via
          Reactor.Wrappers.Abstractions.dll. -->
     <None Include="..\Reactor.Wrappers.Generator\$(_ReactorAnalyzerBinDir)\Reactor.Wrappers.Generator.dll"
+          Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
+    <!-- [ReactorXaml] XAML-skeleton generator; packed so consumers' own
+         [ReactorXaml] annotations are compiled to XAML/XBF. -->
+    <None Include="..\Reactor.Xaml.Generator\$(_ReactorAnalyzerBinDir)\Reactor.Xaml.Generator.dll"
           Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
     <!-- Spec 010 Route B — source-map interceptor generator. Packed OUTSIDE
          analyzers/dotnet/cs on purpose: everything in that folder is loaded into
@@ -341,6 +378,28 @@
          itself). See src/Reactor/build/Reactor.UwpEntry.targets. -->
     <None Include="build\Reactor.UwpEntry.targets" Pack="true" PackagePath="build\Reactor.UwpEntry.targets" Visible="false" />
     <None Include="build\Reactor.UwpEntry.targets" Pack="true" PackagePath="buildTransitive\Reactor.UwpEntry.targets" Visible="false" />
+    <!--
+         预编译主题覆盖字典（XBF）：库随包分发，消费方零配置拿到。
+         打包布局与 src/Reactor/build/Reactor.ThemeXbf.targets 的相对路径一致——
+         targets 文件在 build\ 或 buildTransitive\ 下，XBF 在包根 theme\ 下，
+         $(MSBuildThisFileDirectory)..\theme\ 两种情形都解析得到同一个文件。
+         XBF 是**预编译产物**（UWP XAML 编译器只能由 VS 的 MSBuild.exe 驱动，
+         Core MSBuild 加载不了它的 .NET Framework Build.Tasks 程序集），
+         重新生成的步骤见 notes/reference/xaml-runtime-reverse.md。 -->
+    <None Include="theme\ReactorThemeOverrides.xbf" Pack="true" PackagePath="theme\" Visible="false" />
+    <None Include="build\Reactor.ThemeXbf.targets" Pack="true" PackagePath="build\Reactor.ThemeXbf.targets" Visible="false" />
+    <None Include="build\Reactor.ThemeXbf.targets" Pack="true" PackagePath="buildTransitive\Reactor.ThemeXbf.targets" Visible="false" />
+    <!-- [ReactorXaml] 构建期 CLI：把标注方法的静态骨架导出成 .xaml Page，进 XAML
+         编译器变 XBF。连同其 Roslyn 依赖一起平铺进 tools/net11.0/，运行时由
+         Reactor.XamlGen.targets 用 `dotnet` 拉起。 -->
+    <None Include="..\Reactor.Xaml.Cli\bin\$(Configuration)\net11.0\**\*.*"
+          Pack="true"
+          PackagePath="tools\net11.0\%(Filename)%(Extension)"
+          Visible="false" />
+    <!-- Reactor.XamlGen.targets：构建期跑 CLI + 把 .xaml 收进 @(Page)。导入点同
+         其他 build 文件（Reactor.targets 与根 Directory.Build.targets）。 -->
+    <None Include="build\Reactor.XamlGen.targets" Pack="true" PackagePath="build\Reactor.XamlGen.targets" Visible="false" />
+    <None Include="build\Reactor.XamlGen.targets" Pack="true" PackagePath="buildTransitive\Reactor.XamlGen.targets" Visible="false" />
     <!-- Agent kit packed into the NuGet at `agentkit/`: SKILL.md, every
          skills/*.md sub-skill, the recipes folder, and the generated
          signatures index. Mirrors the source-tree layout. Discoverable from
@@ -422,6 +481,53 @@
     <CompilerVisibleProperty Include="ProjectDir" />
   </ItemGroup>
 
+  <!--
+    ═══════════════════════════════════════════════════════════════════════
+    预编译主题字典（XBF）的同步护栏。
+
+    入库的 XBF（src/Reactor/theme/ReactorThemeOverrides.xbf）与源 XAML
+    （WinUI3Shims/ThemeResources/WinUI2ThemeOverrides.xaml）是**同一份内容的两
+    种表示**：XBF 走运行时的原生 XBF 读取器，编译期生成的 C# 字典走源生成器。
+    两者读的是同一个 XAML，但 XBF 是**预编译产物**，不会随 XAML 自动更新。
+
+    后果：改了 XAML 却没重新生成 XBF，两条路径会给出**两套不同的颜色值**，
+    而且哪一套生效取决于运行时走的是哪条路径（XBF 在、就用旧的）。
+    这不是"慢一点"，是"渲染结果取决于加载路径"。
+
+    护栏：比对 src/Reactor/theme/ReactorThemeOverrides.xbf.sha256 里记的两个
+    SHA-256（xaml= 源 XAML、xbf= 入库产物）。XAML 变了就必须重新生成 XBF，
+    否则这里直接报错并指明去处。
+
+    重新生成的步骤见 notes/reference/xaml-runtime-reverse.md。
+    ═══════════════════════════════════════════════════════════════════════
+  -->
+  <Target Name="_VerifyThemeXbfIsCurrent"
+          BeforeTargets="BeforeCompile"
+          Condition="Exists('theme\ReactorThemeOverrides.xbf.sha256')">
+    <!--
+      直接读整个指纹文件再用正则取两行：MSBuild 的属性函数拿不到 item 列表，
+      逐行筛选 item 再取值的写法在这里会得到垃圾（实测）。
+    -->
+    <PropertyGroup>
+      <_ThemeFpText>$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)\theme\ReactorThemeOverrides.xbf.sha256'))</_ThemeFpText>
+      <_ThemeFpXaml>$([System.Text.RegularExpressions.Regex]::Match($(_ThemeFpText), 'xaml=([0-9a-fA-F]{64})').Groups[1].Value)</_ThemeFpXaml>
+      <_ThemeFpXbf>$([System.Text.RegularExpressions.Regex]::Match($(_ThemeFpText), 'xbf=([0-9a-fA-F]{64})').Groups[1].Value)</_ThemeFpXbf>
+    </PropertyGroup>
+    <GetFileHash Files="WinUI3Shims\ThemeResources\WinUI2ThemeOverrides.xaml" Algorithm="SHA256">
+      <Output TaskParameter="Hash" PropertyName="_ThemeXamlHashActual" />
+    </GetFileHash>
+    <GetFileHash Files="theme\ReactorThemeOverrides.xbf" Algorithm="SHA256">
+      <Output TaskParameter="Hash" PropertyName="_ThemeXbfHashActual" />
+    </GetFileHash>
+    <!-- XBF 缺失：只是拿不到快路径（回落编译期生成字典），不算错误。 -->
+    <Warning Condition="!Exists('theme\ReactorThemeOverrides.xbf')"
+             Text="预编译主题字典 XBF 不存在，运行时将走编译期生成路径（较慢，语义一致）。" />
+    <Error Condition="Exists('theme\ReactorThemeOverrides.xbf') and '$(_ThemeXamlHashActual)' != '$(_ThemeFpXaml)'"
+           Text="主题 XAML (WinUI3Shims/ThemeResources/WinUI2ThemeOverrides.xaml) 已改动，但入库的预编译 XBF 还没有重新生成。两者必须同源，否则 XBF 快路径与编译期生成路径会给出两套颜色值。请按 notes/reference/xaml-runtime-reverse.md 的「预编译主题字典（XBF）的再生成」重新生成 src/Reactor/theme/ReactorThemeOverrides.xbf，并更新 .sha256 里的 xaml= 行。期望 XAML SHA-256=$(_ThemeFpXaml)，实际=$(_ThemeXamlHashActual)" />
+    <Error Condition="Exists('theme\ReactorThemeOverrides.xbf') and '$(_ThemeXbfHashActual)' != '$(_ThemeFpXbf)'"
+           Text="入库的预编译主题字典 XBF 的 SHA-256 与记录值不符（期望=$(_ThemeFpXbf)，实际=$(_ThemeXbfHashActual)）。产物被替换或损坏，请重新生成并更新 .sha256 里的 xbf= 行。" />
+  </Target>
+
   <!-- Feed the theme overrides to Reactor.ThemeOverrides.Generator. UWP's XAML
        build claims .xaml files (and even *.xaml.txt — it strips the .txt suffix
        and compiles them as XAML), so we copy the .xaml to a .themegen file whose
@@ -439,5 +545,10 @@
     <AdditionalFiles Include="ThemeGen\WinUI2ThemeOverrides.themegen" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- XAML-first：官方 Hosting/ReactorApplication.xaml 重新进入 UWP XAML 编译。
+         手写等价物暂时保留在磁盘上作回退参考，但不能再与生成代码一起编译。 -->
+    <Compile Remove="Hosting\ReactorApplication.AppXaml.cs" />
+  </ItemGroup>
 </Project>
 

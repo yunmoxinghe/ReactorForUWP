@@ -1,0 +1,174 @@
+﻿<Project>
+  <!--
+    ══════════════════════════════════════════════════════════════════════════
+    纯 .NET 兼容实现 vs VS XAML 编译管线
+    ══════════════════════════════════════════════════════════════════════════
+
+    官方 UWP XAML 模板的启动优势来自**编译产物**：App.xbf / 页面 XBF 由 XAML
+    编译器在构建期生成，运行时由框架原生物化。产出 XBF 的 CompileXaml 任务是
+    .NET Framework 4.x 程序集，只有 Visual Studio 的 MSBuild.exe（CLR4）能加载；
+    dotnet build / dotnet publish 跑在 Core MSBuild 上，根本不会导入 WindowsXaml
+    targets（VS 的 ImportBefore/ImportAfter 只在 VS 的 MSBuild 目录里）。
+
+    因此本仓有两条实现：
+
+      · Xbf        —— 主路径。src/Reactor/theme/ReactorAppResources.xbf 是
+                      App 资源层里「纯数据」部分的编译产物（三套主题字典 +
+                      20 条角色别名 + 3 个命名样式），运行时由
+                      Application.LoadComponent 一次原生物化，取代 C# 引导中的
+                      WinUI2ThemeResources.Install + SelfContainedNamedStyles。
+                      XamlControlsResources 故意留在 C# 侧构造：实测由 XAML
+                      编译器的 Activate_0_XamlControlsResources() 造出来的实例
+                      ThemeDictionaries 装载不全，会让首帧 RequestedTheme 求值
+                      ControlCornerRadius 抛 0x800F1000（见笔记 §21）。
+                      可用 -p:ReactorBuildXbfHost=true 调 VS Framework MSBuild
+                      作为子进程重新生成（tools/xbf-host）。
+      · Compatible —— 纯 .NET 兼容实现（回退）。布局里没有 XBF 时用 C# 重建
+                      资源层（ReactorApplication.BootstrapWinUi2Resources），
+                      首帧始终由 Reactor reconciler 逐元素物化。行为一致，只是慢。
+                      构建时发 REACTOR001 警告。
+
+    判据：布局里注入的 ReactorAppResources.xbf 是否存在（即本文件能不能注入
+    @(None)）+ MSBuildRuntimeType / XamlCompilerTaskPath。前者是运行时真正
+    走哪条路的唯一依据；后者只用于识别"VS 里直接打开工程"的情形。
+
+    手动覆盖：
+      ReactorXamlPipeline=compatible 明确接受兼容路径（仍发警告）
+      ReactorXamlPipeline=xbf        强制 XBF 路径
+      ReactorSuppressAppResourcesXbf=true 不把 XBF 注入本应用布局（A/B 用）
+      ReactorSuppressXamlPipelineWarning=true 关闭警告
+      ReactorBuildXbfHost=true       构建期调用 VS MSBuild 重新生成 XBF 产物
+      ReactorVsToolExe=<path>        覆盖 VS Framework MSBuild 路径
+  -->
+
+  <PropertyGroup>
+    <_ReactorXamlPipelineTargetsLoaded>true</_ReactorXamlPipelineTargetsLoaded>
+    <ReactorXamlPipeline Condition="'$(ReactorXamlPipeline)' == ''">auto</ReactorXamlPipeline>
+    <ReactorXamlPipelineMode Condition="'$(ReactorXamlPipeline)' == 'compatible'">Compatible</ReactorXamlPipelineMode>
+    <ReactorXamlPipelineMode Condition="'$(ReactorXamlPipeline)' == 'xbf'">Xbf</ReactorXamlPipelineMode>
+
+    <!-- 入库的编译产物（随库分发），以及生成它的宿主工程与护栏记录。 -->
+    <_ReactorAppResourcesXbf>$(MSBuildThisFileDirectory)..\theme\ReactorAppResources.xbf</_ReactorAppResourcesXbf>
+    <_ReactorAppResourcesHashFile>$(MSBuildThisFileDirectory)..\..\..\tools\xbf-host\AppResources.xaml.sha256</_ReactorAppResourcesHashFile>
+    <_ReactorThemeSourceXaml>$(MSBuildThisFileDirectory)..\WinUI3Shims\ThemeResources\WinUI2ThemeOverrides.xaml</_ReactorThemeSourceXaml>
+    <_ReactorHostXbfOutput>$(MSBuildThisFileDirectory)..\..\..\tools\xbf-host\obj\x64\Release\net11.0-windows10.0.26100.0\win-x64\AppResources.xbf</_ReactorHostXbfOutput>
+
+    <!-- 是否具备编译产物：只给 UWP 应用判定，库项目不参与。 -->
+    <_ReactorAppResourcesAvailable
+        Condition="'$(UseUwp)' == 'true' and '$(UseUwpTools)' == 'true'
+                   and '$(OutputType)' == 'WinExe'
+                   and '$(ReactorSuppressAppResourcesXbf)' != 'true'
+                   and Exists('$(_ReactorAppResourcesXbf)')">true</_ReactorAppResourcesAvailable>
+
+    <ReactorVsToolExe Condition="'$(ReactorVsToolExe)' == ''
+                                 and Exists('$(ProgramFiles)\Microsoft Visual Studio\18\Community\MSBuild\Current\Bin\MSBuild.exe')">$(ProgramFiles)\Microsoft Visual Studio\18\Community\MSBuild\Current\Bin\MSBuild.exe</ReactorVsToolExe>
+    <ReactorVsToolExe Condition="'$(ReactorVsToolExe)' == ''
+                                 and Exists('C:\Program Files\Microsoft Visual Studio\18\Community\MSBuild\Current\Bin\MSBuild.exe')">C:\Program Files\Microsoft Visual Studio\18\Community\MSBuild\Current\Bin\MSBuild.exe</ReactorVsToolExe>
+  </PropertyGroup>
+
+  <!--
+    把 XBF 放到布局根（PRI 索引成 Files/ReactorAppResources.xbf），运行时用
+    ms-appx:///ReactorAppResources.xaml 解析到它。与 Reactor.ThemeXbf.targets
+    的 ReactorThemeOverrides.xbf 完全同形：Link/TargetPath 都写裸文件名，
+    AssignTargetPath 才会把它落在 $(OutDir)/publish 的根而不是子目录。
+  -->
+  <ItemGroup Condition="'$(_ReactorAppResourcesAvailable)' == 'true'">
+    <None Include="$(_ReactorAppResourcesXbf)"
+          Link="ReactorAppResources.xbf"
+          TargetPath="ReactorAppResources.xbf"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest"
+          Visible="false" />
+  </ItemGroup>
+
+  <Target Name="_ReactorDetectXamlPipeline"
+          BeforeTargets="Build"
+          Condition="'$(UseUwp)' == 'true' and '$(UseUwpTools)' == 'true' and '$(OutputType)' == 'WinExe'">
+    <PropertyGroup>
+      <_ReactorXamlCompilerAvailable
+          Condition="'$(MSBuildRuntimeType)' == 'Full'
+                     and '$(XamlCompilerTaskPath)' != ''
+                     and Exists('$(XamlCompilerTaskPath)')">true</_ReactorXamlCompilerAvailable>
+      <ReactorXamlPipelineMode
+          Condition="'$(ReactorXamlPipelineMode)' == ''
+                     and ('$(_ReactorAppResourcesAvailable)' == 'true' or '$(_ReactorXamlCompilerAvailable)' == 'true')">Xbf</ReactorXamlPipelineMode>
+      <ReactorXamlPipelineMode Condition="'$(ReactorXamlPipelineMode)' == ''">Compatible</ReactorXamlPipelineMode>
+    </PropertyGroup>
+
+    <Warning Code="REACTOR001"
+             Condition="'$(ReactorXamlPipelineMode)' == 'Compatible'
+                        and '$(ReactorSuppressXamlPipelineWarning)' != 'true'"
+             Text="未启用 UWP XAML 编译管线（布局里没有 ReactorAppResources.xbf，MSBuildRuntimeType=$(MSBuildRuntimeType)，XamlCompilerTaskPath 为空）。Reactor 已回退到纯 .NET 兼容实现：资源层由 C# 运行时重建、首帧由 reconciler 逐元素物化，没有 App/页面 XBF 编译产物。实测（见笔记 §21）把资源层编成 XBF 只会把成本从引导段挪到首帧，端到端持平；真正的结构性差距是首帧 55~74ms 的运行时物化。可用 dotnet build -p:ReactorBuildXbfHost=true 调用 VS XAML 编译器生成 XBF 产物，或用 Visual Studio 的 MSBuild.exe 构建。设置 ReactorXamlPipeline=compatible 可显式接受，设置 ReactorSuppressXamlPipelineWarning=true 可关闭本警告。" />
+
+    <Message Importance="high"
+             Condition="'$(ReactorXamlPipelineMode)' == 'Xbf'"
+             Text="Reactor: XBF 编译产物已启用（ReactorAppResources.xbf）；主题字典/别名/样式由 Application.LoadComponent 原生物化，控件资源与首帧仍走 Reactor 兼容实现。" />
+  </Target>
+
+  <!--
+    同源护栏：XBF 与源 XAML / 别名表 / 样式片段必须一起重新生成。
+    记录文件 tools/xbf-host/AppResources.xaml.sha256 里有
+    xaml= / aliases= / styles= / output= / xbf= 五行；这里校验源 XAML 与
+    XBF 本身，任何一项漂移都直接构建失败（而不是"看加载路径决定颜色"）。
+  -->
+  <Target Name="_ReactorVerifyAppResourcesXbf"
+          BeforeTargets="Build"
+          Condition="'$(_ReactorAppResourcesAvailable)' == 'true'
+                     and Exists('$(_ReactorAppResourcesHashFile)')">
+    <PropertyGroup>
+      <_ReactorHashText>$([System.IO.File]::ReadAllText('$(_ReactorAppResourcesHashFile)'))</_ReactorHashText>
+      <_ReactorExpectedXamlHash>$([System.Text.RegularExpressions.Regex]::Match('$(_ReactorHashText)', 'xaml=([0-9a-f]{64})').Groups[1].Value)</_ReactorExpectedXamlHash>
+      <_ReactorExpectedXbfHash>$([System.Text.RegularExpressions.Regex]::Match('$(_ReactorHashText)', 'xbf=([0-9a-f]{64})').Groups[1].Value)</_ReactorExpectedXbfHash>
+    </PropertyGroup>
+    <GetFileHash Files="$(_ReactorThemeSourceXaml)" Algorithm="SHA256">
+      <Output TaskParameter="Hash" PropertyName="_ReactorActualXamlHashUpper" />
+    </GetFileHash>
+    <GetFileHash Files="$(_ReactorAppResourcesXbf)" Algorithm="SHA256">
+      <Output TaskParameter="Hash" PropertyName="_ReactorActualXbfHashUpper" />
+    </GetFileHash>
+    <PropertyGroup>
+      <_ReactorActualXamlHash>$(_ReactorActualXamlHashUpper.ToLowerInvariant())</_ReactorActualXamlHash>
+      <_ReactorActualXbfHash>$(_ReactorActualXbfHashUpper.ToLowerInvariant())</_ReactorActualXbfHash>
+    </PropertyGroup>
+    <Error Condition="'$(_ReactorExpectedXamlHash)' != '' and '$(_ReactorExpectedXamlHash)' != '$(_ReactorActualXamlHash)'"
+           Text="主题源 XAML 已改动，但入库的 ReactorAppResources.xbf 还是旧的。两套颜色值会按加载路径分叉。请重新运行 dotnet build -p:ReactorBuildXbfHost=true 生成 XBF（会自动重算 AppResources.xaml 与哈希记录）。" />
+    <Error Condition="'$(_ReactorExpectedXbfHash)' != '' and '$(_ReactorExpectedXbfHash)' != '$(_ReactorActualXbfHash)'"
+           Text="入库的 ReactorAppResources.xbf 内容与哈希记录不一致（被替换或截断）。请重新运行 dotnet build -p:ReactorBuildXbfHost=true 生成，并用 -StampXbf 重新登记哈希。" />
+  </Target>
+
+  <!--
+    构建期 XBF 生成：用 VS 的 Framework MSBuild 作为**独立子进程**编译宿主工程。
+    §11 试过的是把官方 targets import 进 Core MSBuild 进程（失败：MSB4062/MSB4061）；
+    这里方向不同——Framework 任务在自己能加载的 CLR4 宿主里跑，dotnet build 只负责
+    发起子进程，两者不冲突，因此 dotnet build / dotnet publish + Native AOT 都能保留。
+
+    默认关闭（每次 build 都拉起 VS MSBuild 太慢，且需要本机装 VS UWP 工作负载）。
+    显式 -p:ReactorBuildXbfHost=true 启用；产物复制进 src/Reactor/theme/ 入库。
+  -->
+  <Target Name="_ReactorBuildXbfHost"
+          BeforeTargets="Build"
+          Condition="'$(ReactorBuildXbfHost)' == 'true'">
+    <Error Condition="!Exists('$(ReactorVsToolExe)')"
+           Text="找不到 Visual Studio 的 Framework MSBuild.exe，无法生成 XBF。请用 ReactorVsToolExe=&lt;完整路径&gt; 指定，或安装 VS 的 UWP 工作负载。" />
+    <Message Importance="high"
+             Text="Reactor: 调用 VS Framework MSBuild 生成 XBF（$([System.IO.Path]::GetFileName('$(ReactorVsToolExe)'))）..." />
+    <!-- XAML 源永远从同源输入重算，避免有人手改 AppResources.xaml 造成颜色漂移。 -->
+    <Exec WorkingDirectory="$(MSBuildThisFileDirectory)..\..\..\"
+          Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\gen-appresources-xaml.ps1" />
+    <!--
+      必须 /t:Rebuild：UWP XAML targets 的增量判据只看 @(Page) 的 .g.cs 时间戳，
+      生成脚本重写 AppResources.xaml 后它有可能判定 up-to-date 而保留旧 XBF
+      （实测：489KB 的新 XAML 编出来还是上一轮 718B 的冒烟字典）。
+      XBF 是入库分发的编译产物，宁可每次重编，也不能静默用旧的。
+    -->
+    <Exec WorkingDirectory="$(MSBuildThisFileDirectory)..\..\..\"
+          Command="&quot;$(ReactorVsToolExe)&quot; tools\xbf-host\XbfHost.csproj /restore /t:Rebuild /p:Configuration=Release /p:Platform=x64 /v:m /nologo" />
+    <Copy SourceFiles="$(_ReactorHostXbfOutput)"
+          DestinationFiles="$(_ReactorAppResourcesXbf)"
+          SkipUnchangedFiles="true" />
+    <Exec WorkingDirectory="$(MSBuildThisFileDirectory)..\..\..\"
+          Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\gen-appresources-xaml.ps1 -StampXbf src/Reactor/theme/ReactorAppResources.xbf" />
+    <Message Importance="high"
+             Text="Reactor: XBF 已入库 = $(_ReactorAppResourcesXbf)（下一次 build/publish 会注入应用布局根）" />
+  </Target>
+</Project>

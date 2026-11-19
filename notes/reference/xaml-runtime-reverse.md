@@ -155,6 +155,215 @@ Windows.UI.Xaml.Application.LoadComponent(
 
 ---
 
+## 7. 实施结果：启动期主题资源的三级回落链（2026-11-12 / 11-13）
+
+§5 #1 那把"最划算的一刀"已经落地，并按 §7.7 的纠正记录修掉了它自己暴露出来的三个真问题。
+这一节记录**做成了什么、怎么证的、怎么再生成**。
+
+### 7.1 三条路径与实测数字
+
+主题覆盖字典（`WinUI2ThemeOverrides.xaml`，467KB）现在按三级回落加载：
+
+| 级 | 载体 | 谁在用 | 何时 |
+|---|---|---|---|
+| ① | **预编译 XBF**（`ReactorThemeOverrides.xbf`） | 原生 XBF 读取器（零文本解析、自带结果缓存） | 文件在**包根**时 |
+| ② | 编译期生成的 C# 字典（`Reactor.ThemeOverrides.Generator` 源生成器） | `ResourceDictionary` 构造器 | XBF 不可用时 |
+| ③ | 内嵌 XAML 文本 `XamlReader.Load` | 运行时文本解析 | 生成器不可用时（兜底） |
+
+三级回落**语义完全一致**（同一份 XAML 的三种表示），差异只在启动税。
+
+**Native AOT Release 实测**（`samples/ReactorGallery`，x64，各 5 轮取中位数，
+`samples/ab-theme-source.ps1`；只切换布局根目录里有没有 XBF，其余完全相同）：
+
+| | load | alias | merge | MAIN→THEME_RESOLVE | 端到端（激活→窗口可见） |
+|---|---|---|---|---|---|
+| **XBF 快路径** | **18 ms** | 4 ms | **22 ms** | **670 ms** | **878 ms** |
+| 编译期生成 | 96 ms | 5 ms | 101 ms | 766 ms | 966 ms |
+| 差 | **−78 ms** | −1 ms | **−79 ms** | −96 ms | −88 ms |
+
+> 两腿必须**同一台机器、同一个时段**测：本机跨时段复测时 generated 腿的 load
+> 在 84~125 ms 之间浮动（机器负载敏感的区间），单次数字没有可比性。
+
+运行时诊断（启动日志 `THEME_RESOURCES` 行，AOT Release）：
+
+```
+loaded=xbf:Default:1718,Light:1283,HighContrast:1372 themes=Default/Light/HighContrast hc=n/a
+aliases=added=60 missing=0 unique=20 src=lit:40/fast:15/inh:5/snap:0
+mergeMs=36 expect=1718/1283/1372 seg=load:28 alias:8 add:0 inv:0 []
+```
+
+`expect=1718/1283/1372` 是**完整性判定**的断言：三主题条目数与编译期记录完全一致，
+说明拿到的是完整字典而不是被截断/回退过的版本。
+
+`snap:0` 是硬不变量：**别名阶段一次主题字典枚举都没有**（见 §7.4）。
+
+### 7.2 XBF 快路径的机制（怎么命中、为什么必须在包根）
+
+```csharp
+Application.LoadComponent(
+    dictionary,
+    new Uri("ms-appx:///ReactorThemeOverrides.xaml"),
+    Windows.UI.Xaml.Controls.Primitives.ComponentResourceLocation.Application);
+```
+
+- `ComponentResourceLocation.Application` ⇒ 只在**应用自己的包**资源索引里找。
+- URI `ms-appx:///ReactorThemeOverrides.xaml` → PRI 资源路径 **`Files/ReactorThemeOverrides.xbf`**。
+  解析只看 **URI→PRI 路径**，与 XBF 内部资源名无关（实测：把 XBF 改名为
+  `ReactorThemeOverrides.xbf` 后仍能正常物化）。
+- ⇒ 这个文件**必须在包根**。放进任何子目录都匹配不上：实测
+  `Assets/ReactorThemeOverrides.xbf` 不会被命中（它被索引成 `Files/Assets/…`）。
+- PRI 由 `makepri new /pr <布局>` 扫整个布局目录生成，所以"包根"= "与
+  `resources.pri` 同级的目录"。仓库内画廊走的是**松散注册**（`samples/run-ReactorGallery.ps1`
+  自己生成 `resources.pri`），布局根就是输出根。
+
+### 7.3 编译期查表（把取值工作从运行期搬到编译期）
+
+XBF 路径要的不只是"加载快"，还有**取语义画刷快**。原先别名阶段每个语义键都要
+线性枚举主题子字典（每份 1283~1718 条，逐条跨 WinRT 边界），一次快照 ≈ 187 ms。
+
+现在源生成器把上游 WinUI 2.8 主题文件里的内容在**编译期**解析成有序数组 + 二分查找：
+
+| 表 | 内容 | 用途 |
+|---|---|---|
+| `__litDefault/Light/HighContrast` | 2549 个 hex 字面 + 1317 个 `{ThemeResource}` 动态项，按键排序 | 取语义画刷的字面值 |
+| `__colorKeys` | 三主题的 `<Color>` 键并集 | 画刷 ↔ 颜色配对 |
+| `__themeEntryCounts` | `{1718, 1283, 1372}` | **完整性判定** |
+
+**完整性判定**（`ThemeEntryCount(theme)`）是这套查表能安全替代枚举的关键：
+主题字典的条目数与编译期记录一致 ⇒ 它就是完整的那一份 ⇒ `TryGetValue` 不会回退到
+父/应用作用域、不会按当前主题求值 ⇒ 可以直接 O(1) 取值。
+
+> ⚠ 这个判定必须放在**写别名之前**：别名本身也是往这份字典里写的条目，
+> 写第一个别名后条目数就变了（HighContrast 1372 → 1373 → …）。
+
+取值优先级（`ResolveSemanticBrush`）：
+
+1. `lit` — 编译期字面值（Default/Light 恒走这条）。
+2. `fast` — 完整字典里 `TryGetValue`（HighContrast 的 `{ThemeResource SystemColor*}`）。
+3. `inh` — 本主题没有该键时，回落 Default 的编译期字面值（Light 只存与 Default
+   不同的差异键，1283 vs 1718，`SubtleFillColorTransparentBrush` 这类语义键在 Light 里根本没有）。
+4. `snap` — 兜底：枚举主题字典自身条目（**必须恒为 0**，出现即回归）。
+
+### 7.4 别名阶段的枚举瓶颈：一次证伪与修正
+
+**先证伪"XBF 一定更快"这个直觉**（改动前，Debug，3 轮）：
+
+```
+generated  load=131  alias=93   merge=238
+xbf        load=29   alias=187  merge=216
+```
+
+XBF 省了 102 ms 的加载，却在别名阶段多花 94 ms —— **净收益≈0**。根因：别名阶段
+要枚举 4373 条主题字典条目（每条跨 WinRT 边界），XBF 自带完整 HighContrast（1372 条）
+所以更重。把取值搬到编译期查表之后，别名阶段两条路径都是 ~4 ms，XBF 的净收益才
+真正兑现（§7.1 的表）。
+
+### 7.5 库侧分发：消费方零配置
+
+预编译产物由库随包分发，消费方不用做任何配置：
+
+| 产物 | 位置 | 作用 |
+|---|---|---|
+| `ReactorThemeOverrides.xbf` | 包根 `theme/` | 预编译产物本身（257183 B） |
+| `Reactor.ThemeXbf.targets` | `build/` + `buildTransitive/` | 注入消费方 |
+
+另有 `src/Reactor/theme/ReactorThemeOverrides.xbf.sha256` —— 它是**仓库内**构建期护栏
+（`_VerifyThemeXbfIsCurrent`）的数据源，**不随包分发**：护栏跑在库自己的构建里，
+消费方拿到 NuGet 包时库不再重新编译，这个文件对他们没有作用。
+
+`src/Reactor/build/Reactor.ThemeXbf.targets` 做两件事：
+
+1. **`<None>` + `CopyToOutputDirectory/CopyToPublishDirectory`**（`Link`/`TargetPath`
+   都写成裸文件名）⇒ 落到**输出根**（= 松散注册布局的包根；publish 布局同理）。
+2. **`<Copy>` 到 `$(OutDir)AppX\`** ⇒ 真打包 UWP 应用的**载荷根**。
+   目录名归一化与 `Reactor.targets` 的 `ReactorCopyNativeToAppX` 同规则：
+   `$(OutDir)` 末尾自带 `win-x64\` 时用 `$(OutDir)AppX\`，否则 `$(OutDir)win-x64\AppX\`。
+
+两条消费路径都验过：
+
+- **仓库内 ProjectReference**（`samples/ReactorGallery`）：根 `Directory.Build.targets`
+  导入同一个 targets 文件 ⇒ 布局根出现 `ReactorThemeOverrides.xbf` ⇒ 运行时
+  `loaded=xbf:…`，0 崩溃。
+- **NuGet 包消费方**（独立临时工程 + 本地源 + `PackageReference Reactor.Uwp`）：
+  输出根与 `AppX\` 两处都有 ⇒ `dotnet build -getItem:None` 里能看到
+  `Link=ReactorThemeOverrides.xbf` 的条目。
+
+> NuGet **按版本号缓存**包：改了包内容但版本号不变，消费方仍然拿到旧的那份。
+> 验证时必须换版本号（例如 `0.1.0-alpha.15-xbf3`）再 `restore --force`。
+
+### 7.6 预编译主题字典（XBF）的再生成
+
+XBF 与源 XAML 是**同一份内容的三种表示之一**（另一份是编译期生成的 C# 字典）。
+改了 XAML 却没重新生成 XBF，两条路径会给出**两套不同的颜色值**，而哪一套生效
+取决于运行时走的是哪条路径 —— 不是"慢一点"，是"渲染结果取决于加载路径"。
+
+**构建期护栏**（`src/Reactor/Reactor.csproj` 的 `_VerifyThemeXbfIsCurrent`）比对
+`src/Reactor/theme/ReactorThemeOverrides.xbf.sha256` 里记的两个 SHA-256：
+
+```
+xaml=e3ffb769800ad1f2b76a19fa83de5f28fe96574a56cc7cee48aee0e766b20bb9
+xbf=a1cb4338353ae844baaf4dbb97c32d04e0c64e4804eca34e0645ef11779de109
+```
+
+XAML 变了 → 构建直接报错并指明去处（已做反向测试：改动 XAML 确实报错，恢复后通过）。
+
+**重新生成 XBF 的步骤**（需要 **VS 的 MSBuild.exe**，即 .NET Framework 的 MSBuild）：
+
+1. 把 `src/Reactor/WinUI3Shims/ThemeResources/WinUI2ThemeOverrides.xaml` 复制成
+   `ReactorThemeOverrides.xaml`，放进任一 UWP 应用工程，作为 `<Page>` 项。
+2. 用 VS 的 MSBuild 构建该工程（**不能用 `dotnet build`**，见下）。
+3. 产物在 `<工程>\obj\...\XamlGeneratedOutputPath\`（或 `bin\` 下），文件名
+   `<Page 名>.xbf`；把它复制到 `src/Reactor/theme/ReactorThemeOverrides.xbf`。
+4. 更新 `src/Reactor/theme/ReactorThemeOverrides.xbf.sha256` 的两行：
+   `xaml=` 是源 XAML 的 SHA-256，`xbf=` 是新产物的 SHA-256。
+
+```powershell
+# 步骤 4 的哈希计算
+Get-FileHash -Algorithm SHA256 src/Reactor/WinUI3Shims/ThemeResources/WinUI2ThemeOverrides.xaml
+Get-FileHash -Algorithm SHA256 src/Reactor/theme/ReactorThemeOverrides.xbf
+```
+
+**为什么必须是 VS 的 MSBuild**（本机实测）：
+
+- 承载编译的 `Microsoft.Windows.UI.Xaml.Build.Tasks.dll` 是 **.NET Framework 程序集**，
+  引用 `Microsoft.Build.Utilities.v4.0`。Core MSBuild（`dotnet build`）加载它会
+  报 `MSB4062: Could not find assembly 'Microsoft.Build.Utilities.v4.0'`。
+- 把 v4.0 的 `Microsoft.Build.Utilities.v4.0.dll` 补到任务旁边，MSB4062 消失，
+  但撞上**类型标识**问题：任务的基类 `Microsoft.Build.Utilities.Task` 来自 v4.0，
+  与 Core 的 `Microsoft.Build.Utilities.Core` 里的同名类型**不是同一个类型**，
+  任务无法实例化（`MSB4061: Type must be a type provided by the runtime`）。
+  用**类型转发外观程序集**（`[assembly: TypeForwardedTo(...)]`，程序集名
+  `Microsoft.Build.Utilities.v4.0`、版本 4.0.0.0、**公钥必须与
+  `b03f5f7f11d50a3a` 一致**，否则任务引用解析不到同一个程序集）可以让类型身份统一；
+  但 MSBuild 仍判定该任务是 .NET Framework 任务而走进程外执行，
+  最终以同一句 MSB4061 收场。**这条路在本机不通，官方路线就是 VS 的 MSBuild。**
+- 另有一条旁证：产出 XBF 的原生写出器是 `genxbf.dll`（导出 `Dump` / `Write` /
+  `WriteToStreams`），托管侧入口 `Microsoft.Xaml.XBF.XbfGenerator` 是 **internal**
+  且签名带 `IStream[]` / `IXamlMetadataProvider`，没有可用的公开调用面（§2）。
+
+### 7.7 这一段的纠正记录（别再踩）
+
+- **"XBF 一定更快"**：**证伪**。改动前 XBF 只是把开销从加载挪到别名阶段，净收益≈0
+  （§7.4）。真正兑现收益的是**把取值搬到编译期**，不是"用了 XBF"本身。
+- **"完整性判定写在写别名的循环里没事"**：**错，HighContrast 别名整批丢失**
+  （`added=45 missing=15`）。别名本身就是往该字典写的条目，写第一个之后计数就变了，
+  后续判定全部落空。判定必须提到循环外，且判定失败时**不能 `return null`**，
+  要继续落到枚举兜底。
+- **"Light 主题的语义画刷都能在 Light 字典里找到"**：**错**。Light 只保存与 Default
+  不同的差异键（1283 vs 1718），`SubtleFillColorTransparentBrush` 这类键 Light 里
+  没有 —— 需要第 3 条回落路径（`inh`：查 Default 的编译期字面值）。
+- **"AppX 目录归一化用 `EndsWith('$(ReactorRidLower)')` 就行"**：**错，会多一层 RID**。
+  `$(OutDir)` 末尾自带一个 `\`，要比的是"以 `win-x64\` 结尾"，
+  少那个转义反斜杠条件恒为 false，落点变成 `win-x64\win-x64\AppX\`。
+- **"A/B 脚本的 Median 取的是中位数"**：**错**。① 正则捕获的是**字符串**，
+  `Sort-Object` 按字符串序（`'1051' < '1600' < '868'`）；② `[int](3/2)` 在
+  PowerShell 里按**银行家舍入**给 2（向上），于是 n=3 取到了最大值。两处都要修：
+  先转 `[double]` 再排序，下标用 `[math]::Floor(n/2)`。
+- **"重打包同版本号的 NuGet 包，消费方就能拿到新内容"**：**错**。NuGet 按版本号缓存
+  解包后的包目录，同版本号的内容变化不会被消费方看到。
+
+---
+
 ## 附：复现命令（可重跑）
 
 ```bash

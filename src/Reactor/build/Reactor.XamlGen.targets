@@ -1,0 +1,263 @@
+﻿<Project>
+  <!--
+    ══════════════════════════════════════════════════════════════════════════
+    Reactor.XamlGen — 把 [ReactorXaml] 静态骨架真正编成 XBF（对齐官方 UWP 模板）
+    ══════════════════════════════════════════════════════════════════════════
+
+    官方 UWP 模板的启动优势来自「XAML 在构建期被编译成 XBF，运行时由
+    Application.LoadComponent(uri, Nested) 原生物化」（即 InitializeComponent 的本质）。
+    本目标把 [ReactorXaml] 标注的 DSL 方法，经 Reactor.Xaml.Cli 导出成**真正的 .xaml
+    Page 文件**，让 UWP XAML 编译器把它们编成 XBF —— 与官方模板的 .xaml 走同一条通道。
+
+    重要（2026-11 实测）：`MarkupCompilePass1` 这个 target **只在 Framework MSBuild
+    （Visual Studio / MSBuild.exe）里存在**。`dotnet build` 不会导入
+    $(MSBuildExtensionsPath)\Microsoft\WindowsXaml\v*.0\*.Targets，所以：
+      · 旧写法 BeforeTargets="MarkupCompilePass1" 在 dotnet build 下被整段忽略
+        （MSB4057「项目中不存在目标 MarkupCompilePass1」），CLI 从未运行，
+        .xaml 从未产出，XBF 从未生成 → Load_X() 100% 走 XamlReader.Load。
+      · 现在把钩子同时挂在 BeforeCompile 上：有 XAML 编译器时 Pass1 先命中（.xaml
+        在编 XBF 之前就位），没有时 CLI 仍然跑一遍（产物可核对、链路可验证）。
+      · 并在缺失 XAML 编译器时明确发消息，避免再次把「回落」误读成「已对齐」。
+
+    时序：
+      _ReactorRunXamlCli  (BeforeTargets=MarkupCompilePass1;BeforeCompile)
+        1. 清空导出目录（零缓存，杜绝上一轮残留的 .xaml 被编进 XBF）
+        2. 把 @(Compile) 写成响应文件
+        3. 调 dotnet Reactor.Xaml.Cli.dll <outDir> @<rsp>  → 导出 <Type>_<Method>.xaml
+        4. 把导出的 .xaml 收进 @(Page)  → 被 MarkupCompilePass1 编成 XBF
+      → 运行时 Reactor.Xaml.Generator 生成的 Load_X() 用 LoadComponent(uri, Nested)
+        吃这份 XBF；没有 XBF 时回落到 XamlReader.Load(const XAML)。
+
+    为什么输出目录放在项目内的 ReactorXaml\：
+      XBF 在 PRI 里的资源键由 .xaml **相对项目目录的路径**决定（官方 generated code
+      的 URI 就是 "ms-appx:///Reactor/Hosting/ReactorApplication.xaml"）。放在
+      $(IntermediateOutputPath)（项目外）会让 Pass1 拿不到可用的相对路径，资源键与
+      运行时 URI 对不上 → 即使编出 XBF 也 LoadComponent 不到。放在项目内固定子目录，
+      资源键恒为 ReactorXaml\<Name>.xaml，与生成器里的 URI 一一对应。
+
+    手动覆盖：
+      ReactorXamlOutDir=<path>        覆盖导出目录（必须仍是项目内相对路径）
+      ReactorXamlResourcePath=<prefix> 覆盖 XBF 资源前缀（默认 ReactorXaml/）
+      ReactorXamlCliPath=<path>       覆盖 CLI 路径
+      ReactorDisableXamlGen=true      完全关闭本目标（只走生成器的 const+XamlReader 回退）
+  -->
+
+  <PropertyGroup>
+    <_ReactorXamlGenTargetsLoaded>true</_ReactorXamlGenTargetsLoaded>
+
+    <!-- 导出目录：项目内固定子目录，保证 XBF 资源键稳定（见上方说明）。
+         注意尾斜杠：Exec 的命令行是 "...\ReactorXaml\"，末尾的 \" 会被命令行解析成
+         转义引号，把 outDir 参数吃掉（CLI 只看到 1 个参数 → 打 usage 退出）。 -->
+    <ReactorXamlOutDir Condition="'$(ReactorXamlOutDir)' == ''">$(MSBuildProjectDirectory)\ReactorXaml</ReactorXamlOutDir>
+    <_ReactorXamlOutDir>$(ReactorXamlOutDir)</_ReactorXamlOutDir>
+    <_ReactorXamlRsp>$(ReactorXamlOutDir)\ReactorXaml.sources.rsp</_ReactorXamlRsp>
+
+    <!--
+      XBF 资源前缀：必须与生成器拼进 LoadComponent 的 URI 一致。
+      CompilerVisibleProperty 让它进入生成器的 build_property.ReactorXamlResourcePath。
+        · VS 构建（Pass1 直接编项目内 ReactorXaml\*.xaml）→ "ReactorXaml/"；
+        · dotnet build + ReactorXamlXbfHost=true（VS MSBuild 子进程编 XBF）→
+          "hosts/<ProjectName>/ReactorXaml/"，深度是 host 工程里的 Page 相对路径。
+    -->
+    <ReactorXamlXbfHost Condition="'$(ReactorXamlXbfHost)' == ''">false</ReactorXamlXbfHost>
+    <ReactorXamlResourcePath Condition="'$(ReactorXamlResourcePath)' == '' and '$(ReactorXamlXbfHost)' == 'true'">hosts/$(MSBuildProjectName)/ReactorXaml/</ReactorXamlResourcePath>
+    <ReactorXamlResourcePath Condition="'$(ReactorXamlResourcePath)' == ''">ReactorXaml/</ReactorXamlResourcePath>
+
+    <!-- XBF host（tools/xbf-host）：用 VS Framework MSBuild 子进程编 .xaml → XBF。 -->
+    <_ReactorXbfHostRoot>$(MSBuildThisFileDirectory)..\..\..\tools\xbf-host</_ReactorXbfHostRoot>
+    <_ReactorXbfHostXamlDir>$(_ReactorXbfHostRoot)\hosts\$(MSBuildProjectName)\ReactorXaml</_ReactorXbfHostXamlDir>
+    <!-- 绝对路径：这个值会作为 /p: 传给 VS MSBuild 子进程，子进程的 cwd 是 xbf-host
+         目录，相对路径会被写到那边去（实测回调落在 tools\xbf-host\obj\... 而不是本项目）。 -->
+    <_ReactorXbfIntermediateDir>$([System.IO.Path]::Combine('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'ReactorXamlXbf'))</_ReactorXbfIntermediateDir>
+    <ReactorVsToolExe Condition="'$(ReactorVsToolExe)' == ''
+        and Exists('$(ProgramFiles)\Microsoft Visual Studio\18\Community\MSBuild\Current\Bin\MSBuild.exe')">$(ProgramFiles)\Microsoft Visual Studio\18\Community\MSBuild\Current\Bin\MSBuild.exe</ReactorVsToolExe>
+
+    <!-- CLI 路径：优先包内 tools/，否则仓库内 CLI 输出（ProjectReference 消费方）。 -->
+    <ReactorXamlCliPath Condition="'$(ReactorXamlCliPath)' == ''
+        and Exists('$(MSBuildThisFileDirectory)..\tools\net11.0\Reactor.Xaml.Cli.dll')">$(MSBuildThisFileDirectory)..\tools\net11.0\Reactor.Xaml.Cli.dll</ReactorXamlCliPath>
+    <ReactorXamlCliPath Condition="'$(ReactorXamlCliPath)' == ''
+        and Exists('$(MSBuildThisFileDirectory)..\..\Reactor.Xaml.Cli\bin\$(Configuration)\net11.0\Reactor.Xaml.Cli.dll')">$(MSBuildThisFileDirectory)..\..\Reactor.Xaml.Cli\bin\$(Configuration)\net11.0\Reactor.Xaml.Cli.dll</ReactorXamlCliPath>
+
+    <!-- 本机是否有 UWP XAML 编译器（VS 的 WindowsXaml targets 目录）。
+         dotnet build 下 MSBuildExtensionsPath 指向 dotnet\sdk\x.y.z，其下没有 WindowsXaml。 -->
+    <_ReactorHasWindowsXamlTargets Condition="Exists('$(MSBuildExtensionsPath)\Microsoft\WindowsXaml')">true</_ReactorHasWindowsXamlTargets>
+    <_ReactorHasWindowsXamlTargets Condition="'$(_ReactorHasWindowsXamlTargets)' == ''">false</_ReactorHasWindowsXamlTargets>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 让生成器能读到资源前缀（生成 LoadComponent 的 ms-appx URI 用）。 -->
+    <CompilerVisibleProperty Include="ReactorXamlResourcePath" />
+  </ItemGroup>
+
+  <!--
+    诊断：明确告知本次构建是否会产出 XBF。放在 BeforeBuild 而不是主 target 里，
+    这样即使 ReactorDisableXamlGen=true 或者 CLI 不存在也能看到原因。
+  -->
+  <Target Name="_ReactorXamlGenDiagnose"
+          BeforeTargets="BeforeBuild"
+          Condition="'$(UseUwp)' == 'true' and '$(UseUwpTools)' == 'true' and '$(OutputType)' == 'WinExe'">
+    <Message Importance="high"
+             Condition="'$(ReactorXamlXbfHost)' == 'true'"
+             Text="Reactor.XamlGen: ReactorXamlXbfHost=true → 用 VS Framework MSBuild 子进程把 .xaml 编成 XBF（资源前缀 $(ReactorXamlResourcePath)），不依赖当前进程的 MarkupCompilePass1。" />
+    <Message Importance="high"
+             Condition="'$(ReactorXamlXbfHost)' != 'true' and '$(_ReactorHasWindowsXamlTargets)' != 'true'"
+             Text="Reactor.XamlGen: 本次构建不含 UWP XAML 编译器（$([MSBuild]::ValueOrDefault('$(MSBuildExtensionsPath)', '?'))\Microsoft\WindowsXaml 不存在，通常是 dotnet build）→ 导出的 .xaml 不会被编成 XBF，Load_X() 将回落到 XamlReader.Load。加 -p:ReactorXamlXbfHost=true 可让 VS MSBuild 在子进程里编。" />
+    <Message Importance="high"
+             Condition="'$(ReactorXamlXbfHost)' != 'true' and '$(_ReactorHasWindowsXamlTargets)' == 'true'"
+             Text="Reactor.XamlGen: 检测到 UWP XAML 编译器，导出的 .xaml 会经 MarkupCompilePass1 编成 XBF（资源前缀 $(ReactorXamlResourcePath)）。" />
+    <Message Importance="high"
+             Condition="'$(ReactorDisableXamlGen)' == 'true'"
+             Text="Reactor.XamlGen: ReactorDisableXamlGen=true，不导出 .xaml，Load_X() 只走 XamlReader.Load。" />
+    <Message Importance="high"
+             Condition="!Exists('$(ReactorXamlCliPath)')"
+             Text="Reactor.XamlGen: 找不到 Reactor.Xaml.Cli.dll（ReactorXamlCliPath 为空或路径不存在）→ 不会导出 .xaml。" />
+  </Target>
+
+  <!--
+    零缓存一致性：关掉 ReactorXamlXbfHost 时，上一次构建留在 bin 里的 hosts\...\*.xbf
+    必须清掉。否则「开关关掉 = 走文本解析」这个前提不成立——PRI 会继续索引旧 XBF，
+    运行时照样命中，测出来的 A/B 结论就是假的。
+  -->
+  <Target Name="_ReactorCleanStaleXbf"
+          BeforeTargets="_ReactorRunXamlCli"
+          Condition="'$(ReactorXamlXbfHost)' != 'true'">
+    <ItemGroup>
+      <!-- 只用 TargetDir：OutDir 是相对路径（bin\x64\...），相对的是 MSBuild 进程的
+         cwd（仓库根）而不是工程目录，实测匹配不到。TargetDir 是绝对路径。
+         带 RID 的组合再列一条，覆盖 OutDir 不含 RID 的配置。 -->
+      <_ReactorStaleXbf Include="$(TargetDir)hosts\$(MSBuildProjectName)\**\*.xbf" />
+      <_ReactorStaleXbf Include="$(TargetDir)$(RuntimeIdentifier)\hosts\$(MSBuildProjectName)\**\*.xbf" />
+    </ItemGroup>
+    <Delete Files="@(_ReactorStaleXbf)" />
+    <Message Importance="low"
+             Text="Reactor.XamlGen: 清掉上一轮的 XBF（未启用 ReactorXamlXbfHost）：@(_ReactorStaleXbf->Count()) 个" />
+  </Target>
+
+  <Target Name="_ReactorRunXamlCli"
+          BeforeTargets="MarkupCompilePass1;BeforeCompile"
+          Condition="'$(UseUwp)' == 'true'
+                     and '$(UseUwpTools)' == 'true'
+                     and '$(OutputType)' == 'WinExe'
+                     and '$(ReactorDisableXamlGen)' != 'true'
+                     and Exists('$(ReactorXamlCliPath)')">
+    <Message Importance="low"
+             Text="Reactor.XamlGen: 导出 [ReactorXaml] 静态骨架到 $(_ReactorXamlOutDir)（CLI=$(ReactorXamlCliPath)）" />
+
+    <!-- 零缓存：先删掉上一轮导出的 .xaml。方法被删/改名的残留文件否则会一直留在
+         @(Page) 里被编进 PRI，形成看不见的陈旧 XBF。 -->
+    <ItemGroup>
+      <_ReactorXamlStale Include="$(_ReactorXamlOutDir)\*.xaml" />
+    </ItemGroup>
+    <Delete Files="@(_ReactorXamlStale)" />
+
+    <!-- 把 Compile 项写成响应文件（跳过不存在的文件，CLI 也会再过滤一次）。
+         不设 WriteOnlyWhenDifferent：每次都重写，响应文件永远反映当前 Compile 集合。 -->
+    <WriteLinesToFile File="$(_ReactorXamlRsp)"
+                      Lines="@(Compile)"
+                      Overwrite="true" />
+
+    <MakeDir Directories="$(_ReactorXamlOutDir)" />
+    <Exec Command="dotnet &quot;$(ReactorXamlCliPath)&quot; &quot;$(_ReactorXamlOutDir)&quot; @&quot;$(_ReactorXamlRsp)&quot;"
+          ConsoleToMSBuild="false"
+          StandardOutputImportance="high" />
+
+    <!-- 收导出 .xaml 进 @(Page)，交给 MarkupCompilePass1 编成 XBF。
+         Exclude="@(Page)"：UseUwp 的默认 glob 可能已经把 ReactorXaml\*.xaml 收进去了，
+         重复 Include 会让同一个资源编两遍。 -->
+    <ItemGroup>
+      <!-- [XAML-first 修复] UseUwp 默认 glob 已按“项目相对路径”收了 ReactorXaml\*.xaml。
+           这里若用绝对路径 Include，Exclude="@(Page)" 匹配不上，XAML 编译器会看到
+           同一个文件的相对/绝对两份身份并报 WMC1013。改成项目相对路径，
+           与默认 glob 的身份一致，才能正确去重。ReactorXamlOutDir 仍允许覆盖，
+           但必须保持项目内相对路径（见上方资源键说明）。 -->
+      <_ReactorXamlPage Include="$([MSBuild]::MakeRelative('$(MSBuildProjectDirectory)', '$(_ReactorXamlOutDir)'))\*.xaml" />
+      <Page Include="@(_ReactorXamlPage)" Exclude="@(Page)" />
+    </ItemGroup>
+
+    <Message Importance="high"
+             Text="Reactor.XamlGen: 收 @(_ReactorXamlPage->Count()) 个 .xaml 进 @(Page)（Page 总数 @(Page->Count())；XAML 编译器：$(_ReactorHasWindowsXamlTargets)）" />
+  </Target>
+  <!--
+    ══════════════════════════════════════════════════════════════════════════
+    ReactorXamlXbfHost=true：用 VS Framework MSBuild 子进程把导出的 .xaml 编成 XBF
+    ══════════════════════════════════════════════════════════════════════════
+    dotnet build 里没有 XAML 编译器（Core MSBuild 不导入 WindowsXaml targets），
+    MarkupCompilePass1 根本不存在，所以「在 Core MSBuild 进程里挂 BeforeTargets」
+    永远等不到它。与 Reactor.XamlPipeline.targets 的 ReactorBuildXbfHost 同一思路：
+    让 Framework MSBuild 在**它自己的进程**里编，dotnet build 只发起子进程。
+
+    流程：
+      1. 把 ReactorXaml\*.xaml 拷到 tools\xbf-host\hosts\<ProjectName>\ReactorXaml\
+         （工程内相对路径 → XBF 资源键 = hosts/<ProjectName>/ReactorXaml/X.xaml）
+      2. Exec VS MSBuild 编 XbfHost.csproj（/t:Rebuild：UWP 增量判据只看 .g.cs
+         时间戳，实测会保留旧 XBF）
+      3. XbfHost 的 _ReactorCopyXamlXbf 把 XBF 按相对结构回调到中间目录
+      4. 以 Content+Link 分发进 $(OutDir)\hosts\<ProjectName>\ReactorXaml\
+         → 与生成器 URI（build_property.ReactorXamlResourcePath）一致
+    ══════════════════════════════════════════════════════════════════════════
+  -->
+  <Target Name="_ReactorBuildXamlXbf"
+          AfterTargets="_ReactorRunXamlCli"
+          Condition="'$(ReactorXamlXbfHost)' == 'true'
+                     and '$(UseUwp)' == 'true'
+                     and '$(UseUwpTools)' == 'true'
+                     and '$(OutputType)' == 'WinExe'">
+    <Error Condition="!Exists('$(ReactorVsToolExe)')"
+           Text="Reactor.XamlGen: ReactorXamlXbfHost=true 但找不到 Visual Studio 的 MSBuild.exe。用 ReactorVsToolExe=&lt;完整路径&gt; 指定，或改用 VS 直接构建。" />
+    <Error Condition="'@(_ReactorXamlPage)' == ''"
+           Text="Reactor.XamlGen: 没有导出的 .xaml 可编（CLI 未产出）。检查 _ReactorRunXamlCli 是否执行、[ReactorXaml] 是否标注在静态方法上。" />
+
+    <ItemGroup>
+      <_ReactorXbfHostStale Include="$(_ReactorXbfHostXamlDir)\*.xaml" />
+    </ItemGroup>
+    <Delete Files="@(_ReactorXbfHostStale)" />
+    <MakeDir Directories="$(_ReactorXbfHostXamlDir);$(_ReactorXbfIntermediateDir)" />
+    <Copy SourceFiles="@(_ReactorXamlPage)"
+          DestinationFolder="$(_ReactorXbfHostXamlDir)"
+          SkipUnchangedFiles="false" />
+
+    <Message Importance="high"
+             Text="Reactor.XamlGen: 调用 VS MSBuild 编 @(_ReactorXamlPage->Count()) 个 .xaml → XBF（$(MSBuildProjectName)）..." />
+    <Exec Command="&quot;$(ReactorVsToolExe)&quot; &quot;$(_ReactorXbfHostRoot)\XbfHost.csproj&quot; /restore /t:Rebuild /p:Configuration=Release /p:Platform=x64 /p:ReactorXamlHostProjectName=$(MSBuildProjectName) /p:ReactorXamlHostOutputDir=&quot;$(_ReactorXbfIntermediateDir)&quot; /v:m /nologo" />
+
+    <ItemGroup>
+      <!-- XbfHost 的 XBF 落在 obj\...\win-x64\embed\XbfHost\hosts\<Proj>\ReactorXaml\。
+           只取本项目这一层；embed\XbfHost 是编译器内部布局，不进包（Link 会去掉它）。 -->
+      <_ReactorXbf Include="$(_ReactorXbfIntermediateDir)\**\hosts\$(MSBuildProjectName)\ReactorXaml\*.xbf" />
+      <!-- Link 决定包内布局路径；源在 obj、目标在 bin，不会出现源=目标。 -->
+      <Content Include="@(_ReactorXbf)"
+               Link="hosts\$(MSBuildProjectName)\ReactorXaml\%(Filename)%(Extension)"
+               CopyToOutputDirectory="PreserveNewest"
+               CopyToPublishDirectory="PreserveNewest"
+               Visible="false" />
+    </ItemGroup>
+    <Error Condition="'@(_ReactorXbf)' == ''"
+           Text="Reactor.XamlGen: VS MSBuild 跑完了，但中间目录里没有 XBF（$(_ReactorXbfIntermediateDir)\**\hosts\$(MSBuildProjectName)\ReactorXaml\*.xbf）。看上面 XbfHost 的输出确认 MarkupCompilePass1 是否真的执行。" />
+
+    <!-- 显式复制到输出根：Content+CopyToOutputDirectory 的收集发生在更早的
+         GetCopyToOutputDirectoryItems，这里（BeforeCompile 之后）加的 Content 赶不上，
+         实测 bin 里没有 xbf。Copy 不依赖目标集合时序。
+         用 $(TargetDir) 而不是 $(OutDir)：带 RID 时真正的运行目录是 <OutDir><RID>\。 -->
+    <Copy SourceFiles="@(_ReactorXbf)"
+          DestinationFiles="@(_ReactorXbf->'$(TargetDir)hosts\$(MSBuildProjectName)\ReactorXaml\%(Filename)%(Extension)')"
+          SkipUnchangedFiles="false" />
+    <Message Importance="low" Text="Reactor.XamlGen: XBF 复制到 $(TargetDir)hosts\$(MSBuildProjectName)\ReactorXaml\" />
+    <Message Importance="high"
+             Text="Reactor.XamlGen: XBF 就位 @(_ReactorXbf->Count()) 个 → hosts\$(MSBuildProjectName)\ReactorXaml\（URI 前缀 $(ReactorXamlResourcePath)）" />
+  </Target>
+
+  <!--
+    publish 布局：Content 的 CopyToPublishDirectory 在这里不可靠（Content 是在
+    BeforeCompile 之后才加进项集合的，publish 的文件清单此时已经算过一遍——实测
+    publish 目录里没有 xbf）。所以直接在 Publish 之后补一次复制。
+  -->
+  <Target Name="_ReactorCopyXbfToPublish"
+          AfterTargets="Publish"
+          Condition="'$(ReactorXamlXbfHost)' == 'true' and '@(_ReactorXbf)' != '' and '$(PublishDir)' != ''">
+    <Copy SourceFiles="@(_ReactorXbf)"
+          DestinationFiles="@(_ReactorXbf->'$(PublishDir)hosts\$(MSBuildProjectName)\ReactorXaml\%(Filename)%(Extension)')"
+          SkipUnchangedFiles="false" />
+    <Message Importance="high"
+             Text="Reactor.XamlGen: XBF 复制到 publish 布局 $(PublishDir)hosts\$(MSBuildProjectName)\ReactorXaml\" />
+  </Target>
+</Project>

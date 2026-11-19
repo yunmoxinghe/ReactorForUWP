@@ -1171,7 +1171,7 @@ public static partial class ElementExtensions
     // ── RefreshContainer extras (spec §12) ──────────────────────────
 
     /// <summary>Direction the user pulls to trigger refresh.</summary>
-    public static RefreshContainerElement PullDirection(this RefreshContainerElement el, RefreshPullDirection direction) =>
+    public static RefreshContainerElement PullDirection(this RefreshContainerElement el, MuxControls.RefreshPullDirection direction) =>
         el with { PullDirection = direction };
 
     // ── ParallaxView extras (spec §12) ──────────────────────────────
@@ -1721,7 +1721,7 @@ public static partial class ElementExtensions
     // ── ColorPicker (spec §3.11 spectrum + bounds) ──────────────────
 
     /// <summary>Shape of the 2D color spectrum (Box or Ring).</summary>
-    public static ColorPickerElement ColorSpectrumShape(this ColorPickerElement el, ColorSpectrumShape shape) =>
+    public static ColorPickerElement ColorSpectrumShape(this ColorPickerElement el, MuxControls.ColorSpectrumShape shape) =>
         el with { ColorSpectrumShape = shape };
 
     /// <summary>Inclusive hue bounds (0–359).</summary>
@@ -1757,14 +1757,15 @@ public static partial class ElementExtensions
     public static InfoBarElement Content(this InfoBarElement el, Element content) =>
         el with { Content = content };
 
-    // ── Expander extra sugar (HeaderTemplate, ContentTransitions) ───
+    // ── Expander extra sugar (HeaderContent, ContentTransitions) ───
 
     /// <summary>
     /// Sets an Element header (overrides the string <c>Header</c> from the
-    /// factory). Mirrors WinUI's <c>HeaderTemplate</c> slot.
+    /// factory). The mounted child is assigned to WinUI's <c>Header</c> property,
+    /// not its <c>HeaderTemplate</c> DataTemplate property.
     /// </summary>
-    public static ExpanderElement HeaderTemplate(this ExpanderElement el, Element header) =>
-        el with { HeaderTemplate = header };
+    public static ExpanderElement HeaderContent(this ExpanderElement el, Element header) =>
+        el with { HeaderContent = header };
 
     /// <summary>Custom <c>TransitionCollection</c> applied to the expanding content area.</summary>
     public static ExpanderElement ContentTransitions(this ExpanderElement el, Windows.UI.Xaml.Media.Animation.TransitionCollection transitions) =>
@@ -2111,6 +2112,10 @@ public static partial class ElementExtensions
     public static TitleBarElement Content(this TitleBarElement el, Element content) =>
         el with { Content = content };
 
+    /// <summary>Sets the leading-edge header slot (typically navigation or contextual controls).</summary>
+    public static TitleBarElement LeftHeader(this TitleBarElement el, Element leftHeader) =>
+        el with { LeftHeader = leftHeader };
+
     /// <summary>Sets the trailing-edge content slot (typically a profile / settings element).</summary>
     public static TitleBarElement RightHeader(this TitleBarElement el, Element rightHeader) =>
         el with { RightHeader = rightHeader };
@@ -2226,6 +2231,16 @@ public static partial class ElementExtensions
 
     public static PersonPictureElement Initials(this PersonPictureElement el, string initials) =>
         el with { Initials = initials };
+
+    /// <summary>
+    /// Sets the avatar image from an absolute URI string, such as an <c>https://</c>
+    /// address or an <c>ms-appx:///</c> asset path. A <see langword="null"/>, empty,
+    /// malformed, or relative value shows no picture, so the control falls back to its
+    /// initials or the generic person glyph; removing the picture on a later render
+    /// clears the previous image.
+    /// </summary>
+    public static PersonPictureElement ProfilePicture(this PersonPictureElement el, string? uri) =>
+        el with { ProfilePicture = uri };
 
     // ── ListView / GridView sugar ───────────────────────────────────
 
@@ -2350,13 +2365,13 @@ public static partial class ElementExtensions
     public static ToggleButtonElement Set(this ToggleButtonElement el, Action<WinPrim.ToggleButton> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
-    public static DropDownButtonElement Set(this DropDownButtonElement el, Action<WinUI.DropDownButton> configure) =>
+    public static DropDownButtonElement Set(this DropDownButtonElement el, Action<MuxControls.DropDownButton> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
-    public static SplitButtonElement Set(this SplitButtonElement el, Action<WinUI.SplitButton> configure) =>
+    public static SplitButtonElement Set(this SplitButtonElement el, Action<MuxControls.SplitButton> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
-    public static ToggleSplitButtonElement Set(this ToggleSplitButtonElement el, Action<WinUI.ToggleSplitButton> configure) =>
+    public static ToggleSplitButtonElement Set(this ToggleSplitButtonElement el, Action<MuxControls.ToggleSplitButton> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
     // Input
@@ -2390,10 +2405,10 @@ public static partial class ElementExtensions
     public static ToggleSwitchElement Set(this ToggleSwitchElement el, Action<WinUI.ToggleSwitch> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
-    public static RatingControlElement Set(this RatingControlElement el, Action<WinUI.RatingControl> configure) =>
+    public static RatingControlElement Set(this RatingControlElement el, Action<MuxControls.RatingControl> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
-    public static ColorPickerElement Set(this ColorPickerElement el, Action<WinUI.ColorPicker> configure) =>
+    public static ColorPickerElement Set(this ColorPickerElement el, Action<MuxControls.ColorPicker> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
     // Date/Time
@@ -2407,17 +2422,17 @@ public static partial class ElementExtensions
         el with { Setters = [.. el.Setters, configure] };
 
     // Progress
-    public static ProgressElement Set(this ProgressElement el, Action<WinUI.ProgressBar> configure) =>
+    public static ProgressElement Set(this ProgressElement el, Action<MuxControls.ProgressBar> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
-    public static ProgressRingElement Set(this ProgressRingElement el, Action<WinUI.ProgressRing> configure) =>
+    public static ProgressRingElement Set(this ProgressRingElement el, Action<MuxControls.ProgressRing> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
     // Media
     public static ImageElement Set(this ImageElement el, Action<WinUI.Image> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
-    public static PersonPictureElement Set(this PersonPictureElement el, Action<WinUI.PersonPicture> configure) =>
+    public static PersonPictureElement Set(this PersonPictureElement el, Action<MuxControls.PersonPicture> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
     public static WebView2Element Set(this WebView2Element el, Action<MuxControls.WebView2> configure) =>
@@ -2485,7 +2500,7 @@ public static partial class ElementExtensions
     public static GridViewElement Set(this GridViewElement el, Action<WinUI.GridView> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
-    public static TreeViewElement Set(this TreeViewElement el, Action<WinUI.TreeView> configure) =>
+    public static TreeViewElement Set(this TreeViewElement el, Action<MuxControls.TreeView> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
     public static FlipViewElement Set(this FlipViewElement el, Action<WinUI.FlipView> configure) =>
@@ -2508,7 +2523,7 @@ public static partial class ElementExtensions
         el with { Setters = [.. el.Setters, configure] };
 
     // Menus
-    public static MenuBarElement Set(this MenuBarElement el, Action<WinUI.MenuBar> configure) =>
+    public static MenuBarElement Set(this MenuBarElement el, Action<MuxControls.MenuBar> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
     public static CommandBarElement Set(this CommandBarElement el, Action<WinUI.CommandBar> configure) =>
@@ -2562,10 +2577,10 @@ public static partial class ElementExtensions
     public static PopupElement Set(this PopupElement el, Action<WinPrim.Popup> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
-    public static RefreshContainerElement Set(this RefreshContainerElement el, Action<WinUI.RefreshContainer> configure) =>
+    public static RefreshContainerElement Set(this RefreshContainerElement el, Action<MuxControls.RefreshContainer> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
-    public static CommandBarFlyoutElement Set(this CommandBarFlyoutElement el, Action<WinUI.CommandBarFlyout> configure) =>
+    public static CommandBarFlyoutElement Set(this CommandBarFlyoutElement el, Action<MuxControls.CommandBarFlyout> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
     // Additional date/time
@@ -2573,7 +2588,7 @@ public static partial class ElementExtensions
         el with { Setters = [.. el.Setters, configure] };
 
     // SwipeControl
-    public static SwipeControlElement Set(this SwipeControlElement el, Action<WinUI.SwipeControl> configure) =>
+    public static SwipeControlElement Set(this SwipeControlElement el, Action<MuxControls.SwipeControl> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
     // AnimatedIcon
@@ -2585,7 +2600,7 @@ public static partial class ElementExtensions
         el with { Setters = [.. el.Setters, configure] };
 
     // ParallaxView
-    public static ParallaxViewElement Set(this ParallaxViewElement el, Action<WinUI.ParallaxView> configure) =>
+    public static ParallaxViewElement Set(this ParallaxViewElement el, Action<MuxControls.ParallaxView> configure) =>
         el with { Setters = [.. el.Setters, configure] };
 
     // MapControl

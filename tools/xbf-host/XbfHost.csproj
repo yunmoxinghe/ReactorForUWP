@@ -1,0 +1,76 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    ══════════════════════════════════════════════════════════════════════════
+    VS XAML 编译管线的产物源（XBF host）
+    ══════════════════════════════════════════════════════════════════════════
+
+    这个工程**不产出最终应用**，只用来让 UWP XAML 编译器把 App 资源层编成 XBF。
+    产出 XBF 的 CompileXaml 任务是 .NET Framework 4.x 程序集，只有 Visual Studio 的
+    MSBuild.exe（CLR4）能加载；dotnet build 跑在 Core MSBuild 上，不会导入
+    WindowsXaml targets。所以本工程必须由 Reactor.XamlPipeline.targets 里的
+    ReactorBuildXbfHost 目标用 VS MSBuild 子进程编译：
+
+        dotnet build <app.csproj> -p:ReactorBuildXbfHost=true
+
+    产物：obj\x64\Release\net11.0-windows10.0.26100.0\win-x64\AppResources.xbf
+          （连同 *.g.cs / XamlTypeInfo.g.cs，证明 XAML 编译器真的跑了）
+
+    AppResources.xaml 是 tools/gen-appresources-xaml.ps1 的生成产物（约 490KB），
+    内容 = 三套主题字典（从 WinUI2ThemeOverrides.xaml 原样搬入）+ 20 条角色别名
+    （构建期从同主题语义画刷深拷贝）+ 3 个命名样式（NamedStyles.xaml）。
+    编译出的 AppResources.xbf 由 Application.LoadComponent 一次装载，取代纯 .NET
+    兼容路径里 WinUI2ThemeResources.Install + SelfContainedNamedStyles.EnsureRegistered
+    两段 C# 引导；XamlControlsResources 仍由 C# 构造（详见 build/Reactor.XamlPipeline.targets）。
+  -->
+  <PropertyGroup>
+    <TargetFramework>net11.0-windows10.0.26100.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
+    <UseUwp>true</UseUwp>
+    <UseUwpTools>true</UseUwpTools>
+    <OutputType>Library</OutputType>
+    <Platforms>x64</Platforms>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <DefaultLanguage>en-US</DefaultLanguage>
+    <RootNamespace>Reactor.XbfHost</RootNamespace>
+    <AssemblyName>XbfHost</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.UI.Xaml" Version="2.8.7" />
+  </ItemGroup>
+  <ItemGroup>
+    <Page Include="AppResources.xaml" />
+    <!--
+      [ReactorXaml] 静态骨架的 XBF 载体（可选）。由 Reactor.XamlGen.targets 的
+      ReactorXamlXbfHost 目标把消费方导出的 .xaml 拷到
+      hosts\<ProjectName>\ReactorXaml\ 再用**工程内相对路径**引入。
+      必须相对：Page 的相对路径决定 XBF 在 PRI 里的资源键，用绝对路径会变成
+      ..\..\..\samples\... 这种键，运行时 ms-appx URI 永远对不上。
+    -->
+    <Page Condition="'$(ReactorXamlHostProjectName)' != ''
+                     and Exists('hosts\$(ReactorXamlHostProjectName)\ReactorXaml')"
+          Include="hosts\$(ReactorXamlHostProjectName)\ReactorXaml\*.xaml" />
+  </ItemGroup>
+
+  <!--
+    把 [ReactorXaml] 骨架编出的 XBF 按「相对 Page 目录」的结构回调给调用方：
+    IntermediateOutputPath\ReactorXaml\X.xbf → $(ReactorXamlHostOutputDir)\ReactorXaml\X.xbf。
+    保留 %(RecursiveDir) 是关键——XBF 在 PRI 里的资源键就是这条相对路径，运行时
+    ms-appx:///hosts/<ProjectName>/ReactorXaml/X.xaml 必须能按同一路径找到它。
+  -->
+  <Target Name="_ReactorCopyXamlXbf"
+          AfterTargets="MarkupCompilePass1"
+          Condition="'$(ReactorXamlHostOutputDir)' != ''">
+    <ItemGroup>
+      <_ReactorXamlXbf Include="$(IntermediateOutputPath)**\*.xbf"
+                       Exclude="$(IntermediateOutputPath)**\AppResources.xbf;$(IntermediateOutputPath)**\FirstFrameProbe.xbf" />
+    </ItemGroup>
+    <Copy Condition="'@(_ReactorXamlXbf)' != ''"
+          SourceFiles="@(_ReactorXamlXbf)"
+          DestinationFiles="@(_ReactorXamlXbf->'$(ReactorXamlHostOutputDir)\%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="false" />
+    <Message Importance="high"
+             Text="Reactor.XbfHost: 回调 @(_ReactorXamlXbf->Count()) 个 XBF 到 $(ReactorXamlHostOutputDir)" />
+  </Target>
+</Project>

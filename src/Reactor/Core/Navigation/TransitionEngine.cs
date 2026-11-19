@@ -579,11 +579,23 @@ internal static class TransitionEngine
         NavigationMode mode)
     {
         var offset = new Vector3(0, VerticalSlideOffset, 0);
-        var easingMode = mode == NavigationMode.Pop
-            ? CompositionEasingFunctionMode.In
-            : CompositionEasingFunctionMode.Out;
-        var easing = CompositionEasingFunction.CreateExponentialEasingFunction(
-            compositor, easingMode, VerticalSlideExponent);
+        // CreateExponentialEasingFunction 与 CompositionEasingFunctionMode 的成员都要求
+        // 10.0.20348+（CA1416 在 Release 下是错误）。本库最低支持 19041，
+        // 低版本回落到等价缓动曲线，避免在旧系统上直接抛异常。
+        CompositionEasingFunction easing;
+        if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 20348))
+        {
+            var easingMode = mode == NavigationMode.Pop
+                ? CompositionEasingFunctionMode.In
+                : CompositionEasingFunctionMode.Out;
+            easing = CompositionEasingFunction.CreateExponentialEasingFunction(
+                compositor, easingMode, VerticalSlideExponent);
+        }
+        else
+        {
+            easing = compositor.CreateCubicBezierEasingFunction(
+                new Vector2(0.1f, 0.9f), new Vector2(0.2f, 1f));
+        }
 
         if (mode == NavigationMode.Pop)
         {

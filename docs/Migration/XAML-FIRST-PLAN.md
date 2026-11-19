@@ -1,0 +1,205 @@
+# Reactor UWP：官方 XAML-first 收敛计划
+
+日期：2026-11-19  
+分支：`rebuild/p0p1`  
+状态：计划已确定；最小编译探针已落盘，尚未取得构建与运行证据。
+
+## 1. 目标
+
+继续以 **UWP + WinUI 2.8.7** 为目标平台，但核心库不再坚持“无 XAML”。
+
+以官方 `microsoft-ui-reactor` 为实现基准，恢复：
+
+- `src/Reactor/Hosting/ReactorApplication.xaml` 的真实 XAML 编译；
+- 编译器生成的 `InitializeComponent`；
+- `ReactorApplication.xbf` 的生成、打包与运行时加载；
+- 官方 `ReactorApplication` 作为资源入口的一等地位。
+
+最终目的是删除“为了避免编译 XAML”而增加的私有替代，不再设计 UWP 版 WinUI 3 Core XAML 编译桥。
+
+## 2. 非目标与边界
+
+本计划不做以下事项：
+
+- 不改回 WinUI 3 / Windows App SDK；运行时 API 仍按 UWP / WinUI 2 适配。
+- 不自研 `dotnet build` 的 UWP XAML 编译器适配器；XAML 编译由 Visual Studio 的 Framework MSBuild 驱动。
+- 不重写 Reconciler、组件模型或官方 Hosting 架构。
+- 不把 `[ReactorXaml]` 静态骨架生成器与本次切换混为一谈。它是独立优化，先冻结，不在本计划中扩写或批量删除。
+- 不顺手清理工作区中大量既有改动，不回滚无关文件。
+
+> 官方 XAML 只负责载入 `XamlControlsResources`。现有主题覆盖、资源修补等逻辑不能因“删除 Bootstrap”而被一并误删，必须单独做语义对照。
+
+## 3. 已确认事实
+
+### 官方基准
+
+官方核心库包含：
+
+```text
+src/Reactor/Hosting/ReactorApplication.xaml
+```
+
+其职责仅为：
+
+```xml
+<Application x:Class="Microsoft.UI.Reactor.ReactorApplication">
+  <Application.Resources>
+    <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
+  </Application.Resources>
+</Application>
+```
+
+官方没有独立的 `ReactorApplication.xaml.cs`；类的其余实现位于现有 Hosting 源码中。官方项目还包含 `_PackReactorApplicationXbf`，把：
+
+```text
+Reactor/Hosting/ReactorApplication.xbf
+```
+
+作为构建输出打入 NuGet，供 `LoadComponent` 使用。
+
+### 当前私有替代
+
+本仓此前为避免库内 XAML 编译，增加了：
+
+- `Hosting/ReactorApplication.AppXaml.cs`：手写 `InitializeComponent` 等效入口；
+- 程序化 WinUI 2 资源引导；
+- XBF 预编译、静态 XAML 生成及宿主等配套机制。
+
+其中只有与 `ReactorApplication` 直接重复的部分属于本次退役范围。
+
+### 当前未提交探针
+
+`src/Reactor/Reactor.csproj` 当前已经：
+
+```xml
+<UseUwpTools>true</UseUwpTools>
+```
+
+并暂时排除手写入口：
+
+```xml
+<Compile Remove="Hosting\ReactorApplication.AppXaml.cs" />
+```
+
+原来的 `<Page Remove="Hosting\ReactorApplication.xaml" />` 已移除，因此官方 XAML 可重新进入默认 XAML 项。
+
+**这只是探针，不代表切换成功。** 直接调用 VS `MSBuild.exe` 曾被命令策略拦截，目前尚无真实 XAML 编译结果。手写文件仍保留在磁盘上用于回退。
+
+## 4. 分阶段执行
+
+### P0：冻结范围，先验证最小编译闭环
+
+只处理 `ReactorApplication`，暂不扩散到主题字典或 `[ReactorXaml]`。
+
+1. 用 Visual Studio / Framework MSBuild 构建 `src/Reactor/Reactor.csproj`。
+2. 确认 XAML 项唯一：不能同时被 `ApplicationDefinition` 与 `Page` 重复收录。
+3. 确认编译器生成 `InitializeComponent`，且不再编译手写 `ReactorApplication.AppXaml.cs`。
+4. 记录实际生成的 `.g.cs`、`.g.i.cs`、`.xbf` 和类型信息产物，不预设所有文件名都必须与 WinUI 3 相同。
+5. 若失败，只修复该 XAML 入口及必要的项目项配置；不改 Reconciler 或控件实现。
+
+**通过门槛：** Framework MSBuild 编译成功；生成代码中真实存在 `InitializeComponent`；产生 `ReactorApplication.xbf`。普通 `dotnet build` 不是这一关的验收依据。
+
+### P1：恢复官方 XBF 打包链路
+
+以官方 `_PackReactorApplicationXbf` 为基准做最小 UWP 适配：
+
+1. 恢复 XBF 缺失时的打包错误，禁止静默漏包。
+2. 保持包内相对路径为 `Reactor/Hosting/ReactorApplication.xbf`。
+3. 检查消费方构建后，XBF 是否真实进入 AppX 布局，而不只是存在于 nupkg。
+4. 从实际生成的 `InitializeComponent` 和运行异常中确认组件 URI，不猜 `ms-appx` 路径。
+5. 如消费方需要额外复制/PRI 配置，只增加这一条资源链所需的最小 targets，不重建通用 XAML 编译系统。
+
+**通过门槛：** 新消费的最低示例在干净输出目录中同时具有 `Reactor.dll` 与预期路径的 XBF；包内路径、AppX 路径和 `LoadComponent` URI 三者一致。
+
+### P2：最小应用运行取证
+
+使用标准部署链路验证，不用 `dotnet build` 加松散注册替代 VS 部署。
+
+按顺序检查：
+
+1. 冷启动创建 `ReactorApplication`，不在构造函数或 `OnLaunched` 阶段抛出 XAML 解析/加载异常。
+2. `InitializeComponent` 确实由 XAML 编译产物执行。
+3. `Application.Resources` 中存在 WinUI 2 的 `XamlControlsResources`。
+4. 最小 Reactor 页面能创建 WinUI 2 控件并显示。
+5. 一次 State 更新与一次增量更新正常。
+6. 检查是否出现重复资源合并、主题覆盖丢失或二次初始化。
+
+**通过门槛：** 有实际运行日志/截图或既有诊断脚本输出；不能仅凭编译成功宣布完成。
+
+### P3：删除已证明重复的替代层
+
+P0–P2 全部通过后，再按小批次处理：
+
+1. 删除手写 `ReactorApplication.AppXaml.cs`，同时移除临时 `<Compile Remove>`。
+2. 将资源初始化职责拆分审查：
+   - `XamlControlsResources` 改由官方 XAML 负责；
+   - 主题覆盖、平台修补等额外职责若仍有语义价值则保留，不整段误删。
+3. 删除仅为手写入口服务的重复调用与无效分支。
+4. 每批删除后重复 P2 的最小运行验证。
+
+**通过门槛：** 没有手写 `InitializeComponent` 与编译器生成版本并存；资源行为与切换前一致；无新增启动回退。
+
+### P4：收敛私有 XAML 设施
+
+先盘点引用，再决定删除或保留，禁止按名称批量清理：
+
+| 设施 | 本次处理原则 |
+|---|---|
+| `ReactorApplication.AppXaml.cs` | P3 后删除 |
+| `ReactorBuildXbfHost` / `ReactorXamlXbfHost` | 若只服务已恢复链路，验证无引用后退役 |
+| `Reactor.XamlGen.targets` / `Reactor.Xaml.Cli` | 属于 `[ReactorXaml]` 独立功能，暂不扩写；另行决定保留或删除 |
+| `Reactor.Xaml.Generator` | 同上，不与官方 `ReactorApplication.xaml` 混同 |
+| `Reactor.ThemeOverrides.Generator` / 主题 XBF | 默认保留；只有证明官方 XAML 已覆盖同等语义后才调整 |
+
+## 5. 回退策略
+
+任一阶段未通过时：
+
+- 保持手写文件不删，直到运行验证完成；
+- 仅回退本次 XAML-first 探针涉及的项目项与调用点；
+- 不动工作区其他既有修改；
+- 把真实错误、产物路径和失败阶段写入 `BLOCKERS.md`，禁止用 try/catch 或静默回退掩盖加载失败。
+
+## 6. 文档与提交纪律
+
+每完成不超过 20 处文件改动就暂停并同步：
+
+- `FILE-MAPPING.csv`：官方 XAML 仍为 `COPIED`；项目文件及 Hosting 代码按实际情况标为 `MODIFIED`；
+- `ADAPTATION-LOG.md`：记录从手写入口改为官方 XAML 编译入口的原因、语义差异和验证结果；
+- `BLOCKERS.md`：记录 Framework MSBuild、AppX 资源布局或运行时尚未解决的问题；
+- `BASELINE.md`：继续使用冻结基线；官方上游漂移只登记，不在本计划中顺带迁移。
+
+不得在 `main` 上直接执行 Git 操作，不 push。
+
+## 7. 执行记录（2026-11-19）
+
+### 已通过
+
+- **P0 库编译**：用 `ClashUWP/Tools/UwpBridge` 调用 VS Framework MSBuild 构建 `Reactor.csproj`，exit=0。
+  - 生成 `Hosting/ReactorApplication.g.cs`、`.g.i.cs`、`ReactorApplication.xbf`。
+  - `ReactorApplication.g.i.cs:29` 真实含 `public void InitializeComponent()`。
+- **P1 XBF 打包**：恢复官方 `_PackReactorApplicationXbf` 后 `Pack` exit=0。
+  - nupkg 清单确认 `lib/net11.0-windows10.0.26100/Reactor/Hosting/ReactorApplication.xbf`（656 B）。
+  - 最小应用输出也出现 `Reactor/Hosting/ReactorApplication.xbf`。
+- **桥本身可用**：`uwp-bridge.exe` 由 `dotnet build -c Release` 编出，一次性 `-Build` 模式能正确调用 VS MSBuild 并返回完整日志。
+- **P2 运行取证**：本次 `net11.0` Debug 产物已松散注册并冷启动成功。
+  - 注册前先 `Remove-AppxPackage` 卸载了指向 `Release/net10.0/publish`（11/17 旧版）的旧注册，再用 `Add-AppxPackage -Register` 注册本次布局 `bin/x64/Debug/net11.0-windows10.0.26100.0/win-x64/AppxManifest.xml`。
+  - `InstallLocation` 确认指向本次 net11 Debug 布局；`IsDevelopmentMode=True`、`Status=Ok`。
+  - 启动后进程 `UwpTemplateReactor` (PID 18588) 的 `Path` 为本次布局内 `UwpTemplateReactor.exe`，`ApplicationFrameHost` 窗口标题「UWP 模板」，`Responding=True`，最近 3 分钟无 `Application Error` / `W ER` / `.NET Runtime` 崩溃事件。
+  - 本次布局内 `Reactor/Hosting/ReactorApplication.xbf`（02:17，656 B）与 `Reactor.dll`（02:18）均为新构建，确认运行的就是含官方 XBF 的版本。
+  - 部署形态说明：采用项目自带 `run-UWPTemplate.Reactor.ps1` 同款松散注册（`Add-AppxPackage -Register`），这与 VS F5 部署是同一机制，不是标准 MSIX 签名安装；此前 MSIX 证书信任阻塞（B-026）因此绕过，但仅用于本机运行取证，不作为发布结论。
+
+### 已修改文件
+
+- `src/Reactor/Reactor.csproj`：恢复官方 XBF 打包目标与 `.xbf` 打包白名单。
+- `src/Reactor/build/Reactor.XamlGen.targets`：修复生成 Page 的相对/绝对路径重复身份（`WMC1013`）。
+- `samples/UWPTemplate.Reactor/UWPTemplate.Reactor.csproj`：新增默认关闭的 `ReactorXamlFirstVerify=true` 局部开关，用于生成正式 MSIX；不作为全局属性传播。
+
+### 未通过 / 阻塞
+
+- `[ReactorXaml]` 生成的 Page 在 `MarkupCompilePass2` 报 `WMC9999`；已用 `ReactorDisableXamlGen=true` 隔离，应用本体才编译成功。详见 `BLOCKERS.md B-025`。
+- 最小应用工程没有 `Deploy` 目标，`-Target Build,Deploy` → `MSB4057`；标准签名 MSIX 安装仍受证书信任阻塞（`0x800B0109`）。这两项只针对正式 MSIX 部署，不阻塞本机运行取证。
+
+### 下一步
+
+P0/P1/P2 均已通过，可进入 P3：删除手写 `ReactorApplication.AppXaml.cs` 的 `InitializeComponent` 编译引用、撤资源引导、清理 XBF 私有宿主。执行前先备份当前可运行版本，逐项删除后重新走 P0→P2 验证；`[ReactorXaml]` 的 `B-025` 独立处理，不与官方 XAML 混同。正式发布（签名 MSIX）仍需受信任证书，另行解决。

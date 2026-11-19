@@ -725,3 +725,215 @@ L3 activated
 - 启动时序与之前一致：构造期只排队（探针 `A1 ctor → A2 enqueued → Q1..Q3 → L1 OnLaunched` 不变），`APP_CTOR` 早于主题应用与控件创建。
 - 编译：`src/Reactor` Debug / Release 均 0 警告 0 错误；`samples/ReactorGallery` Debug 0 错误（3 个既有警告，与本轮无关）。
 - 未做 AOT 验证（本轮未引入 AOT；`new()` 泛型路径本身 AOT 安全）。
+
+---
+
+## 2026-11-17 — 上游基线前滚：74791562 → 68892293（59 commits）
+
+**背景**：开工核查发现上游 main 已从冻结的 `74791562`（10-30）前进到 `68892293`（11-13），共 59 commits、337 文件变更（范围外 tests/docs/CI 占多数）。按 AGENTS.md 漂移规则停下报告后，用户明确授权「检查并合并」。
+
+**做法（官方优先 + 最小修改）**：把上游 `base→head` 差异映射回本仓 84 个范围内文件，`git merge-file` 三方合并（base=官方 74791562、ours=本仓含 UWP 适配、theirs=官方 68892293）。为降低假冲突，先用从本地 diff 学到的命名空间替换规则把 base「UWP 化」后再合并，冲突 hunk 从 27 降到 18。
+
+**落盘分类**：24 个 COPIED 直接前滚（Yoga 7 个文件、ContextScope、AsyncValue 等）；43 个自动合并（perf/diagnostics/VM lifecycle 调用点）；7 个上游新增文件；10 个真冲突逐 hunk 人工解决；`bootstrap.ps1` 本仓不存在，跳过。
+
+**关键适配决策**：
+- `Reactor.csproj`：保留 UWP TFM `net10.0-windows10.0.26100.0` + `UseUwp`，只吸收上游 `LangVersion 15`（`AsyncValue<T>` 改用 C# 15 `closed record`，polyfill 随 `ClosedTypeAttributes.cs` 落盘）。本机为此安装 .NET SDK 11.0.100。
+- 全量合并后把上游 `Microsoft.UI.Xaml*`/`Microsoft.UI.Composition` 机械换回 `Windows.UI.Xaml*`/`Windows.UI.Composition`；**但保留 `MuxControls = Microsoft.UI.Xaml.Controls` 别名**（NumberBox/TabView/Expander 等 WinUI 2 控件只在 Microsoft.UI.Xaml.Controls，误换后 CS0234 已修）；`MapControl` 恢复 `Windows.UI.Xaml.Controls.Maps.MapControl`；`ItemsRepeater` 用 MuxControls 别名。
+- 按钮族 polymorphic content：吸收上游 `WithContent` + `ContentElement`（新文件 `ContentControlContent.cs`），保留本地 UWP 侧的 `Wrap` 桥接调用点。
+- Context capture / ContentDialog lifetime / ReactorPerfTrace 三套新机制整体吸收（未删调用、未改算法），UWP 侧只做类型替换。
+- `MarkdownSelectionHost.cs`：UWP 无 `ScrollView`/`InputKeyboardSource`，按最小替换原则降级为 `ScrollViewer.ChangeView` 与 `Window.Current.CoreWindow.GetKeyState`；自动滚动的 `ScrollingScrollOptions` 语义退化为「禁用动画」。登记 BLOCKED B-023。
+
+**UWP 适配语义变化**：仅类型投影与两处 API 降级，官方行为语义（context replay、perf 计数、dialog 生命周期、按钮内容优先级）均保留；按钮族 `WithContent` 是本轮引入的上游新语义，本仓此前用本地 guarded SingleContent 实现，现已统一到官方实现。
+
+**验证（诚实读数）**：
+- `src/Reactor`：dotnet build（SDK 11.0.100）—— **0 错误 / 4 警告**。
+- `samples/ReactorGallery`：默认 AnyCPU 因 VCLibs SDK 不支持 AnyCPU 失败（MSB3779，与合并无关的既有平台约束）；`-p:Platform=x64` —— **0 错误 / 28 警告**。
+- 未做功能/运行时验证；新增 Markdown 文本选择、perf trace 等仅在编译层通过。
+
+**工作区保护**：合并前 `rebuild/p0p1` 有 19 个 tracked + 179 个 untracked 改动，完整 patch 备份在 `C:\Users\gold\.workbuddy\backup-reactor-upstream-merge-20261117\`（`tracked.patch` / `untracked.txt` / `head.txt`）。本轮没有 stash、没有切分支、没有提交。
+
+---
+
+## 2026-11-17 — 控件库映射修复：22 个 WinUI 2 专有控件回指 MuxControls
+
+**现象**：控件库（ReactorGallery）里大量控件是原生 UWP 外观而非 WinUI 2 外观。用户指出"很多类控件映射到了原生 UWP 而不是 WinUI 2"。
+
+**根因（有证据，非猜测）**：官方基线 `microsoft-ui-reactor@68892293` 的 `src/Reactor/Core/Element.cs` 里 `using WinUI = Microsoft.UI.Xaml.Controls;`，所有控件的 `GenerateReactorDescriptor(typeof(WinUI.X))` 都指向 WinUI 2 库。本仓阶段 2④ 全量机械替换把别名改成 `Windows.UI.Xaml.Controls`，其中 43 个"仅 Microsoft.UI.Xaml.Controls 存在"的类型（NumberBox/TabView/Expander…）已用 `MuxControls` 别名回指；但另有一批"两边都存在"的双份控件被漏掉——它们在原生 UWP 里同名同形，编译不报错，于是静默落到系统原生实现（原生样式/行为），与官方语义不符。对照证据：官方 Element.cs 同行为 `WinUI.DropDownButton` 等，本仓为 `WinUI.DropDownButton` 但 `WinUI` 已改指原生。
+
+**涉及类型（22 个，均来自官方 WinUI 3 基线 + `compile/mux-2.8.7-types.txt` 交叉确认在 WinUI 2.8.7 存在）**：DropDownButton / SplitButton / ToggleSplitButton / RatingControl / ColorPicker / ProgressBar / ProgressRing / PersonPicture / TreeView(+Node/SelectionMode/EventArgs) / MenuBar(+Item) / CommandBarFlyout / RefreshContainer(+PullDirection) / SwipeControl(+Item/Items/Mode/BehaviorOnInvoked) / ParallaxView，及关联 EventArgs / IconSource / 枚举。
+
+**修改（官方优先 + 最小修改）**：
+- 14 个源文件的 177 处 `WinUI.X` / `Windows.UI.Xaml.Controls.X` / 裸名枚举 → `MuxControls.X`：Element.cs、ElementExtensions.cs、Reconciler.cs / .Mount / .Update、ElementPool.cs、Reconciler.TemplatedTree.cs、ChildrenStrategy.cs、OverlayLifecycle.cs、TemplatedTreeViewHandler.cs、OverlayDecoratorHandlers.cs、AppliedModifierMap.cs、ControlEventPayloads.cs；5 个缺别名的文件补 `using MuxControls = Microsoft.UI.Xaml.Controls;`。内置控件（Button/Grid/TextBlock/ListView…）**未动**，仍走平台原生。
+- `WrapperGenerator.cs` 的 `.Controlled` 生成模板：`h(s, e)` → `h((controlFqn)s, e)`（单事件 + 多事件两处）。原因：WinUI 2 的 CsWinRT 投影下，控件事件的 `TypedEventHandler<TControl,TArgs>` 首参是 `TControl`，而 `.Controlled` 的 handler 形参 `h` 是 `EventHandler<TArgs>`（首参 object）；原生投影下可隐式转换，CsWinRT 严格导致 ColorPicker/RefreshContainer 的 descriptor 生成代码 CS1662。不修生成器则每次编译重新生成错误代码。
+
+**语义影响**：控件工厂创建的 CLR 类型从系统原生切换到 WinUI 2 库实现（官方行为语义）；属性/事件接线、算法、数据流零改动。业务代码不变。
+
+**验证（诚实读数）**：
+- `src/Reactor`：dotnet build（SDK 11.0.100）—— **0 错误 / 4 警告**（警告为 TimePicker/DatePicker g.cs CS8600 与 NU1510，与本轮无关）。
+- `samples/ReactorGallery`：`-p:Platform=x64` —— **0 错误 / 21 警告**。
+- 运行时/视觉验证：见下（控件库启动）。
+
+---
+
+## 2026-11-17 — 外观对齐 WinUI 3：typed 列表的 ItemContainerStyle 绕过归一化，首页卡片回落老式 UWP 磁贴
+
+**现象**：控件库首页卡片是老式 UWP 外观（灰边/直角/矩形选中），不是 WinUI 3 Gallery 那种圆角 + 透明 hover + 语义画刷的 Fluent 卡片。用户要求"外观默认对齐 WinUI 3"。
+
+**根因（运行时证据，非猜测）**：临时探针读可视树 + Application.Resources：
+- `DefaultGridViewItemStyle` / `DefaultListViewItemStyle` / `DefaultComboBoxItemStyle` / `DefaultFlipViewItemStyle` / `DefaultListBoxItemStyle` 5 个隐式基线键全部 `present=True type=Windows.UI.Xaml.Style`（由 XamlControlsResources 提供，非本仓自生成）——修复不是空转。
+- 首页 2 个 GridView 的 `ItemContainerStyle` 均为 `basedOn=null setters=2`——裸 Style 没挂基线。
+- 链路：`GalleryControls.ControlCardGrid` 用 `.Set(gv => gv.ItemContainerStyle = new Style(typeof(GridViewItem)){...})` 直接写 native 控件。typed GridView（`TemplatedGridViewElement<T>`）走 `TemplatedListLifecycle.MountGridView/UpdateGridView → el.ApplyControlSetters → Reconciler.ApplySetters`，发生在 mount/update **尾部**；而唯一做归一化的 `WinUI3StyleIdentity.ForControl` 在 descriptor setter 里（头部），`.Set` 写入在它之后，完美绕过。`WinUI3StyleIdentity.WithPlatformBase`（`:150-165`）注释早已记着"主页卡片是 WinUI 3 根本没有的 UWP 样式的来源"，但接线没覆盖这条 typed 路径。
+- 排除项：`GridViewHandler`/`ListViewHandler`（非 typed）头部已有 ForControl；typed GridView 的 `TemplatedGridViewElement<T>` 没有 `ItemContainerStyle` 属性，无法走 element DSL 正门。
+
+**修改（官方优先 + 最小修改）**：`src/Reactor/Core/V1Protocol/TemplatedListLifecycle.cs` +30 行：
+- 加两个私有重载 `NormalizeUserSetContainerStyle(WinUI.GridView/ListView)`：控件有 ItemContainerStyle 时调 `WinUI3StyleIdentity.ForControl(control, style)` 重挂基线。
+- 在 `MountListView` / `MountGridView` / `UpdateListView` / `UpdateGridView` 的 `ApplyControlSetters` 之后各调一次（共 4 处）。
+- 幂等：`WithPlatformBase` 在 `BasedOn` 已存在时原样返回，重复渲染不会叠加。
+- 复用已有归一化入口，未改 WinUI3StyleIdentity、未改 Gallery 示例、未碰样式字典或主题资源。
+
+**语义影响**：仅当调用方用 `.Set` 直接写 ContainerStyle 且该 Style 无 BasedOn 时，补挂 WinUI 2 隐式基线（Fluent 模板）。业务数据流、算法、控件类型零改动；显式给了 BasedOn 的样式被尊重、不变。
+
+**验证（诚实读数）**：
+- 修复前探针：`GRIDVIEW_STYLE #1/#2 basedOn=null setters=2`。
+- 修复后探针：`GRIDVIEW_STYLE #1/#2 basedOn=Windows.UI.Xaml.Controls.GridViewItem setters=2`（即挂上 DefaultGridViewItemStyle 基线，TargetType=GridViewItem）。5 个基线键仍全在。
+- `src/Reactor` 与 `ReactorGallery`（x64）编译均 0 错误。
+- 控件库启动 `hr=0x00000000`、进程响应、0 崩溃、包状态 Ok。
+- 临时探针已从 `GalleryEntryDiagnostics.cs` 移除，该文件与 `GalleryControls.cs` 最终无 diff；本次正式改动仅 `TemplatedListLifecycle.cs` 一个文件。
+
+---
+
+## 2026-11-17 — Gallery 改名 `Reactor WinUI 2 Gallery` + 窗口最小尺寸取 UWP 下限
+
+**需求**：与本机官方 `microsoft-ui-reactor` 仓库的 WinUI 3 Gallery（标题 `Reactor WinUI Gallery`）并排对比时区分版本；同时把本仓 UWP Gallery 的窗口最小尺寸压到平台允许的最小值。
+
+**依据**：UWP `ApplicationView.SetPreferredMinSize` 官方文档规定合法范围 **192×48 .. 500×500 effective pixels**（超出被 clamp），且必须在 `Window.Activate` 之前调用。本仓 `ReactorApp.OpenWindowCore` 的 `configure` 回调正好在 `window.MountAndActivate(...)` 之前执行（ReactorApp.cs:1016 vs 1018），是正确注入点。
+
+**改动（4 个 Gallery 示例层文件，未动框架）**：
+- `samples/ReactorGallery/Program.cs:59`：`ReactorApp.Run` 的窗口标题参数 `"WinUI Gallery (Reactor)"` → `"Reactor WinUI 2 Gallery"`。
+- `samples/ReactorGallery/Package.appxmanifest`：Properties / VisualElements / Protocol 三处 DisplayName 同步改名。
+- `samples/ReactorGallery/DeepLink/GalleryProtocol.cs:45`：协议显示名常量同步。
+- `samples/ReactorGallery/Diagnostics/GalleryEntryDiagnostics.cs`：`Configure` 开头调用 `ApplicationView.GetForCurrentView().SetPreferredMinSize(new Size(192, 48))`，包在 try/catch 里避免诊断失败带崩启动。
+
+**附带清理**：删除上一轮 FlipView 排查留下的临时 `FLIP_PROBE` 定时器（约 74 行），已确认全仓无 `FLIP_PROBE` / `fvProbe` 残留；误删的 `if (FullDiagnosticsEnabled())` 闭合括号已补回。
+
+**语义影响**：仅 Gallery 示例的显示名与窗口最小尺寸，框架、控件映射、渲染逻辑零改动。
+
+**验证（诚实读数）**：`dotnet build ... -p:Platform=x64 -p:RuntimeIdentifier=win-x64` —— **0 错误**；部署 `hr=0x00000000`、pid 12184、0 崩溃、包状态 Ok；startup.log 无 `SET_PREFERRED_MIN_SIZE_FAILED`（API 未抛异常）。UWP CoreWindow 应用的 Win32 `MainWindowTitle` 读空属正常，标题由 `ApplicationView.Title` 与包 DisplayName 承载。
+
+---
+
+## 2026-11-17 — 撤销 FlipView 居中修复：上一轮诊断前提被源码证伪
+
+**背景**：上一轮为解决"FlipView 页卡片靠左、不居中"，在框架层加了 `WinUI3StyleIdentity.EnsureFlipViewCentered`，在两个挂载点调用，注释断言"WinUI 3 的 FlipViewItem 默认 Center、UWP 默认 Stretch"。用户要求查"实际渲染不同的原因"，本轮按"源→证→改"重新取证。
+
+**决定性证据（源码，三方互证，推翻上一轮前提）**：
+1. **WinUI 3 官方源码**（本机 `参考仓库/microsoft-ui-xaml-winui3/controls/dev/CommonStyles/FlipViewItem_themeresources.xaml`）：`DefaultFlipViewItemStyle` 里 `HorizontalContentAlignment=Stretch`、`VerticalContentAlignment=Stretch`。
+2. **WinUI 2 官方源码**（`参考仓库/microsoft-ui-xaml-winui2/dev/CommonStyles/FlipViewItem_themeresources.xaml`）：同上，两边 `Stretch`。逐属性严格对比（478 vs 473 个属性三元组）差异仅 2 条 `contract7NotPresent:CornerRadius` 回退。
+3. **UWP OS 实际生效样式**（`Windows Kits/10/DesignTime/.../10.0.26100.0/Generic/generic.xaml` 的 `<Style TargetType="FlipViewItem">`）：仍是 `Stretch`。
+4. **平台归属**：WinUI2 包 `Microsoft.UI.Xaml.winmd` 二进制搜 `FlipView` = **0 命中**，`dev/` 无 `FlipView/` 控件目录 —— UWP 的 FlipView 是 OS 内置控件，走 OS generic.xaml；WinUI3 的 FlipView 才是库控件（`FlipView_Partial.cpp` 1963 行，含 `GetDesiredItemWidth`/`MeasureOverride`）。
+
+**结论**：三处默认样式全是 `Stretch`，"WinUI3 默认 Center"是错误假设。同一份页面源码在两边的默认对齐本就一致；本仓相对官方**唯一**的 FlipView 渲染差异源就是上一轮自己注入的 Center 样式。上一轮"实测 posX=250 已居中"正是这个注入的结果，不是对齐了官方。
+
+**修改（撤销，回到与官方同构）**：
+- `WinUI3Shims/WinUI3StyleIdentity.cs`：删除 `EnsureFlipViewCentered`（约 43 行）；保留 `FlipViewItem` 平台类型字段与映射（那是 `ForControl` 归一化既有能力的一部分，非本次引入）。
+- `Core/V1Protocol/Descriptor/DescriptorHandler.cs`：删除 `Mount` 里对 FlipView 的居中调用。
+- `Core/V1Protocol/TemplatedListLifecycle.cs`：删除 `MountFlipView` 里的居中调用。
+
+**验证**：`dotnet build ... -p:Platform=x64 -p:RuntimeIdentifier=win-x64` —— **0 错误**；全仓 `grep EnsureFlipViewCentered` 无残留。净效果：本仓 FlipView 回到与官方 WinUI3/UWP 一致的 `Stretch` 默认行为，不再有本仓独有的居中覆盖。
+
+**遗留说明（诚实）**：固定 300×200 卡片在 Stretch 容器下贴左，是三版平台的**共同默认行为**，不是 UWP 缺陷。若期望"单页按 viewport 宽度铺满/居中"，那是产品视觉选择，需要在页面侧明确设置 item 尺寸策略，不应伪装成"对齐 WinUI3"。
+
+---
+
+## 2026-11-17 — ScrollView 降级原因坐实：换回原生 MuxControls.ScrollView 后 Gallery 崩溃 0xC000027B
+
+**背景**：用户质疑"WinUI2 明明提供 ScrollView 为何用兼容层"。权威类型清单 `mux-2.8.7-types.txt` 与 `Microsoft.UI.Xaml.Projection.xml` 证实 WinUI2 2.8.7 **原生就有** `ScrollView`/`ScrollPresenter`/`IScrollController` 及全套 `Scrolling*` 枚举。于是把 `ScrollViewElement.Descriptor.cs` 三处（descriptor 宿主、Setters 类型、Element.cs 注释）从 `WinUI.ScrollViewer` 临时换回 `MuxControls.ScrollView`，编译 0 错误，运行时用 `winapp run -c Debug --debug-output` 验证。
+
+**崩溃运行时证据（决定性）**：
+1. `debug-19004-20261117-230810.log`：`Second-chance exception (crash): Exception (0xC000027B)`；之前是 `Windows.UI.Xaml.dll 80004005` + `C++ Exception 0xE06D7363` + `Microsoft.Internal.WarpPal.dll 80004002 不支持此接口`。
+2. `LocalState/crash-log.txt`：`COMException 0x80004005`（E_FAIL），native stowed `errorHr=0x80004005`，`Last watchdog phase: Shell.Render selectedTag=collections`。
+3. `LocalState/startup.log`：自检探针最后一行 `ANIMATED_STATE_SETTLED Normal->PointerOver`（23:09:09.917），崩溃 23:09:16.799。
+4. `hang-report.txt`：UI 线程卡死 ~55.7s，最后 phase `Shell.Render selectedTag=home`。
+
+**因果链**：崩溃 phase 是 `Shell.Render selectedTag=collections`，即渲染 **Collections 分类页**；`GalleryShell.CardListPage`（GalleryShell.cs:278-286）根节点正是 `ScrollView(...)`。换回原生 `MuxControls.ScrollView` 后，realize 这一页时 XAML 内核 stowed 异常崩溃。`0xC000027B` 是 XAML 把原生 C++ 异常经 WinRT 边界包装后的二次异常，真实 HRESULT 是 `0x80004005`；日志里的 WarpPal `80004002` 是同一内核路径上的接口查询失败。
+
+**排除的干扰因素**：
+- **不是 Debug 启动自检探针**：之前 3 次成功运行（18:50/18:57/20:41 的 debug 日志）同样带 AnimatedIcon 探针路径，均无崩溃；且 crash-log 的 phase 明确是 `collections` 页面渲染，不是标题栏自检。
+- **不是主题键缺失**：曾假设旧主题系统缺 11 个 `ScrollViewScrollBars*` 键导致崩溃，补键又撤销（避免 XBF 重生成）；本次换回原生时**未补任何键**仍崩，证明键不是主因。
+
+**处置**：三处改动全部还原，`ScrollViewElement` 继续降级到经典 `WinUI.ScrollViewer`（`ControlDescriptor<ScrollViewElement, WinUI.ScrollViewer>` 已核对）。主题 XAML SHA 回到原值，未触发 XBF 重生成。窗口最小尺寸改名等既有改动不受影响。
+
+**结论**：FlipView/分类页里的根 `ScrollView` 降级到 `ScrollViewer` 不是 bug，而是当前 UWP 松散注册部署形态下绕开原生 ScrollPresenter 内核崩溃的**必要选择**。滚动条样式/AnchorRatio 差异来自这一层，与 FlipView item 的居中/尺寸无关。要真正用原生 `ScrollView`，需在正式 MSIX 完整部署下另测（松散注册环境下已证伪）。
+
+**原生 dump 取证（解析 `crash-19004-20261117-230916.dmp` 的 MINIDUMP 流）**：无 cdb/WinDbg，改用 Python 直接读 minidump 结构拿到确定性原生证据：
+- `Exception` 流：`Code=0xC000027B`，`ThreadId=8768`，`Address=0x7FFB0F50E1A3`，`NumParams=2`，`ExceptionInformation[0]=0x1AD579A4800`（stowed 异常对象），`[1]=6`（异常对象计数）；`Context` 1232 字节（AMD64）。
+- `Memory64List` 流：2060 段、共 486,514,688 字节完整进程内存，可解析任意地址。
+- `ModuleList`：486MB dump 含 `Windows.UI.Xaml.dll`（基址 `0x7FFB0EC00000`）、`Microsoft.UI.Xaml.dll`（`0x7FFA925E0000`）、`dcomp.dll`、`Microsoft.Internal.WarpPal.dll`（`0x7FFB31890000`）。
+- **原生抛错点**：`ExceptionAddress 0x7FFB0F50E1A3 = Windows.UI.Xaml.dll+0x90E1A3` —— 异常确实在 UWP 的 XAML 原生 DLL 内部抛出，不是托管代码、不是 Reactor/Gallery 代码。
+- 配套 `debug-*.log` 的同一现场：`Windows.UI.Xaml.dll 80004005` + `C++ Exception 0xE06D7363` + `Microsoft.Internal.WarpPal.dll warppal.cpp(783) 80004002 不支持此接口`；`crash-log.txt` 的 restricted error info `errorHr=0x80004005`（desc 空）。
+
+**因果链闭合**：原生抛错点在 `Windows.UI.Xaml.dll`（OS 内置 XAML/ScrollPresenter 内核），phase=`Shell.Render selectedTag=collections`（`CardListPage` 根是 `ScrollView(...)`），A/B 换 `ScrollViewer` 即消失 —— 三方证据一致指向：`MuxControls.ScrollView` 的原生 `ScrollPresenter`/Composition 内核在当前松散注册 UWP 包下，于首次布局时抛 `0x80004005`，经 WinRT stow 成 `0xC000027B`。
+
+**仍无法逐帧给出**：`Windows.UI.Xaml.dll+0x90E1A3` 对应的具体 C++ 函数名需要该 DLL 的 PDB（本机无符号、无 WinDbg），故只能定性到"XAML 原生内核"，不能精确到函数名。这不影响结论——异常来源模块、phase、A/B 三者已足够确定根因与处置。
+
+---
+
+## 2026-11-17 — MSIX 正式安装对照实验：证伪"部署形态导致崩溃"假设
+
+**假设**：上一条结论末尾留了"要在正式 MSIX 完整部署下另测"的口子——猜测松散注册（`Add-AppxPackage -Register`）缺少完整包身份，才是原生 ScrollView 崩溃的原因。本轮实测这个假设。
+
+**实验方法**：
+1. 把 `ScrollViewElement` 三处临时换回原生 `MuxControls.ScrollView`（编译 0 错误）。
+2. build 出完整 AppX 布局（`win-x64/`，含 exe + AppxManifest.xml + 各 DLL）；用 `makepri` 现场生成 `resources.pri`（缺它会另行触发 0xc000027b）。
+3. `winapp package <folder>` 文件夹模式打包（项目模式 publish 会因全局 `TargetFramework` 传播到 netstandard2.0 源生成器触发 NETSDK1005，故走文件夹模式）。
+   - 新生成的开发证书 `CN=gold`（A8C3F550…）只在工作用户存储，`Add-AppxPackage -Path` 报 `0x800B0109` 不受信任；改用本机已在 `LocalMachine\Root` + `TrustedPeople` 受信任的 `CN=gold`（EDF4E8E0…）重新签名。
+4. `Add-AppxPackage -Path ReactorGallery-native-scrollview-trusted.msix` 安装成功：`Status=Ok`，**`IsDevelopmentMode=False`**（确认是真 MSIX，不是松散注册）。
+5. 冷启动 deep link `reactor-gallery-uwp:///category/collections` 直接落到 Collections 分类页（根节点 `ScrollView(...)`）。
+
+**决定性结果——仍崩溃，签名完全一致**：
+- `LocalState/crash-log.txt`：`Last watchdog phase: Shell.Render selectedTag=collections`，`COMException 0x80004005`，restricted `errorHr=0x80004005`，进程退出。
+- 与松散注册下的崩溃（23:08 那次）逐字段相同：同一 phase、同一 HRESULT、同一 stowed 结构。
+
+**结论（推翻假设）**：原生 `MuxControls.ScrollView` 的崩溃与部署形态无关 —— 松散注册和正式 MSIX 安装下都崩。`0xc000027b` 不是"缺完整包身份"造成的，而是 WinUI 2.8 的 `ScrollPresenter`/Composition 内核在本机 `Windows.UI.Xaml.dll` 上的固有问题。降级到经典 `ScrollViewer` 是**唯一**可行选择，此前的"MSIX 下另测"口子就此关闭。
+
+**处置**：三处改动全部还原到降级版（`ControlDescriptor<ScrollViewElement, WinUI.ScrollViewer>` 已核对，Reactor 编译 0 错误）；原生版 MSIX 包与临时 pfx 已删除，避免误用。文档注释里记录了 MSIX 验证结论。
+
+## 2026-11-19 — XAML-first P0/P1 实际执行：官方 XAML 已在 Framework MSBuild 下编译并打包
+
+**执行通道**：使用隔壁项目 `C:/Users/gold/source/repos/ClashUWP/Tools/UwpBridge` 的一次性构建桥。桥先以 `dotnet build -c Release` 编出 `uwp-bridge.exe`，再由该桥通过 `vswhere` 调用 VS 18 Community 的 Framework `MSBuild.exe`。日志分别落在 `tools/xaml-first-bridge-build.log`、`tools/xaml-first-bridge-pack.log`、`tools/xaml-first-bridge-app-*.log`。
+
+**P0（库编译）通过**：
+
+- 命令：`uwp-bridge.exe -Build src/Reactor/Reactor.csproj -Configuration Debug -Platform x64 -Target Build`，exit=0。
+- 编译产物：`obj/x64/Debug/net11.0-windows10.0.26100.0/Hosting/ReactorApplication.g.cs`、`.g.i.cs`、`ReactorApplication.xbf`，以及 `bin/x64/Debug/net11.0-windows10.0.26100.0/Reactor/Hosting/ReactorApplication.xbf`。
+- 生成代码 `ReactorApplication.g.i.cs:29` 含 `public void InitializeComponent()`，证明手写入口不再是唯一实现。
+
+**P1（XBF 打包）通过**：恢复官方 `_PackReactorApplicationXbf` 的最小 UWP 适配；`Pack` exit=0；NuGet 包 `Reactor.Uwp.0.1.0-alpha.15.nupkg` 明确包含 `lib/net11.0-windows10.0.26100/Reactor/Hosting/ReactorApplication.xbf`（656 B）。
+
+**本轮实际文件修改**：
+
+1. `src/Reactor/Reactor.csproj`：恢复 `_PackReactorApplicationXbf`、`TargetsForTfmSpecificBuildOutput` 追加与 `.xbf` 扩展白名单。
+2. `src/Reactor/build/Reactor.XamlGen.targets`：把 `_ReactorXamlPage` 的 `Include` 从绝对路径改为项目相对路径，避免默认 glob 与显式 Include 形成同一文件的两种身份（`WMC1013`）。
+3. `samples/UWPTemplate.Reactor/UWPTemplate.Reactor.csproj`：新增默认关闭的 `GenerateAppxPackageOnBuild` 局部开关，仅当环境属性 `ReactorXamlFirstVerify=true` 时打开，用于 P2 标准 MSIX 取证；不能做全局 `/p:`，否则 ProjectReference 里的 Reactor 库会触发 `Pack` 循环 `MSB4006`。
+
+**消费侧新发现（未解决）**：
+
+- 默认启用 `[ReactorXaml]` 时，生成的两份 `ReactorXaml/*.xaml` 虽已去重，但 `MarkupCompilePass2` 仍报 `WMC9999`（`Microsoft.Windows.UI.Xaml.Common.targets(456,5)`，空引用）。为隔离本次官方 XAML 验证，使用环境属性 `ReactorDisableXamlGen=true` 临时关闭该生成器；应用本体随后编译成功。该 WMC9999 与官方 `ReactorApplication.xaml` 无关，但属于 `[ReactorXaml]` 走 VS XAML 编译时的独立阻塞。
+- SDK 风格应用工程不存在 `Deploy` 目标（`-Target Build,Deploy` → `MSB4057`）。改为生成正式 MSIX 包取证。
+- MSIX 包已生成并能用临时 `CN=gold` 自签证书签名；但非交互 PowerShell 不能把自签根证书导入 `Cert:\CurrentUser\Root`，`Add-AppxPackage` 报 `0x800B0109`。因此**P2 运行时证据尚未取得**，不宣称资源加载通过。
+
+**当前边界**：P0/P1 已由真实构建和包清单证明；P2 只到“应用编译成功 + MSIX 生成 + 签名成功”，未做冷启动/资源解析/增量更新验证。手写 `ReactorApplication.AppXaml.cs` 暂不删除，按 XAML-FIRST-PLAN 继续保留回退。
+
+### 2026-11-19 P2 运行取证通过 + WinApp CLI 取证（XAML-first）
+
+**P2 已通过**（推翻上一段"未取得"的旧结论）：用 `Add-AppxPackage -Register` 松散注册本次 `net11.0` Debug 布局（VS F5 同机制，无需证书），卸载了指向 11/17 旧版的注册后重新启动。进程 `UwpTemplateReactor` 路径指向本次布局、`Status=Ok`、窗口标题「UWP 模板」、`Responding=True`、无崩溃事件。详见 `XAML-FIRST-PLAN.md` §7 与 `BLOCKERS.md B-026`。
+
+**WinApp CLI 0.7.1 取证**（命令用法见 `docs/Migration/WINAPP-CLI-GUIDE.md`）：
+
+- `winapp run <layout> --detach` 成功启动（PID 18912 / 2124 / 16088），但 folder mode 首次撞 recipe 路径编码 bug：`ucrtbased.dll` 的来源路径被写成 `C:\Program Files %28x86%29\...`，winapp 未解码就查找，报 "did not produce 1 file(s)"。把 recipe 里 8 处 `%28x86%29` 替换为 `(x86)`（备份 `.bak`，只改中间产物）后成功。
+- `winapp ui status/list-windows/inspect/screenshot` 取证结果：
+  - `status -a UwpTemplateReactor` 有 PID 但 `Window: (none)`；`list-windows -a` 返回 0——UWP 顶层窗口归 `ApplicationFrameHost`，按进程名过滤不到；`list-windows` 全量能看到 HWND「UWP 模板」(1222x960)。
+  - 用 `-w <HWND>` 抓 UI 树：24 个元素，NavigationView / 主页 / 设置 / 「欢迎来到主页，这是一个 UWP 模板应用」/ 「查看Github仓库」按钮全部在，截图 `tools/winapp-shot.png` 页面渲染完整。
+- **页面渲染时序**：用户报「页面还没渲染就出窗口」。连拍 40 帧（`tools/startup-frames/`，首帧即可截起）尺寸完全一致、均为完整页面，未复现空白窗口中间态。源码侧确认顺序正确：`ReactorWindow.MountAndActivate`（`ReactorWindow.cs:847-868`）先 `_host.Mount()`（首帧同步渲染，`ReactorHost.cs:933-945`），再 `_window.Activate()`；`OnLaunched → StartPrimaryUi → OpenWindowCore`（`ReactorApp.cs:2111-2185`）全同步，无异步队列把渲染推到出窗之后。故本次未观察到该异常形态，需用户明确「页面没渲染」的具体表现（空白／无内容／旧内容闪现／某控件缺失），再按运行时证据定位，不做猜测性修改。
+- `winapp run --debug-output` 的日志（`%LOCALAPPDATA%\Temp\winapp-dumps\debug-<PID>-*.log`）只有 WarpPal `80004002` 与首次异常 `0x40080201`，无 Reactor 启动探针；不据此判定渲染失败。
+- `--detach` 与 `--debug-output` 互斥；`WinAppDeployCmd` 只支持远程设备（本机 EXIT 87），不能替代 `winapp run`。

@@ -1,5 +1,6 @@
-using Windows.UI.Xaml;
+﻿using Windows.UI.Xaml;
 using WinUI = Windows.UI.Xaml.Controls;
+using MuxControls = Microsoft.UI.Xaml.Controls;
 
 namespace Microsoft.UI.Reactor.Core.V1Protocol.Handlers;
 
@@ -18,7 +19,7 @@ namespace Microsoft.UI.Reactor.Core.V1Protocol.Handlers;
 //
 // Mount/Update delegate to the unchanged legacy bodies, so behavior is
 // identical to the pre-port switch path. Unmount owns the per-container hosted
-// view teardown because WinUI.TreeView is a Control, not a generic container
+// view teardown because MuxControls.TreeView is a Control, not a generic container
 // shape the core child walk can recurse through.
 
 /// <summary>§14 — typed, data-driven <c>TreeView&lt;T&gt;</c> (issue #447).</summary>
@@ -28,11 +29,11 @@ internal sealed class TemplatedTreeViewHandler : IDecoratorElementHandler<Templa
         => ctx.Reconciler.MountTemplatedTreeView(el, ctx.RequestRerender);
 
     public UIElement Update(UpdateContext ctx, TemplatedTreeViewElementBase oldEl, TemplatedTreeViewElementBase newEl, UIElement control)
-        => ctx.Reconciler.UpdateTemplatedTreeView(oldEl, newEl, (WinUI.TreeView)control, ctx.RequestRerender) ?? control;
+        => ctx.Reconciler.UpdateTemplatedTreeView(oldEl, newEl, (MuxControls.TreeView)control, ctx.RequestRerender) ?? control;
 
     public V1UnmountDisposition Unmount(UnmountContext ctx, TemplatedTreeViewElementBase? element, UIElement control)
     {
-        var treeView = (WinUI.TreeView)control;
+        var treeView = (MuxControls.TreeView)control;
         ctx.Reconciler.UnmountTypedTreeViewContainers(treeView);
         ctx.Reconciler._typedTreeListControls.Remove(treeView);
         return V1UnmountDisposition.CollectSelf;

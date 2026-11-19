@@ -1,0 +1,18 @@
+# 预编译主题覆盖字典（XBF）的指纹。
+#
+# 两个哈希各管一件事：
+#
+#   xaml: 决定 XBF **内容**的源文件（WinUI2ThemeOverrides.xaml）的 SHA-256。
+#         改了这个 XAML，就必须重新生成 XBF —— 否则入库的 XBF 与编译期生成的
+#         C# 字典（源生成器读的是同一个 XAML）会给出两套不同的颜色值，
+#         而且哪一套生效取决于运行时走的是 XBF 快路径还是编译期生成路径。
+#         构建期护栏（Reactor.csproj 的 _VerifyThemeXbfIsCurrent）会比对这个值，
+#         不一致直接报错。
+#
+#   xbf:  入库产物本身的 SHA-256。用来确认拿到的是被验证过的那一份，
+#         而不是别处拷来的同尺寸文件。
+#
+# 重新生成 XBF 的完整步骤见 notes/reference/xaml-runtime-reverse.md
+# 「预编译主题字典（XBF）的再生成」一节。
+xaml=e3ffb769800ad1f2b76a19fa83de5f28fe96574a56cc7cee48aee0e766b20bb9
+xbf=a1cb4338353ae844baaf4dbb97c32d04e0c64e4804eca34e0645ef11779de109

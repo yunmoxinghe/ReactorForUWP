@@ -1,11 +1,11 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
   <!--
     ══════════════════════════════════════════════════════════════════════════
     UWP 移植版（相对官方 WinUI 3 / WinAppSDK 版本）
     ══════════════════════════════════════════════════════════════════════════
 
     官方版本（samples/ReactorGallery，microsoft-ui-reactor @ 74791562）是一��
-    WinUI 3 桌面应用：UseWinUI=true、net10.0-windows10.0.22621.0、无 RID、
+    WinUI 3 桌面应用：UseWinUI=true、net11.0-windows10.0.22621.0、无 RID、
     WindowsPackageType 可 None 可 MSIX（两套 flavor 靠 GalleryPackaged 切换），
     深度链接用 WinAppSDK 的 AppInstance / ActivationRegistrationManager。
 
@@ -16,7 +16,7 @@
     相对官方的差异只有三类，且全部是"平台外壳"，不是"画廊内容"：
 
       1. 目标框架 / 打包：UseWinUI → UseUwp(+UseUwpTools)，TFM 降到本仓 UWP 侧
-         统一形态 net10.0-windows10.0.26100.0，MinVersion 19041.0，
+         统一形态 net11.0-windows10.0.26100.0，MinVersion 19041.0，
          Platform x64;arm64 + RID win-x64;win-arm64，恒为 MSIX（UWP 只有打包
          一种形态，官方那套 unpackaged/packaged 双 flavor 在 UWP 下无对应物）。
       2. 深度链接：WinAppSDK 的 AppInstance 单实例转发与 HKCU 协议注册在 UWP
@@ -33,7 +33,7 @@
   -->
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <TargetFramework>net11.0-windows10.0.26100.0</TargetFramework>
     <!-- 19041：与 src/Reactor、Reactor.uwp、UwpLifecycleProbe 一致。 -->
     <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
     <Platforms>x64;arm64</Platforms>
@@ -46,6 +46,13 @@
          缺了它 F5 会退化成跑裸 exe（无包身份 → 0xc0000409）。 -->
     <UseUwp>true</UseUwp>
     <UseUwpTools>true</UseUwpTools>
+
+    <!-- 画廊保持纯 .NET 兼容路径：ReactorAppResources.xbf 目前只在
+         samples/UWPTemplate.Reactor 上做过完整 UI / 速度验证；画廊的诊断页
+         依赖 SelfContainedNamedStyles 写进资源树的那些诊断键，而 XBF 路径
+         会跳过 EnsureRegistered。未验证前不让它隐式切到编译产物路径。
+         要在画廊上启用，删掉本行并先跑一轮 Gallery 的 UI 自检。 -->
+    <ReactorSuppressAppResourcesXbf>true</ReactorSuppressAppResourcesXbf>
 
     <!-- AOT 对照实验开关（默认关闭）：dotnet publish -c Release -p:ReactorAot=true。
          这里不直接用命令行全局属性 PublishAot=true，因为全局属性会传播到所有
@@ -131,6 +138,10 @@
 
       目录结构必须与 ms-appx:/// 的路径一致（即保留 Assets/ 这一层）。
     -->
+    <!-- 预编译主题覆盖字典（XBF）**不再手工登记**：它随 Reactor 库分发，
+         由库侧 build/Reactor.ThemeXbf.targets 注入到输出根（包根），本工程
+         无需任何配置。运行时由 WinUI2ThemeResources.TryLoadXbfOverrides
+         自动探测；文件不存在时回落编译期生成的 C# 字典，行为不变。 -->
     <Content Include="Assets\ControlImages\**\*.png" />
     <Content Include="Assets\SampleImages\**\*.png" />
     <Content Include="Assets\GalleryIcon.ico" />

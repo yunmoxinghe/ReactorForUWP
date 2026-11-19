@@ -38,7 +38,7 @@
   <mp:PhoneIdentity PhoneProductId="b3e5d2a4-9c71-4f68-8a03-5d7e91c4b260" PhonePublisherId="00000000-0000-0000-0000-000000000000"/>
 
   <Properties>
-    <DisplayName>WinUI Gallery (Reactor)</DisplayName>
+    <DisplayName>Reactor WinUI 2 Gallery</DisplayName>
     <PublisherDisplayName>Microsoft.UI.Reactor</PublisherDisplayName>
     <Logo>Images\StoreLogo.png</Logo>
   </Properties>
@@ -57,7 +57,7 @@
       Executable="$targetnametoken$.exe"
       EntryPoint="App">
       <uap:VisualElements
-        DisplayName="WinUI Gallery (Reactor)"
+        DisplayName="Reactor WinUI 2 Gallery"
         Square150x150Logo="Images\Square150x150Logo.png"
         Square44x44Logo="Images\Square44x44Logo.png"
         Description="Every WinUI 3 control, rebuilt with the Reactor declarative C# DSL."
@@ -77,7 +77,7 @@
         -->
         <uap:Extension Category="windows.protocol">
           <uap:Protocol Name="reactor-gallery-uwp">
-            <uap:DisplayName>WinUI Gallery (Reactor)</uap:DisplayName>
+            <uap:DisplayName>Reactor WinUI 2 Gallery</uap:DisplayName>
           </uap:Protocol>
         </uap:Extension>
       </Extensions>

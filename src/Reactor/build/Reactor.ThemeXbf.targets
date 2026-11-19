@@ -1,0 +1,129 @@
+﻿<Project>
+  <!--
+    预编译主题覆盖字典（XBF）的分发。
+
+    ── 这是什么 ──────────────────────────────────────────────────────────
+    src/Reactor/theme/ReactorThemeOverrides.xbf 是 WinUI2ThemeOverrides.xaml 的
+    **预编译二进制**。UWP 的 Application.LoadComponent 把
+    `ms-appx:///ReactorThemeOverrides.xaml` 解析到 PRI 里的同名 `*.xbf`，由原生
+    XBF 读取器物化：零文本解析、自带结果缓存。实测（Native AOT UWP 应用）：
+
+        loaded=xbf:Default:1718,Light:1283,HighContrast:1372
+
+    对照：走编译期生成的 C# 字典时 load 段 ~131ms，走 XBF 时 ~29ms。
+
+    ── 为什么要"在包根" ─────────────────────────────────────────────────
+    PRI 里包根的文件索引成 `Files/<文件名>`。`ms-appx:///ReactorThemeOverrides.xaml`
+    只解析到 `Files/ReactorThemeOverrides.xbf`，所以这个文件必须在**包根**，
+    放进任何子目录都匹配不上（实测：Assets/ReactorThemeOverrides.xbf 不会被命中）。
+
+    ── 为什么是"预编译产物入库"而不是"构建时生成" ─────────────────────
+    产出 XBF 的入口是 UWP XAML 编译器的 internal `XbfGenerator`，它 P/Invoke 进
+    原生 genxbf.dll（见 notes/reference/xaml-runtime-reverse.md §2）。而承载它的
+    `Microsoft.Windows.UI.Xaml.Build.Tasks.dll` 是 .NET Framework 程序集，Core
+    MSBuild（dotnet build）加载不了（MSB4062: Microsoft.Build.Utilities.v4.0），
+    只有 VS 的 MSBuild.exe 能编 XBF。于是 XBF 作为**预编译产物**随库分发，
+    由本文件注入消费方。
+
+    ── 消费方零配置 ─────────────────────────────────────────────────────
+    NuGet 消费方：buildTransitive\Reactor.ThemeXbf.targets（本文件）。
+    仓库内 ProjectReference 消费方：根 Directory.Build.targets 导入同一文件。
+    两条路径的相对布局一致（$(MSBuildThisFileDirectory)..\theme\...），所以同一个
+    文件在包内（包根 theme\）与仓库内（src/Reactor\theme\）都解析得到。
+
+    ── 拿不到时的行为 ───────────────────────────────────────────────────
+    文件不存在 / 项目不是 UWP 应用时，什么都不发生：WinUI2ThemeResources 的三级
+    回落链继续走（XBF → 编译期生成字典 → 内嵌文本），语义完全一致，只是慢一点。
+    因此这里的任何失败都是"退化为更慢"，不会改变渲染结果。
+  -->
+
+  <PropertyGroup>
+    <!-- Single-evaluation sentinel: 本文件被 Reactor.targets（包消费方）与根
+         Directory.Build.targets（仓库内消费方）各导入一次。 -->
+    <_ReactorThemeXbfTargetsLoaded>true</_ReactorThemeXbfTargetsLoaded>
+
+    <!-- 相对于本文件所在目录：包内是 <包根>\theme\，仓库内是 src\Reactor\theme\。 -->
+    <_ReactorThemeXbfFile>$(MSBuildThisFileDirectory)..\theme\ReactorThemeOverrides.xbf</_ReactorThemeXbfFile>
+  </PropertyGroup>
+
+  <!--
+    只给 UWP **应用** 装。
+
+    UseUwp=true：项目是 UWP（WinUI 2）目标。src/Reactor 与 Reactor.Advanced 也设
+    它，但它们是库不是应用——库侧带了这份文件只会让每个引用方都白拷一份 257KB。
+    UseUwpTools=true：.NET SDK 侧的 UWP 应用标记（官方 UWP 模板与本仓画廊都设）。
+    两者同时成立才是"UWP 应用"。
+
+    对 legacy UWP（WindowsAppContainer=true，Windows 8.1/10 时代工程）同样适用，
+    那条路的包根同样是 $(OutDir) 或 $(AppxPackageDir)，见下面的目标。
+  -->
+  <ItemGroup Condition="'$(UseUwp)' == 'true' and '$(UseUwpTools)' == 'true'
+                     and Exists('$(_ReactorThemeXbfFile)')">
+    <!--
+      Link/TargetPath 都写成裸文件名：AssignTargetPath 优先取 TargetPath、取不到
+      再取 Link，两者同值 ⇒ 落点是 $(OutDir) 的**根**，而不是某级子目录。
+      这正是 PRI 索引成 Files/ReactorThemeOverrides.xbf 所需的位置。
+    -->
+    <None Include="$(_ReactorThemeXbfFile)"
+          Link="ReactorThemeOverrides.xbf"
+          TargetPath="ReactorThemeOverrides.xbf"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest"
+          Visible="false" />
+  </ItemGroup>
+
+  <!--
+    UWP 打包载荷目录。
+
+    真实 UWP 应用（MSIX 打包）的**载荷根**是 $(OutDir)AppX\，资源索引跑在载荷目录上
+    而不是 $(OutDir) 上，所以文件必须同时出现在载荷根。目录名的归一化与
+    Reactor.targets 里 ReactorCopyNativeToAppX 用的是同一套规则：
+
+      · RID 感知构建的 OutDir 自己就带 win-$(Platform)（…\win-x64\），
+        再拼一层会变成 win-x64\win-x64\AppX\ ⇒ 归一化成 $(OutDir)AppX\；
+      · 没有 RID 子目录时（…\net11.0-windows…\）⇒ $(OutDir)win-x64\AppX\。
+
+    仓库内画廊那条路走的是**松散注册**：布局根就是 $(OutDir) 本身，
+    resources.pri 由 makepri 直接扫这个目录（samples/run-ReactorGallery.ps1），
+    所以上面的 None 项（落在 $(OutDir) 根）已经够了；本目标保证的是
+    真打包那条路。
+  -->
+  <Target Name="_ReactorCopyThemeXbfToAppX"
+          AfterTargets="Build"
+          Condition="'$(UseUwp)' == 'true'
+                     and '$(UseUwpTools)' == 'true'
+                     and Exists('$(_ReactorThemeXbfFile)')">
+    <PropertyGroup>
+      <_ReactorThemeXbfRid>win-$(Platform)</_ReactorThemeXbfRid>
+      <_ReactorThemeXbfRidLower>$(_ReactorThemeXbfRid.ToLowerInvariant())</_ReactorThemeXbfRidLower>
+      <_ReactorThemeXbfAppxDir>$(OutDir)$(_ReactorThemeXbfRid)\AppX\</_ReactorThemeXbfAppxDir>
+      <!--
+        判定要带**转义反斜杠**：$(OutDir) 末尾自带一个 '\'，所以要比的是
+        "以 win-x64\ 结尾"，不是"以 win-x64 结尾"。少了那个 '\'，条件恒为
+        false，落点就变成 win-x64\win-x64\AppX\（多一层 RID）。
+        与 Reactor.targets 的 ReactorCopyNativeToAppX 用同一条规则。
+      -->
+      <_ReactorThemeXbfAppxDir Condition="$(OutDir.ToLowerInvariant().EndsWith('$(_ReactorThemeXbfRidLower)\'))">$(OutDir)AppX\</_ReactorThemeXbfAppxDir>
+    </PropertyGroup>
+    <Copy SourceFiles="$(_ReactorThemeXbfFile)"
+          DestinationFolder="$(_ReactorThemeXbfAppxDir)"
+          SkipUnchangedFiles="true" />
+  </Target>
+
+  <!--
+    legacy UWP（VS 的 UWP 工程）的载荷根由 Microsoft.AppXPackage.Targets 定义为
+    $(AppxPackageDir)。只在目录已经存在时拷——不凭属性名猜目录，避免在非打包
+    工程里凭空造一个空目录。
+  -->
+  <Target Name="_ReactorCopyThemeXbfToUwpPayload"
+          AfterTargets="Build"
+          Condition="'$(AppxPackageDir)' != ''
+                     and Exists('$(AppxPackageDir)')
+                     and '$(UseUwp)' == 'true'
+                     and '$(UseUwpTools)' == 'true'
+                     and Exists('$(_ReactorThemeXbfFile)')">
+    <Copy SourceFiles="$(_ReactorThemeXbfFile)"
+          DestinationFolder="$(AppxPackageDir)"
+          SkipUnchangedFiles="true" />
+  </Target>
+</Project>

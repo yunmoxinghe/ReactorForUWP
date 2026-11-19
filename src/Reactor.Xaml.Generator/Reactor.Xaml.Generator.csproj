@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk" TreatAsLocalProperty="PublishTrimmed">
+
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <!-- Mirror Reactor.Localization.Generator: force AnyCPU so Roslyn can load the
+         generator into csc regardless of the consuming project's $(Platform). -->
+    <AppendPlatformToOutputPath>false</AppendPlatformToOutputPath>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <PublishTrimmed>false</PublishTrimmed>
+    <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
+    <IsRoslynComponent>true</IsRoslynComponent>
+    <RootNamespace>Microsoft.UI.Reactor.Xaml.Generator</RootNamespace>
+    <AssemblyName>Reactor.Xaml.Generator</AssemblyName>
+    <!-- RS2008: analyzer release tracking is not relevant for this experimental
+         source generator (same suppression as Reactor.Wrappers.Generator). -->
+    <NoWarn>$(NoWarn);RS2008</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.CodeAnalysis.Analyzers" PrivateAssets="all" />
+  </ItemGroup>
+
+  <!-- Pure-syntax DSL->XAML translator; also used by the build-time CLI (a separate copy of
+       the same sources keeps the two producers byte-identical).
+
+       These sources are COMPILED INTO this analyzer instead of being a ProjectReference: csc
+       loads analyzer assemblies in isolation, so a helper DLL next to the analyzer is not
+       resolvable at generator run time — that surfaced as
+       CS8785 FileNotFoundException: Reactor.Xaml.Translator, and the generator silently
+       produced nothing (only the post-init attribute file appeared). -->
+  <ItemGroup>
+    <!-- Only the translator itself: ReactorXamlScanner.cs is CLI-only (it does file IO, which
+         RS1035 forbids inside an analyzer) and the generator walks method syntax directly. -->
+    <Compile Include="..\Reactor.Xaml.Translator\XamlTranslator.cs"
+             Link="SharedTranslator\XamlTranslator.cs" />
+  </ItemGroup>
+
+</Project>

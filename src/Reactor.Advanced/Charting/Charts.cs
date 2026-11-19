@@ -469,7 +469,7 @@ public sealed class ChartElement<T> : IChartAccessibilityData
                 return new ChartPointDescriptor(xLabel, yVal, label);
             }).ToArray();
 
-            return [new ChartSeriesDescriptor(seriesName, points)];
+            return new ChartSeriesDescriptor[] { new(seriesName, points) };
         }
     }
 
@@ -482,10 +482,11 @@ public sealed class ChartElement<T> : IChartAccessibilityData
             var (xMin, xMax) = D3Extent.Extent(Data, XAccessor);
             var (yMin, yMax) = D3Extent.Extent(Data, YAccessor);
 
-            return [
-                new ChartAxisDescriptor(ChartAxisType.X, _xAxisLabel, xMin, xMax, _xUnits),
-                new ChartAxisDescriptor(ChartAxisType.Y, _yAxisLabel, yMin, yMax, _yUnits),
-            ];
+            return new ChartAxisDescriptor[]
+            {
+                new(ChartAxisType.X, _xAxisLabel, xMin, xMax, _xUnits),
+                new(ChartAxisType.Y, _yAxisLabel, yMin, yMax, _yUnits),
+            };
         }
     }
 
@@ -905,7 +906,7 @@ public sealed class PieChartElement<T> : IChartAccessibilityData
             }).ToArray();
 
             var seriesName = _seriesNames?.Length > 0 ? _seriesNames[0] : "Slices";
-            return [new ChartSeriesDescriptor(seriesName, points)];
+            return new ChartSeriesDescriptor[] { new(seriesName, points) };
         }
     }
 

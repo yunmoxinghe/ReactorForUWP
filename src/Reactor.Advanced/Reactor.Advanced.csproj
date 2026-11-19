@@ -1,10 +1,10 @@
-<Project Sdk="Microsoft.NET.Sdk" TreatAsLocalProperty="PublishTrimmed">
+﻿<Project Sdk="Microsoft.NET.Sdk" TreatAsLocalProperty="PublishTrimmed">
 
   <PropertyGroup>
     <!-- [UWP-ADAPT 阶段2②] 同 Reactor.csproj：WinUI3/WinAppSDK → UWP/WinUI2 投影，
          见 docs/Migration/ADAPTATION-LOG.md。WindowsPackageType=None 为 WinAppSDK 打包属性，
          UseUwp 下无对应物，一并移除；SupportedOSPlatformVersion 同上移除。 -->
-    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <TargetFramework>net11.0-windows10.0.26100.0</TargetFramework>
     <RootNamespace>Microsoft.UI.Reactor.Advanced</RootNamespace>
     <AssemblyName>Reactor.Advanced</AssemblyName>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -46,7 +46,7 @@
 
   <ItemGroup>
     <!-- [UWP-ADAPT 阶段2①] Microsoft.Graphics.Win2D 1.4.0（仅 net6+/WinAppSDK）→
-         Win2D.uwp 1.28.3（UWP 对应实现，提供 net8.0-windows10.0.19041.0 资产）。 -->
+         Win2D.uwp 1.28.3（UWP 对应实现，提供 net11.0-windows10.0.19041.0 资产）。 -->
     <PackageReference Include="Win2D.uwp" />
   </ItemGroup>
 

@@ -18,6 +18,10 @@ namespace Microsoft.UI.Reactor.Core;
 /// <c>0xc000027b</c>，经 WinRT 边界冒成 <c>combase.dll 0x80004005</c>；托管侧
 /// 既没有 FirstChanceException，也没有 Reconcile 异常栈。WER 里所有崩溃桶完全一致。
 /// 把同一批页面换成系统 <c>ScrollViewer</c> 后崩溃全部消失（A/B 矩阵已验证）。</para>
+/// <para>2026-11-17 追加验证：正式 MSIX 安装（IsDevelopmentMode=False，非松散注册）
+/// 下换回原生 ScrollView 仍以完全相同的签名崩溃（phase=collections，
+/// COMException 0x80004005 / stowed 0xC000027B）。故崩溃与部署形态无关，
+/// 降级到经典 ScrollViewer 是 WinUI 2.8 + 本机 XAML 内核下的必要选择。</para>
 /// <para>因此这里保留 <c>ScrollView(...)</c> 的 DSL 与全部调用点，只把宿主换掉，
 /// 并把 <c>Scrolling*</c> 属性映射到经典 ScrollViewer 的对应枚举。AnchorRatio 在
 /// 经典控件上没有对应语义，明确忽略。</para>

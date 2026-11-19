@@ -133,7 +133,7 @@ internal sealed class ToggleButtonEventPayload
 /// SplitButtonClickEventArgs&gt;</c>, not a plain RoutedEventHandler.</summary>
 internal sealed class SplitButtonEventPayload
 {
-    public global::Windows.Foundation.TypedEventHandler<Windows.UI.Xaml.Controls.SplitButton, Windows.UI.Xaml.Controls.SplitButtonClickEventArgs>? ClickTrampoline;
+    public global::Windows.Foundation.TypedEventHandler<MuxControls.SplitButton, MuxControls.SplitButtonClickEventArgs>? ClickTrampoline;
 }
 
 /// <summary>Spec 047 §14 Phase 3 batch 5 — RichEditBox TextChanged payload.
@@ -223,8 +223,8 @@ internal sealed class ExpanderEventPayload
 internal sealed class ToggleSplitButtonEventPayload
 {
     public global::Windows.Foundation.TypedEventHandler<
-        Windows.UI.Xaml.Controls.ToggleSplitButton,
-        Windows.UI.Xaml.Controls.ToggleSplitButtonIsCheckedChangedEventArgs>? IsCheckedChangedTrampoline;
+        MuxControls.ToggleSplitButton,
+        MuxControls.ToggleSplitButtonIsCheckedChangedEventArgs>? IsCheckedChangedTrampoline;
 }
 
 /// <summary>Spec 047 §14 Phase 3 batch 9 — SplitView named-slot container
@@ -351,11 +351,11 @@ internal sealed class SelectorBarEventPayload
 internal sealed class TreeViewEventPayload
 {
     public global::Windows.Foundation.TypedEventHandler<
-        Windows.UI.Xaml.Controls.TreeView,
-        Windows.UI.Xaml.Controls.TreeViewItemInvokedEventArgs>? ItemInvokedTrampoline;
+        MuxControls.TreeView,
+        MuxControls.TreeViewItemInvokedEventArgs>? ItemInvokedTrampoline;
     public global::Windows.Foundation.TypedEventHandler<
-        Windows.UI.Xaml.Controls.TreeView,
-        Windows.UI.Xaml.Controls.TreeViewExpandingEventArgs>? ExpandingTrampoline;
+        MuxControls.TreeView,
+        MuxControls.TreeViewExpandingEventArgs>? ExpandingTrampoline;
 }
 
 /// <summary>Spec 047 §14 Phase 3 finish — Port (9). FlipView
@@ -426,7 +426,7 @@ internal sealed class BreadcrumbBarEventPayload
 internal sealed class RefreshContainerEventPayload
 {
     public global::Windows.Foundation.TypedEventHandler<
-        Windows.UI.Xaml.Controls.RefreshContainer,
+        MuxControls.RefreshContainer,
         Windows.UI.Xaml.Controls.RefreshRequestedEventArgs>? RefreshRequestedTrampoline;
 }
 

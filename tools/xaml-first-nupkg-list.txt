@@ -1,0 +1,48 @@
+Archive:  C:/Users/gold/source/repos/ReactorForUWP/src/Reactor/bin/x64/Debug/Reactor.Uwp.0.1.0-alpha.15.nupkg
+  Length      Date    Time    Name
+---------  ---------- -----   ----
+      478  2026-11-19 02:18   _rels/.rels
+     1795  2026-11-19 02:18   Reactor.Uwp.nuspec
+     1066  2026-10-04 06:38   LICENSE
+     6684  2026-10-04 21:44   README.md
+    10336  2026-11-05 19:40   Square150x150Logo.png
+   460288  2026-11-17 15:41   analyzers/dotnet/cs/Reactor.Analyzers.dll
+    16896  2026-11-17 15:41   analyzers/dotnet/cs/Reactor.Localization.Generator.dll
+   155648  2026-11-17 15:41   analyzers/dotnet/cs/Reactor.Wrappers.Generator.dll
+    34816  2026-11-17 15:41   analyzers/dotnet/cs/Reactor.Xaml.Generator.dll
+     7586  2026-11-17 04:50   build/Reactor.ThemeXbf.targets
+     7069  2026-11-06 15:39   build/Reactor.TypeAliases.targets
+     1380  2026-11-08 06:11   build/Reactor.Uwp.targets
+     3847  2026-11-08 14:10   build/Reactor.UwpEntry.targets
+    18591  2026-11-17 04:50   build/Reactor.XamlGen.targets
+     7586  2026-11-17 04:50   buildTransitive/Reactor.ThemeXbf.targets
+     7069  2026-11-06 15:39   buildTransitive/Reactor.TypeAliases.targets
+    20914  2026-11-14 13:48   buildTransitive/Reactor.Uwp.targets
+     3847  2026-11-08 14:10   buildTransitive/Reactor.UwpEntry.targets
+    18591  2026-11-17 04:50   buildTransitive/Reactor.XamlGen.targets
+   132096  2026-11-17 15:41   buildTransitive/sourcemap/Reactor.SourceMap.Generator.dll
+     3889  2026-11-06 05:19   contentFiles/cs/any/Reactor.Uwp/Usings.cs
+    10752  2026-11-17 05:16   lib/net11.0-windows10.0.26100/Reactor.Wrappers.Abstractions.dll
+  4853248  2026-11-18 18:18   lib/net11.0-windows10.0.26100/Reactor.dll
+   258856  2026-11-18 18:18   lib/net11.0-windows10.0.26100/Reactor.pri
+  2601224  2026-11-18 18:17   lib/net11.0-windows10.0.26100/Reactor.xml
+      656  2026-11-18 18:17   lib/net11.0-windows10.0.26100/Reactor/Hosting/ReactorApplication.xbf
+    57856  2026-10-04 17:54   runtimes/win-arm64/native/Reactor.Uwp.Native.dll
+    57344  2026-10-04 17:53   runtimes/win-x64/native/Reactor.Uwp.Native.dll
+   257183  2026-11-12 16:27   theme/ReactorThemeOverrides.xbf
+  7079208  2026-07-07 17:34   tools/net11.0/Microsoft.CodeAnalysis.CSharp.dll
+   453968  2026-07-07 17:34   tools/net11.0/Microsoft.CodeAnalysis.CSharp.resources.dll
+  3103056  2026-07-07 17:31   tools/net11.0/Microsoft.CodeAnalysis.dll
+    41296  2026-07-07 17:31   tools/net11.0/Microsoft.CodeAnalysis.resources.dll
+     7317  2026-11-17 17:17   tools/net11.0/Reactor.Xaml.Cli.deps.json
+     7168  2026-11-17 15:41   tools/net11.0/Reactor.Xaml.Cli.dll
+    73728  2026-11-17 15:41   tools/net11.0/Reactor.Xaml.Cli.exe
+    13244  2026-11-17 15:41   tools/net11.0/Reactor.Xaml.Cli.pdb
+      191  2026-11-17 17:17   tools/net11.0/Reactor.Xaml.Cli.runtimeconfig.dev.json
+      270  2026-11-17 17:17   tools/net11.0/Reactor.Xaml.Cli.runtimeconfig.json
+    25600  2026-11-17 15:41   tools/net11.0/Reactor.Xaml.Translator.dll
+    17392  2026-11-17 15:41   tools/net11.0/Reactor.Xaml.Translator.pdb
+     1166  2026-11-19 02:18   [Content_Types].xml
+      829  2026-11-19 02:18   package/services/metadata/core-properties/nuget.psmdcp
+---------                     -------
+ 19842024                     43 files
