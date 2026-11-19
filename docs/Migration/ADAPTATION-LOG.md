@@ -937,3 +937,31 @@ L3 activated
 - **页面渲染时序**：用户报「页面还没渲染就出窗口」。连拍 40 帧（`tools/startup-frames/`，首帧即可截起）尺寸完全一致、均为完整页面，未复现空白窗口中间态。源码侧确认顺序正确：`ReactorWindow.MountAndActivate`（`ReactorWindow.cs:847-868`）先 `_host.Mount()`（首帧同步渲染，`ReactorHost.cs:933-945`），再 `_window.Activate()`；`OnLaunched → StartPrimaryUi → OpenWindowCore`（`ReactorApp.cs:2111-2185`）全同步，无异步队列把渲染推到出窗之后。故本次未观察到该异常形态，需用户明确「页面没渲染」的具体表现（空白／无内容／旧内容闪现／某控件缺失），再按运行时证据定位，不做猜测性修改。
 - `winapp run --debug-output` 的日志（`%LOCALAPPDATA%\Temp\winapp-dumps\debug-<PID>-*.log`）只有 WarpPal `80004002` 与首次异常 `0x40080201`，无 Reactor 启动探针；不据此判定渲染失败。
 - `--detach` 与 `--debug-output` 互斥；`WinAppDeployCmd` 只支持远程设备（本机 EXIT 87），不能替代 `winapp run`。
+
+## 2026-11-19 P3 运行验证 — 失败并回退（InitializeComponent 构造期崩溃）
+
+**结论**：P3（构造期调编译器生成的 `InitializeComponent()` + 删手写 `AppXaml.cs`）在最小应用上**启动即崩溃**，验证不通过。已用 `git revert` 回退到 checkpoint `78184c1`，代码树与该 checkpoint 逐字节一致（`git diff 78184c1 HEAD` 为空）。
+
+**运行时证据**（非推测）：
+- 崩溃事件（Application Error 1000，20:46/20:47/20:50/20:51 共 4 次）：
+  `Faulting application: UwpTemplateReactor.exe` / `Faulting module: Windows.UI.Xaml.dll 10.0.26100.9818` /
+  `Exception code: 0xc000027b`（XAML stowed exception）。其中 20:51 那次 `Faulting package: Microsoft.UI.Reactor.UwpTemplate.P3Verify`，确认是 P3 产物。
+- P2（回退前的 `BootstrapWinUi2Resources` 路径）在同样环境能正常启动、UI 树完整、无崩溃（见上一条记录 `tools/winapp-shot.png`）。同一环境、仅 P3 改动后开始崩溃 → 明确回归。
+
+**根因**：本机 VS 18 SDK（10.0.26100.9457）把 `ReactorApplication.xaml` 编成 **Page 形态**（`ComponentResourceLocation.Nested`），生成的 `InitializeComponent()` 内含
+`Application.LoadComponent(this, "ms-appx:///Reactor/Hosting/ReactorApplication.xaml", Nested)`（见 `obj/.../Hosting/ReactorApplication.g.i.cs:36-37`）。
+该路径在构造期触碰 `Application.Resources` → UWP 投影抛 `0x8000FFFF`，再由 XAML 包成 stowed exception `0xc000027b`，进程在 `OnLaunched` 之前退出。
+**这恰好命中 `ReactorApp.cs:1840-1846` 历史注释实测结论**——那段注释说的"官方能这么写是因为 InitializeComponent 不经过 Resources 属性"只在 XAML 编成 `ApplicationDefinition` 模板（只有守卫、无 LoadComponent）时成立；本机编成 Page 形态后该前提不成立。P3 提交里的关键事实校正（"以本机产物为准，是真实加载"）方向对，但低估了 Page 形态 LoadComponent 的构造期风险。
+
+**P3 过程中踩到的环境坑（与代码无关，记录下来避免重复）**：
+- `winapp run <layout> --debug-output` 会因 debugger attach 失败（`Arg_COMException`）留下一个调试锁定的 UWP 僵尸进程（PID 9000，`Access is denied` 杀不掉、命令行空、占住 AUMID），后续所有 AUMID 激活被它拦截。
+- 该僵尸用 `taskkill /F`、`Stop-Process -Force`、进程树终止均无法清除；本机未装 `plmdebug.exe`（Windows Kits Debuggers 目录不存在），无法用 `plmdebug /disableDebug` 解除调试锁。`winapp unregister --force` 只能清注册，清不掉僵尸。`create-debug-identity` 因 `runFullTrust` 功能校验失败（0x80080204）也走不通。
+- winapp folder 模式用 recipe 组装布局时按文件大小判 "unchanged"，P3 新旧 `Reactor.dll` 同为 4853248 字节（hash 也相同，因改动进的是 AOT native），不会重新拷贝；AOT native `native/UwpTemplateReactor.exe` 体积 30559744→30560768 才是 P3 真正生效的证据。
+- 结论：本机验证 UWP 应用**不要用 `--debug-output`**（会留僵尸堵死后续启动），用 `--detach` 或松散注册 + shell AUMID 激活。
+
+**处置与当前状态**：
+- revert 提交：`2b0125b`（文档）/ `36659dd`（代码）；HEAD 代码树 = `78184c1`。
+- 手写 `ReactorApplication.AppXaml.cs` 与 `<Compile Remove>` 已恢复；构造函数不再调 `InitializeComponent()`；官方 XAML 仍正常编译、XBF 仍入包（P0/P1 成果保留）。
+- 临时改动的中间 manifest/recipe 已从 `.p3bak` 还原；遗留 `AppX.p3old`、`AppX/.winapp/debug`、`.debug` manifest 属中间产物，不影响源码。
+
+**后续**：XAML-first 停在 P2（产物级对齐官方：XAML 编译 + XBF 打包 + 运行通过）。P3「构造期由 XAML 物化控件资源」这条路在本机 SDK 下被证明不可行；若要继续靠拢官方，方向应是让 XAML 编成 `ApplicationDefinition` 模板（去掉 Page/Nested 形态的 LoadComponent），或维持现有 C# 资源引导（已验证稳定），不要再直接在构造期调 Page 形态的 `InitializeComponent()`。
