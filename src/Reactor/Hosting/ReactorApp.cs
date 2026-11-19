@@ -1822,6 +1822,15 @@ public partial class ReactorApplication : Application, IXamlMetadataProvider
 
     public ReactorApplication()
     {
+        // [XAML-first P3] 对齐官方：由编译器生成的 InitializeComponent() 加载
+        // ReactorApplication.xaml（<Application.Resources><XamlControlsResources/></...>），
+        // 让控件资源层由 XAML 运行时物化为 Application.Resources。
+        // 注意本机 VS XAML 编译器把它编成 Page 形态（ComponentResourceLocation.Nested），
+        // 生成的 InitializeComponent 内含 Application.LoadComponent(this, ..., Nested)，
+        // 与早期反编译的 ApplicationDefinition 模板（只有守卫+DEBUG 钩子）不同 —— 以本机产物为准。
+        InitializeComponent();
+
+        // ===== 以下为切换前的历史推理，保留作决策记录 =====
         // P3(UWP) 顺序对照（资源引导时机是与官方不一致的一处）：官方这里走
         // InitializeComponent()，但反编译 CSharpAppPass1.cs 确认 Application 模板生成的
         // InitializeComponent 只含 _contentLoaded 守卫与 DEBUG 钩子，不含 LoadComponent；
@@ -1973,12 +1982,30 @@ public partial class ReactorApplication : Application, IXamlMetadataProvider
                 return false;
 
             var appResources = Resources;
-            // 控件资源层保持 C# 构造，顺序与兼容路径一致：先 XamlControlsResources，
-            // 再 XBF 里编译好的主题字典 / 别名 / 样式。
-            var controls = new global::Microsoft.UI.Xaml.Controls.XamlControlsResources();
-            controls.ControlsResourcesVersion =
-                global::Microsoft.UI.Xaml.Controls.ControlsResourcesVersion.Version2;
-            appResources.MergedDictionaries.Add(controls);
+            // [XAML-first P3] 官方 ReactorApplication.xaml 的 InitializeComponent 已把
+            // XamlControlsResources 物化为 Application.Resources 本身（继承 ResourceDictionary），
+            // 顺序在构造期、本队列回调之前。这里只在缺失时才补 C# 构造，避免两套控件样式。
+            // 判定与旧路径一致：Resources 自身或任一 MergedDictionary 是 XamlControlsResources 即算已有。
+            var hasXamlControlsResources =
+                appResources is global::Microsoft.UI.Xaml.Controls.XamlControlsResources;
+            if (!hasXamlControlsResources)
+            {
+                foreach (var dictionary in appResources.MergedDictionaries)
+                {
+                    if (dictionary is global::Microsoft.UI.Xaml.Controls.XamlControlsResources)
+                    {
+                        hasXamlControlsResources = true;
+                        break;
+                    }
+                }
+            }
+            if (!hasXamlControlsResources)
+            {
+                var controls = new global::Microsoft.UI.Xaml.Controls.XamlControlsResources();
+                controls.ControlsResourcesVersion =
+                    global::Microsoft.UI.Xaml.Controls.ControlsResourcesVersion.Version2;
+                appResources.MergedDictionaries.Add(controls);
+            }
             appResources.MergedDictionaries.Add(compiled);
 
             // 资源树换了内容，丢掉 ThemeRef 的 (键,主题) 解析缓存。

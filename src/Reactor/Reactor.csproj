@@ -545,10 +545,5 @@
     <AdditionalFiles Include="ThemeGen\WinUI2ThemeOverrides.themegen" />
   </ItemGroup>
 
-  <ItemGroup>
-    <!-- XAML-first：官方 Hosting/ReactorApplication.xaml 重新进入 UWP XAML 编译。
-         手写等价物暂时保留在磁盘上作回退参考，但不能再与生成代码一起编译。 -->
-    <Compile Remove="Hosting\ReactorApplication.AppXaml.cs" />
-  </ItemGroup>
 </Project>
 
