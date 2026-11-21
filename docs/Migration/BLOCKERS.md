@@ -44,3 +44,14 @@
 
 
 | B-027 | `src/Reactor/Reactor.csproj`（ApplicationDefinition alias / `_PackReactorApplicationXbf`）、`src/Reactor/Hosting/ReactorApplication.xaml` | UWP 应用根通过名为 `App.xaml` 的 ApplicationDefinition 自动载入 Application XAML；纯代码 consumer 可只写 `ReactorApp.Run<T>()` | **运行机制已证实，产品构建集成仍阻塞：** 隔离库把同内容文件物理命名为 `App.xaml` 后输出 `Reactor/App.xbf`，纯代码 consumer 实测 `RequestedTheme=Dark`；但官方物理源名 `Hosting/ReactorApplication.xaml` 未能通过已测 alias 机制保持相同逻辑名。 | `Link/TargetPath=App.xaml` 在 clean Reactor Debug 后仍报 `CS2001`（找不到 `ReactorApplication.g.i.cs`）；预声明 `obj/App.xaml` 并在 pass 1 前复制，日志虽显示已 stage，XAML compiler 仍报 `WMC9999` 缺文件；物理 `App.xaml` runtime probe 本身通过，临时源码已还原；完整 MSIX recipe 另报 `APPX0002` / `MRMSupportLibrary.GetLocation` 空引用。consumer 同时另有 App.xaml 与库 Page/Nested 的对照组崩溃 `0xC000027B`，具体冲突根因未证实。 | 找到不改变 consumer 根代码、保留官方 XAML 内容/映射的稳定生成式 `App.xaml` item；验证 XAML/C# 构建、XBF/PRI/包路径、干净 PackageReference consumer 冷启动及资源/控件读取。成功前保留当前 C# bootstrap，不能把临时物理改名 probe 当产品完成 |
+
+
+## 2026-11-20 本轮产品集成状态修订（优先于上表 B-021 / B-027 的历史描述）
+
+- **B-021 — 部分解除**：共享库已有物理 `App.xaml` 唯一 `ApplicationDefinition`；模板与 Gallery 两份 `resources.pri` 均索引 `Reactor/App.xbf`；两个 consumer 以原有入口松散注册并激活成功，无匹配崩溃事件。隔离 probe 的 `RequestedTheme=Dark` 读回证明 UWP 根加载机制本身确实物化 XAML。生产代码已检测根 `Application.Resources` 中现有 `XamlControlsResources` 并避免重复合并，缺失时保留 Version2 fallback。**未闭环**：本轮未直接把生产运行时 `Application.Resources` 对象类型写入诊断日志；也未覆盖 metadata、完整控件交互/状态更新和像素一致性。
+- **B-027 — 主要构建路径已接通，复制维护与正式打包仍待收口**：通过物理 `src/Reactor/App.xaml` 同内容副本（SHA-256 与 `Hosting/ReactorApplication.xaml` 相同）满足 UWP basename 要求；Framework MSBuild 生成 `Reactor/App.xbf`，PackageReference targets 复制到消费者 output/publish，consumer PRI 已索引。消费者入口与根组件未改。该实现是显式物理副本而非生成式 alias，后续更改官方源 XAML 时必须保持副本同步；可考虑加自动 hash 护栏。标准 MSIX recipe 仍未通过，详见 B-028。
+- **本轮运行口径**：模板激活当时窗口「UWP 模板」、`Responding=True`；Gallery 脚本检测到可见「Reactor WinUI 2 Gallery」窗口且启动日志到达主题/标题栏诊断。之后 Gallery 的 `Get-Process.Responding=False` 且后续进程轮询为空；无对应 Application 1000/1001 崩溃事件，原因未明，故持续响应性、前台交互与正常退出原因都不标记完成。Gallery `ANIMATED_ICON` 两个 `Animate.State` attachable-property 解析诊断也未解决。
+
+| 编号 | 文件/位置 | 官方用法 | 阻塞点 | 已尝试 | 解锁条件 |
+|---|---|---|---|---|---|
+| B-028 | 模板与 Gallery 的 Framework MSBuild MSIX recipe（`WinAppSdkGenerateAppxPackageRecipe` / `MRMSupportLibrary.GetLocation`） | 生成可分发且能由标准安装链安装的 MSIX；根 `Reactor/App.xbf` 与 PRI 必须进入最终包 | 两消费者本轮均生成运行布局文件，但在 MSIX recipe 阶段报 `APPX0002` 并出现 `MRMSupportLibrary.GetLocation` 空引用；因此完整 MSIX 构建/安装未通过。该错误不等于 C#/XAML 编译失败，也不等于松散注册运行失败 | 两项目 Framework MSBuild 产物随后使用 `Add-AppxPackage -Register` 松散注册；两份 PRI `makepri dump` 都含 `Reactor/App.xbf`；分别激活成功且无匹配崩溃事件 | 定位 recipe 空引用的真实输入/版本条件并修复；再以干净输出重建 MSIX、安装并复验，不以 loose registration 替代正式包验证 |

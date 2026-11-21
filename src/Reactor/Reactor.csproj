@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <!-- [UWP-ADAPT 阶段2②] TFM/投影模式切换（原因与语义见 docs/Migration/ADAPTATION-LOG.md）：
@@ -273,21 +273,20 @@
     </ItemGroup>
   </Target>
 
-  <!-- [UWP-ADAPT XAML-first] 恢复官方 _PackReactorApplicationXbf 的最小 UWP 适配。
-       官方 ReactorApplication.xaml 已重新进入 UWP XAML 编译；VS Framework MSBuild
-       会把生成的 ReactorApplication.xbf 放到 $(TargetDir)Reactor\Hosting\。
-       NuGet 默认不收 .xbf，必须显式允许该扩展，否则消费方 LoadComponent 找不到资源。
-       路径与官方保持一致：lib/<tfm>/Reactor/Hosting/ReactorApplication.xbf。 -->
+  <!-- [UWP-ADAPT XAML-first] UWP 根加载器只自动发现名为 App.xaml 的 ApplicationDefinition。
+       App.xaml 是 Hosting/ReactorApplication.xaml 的同内容 UWP basename 副本；原 Page 项在下方排除。
+       Framework MSBuild 将根 XAML 编译为 $(TargetDir)Reactor\App.xbf；NuGet 默认不收 .xbf，
+       因此必须显式允许该扩展并打包此根 XBF，PackageReference targets 再复制到消费应用布局。 -->
   <PropertyGroup>
     <TargetsForTfmSpecificBuildOutput>$(TargetsForTfmSpecificBuildOutput);_PackReactorApplicationXbf</TargetsForTfmSpecificBuildOutput>
     <AllowedOutputExtensionsInPackageBuildOutputFolder>$(AllowedOutputExtensionsInPackageBuildOutputFolder);.xbf</AllowedOutputExtensionsInPackageBuildOutputFolder>
   </PropertyGroup>
   <Target Name="_PackReactorApplicationXbf">
-    <Error Condition="!Exists('$(TargetDir)Reactor\Hosting\ReactorApplication.xbf')"
-           Text="ReactorApplication.xbf was not found at '$(TargetDir)Reactor\Hosting\ReactorApplication.xbf'. Build src/Reactor with Visual Studio MSBuild before packing." />
+    <Error Condition="!Exists('$(TargetDir)Reactor\App.xbf')"
+           Text="App.xbf was not found at '$(TargetDir)Reactor\App.xbf'. Build src/Reactor with Visual Studio MSBuild before packing." />
     <ItemGroup>
-      <BuildOutputInPackage Include="$(TargetDir)Reactor\Hosting\ReactorApplication.xbf"
-                            TargetPath="Reactor\Hosting\ReactorApplication.xbf" />
+      <BuildOutputInPackage Include="$(TargetDir)Reactor\App.xbf"
+                            TargetPath="Reactor\App.xbf" />
     </ItemGroup>
   </Target>
 
@@ -546,8 +545,12 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- XAML-first：官方 Hosting/ReactorApplication.xaml 重新进入 UWP XAML 编译。
-         手写等价物暂时保留在磁盘上作回退参考，但不能再与生成代码一起编译。 -->
+    <!-- UWP ApplicationDefinition root: compile the physical App.xaml above instead of
+         treating either root or the official-named source XAML as a Page. The official
+         Hosting/ReactorApplication.xaml remains byte-for-byte unchanged; the root copy
+         preserves its x:Class and resources but must use UWP's reserved App.xaml basename. -->
+    <Page Remove="App.xaml" />
+    <Page Remove="Hosting\ReactorApplication.xaml" />
     <Compile Remove="Hosting\ReactorApplication.AppXaml.cs" />
   </ItemGroup>
 </Project>

@@ -89,3 +89,21 @@ UWP `Windows.UI.Xaml` 与 WinUI 3 `Microsoft.UI.Xaml` 是不同 WinRT/XAML 类�
 - `XAML-FIRST-PLAN.md` 的状态/“下一步可进入 P3”与同文 P3 失败日志、ADAPTATION-LOG 回退记录矛盾。
 - `PHASE3-LIFECYCLE.md` 对激活/生命周期/多视图仍有旧的未实现表述；当前 B-002/B-003 又仍是真实局部风险，需分开更新。
 - FILE-MAPPING 有状态值不符合约定、失效路径、hash/字段结构问题；此次仅对 ReactorApp.cs 记录本轮改动，不做批量台账重写。
+
+
+## 2026-11-20 本轮行为对照补充：App.xaml 根与消费者运行
+
+本节以本轮实际构建/松散部署读数修订前文根 XAML“产品 alias/PRI 尚未打通”的时间点状态。官方源码参照版本仍受文件开头所述本地只读 clone `74791562…` 与冻结 `BASELINE.md` commit `68892293…` 不一致的限制；这不是一次对冻结 commit 的全量源码重审。
+
+| 行为面 | 官方 Reactor / WinUI 3 形状 | 本地 Reactor / UWP WinUI 2 形状 | 本轮证据与差异结论 |
+|---|---|---|---|
+| 泛型入口 | 通用 `ReactorApp.Run<TRoot>(...)`；Gallery 根为 `GalleryShell`，probe 的 `TextOnlyRoot` 不是官方 Gallery 组件。 | 保留 `Run<TRoot>`，另有 `Run<TRoot,TApp>` 供已有派生 UWP Application；模板/Gallery 的 `Program.cs`、`App.cs` 未改。 | 四个 consumer 文件相对 HEAD 无差异。官方入口形状可用；消费者仍使用各自既有根和 App 子类。 |
+| 根 XAML | 官方源码名为 `Hosting/ReactorApplication.xaml`，资源声明 `XamlControlsResources`；官方应用路径使用其编译入口。 | 为满足 UWP 根发现契约，以字节一致物理副本 `src/Reactor/App.xaml` 编作唯一 ApplicationDefinition；两份 PRI 都包含 `Reactor/App.xbf`。ReactorApp 不调用旧 Page/Nested `InitializeComponent`。 | 隔离 probe 的 `RequestedTheme=Dark` 读回证明机制；生产根 XBF/PRI 路径和两个 consumer 激活已验证。生产运行没有直接输出 `Application.Resources` runtime type，所以资源对象是否由根 XBF 提供仍以平台加载机制 + 源码 guard + probe 交叉支撑，不伪称直接读回。 |
+| 控件资源/主题 | 官方由 Application XAML 提供 `XamlControlsResources`，WinUI 3 控件资源与 WinAppSDK 资源体系。 | 根资源存在时复用；缺失时仍以 WinUI 2 Version2 C# fallback 补齐；Reactor 自有主题/别名资源继续独立加载。 | Gallery 报 `THEME_RESOURCES loaded=xbf`，三主题计数 1718/1283/1372；此日志是 Reactor 主题资源，不是 `Reactor/App.xbf` 的直接加载日志。不能由此推论像素或所有控件模板相同。 |
+| WinRT/XAML 类型与控件 | `Microsoft.UI.Xaml`、WinAppSDK 控件 CLR/DP/XAML metadata 身份。 | `Windows.UI.Xaml` + WinUI 2/MUX；simple-name alias 与部分 shim 对接，缺少的 WinUI 3 控件无法凭 alias 伪造 sealed CLR 类型/DP/模板身份。 | 本轮 Gallery 创建窗口且无崩溃，但 `ANIMATED_ICON` 的两个 `Animate.State` attachable-property 路径仍记录 XamlParseException；这明确不是全面控件行为等价。 |
+| Reconciler、输入、状态 | 官方组件/Element/Reconciler 逻辑是迁移基准。 | 核心更新模型保留，平台差异集中在控件、Dispatcher、WinRT API 适配；本轮没有执行交互、State 更新或增量更新对照。 | 不从本次“启动到窗口”推断状态更新/卸载语义等价；仍按功能验证阶段单独验收。 |
+| 窗口与生命周期 | WinAppSDK AppWindow/Windowing 与 Windows App SDK dispatcher/XAML 生命周期。 | UWP ApplicationView/CoreWindow/DispatcherQueue 等价映射；UWP 无对应的桌面窗口特性保留为已登记边界/降级。 | 本轮只验证包激活、启动日志、窗口创建；Gallery 后续进程未再出现且 `Responding=False`，无崩溃事件，持续响应原因未证实。 |
+| NuGet/打包 | 官方 XBF sidecar 使用官方 `Reactor/Hosting/...` 包路径。 | UWP 根资源使用 `Reactor/App.xbf`；buildTransitive target 负责 PackageReference output/publish 复制。 | 两 consumer PRI 均索引根 XBF；两消费者 MSIX recipe 仍在 `APPX0002` / `MRMSupportLibrary.GetLocation` 失败。loose registration 成功不等于正式 MSIX 成功。 |
+| AOT/全量视觉 | 官方 WinUI 3 基线不与 UWP runtime 自动等价。 | UWP/WinUI2 的 metadata/provider、控件类型、主题、XAML 资源和 AOT 都有各自限制。 | 本轮没有做 Native AOT、trim、截图像素差异、高对比度或完整 PackageReference clean-room 语义对照；这些项目继续保持未验证。 |
+
+**当前结论**：这次已把“UWP 根 XAML basename + 共享库分发 + 原消费者入口”从隔离 probe 推进到生产工程/两消费者的构建产物、PRI 与松散激活；用户无需改入口或根组件。对齐的是根加载路径和应用资源意图，不是整个 WinUI 3/WinAppSDK Reactor 的所有控件、生命周期或视觉语义。当前已知未通过项为 MSIX `APPX0002` 与 Gallery `Animate.State` 诊断；持续响应和状态交互仍未证。

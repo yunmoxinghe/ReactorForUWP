@@ -997,3 +997,30 @@ L3 activated
 - 物理 `App.xaml` 原型在 XAML/C# 编译后，完整 MSIX recipe 因 `WinAppSdkGenerateAppxPackageRecipe` 的 `MRMSupportLibrary.GetLocation` 空引用报 `APPX0002`。松散布局能用于本机运行 probe；正式 NuGet/MSIX 资源/PRI 链仍未验证。其余 build 读数含既有 `NU1510`、两个生成 wrapper `CS8600` warning。
 
 **处置与下一步：** 不把当前 Page/Nested `InitializeComponent()` 接回 `ReactorApplication` 构造函数，不改 consumer 根代码，不移除当前 dispatcher bootstrap 或手写回退。继续研究一个可重复、保持官方 XAML 源文件名与内容不变的 build-time `App.xaml` alias，并验证包内 `Reactor/App.xbf` / consumer PRI；成功后再做干净 PackageReference 运行与 XamlControlsResources/控件验证。当前可标记为“UWP App.xaml basename 根加载机制已实测”，不能标记“产品根 XAML 已对齐”。
+
+
+## 2026-11-20 — UWP App.xaml 根 ApplicationDefinition 生产接入与双消费者复核
+
+**目的**：按用户要求让共享 Reactor 库像 UWP 根应用一样交由平台发现并载入 `App.xaml`，不改模板与 Gallery 的入口/根组件，不把 probe 用的 `TextOnlyRoot` 当成官方 Gallery 根。
+
+**修改文件与原实现 → 新实现**：
+- 新增 `src/Reactor/App.xaml`，内容与本地官方路径 `src/Reactor/Hosting/ReactorApplication.xaml` 逐字节相同（两文件当前 SHA-256 均为 `7C852E4317DFC452998F07F26F1297941BE3C1810256B726FA17ACB3A7027FFF`）。该物理副本只满足 UWP 根发现所需的 `App.xaml` basename；官方命名源文件仍保留不变。
+- `src/Reactor/Reactor.csproj`：不再把这两个 XAML 当 Page；将物理 `App.xaml` 作为唯一 `ApplicationDefinition`，根 XBF 打包路径改为 `Reactor/App.xbf`。消费者入口不承担 XBF 模拟或手工资源装载。
+- `src/Reactor/build/Reactor.targets`：PackageReference 消费者的输出和 publish 布局由复制旧 `Reactor/Hosting/ReactorApplication.*` sidecar 改为复制 `Reactor/App.xbf`。
+- `src/Reactor/Hosting/ReactorApp.cs`：`TryBootstrapCompiledResources` 检查 `Application.Resources` 本身及合并字典中是否已有 `XamlControlsResources`；根 XAML 已提供时复用，不重复合并；缺少时保留原 Version2 C# fallback。Reactor 自有主题资源仍照既有路径加载。
+- 两个 `samples/run-*.ps1`：输出根目录从消费者 csproj 读取 TFM，双布局时选 EXE 时间最新者；模板松散注册脚本补齐清单引用的未限定 scale-100 图片名。
+
+**行为语义**：官方 `ReactorApplication.xaml` 内容、`ReactorApp.Run<TRoot>(...)` 入口形状及其应用资源意图不变；平台现在通过 UWP `ApplicationDefinition` 根路径读取 basename 为 `App.xaml` 的 XBF。消费侧入口/根组件没有变化。根资源不可用时仍由既有 C# fallback 补齐控件资源；因此本轮没有删除 bootstrap，也没有声称 UWP/WinUI 2 与官方 WinUI 3 具有相同 WinRT 类型身份或像素级视觉。
+
+**构建与资源索引**：Framework MSBuild 的 Reactor Debug/x64 构建成功，生成 `Reactor/App.xbf`（约 656 B）。模板与 Gallery 的消费端 Build 都生成了 EXE/DLL/清单/PRI/root XBF 产物，但 MSIX recipe 阶段仍报 `APPX0002` / `MRMSupportLibrary.GetLocation` 空引用，故完整 MSIX Build/签名链不通过。分别对两份 `resources.pri` 执行 `makepri dump` 均 exit=0，均见 `ms-resource://…/Files/Reactor/App.xbf`；这不是 MSIX recipe 成功的证据。
+
+**消费者运行复核**：
+- `UWPTemplate.Reactor`：松散注册 `Microsoft.UI.Reactor.UwpTemplate` 的包状态 `Ok`；AUMID 激活 `hr=0x00000000`，PID 4468；`UwpTemplateReactor` 当时 `Responding=True`，宿主窗口标题「UWP 模板」。
+- `ReactorGallery`：松散注册包状态 `Ok`；`ActivateApplication hr=0x00000000`；启动日志有 `MAIN`、`RUN_BEGIN`、`APP_CTOR type=App`；主题诊断载入 `loaded=xbf`（Default/Light/HighContrast 计数 1718/1283/1372），脚本枚举到可见窗口「Reactor WinUI 2 Gallery」，激活到窗口约 6938 ms；本轮 Application 1000/1001 匹配崩溃事件为 0。再次激活取得 `hr=0x00000000`、PID 24828，LocalState 日志继续写到动画诊断。
+- **响应性限制如实保留**：第一次 Gallery 启动后的后续 `Get-Process.Responding` 读数为 `False`，再后续进程/标题查询时两个消费者均不在进程表；没有对应崩溃事件，无法从现有证据区分平台挂起/终止、用户关闭或其他原因。因此“激活与窗口创建通过”，但持续前台响应/交互不标记为通过。Gallery 日志另有两项 `ANIMATED_ICON` XamlParseException，提示 `Animate.State` attachable property 未找到；窗口仍创建、无崩溃，但这两项控件行为未通过验证。
+- 两部署脚本 PowerShell AST 语法解析均 0 错误；输出选择分别命中模板 `…\net11.0-windows10.0.26100.0\win-x64` 与 Gallery `…\net11.0-windows10.0.26100.0`。四个 consumer `Program.cs` / `App.cs` 相对 HEAD 均未改动。
+
+**尚未完成**：完整 MSIX recipe (`APPX0002`)；Gallery 稳态 UI 响应与两个 `Animate.State` 诊断；直接记录生产应用 `Application.Resources` 的运行时对象类型；State/增量更新/卸载交互闭环；B-025 `[ReactorXaml]` Pass2 `WMC9999` 仍是独立问题。冻结 `BASELINE.md` 未改；未在 `main` 执行 Git 操作，未 push。
+
+
+**映射哈希核对（2026-11-21 收尾）**：调查发现 FILE-MAPPING 中的 `OriginalHash=2304cafd…` 是只读上游参考工作树的 CRLF 字节哈希；上游 Git blob 与本地 `Hosting/ReactorApplication.xaml`、派生 `App.xaml` 均为 LF，SHA-256 为 `7C852E4317DFC452998F07F26F1297941BE3C1810256B726FA17ACB3A7027FFF`。CRLF 规范化为 LF 后逐字节相同，不是源码差异，因此保留原 `OriginalHash`，只修正文案说明，不改冻结基线。冻结 commit 对象在当前仓库/只读参考克隆中均不可读；这一事实不作为重新定基线的理由。

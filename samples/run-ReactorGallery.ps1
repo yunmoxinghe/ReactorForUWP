@@ -30,9 +30,24 @@ $ProgressPreference = 'SilentlyContinue'
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $projDir  = Join-Path $repoRoot "samples/ReactorGallery"
-$tfmDir   = Join-Path $projDir "bin/$Platform/$Configuration/net10.0-windows10.0.26100.0/win-$Platform"
+[xml]$projectXml = Get-Content (Join-Path $projDir 'ReactorGallery.csproj') -Raw
+$targetFramework = @($projectXml.Project.PropertyGroup | ForEach-Object { $_.TargetFramework } | Where-Object { $_ }) | Select-Object -Last 1
+if (-not $targetFramework) { throw '无法从 ReactorGallery.csproj 读取 TargetFramework' }
+$tfmBaseDir = Join-Path $projDir "bin/$Platform/$Configuration/$targetFramework"
+$tfmDir   = Join-Path $tfmBaseDir "win-$Platform"
+# Framework MSBuild 与带 RuntimeIdentifier 的 SDK build 可能分别输出到 TFM 根目录或 RID 子目录。
+# 两者都存在时按 EXE 时间选择本轮最新输出，避免误部署旧的 win-$Platform 副本。
+if (-not $Aot) {
+    $latestExe = @($tfmDir, $tfmBaseDir) |
+        ForEach-Object { Join-Path $_ 'ReactorGallery.exe' } |
+        Where-Object { Test-Path $_ } |
+        ForEach-Object { Get-Item $_ } |
+        Sort-Object LastWriteTime -Descending |
+        Select-Object -First 1
+    if ($latestExe) { $tfmDir = $latestExe.DirectoryName }
+}
 # Native AOT 的 publish 产物在 publish/ 子目录；普通 build 直接用 TFM 布局。
-$layout   = if ($Aot) { Join-Path $tfmDir 'publish' } else { $tfmDir }
+$layout   = if ($Aot) { Join-Path (Join-Path $tfmBaseDir "win-$Platform") 'publish' } else { $tfmDir }
 $manifest = Join-Path $layout "AppxManifest.xml"
 $srcManifest = Join-Path $projDir "Package.appxmanifest"
 $exe      = Join-Path $layout "ReactorGallery.exe"

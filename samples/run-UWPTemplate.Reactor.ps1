@@ -27,12 +27,26 @@ $ProgressPreference = 'SilentlyContinue'
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $projDir  = Join-Path $repoRoot "samples/UWPTemplate.Reactor"
-# SDK build 输出（非 AOT 臂）：bin/$Platform/$Configuration/<tfm>/win-$Platform/
-$tfmDir   = Join-Path $projDir "bin/$Platform/$Configuration/net10.0-windows10.0.26100.0/win-$Platform"
+[xml]$projectXml = Get-Content (Join-Path $projDir 'UWPTemplate.Reactor.csproj') -Raw
+$targetFramework = @($projectXml.Project.PropertyGroup | ForEach-Object { $_.TargetFramework } | Where-Object { $_ }) | Select-Object -Last 1
+if (-not $targetFramework) { throw '无法从 UWPTemplate.Reactor.csproj 读取 TargetFramework' }
+$tfmBaseDir = Join-Path $projDir "bin/$Platform/$Configuration/$targetFramework"
+$tfmDir   = Join-Path $tfmBaseDir "win-$Platform"
+# Framework MSBuild 与带 RuntimeIdentifier 的 SDK build 可能分别输出到 TFM 根目录或 RID 子目录。
+# 两者都存在时按 EXE 时间选择本轮最新输出，避免误部署旧的 win-$Platform 副本。
+if (-not $Aot) {
+    $latestExe = @($tfmDir, $tfmBaseDir) |
+        ForEach-Object { Join-Path $_ 'UwpTemplateReactor.exe' } |
+        Where-Object { Test-Path $_ } |
+        ForEach-Object { Get-Item $_ } |
+        Sort-Object LastWriteTime -Descending |
+        Select-Object -First 1
+    if ($latestExe) { $tfmDir = $latestExe.DirectoryName }
+}
 # 对齐官方 csproj 后启用了 PublishProfile（win-$Platform.pubxml），其 PublishDir 为
 # bin\$(Configuration)\$(TargetFramework)\$(RuntimeIdentifier)\publish\ —— **不含
 # $(Platform) 层级**，与 build 输出不同。AOT publish 产物落在这里（实测 2026-11-15）。
-$publishDir = Join-Path $projDir "bin/$Configuration/net10.0-windows10.0.26100.0/win-$Platform/publish"
+$publishDir = Join-Path $tfmBaseDir "win-$Platform/publish"
 # 兼容对齐前已部署的旧布局（带 $(Platform) 层级）：新目录没有 exe 时回退，
 # 让历史包在不重新 publish 的情况下仍能做 A/B 切换。
 if ($Aot -and -not (Test-Path (Join-Path $publishDir 'UwpTemplateReactor.exe'))) {
@@ -91,6 +105,22 @@ foreach ($seg in @('Assets')) {
         New-Item -ItemType Directory -Force -Path $t | Out-Null
         Copy-Item (Join-Path $s '*') -Destination $t -Recurse -Force
         Write-Host "==> 拷 $seg -> $t"
+    }
+}
+
+# MSBuild 可能只把按比例限定的资源放进 AppX 布局，而松散注册会按清单中的
+# 未限定路径逐字查找。用同一应用生成的 scale-100 版本补出清单引用的基础文件名。
+$assetRoot = Join-Path $layout 'Assets'
+foreach ($image in @('SplashScreen', 'Square150x150Logo', 'Square44x44Logo')) {
+    $baseImage = Join-Path $assetRoot "$image.png"
+    if (-not (Test-Path $baseImage)) {
+        $scale100 = Join-Path $assetRoot "$image.scale-100.png"
+        if (Test-Path $scale100) {
+            Copy-Item $scale100 $baseImage -Force
+            Write-Host "==> 松散注册清单资源回退：$image.scale-100.png -> $image.png"
+        } else {
+            throw "清单所需图像不存在，且没有 scale-100 回退：$baseImage"
+        }
     }
 }
 

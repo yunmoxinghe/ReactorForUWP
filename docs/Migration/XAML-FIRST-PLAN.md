@@ -212,3 +212,17 @@ P0–P2 全部通过后，再按小批次处理：
 **不能据此宣告产品完成：** 原始文件 `Hosting/ReactorApplication.xaml` 直接设 `Link/TargetPath=App.xaml`，clean 后仍报 `CS2001`（缺 `ReactorApplication.g.i.cs`）；预声明 `obj/App.xaml` 并在 XAML 编译前复制的临时 target，Framework XAML compiler 仍报 `WMC9999` 找不到该中间文件。物理 `App.xaml` 原型的完整 consumer Build 也在 MSIX recipe 阶段因 `MRMSupportLibrary.GetLocation` 空引用报 `APPX0002`；XAML/C# 产物与松散注册 runtime probe 可用，但正式包链未通过。
 
 **下一步：** 在不改 consumer 根代码、不改官方源 XAML 内容的前提下，继续解决可重复的 MSBuild `App.xaml` alias 与库包/consumer PRI 资源路径；随后用干净 PackageReference consumer 检查 `XamlControlsResources`、metadata、控件创建和视觉。当前产品继续保留 C# dispatcher bootstrap；不把 Page/Nested `InitializeComponent` 接回构造函数，也不删除手写回退层。
+
+
+## 2026-11-20 生产 App.xaml 根接入与两个消费者复核
+
+本节更新并补充 §7、§8、此前“下一步解决 App.xaml alias/PRI”的结论；不改变 consumer 入口/根组件。
+
+- `src/Reactor/App.xaml` 现为物理 `App.xaml`，内容与 `Hosting/ReactorApplication.xaml` 当前字节一致（SHA-256 `7C852E4317DFC452998F07F26F1297941BE3C1810256B726FA17ACB3A7027FFF`）；csproj 将其作为唯一 `ApplicationDefinition`，排除这两个文件的 Page 编译。官方命名源 XAML 未改。
+- Framework MSBuild Reactor Debug/x64 构建通过，产生约 656 B 的 `Reactor/App.xbf`。`Reactor.targets` 将该资源复制到 PackageReference consumer output/publish 的 `Reactor/App.xbf`。模板和 Gallery 的 `makepri dump` 都可见 `Files/Reactor/App.xbf`。
+- 模板包 `Microsoft.UI.Reactor.UwpTemplate` 与 Gallery GUID identity 均松散注册为 `Status=Ok`；两者 `ActivateApplication` 均返回 `0x00000000`。模板启动时见窗口「UWP 模板」且进程 `Responding=True`；Gallery 日志含 `MAIN`、`RUN_BEGIN`、`APP_CTOR type=App`、主题 XBF 资源统计；脚本在约 6.938 秒捕获可见「Reactor WinUI 2 Gallery」窗口。本轮匹配 Application 1000/1001 崩溃事件为 0。
+- Gallery 后续 `Get-Process.Responding=False`，再后续窗口/进程轮询为空；无崩溃事件，退出/挂起原因未确定。启动日志出现 `Animate.State` attachable property 未找到的两项诊断。故这里只判定 **包注册、激活、窗口创建和资源路径存在**；持续响应、真实输入交互、完整 State/增量更新/卸载与视觉等价仍未验证。
+- 模板/Gallery 的 consumer `Program.cs` 与 `App.cs` 相对 HEAD 均未改。普通 consumer Build 产物已生成，但两者 MSIX recipe 均在 `APPX0002` / `MRMSupportLibrary.GetLocation` 空引用处失败；松散注册是本机运行验证，不等同标准 MSIX 发布成功。`ReactorDisableXamlGen=true` 隔离已知 B-025；B-025 本身未解决。
+- ReactorApp 在已编译主题资源加入前先检查根 `Application.Resources` 或 `MergedDictionaries` 中的 `XamlControlsResources`；有则复用，无则构造 `ControlsResourcesVersion.Version2` fallback。该代码避免重复合并，但本轮未直接向生产启动日志写出根 `Application.Resources` 的 runtime type；隔离 probe 的 `RequestedTheme=Dark` 是根 XAML 被平台物化的直接标记证据。Reactor 的主题覆盖 XBF `loaded=xbf` 是另一资源，不应误记为 `App.xbf` 的运行时读回。
+
+**阶段状态**：App.xaml basename 根加载机制已有隔离直接读数；生产工程编译/分发链与双消费者松散部署现已接通并实际激活。完整 MSIX recipe、直接生产 Resources 对象读回、持续 Gallery 响应、控件交互/State 闭环和像素对照仍未通过或未验证；不进入 P3 删除 bootstrap，不更新冻结 `BASELINE.md`。

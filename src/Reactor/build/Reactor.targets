@@ -173,10 +173,9 @@
 
   <ItemGroup>
     <!--
-      ReactorApplication.InitializeComponent loads XAML resources from these
-      sidecar assets. ProjectReference consumers get them from the library
-      output automatically, but PackageReference publish only copies assemblies
-      unless the package target explicitly marks these files for output/publish.
+      The UWP ApplicationDefinition root is emitted as Reactor/App.xbf. ProjectReference
+      consumers receive it from the library output; PackageReference consumers need this
+      explicit copy to both output and publish layouts so the app-root loader can discover it.
     -->
     <None Include="$(MSBuildThisFileDirectory)..\lib\**\Reactor.pri"
           Link="Reactor.pri"
@@ -184,15 +183,9 @@
           CopyToOutputDirectory="PreserveNewest"
           CopyToPublishDirectory="PreserveNewest"
           Visible="false" />
-    <None Include="$(MSBuildThisFileDirectory)..\lib\**\Reactor\Hosting\ReactorApplication.xaml"
-          Link="Reactor\Hosting\ReactorApplication.xaml"
-          TargetPath="Reactor\Hosting\ReactorApplication.xaml"
-          CopyToOutputDirectory="PreserveNewest"
-          CopyToPublishDirectory="PreserveNewest"
-          Visible="false" />
-    <None Include="$(MSBuildThisFileDirectory)..\lib\**\Reactor\Hosting\ReactorApplication.xbf"
-          Link="Reactor\Hosting\ReactorApplication.xbf"
-          TargetPath="Reactor\Hosting\ReactorApplication.xbf"
+    <None Include="$(MSBuildThisFileDirectory)..\lib\**\Reactor\App.xbf"
+          Link="Reactor\App.xbf"
+          TargetPath="Reactor\App.xbf"
           CopyToOutputDirectory="PreserveNewest"
           CopyToPublishDirectory="PreserveNewest"
           Visible="false" />

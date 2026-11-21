@@ -1,4 +1,4 @@
-﻿using System.Diagnostics.CodeAnalysis;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using Microsoft.UI.Reactor.Core;
 using Microsoft.UI.Reactor.Hosting;
@@ -1735,7 +1735,9 @@ public static partial class ReactorApp
 /// <summary>
 /// Application subclass that implements IXamlMetadataProvider so the native XAML
 /// schema context can resolve managed types from XBF theme resources.
-/// No App.xaml needed — XamlControlsResources are loaded programmatically.
+/// The shared library's App.xaml ApplicationDefinition supplies the platform root
+/// XamlControlsResources; the queued C# bootstrap remains for Reactor theme resources
+/// and as a fallback when root resources are unavailable.
 /// The IXamlMetadataProvider implementation delegates to the WinUI controls'
 /// built-in provider so that custom control types (TextCommandBarFlyout, etc.)
 /// can be instantiated from XBF theme resources.
@@ -1821,16 +1823,12 @@ public partial class ReactorApplication : Application, IXamlMetadataProvider
 
     public ReactorApplication()
     {
-        // P3(UWP) 顺序对照（资源引导时机是与官方不一致的一处）：官方这里走
-        // InitializeComponent()，但反编译 CSharpAppPass1.cs 确认 Application 模板生成的
-        // InitializeComponent 只含 _contentLoaded 守卫与 DEBUG 钩子，不含 LoadComponent；
-        // App.xbf 由 XAML 框架在 ctor 返回后、首个 DispatcherQueue 回调前物化
-        // （即资源在构造期仍不可读，0x8000FFFF）。
-        //
-        // 本工程现已由 Framework MSBuild 编译 ReactorApplication.xaml 并打包 XBF，
-        // 但生成物是 Page/Nested LoadComponent 形态；P3 实测构造期调用该
-        // InitializeComponent 会在 Application.Resources 访问处失败，因此此处
-        // 不调用它，仍使用已验证的程序化资源引导。2026-11-08 实测两处都太早：
+        // UWP 根加载器从共享库物理 App.xaml ApplicationDefinition 加载 App.xbf；
+        // 隔离 probe 证明它在 ctor 返回后、首个 DispatcherQueue 回调前物化。
+        // Application.Resources 在构造期仍不可读（0x8000FFFF），所以 Reactor 自有主题
+        // 字典仍排队初始化。不要调用 Hosting/ReactorApplication.xaml 旧 Page/Nested
+        // 形态生成的 InitializeComponent：该路径在构造期触碰 Resources 曾失败。
+        // 2026-11-08 实测两处都太早：
         //   • 构造期末尾（已先调 XamlControlsXamlMetaDataProvider.Initialize）：
         //     Application.Resources 的 getter 本身抛
         //     ABI.Windows.UI.Xaml.IApplicationMethods.get_Resources
@@ -1838,10 +1836,10 @@ public partial class ReactorApplication : Application, IXamlMetadataProvider
         //     exception 0xc000027b，进程在 OnLaunched 之前退出。
         //   • Application.Start 回调里 new ReactorApplication() 返回之后、回调
         //     返回之前：同一个 getter、同一个 HRESULT，同样 0xc000027b。
-        // 也就是说：构造期 Resources 属性不可用是 UWP 投影的约束，官方能这么写
-        // 是因为 InitializeComponent 走的是 XAML 运行时内部加载，不经过该属性。
+        // 构造期 Resources 属性不可用是 UWP 投影的约束；平台根 App.xbf 加载不经过
+        // 应用代码读取该属性。
         //
-        // 唯一实测可用的更早时机是"构造期只排队、回调返回后由 UI 队列执行"：
+        // 额外 C# 资源引导的可用时机是"构造期只排队、回调返回后由 UI 队列执行"：
         //   DispatcherQueue.TryEnqueue → 实测排在 Application.Start 回调之后、
         //   OnLaunched 之前（probe：CTOR_ENQUEUED → QUEUE_BEGIN → QUEUE_END →
         //   ONLAUNCHED），且此时 Resources 已可访问。这样资源在 OnLaunched 与任何
@@ -1974,12 +1972,20 @@ public partial class ReactorApplication : Application, IXamlMetadataProvider
                 return false;
 
             var appResources = Resources;
-            // 控件资源层保持 C# 构造，顺序与兼容路径一致：先 XamlControlsResources，
-            // 再 XBF 里编译好的主题字典 / 别名 / 样式。
-            var controls = new global::Microsoft.UI.Xaml.Controls.XamlControlsResources();
-            controls.ControlsResourcesVersion =
-                global::Microsoft.UI.Xaml.Controls.ControlsResourcesVersion.Version2;
-            appResources.MergedDictionaries.Add(controls);
+            // App.xaml 根已把 XamlControlsResources 设为 Application.Resources 本身；
+            // 消费方也可能在 MergedDictionaries 中提供它。两种情况下都复用现有实例，
+            // 只在缺失时按兼容路径创建 Version2，避免重复合并控件默认样式。
+            var hasXamlControlsResources =
+                appResources is global::Microsoft.UI.Xaml.Controls.XamlControlsResources
+                || appResources.MergedDictionaries.Any(static dictionary =>
+                    dictionary is global::Microsoft.UI.Xaml.Controls.XamlControlsResources);
+            if (!hasXamlControlsResources)
+            {
+                var controls = new global::Microsoft.UI.Xaml.Controls.XamlControlsResources();
+                controls.ControlsResourcesVersion =
+                    global::Microsoft.UI.Xaml.Controls.ControlsResourcesVersion.Version2;
+                appResources.MergedDictionaries.Add(controls);
+            }
             appResources.MergedDictionaries.Add(compiled);
 
             // 资源树换了内容，丢掉 ThemeRef 的 (键,主题) 解析缓存。
