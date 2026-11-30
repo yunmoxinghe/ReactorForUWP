@@ -147,7 +147,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+    <!-- SDK 11 把 Microsoft.Extensions.Logging.Abstractions 放进框架引用集；
+         再显式 PackageReference 会触发 NU1510，并在 Release 的 warnings-as-errors 下失败。 -->
     <PackageReference Include="System.Drawing.Common" />
     <PackageReference Include="MessageFormat" />
     <!-- [UWP-ADAPT 阶段2①] WinUI 2 控件库（UWP 侧对应 WinAppSDK.WinUI 的投影，2.8.7 起提供
@@ -275,16 +276,26 @@
 
   <!-- [UWP-ADAPT XAML-first] UWP 根加载器只自动发现名为 App.xaml 的 ApplicationDefinition。
        App.xaml 是 Hosting/ReactorApplication.xaml 的同内容 UWP basename 副本；原 Page 项在下方排除。
-       Framework MSBuild 将根 XAML 编译为 $(TargetDir)Reactor\App.xbf；NuGet 默认不收 .xbf，
-       因此必须显式允许该扩展并打包此根 XBF，PackageReference targets 再复制到消费应用布局。 -->
+       dotnet build / VS MSBuild 都把根 XAML 编译为 $(TargetDir)Reactor\App.xbf，其中 Reactor.pri
+       用 EMBEDFILES 把 XBF 作为 EmbeddedData 收进资源图（与官方包形状一致）；NuGet 默认不收
+       这类资源输出，因此按官方 ReactorApplication sidecar 分发方案将 PRI、源 XAML、根 XBF
+       一起打进同一 lib/<tfm>，PackageReference targets 再复制到消费应用布局。 -->
   <PropertyGroup>
     <TargetsForTfmSpecificBuildOutput>$(TargetsForTfmSpecificBuildOutput);_PackReactorApplicationXbf</TargetsForTfmSpecificBuildOutput>
-    <AllowedOutputExtensionsInPackageBuildOutputFolder>$(AllowedOutputExtensionsInPackageBuildOutputFolder);.xbf</AllowedOutputExtensionsInPackageBuildOutputFolder>
+    <AllowedOutputExtensionsInPackageBuildOutputFolder>$(AllowedOutputExtensionsInPackageBuildOutputFolder);.pri;.xaml;.xbf</AllowedOutputExtensionsInPackageBuildOutputFolder>
   </PropertyGroup>
   <Target Name="_PackReactorApplicationXbf">
     <Error Condition="!Exists('$(TargetDir)Reactor\App.xbf')"
-           Text="App.xbf was not found at '$(TargetDir)Reactor\App.xbf'. Build src/Reactor with Visual Studio MSBuild before packing." />
+           Text="App.xbf was not found at '$(TargetDir)Reactor\App.xbf'. Build src/Reactor before packing (dotnet build now generates the root XBF/PRI via Reactor.XamlBridge)." />
+    <Error Condition="!Exists('$(TargetDir)Reactor\App.xaml')"
+           Text="App.xaml was not found at '$(TargetDir)Reactor\App.xaml'. Build src/Reactor before packing (Reactor.XamlBridge copies it beside the root XBF)." />
+    <Error Condition="!Exists('$(TargetDir)Reactor.pri')"
+           Text="Reactor.pri was not found at '$(TargetDir)Reactor.pri'. Build src/Reactor before packing (dotnet build now generates the root XBF/PRI via Reactor.XamlBridge)." />
     <ItemGroup>
+      <BuildOutputInPackage Include="$(TargetDir)Reactor.pri"
+                            TargetPath="Reactor.pri" />
+      <BuildOutputInPackage Include="$(TargetDir)Reactor\App.xaml"
+                            TargetPath="Reactor\App.xaml" />
       <BuildOutputInPackage Include="$(TargetDir)Reactor\App.xbf"
                             TargetPath="Reactor\App.xbf" />
     </ItemGroup>
@@ -399,6 +410,20 @@
          其他 build 文件（Reactor.targets 与根 Directory.Build.targets）。 -->
     <None Include="build\Reactor.XamlGen.targets" Pack="true" PackagePath="build\Reactor.XamlGen.targets" Visible="false" />
     <None Include="build\Reactor.XamlGen.targets" Pack="true" PackagePath="buildTransitive\Reactor.XamlGen.targets" Visible="false" />
+    <!-- [XamlBridge] 官方三段式（InputSerializer → net472 exe → OutputDeserializer）
+         随包分发。exe 用 Kits UWP 内核，\microsoft.ui.xaml.winmd 等由消费工程提供，
+         不把 Windows Kits 二进制打进 NuGet。 -->
+    <None Include="build\Reactor.XamlBridge.targets" Pack="true" PackagePath="build\Reactor.XamlBridge.targets" Visible="false" />
+    <None Include="build\Reactor.XamlBridge.targets" Pack="true" PackagePath="buildTransitive\Reactor.XamlBridge.targets" Visible="false" />
+    <None Include="build\Reactor.XamlBridge.App.xaml" Pack="true" PackagePath="build\" Visible="false" />
+    <!-- 与 Reactor.Uwp.Native/prebuilt 同策略：随仓库带已编译工具，避免在
+         Core MSBuild 加载任务 DLL 的同时重建它（MSB3027 文件锁）。 -->
+    <None Include="..\..\tools\uwp-xaml-bridge\prebuilt\**\*.*"
+          Pack="true" PackagePath="tools\uwp-xaml-bridge\%(Filename)%(Extension)"
+          Visible="false" />
+    <None Include="..\Reactor.Xaml.Interop\prebuilt\**\*.*"
+          Pack="true" PackagePath="tools\net11.0\%(Filename)%(Extension)"
+          Visible="false" />
     <!-- Agent kit packed into the NuGet at `agentkit/`: SKILL.md, every
          skills/*.md sub-skill, the recipes folder, and the generated
          signatures index. Mirrors the source-tree layout. Discoverable from
@@ -478,6 +503,11 @@
     <AdditionalFiles Include="$(ReactorLocStringsPath)**/*.resw" Condition="Exists('$(ReactorLocStringsPath)')" />
     <!-- Surface $(ProjectDir) to analyzers/generators if a future fallback needs it. -->
     <CompilerVisibleProperty Include="ProjectDir" />
+    <!-- 生成器用 AnalyzerConfigOptions.GlobalOptions 读 build_property.ReactorLoc*，
+         只写 PropertyGroup 不会自动出现在那里，必须逐项 expose；缺了这两行时
+         生成器永远退化为 en-US + Warning 默认值，设置等于没写。 -->
+    <CompilerVisibleProperty Include="ReactorLocDefaultLocale" />
+    <CompilerVisibleProperty Include="ReactorLocMissingKeySeverity" />
   </ItemGroup>
 
   <!--
@@ -544,6 +574,19 @@
     <AdditionalFiles Include="ThemeGen\WinUI2ThemeOverrides.themegen" />
   </ItemGroup>
 
+  <!-- dotnet build（Core MSBuild）下把物理 App.xaml 交给三段式桥编成根 XBF + Reactor.pri。
+       VS Framework MSBuild 有原生 WindowsXaml 目标，仍按原路径编译，不在这里插手。 -->
+  <PropertyGroup Condition="'$(MSBuildRuntimeType)' == 'Core'">
+    <ReactorXamlBridgeRootApplication>App.xaml</ReactorXamlBridgeRootApplication>
+    <PriIndexName Condition="'$(PriIndexName)' == ''">$(AssemblyName)</PriIndexName>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(MSBuildRuntimeType)' == 'Core'">
+    <ApplicationDefinition Include="App.xaml" Condition="'@(ApplicationDefinition)' == ''" />
+    <!-- 历史遗留：早期桥接在 IntermediateOutputPath 尚未解析时把生成代码写到项目根。
+         这些文件不是源码，绝不能被默认 Compile glob 收进去。 -->
+    <Compile Remove="ReactorXamlBridge\**\*.cs" />
+  </ItemGroup>
+
   <ItemGroup>
     <!-- UWP ApplicationDefinition root: compile the physical App.xaml above instead of
          treating either root or the official-named source XAML as a Page. The official
@@ -551,7 +594,18 @@
          preserves its x:Class and resources but must use UWP's reserved App.xaml basename. -->
     <Page Remove="App.xaml" />
     <Page Remove="Hosting\ReactorApplication.xaml" />
-    <Compile Remove="Hosting\ReactorApplication.AppXaml.cs" />
+    <!-- InitializeComponent 的等价实现：VS MSBuild 会用 App.xaml 生成 App.g.i.cs（含
+         InitializeComponent + _contentLoaded），此时必须排除手写版避免重复定义；
+         dotnet build 没有 UWP XAML 编译器、不生成 App.g.i.cs，但入口链的
+         ReactorApplication() 构造要与官方同形调用 InitializeComponent，故此时保留手写版。 -->
+    <Compile Remove="Hosting\ReactorApplication.AppXaml.cs"
+             Condition="Exists('$(MSBuildExtensionsPath)\Microsoft\WindowsXaml')" />
   </ItemGroup>
+
+  <!-- 根 XAML 桥必须在本项目里显式导入：src/ 下的项目命中的是 src/Directory.Build.targets，
+       仓库根的 Directory.Build.targets（消费方 ProjectReference 用的那份）不会导入到这里。 -->
+  <Import Project="build\Reactor.XamlBridge.targets"
+          Condition="'$(_ReactorXamlBridgeTargetsLoaded)' != 'true'
+                     and Exists('build\Reactor.XamlBridge.targets')" />
 </Project>
 

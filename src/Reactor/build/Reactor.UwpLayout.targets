@@ -1,0 +1,186 @@
+<Project>
+  <!--
+    应用布局成型 + resources.pri，在 dotnet build 收尾时做。
+
+    ── 为什么有这一层 ────────────────────────────────────────────────────
+    官方 UWP 工程的布局由 Microsoft.AppxPackage.Targets 产：
+        _GenerateAppxManifest / _CopyFilesToLayout
+        _GenerateProjectPriFileCore (:1413)  ← 合成，直接落 $(TargetDir)（:294）
+    本仓是 .NET SDK + UseUwpTools，没有 wapproj，这条链不存在。`dotnet build` 只出
+    exe/dll，没有 AppxManifest.xml、没有 resources.pri，Assets 也不进 win-<platform>
+    布局。于是松散注册前必须手工补齐——这段补偿以前分散在 samples/run-*.ps1 里，
+    导致「PRI 链由部署脚本负责」这个问题：两个脚本各自维护、形状会漂。
+
+    现在责任回到 build：本文件在 Build 之后调 Reactor.UwpLayout.ps1，按官方
+    _GenerateProjectPriConfigurationFiles 的形状（三份显式清单各开一个 index）合成。
+    注意官方并不"先合成到 obj 再展开"：PRI 直接落 bin 布局（:294），_ExpandPriFiles
+    (:1846) 展开的是**类库** PRI，_ExpandProjectPriFile (:1763) 只在
+    AppxUseResourceIndexerApi=false 时才跑。所以单段直出与官方同形，不必拆两段。
+    部署脚本只负责 Add-AppxPackage -Register。
+
+    ── 启用条件 ──────────────────────────────────────────────────────────
+    UseUwp + UseUwpTools + 工程目录有 Package.appxmanifest。库项目（src/Reactor 也设
+    UseUwp）没有清单，自动不参与；仓库里目前只有 samples/ 的两个样例命中。
+
+    想关掉（快速编译验证时）：<ReactorGenerateUwpLayout>false</ReactorGenerateUwpLayout>
+  -->
+  <PropertyGroup>
+    <_ReactorUwpLayoutTargetsLoaded>true</_ReactorUwpLayoutTargetsLoaded>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <_ReactorUwpLayoutScript>$(MSBuildThisFileDirectory)Reactor.UwpLayout.ps1</_ReactorUwpLayoutScript>
+    <!-- "这是一个 UWP 应用"：只用来决定要不要把第三方库的 XAML 资源带进布局。 -->
+    <_ReactorUwpAppDetected>false</_ReactorUwpAppDetected>
+    <_ReactorUwpAppDetected Condition="'$(UseUwp)' == 'true' and '$(UseUwpTools)' == 'true'
+                                    and Exists('$(MSBuildProjectDirectory)\Package.appxmanifest')">true</_ReactorUwpAppDetected>
+    <!-- 布局成型（清单 + PRI）额外受开关控制。 -->
+    <_ReactorUwpLayoutEnabled>false</_ReactorUwpLayoutEnabled>
+    <_ReactorUwpLayoutEnabled Condition="'$(_ReactorUwpAppDetected)' == 'true'
+                                       and '$(ReactorGenerateUwpLayout)' != 'false'
+                                       and Exists('$(_ReactorUwpLayoutScript)')">true</_ReactorUwpLayoutEnabled>
+    <!-- 直接调 Windows PowerShell：SDK 的 MSBuild 进程不保证 %PATH% 里有 powershell.exe。 -->
+    <_ReactorPowerShell>$(SystemRoot)\System32\WindowsPowerShell\v1.0\powershell.exe</_ReactorPowerShell>
+  </PropertyGroup>
+
+  <!--
+    第三方控件库的 XAML 资源补齐。
+
+    NuGet 包的 .pri 里含控件模板 XBF（SettingsCard.xbf / Themes/Generic.xbf）与 .xr.xml
+    （XAML 类型注册）。CLI 构建只把 DLL 拷进布局，这两个资源文件不拷，于是控件能实例化
+    但没有默认模板 → 空白或 0xc000027b。官方由 PackagingOutputs 带进来，这里按
+    "引用程序集同目录下的同名 .pri / 同名目录下的同名 .xr.xml" 派生，语义等价且通用。
+
+    放在 AssignTargetPaths 之前，让它们参与常规的拷贝与 TargetPath 分配。
+
+    条件只看"是不是 UWP 应用"，不看 $(ReactorGenerateUwpLayout)：这两件事必须解耦。
+    实测——把它们绑在同一个开关上时，`-p:ReactorGenerateUwpLayout=false` 那次构建会让
+    这些文件从 FileListAbsolute 里消失，下次构建的 IncrementalClean 把已经躺在布局里的
+    4 个 CommunityToolkit .pri 删掉，于是 PRI 静默丢掉所有控件模板条目（实测 libpri 5 → 1）。
+  -->
+  <Target Name="_ReactorStageLibraryXamlResources"
+          BeforeTargets="AssignTargetPaths"
+          Condition="'$(_ReactorUwpAppDetected)' == 'true'">
+    <ItemGroup>
+      <Content Include="@(ReferenceCopyLocalPaths->'%(RootDir)%(Directory)%(Filename).pri')"
+               Condition="Exists('%(RootDir)%(Directory)%(Filename).pri')">
+        <Link>%(Filename).pri</Link>
+        <TargetPath>%(Filename).pri</TargetPath>
+        <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+        <Visible>false</Visible>
+      </Content>
+      <!--
+        .xr.xml 在 dll 旁边的同名子目录里（部分包这么放）。
+        另一种情况 —— 只存在于包的 lib\uap10.0.*\ 下 —— 归布局脚本补，原因见
+        Reactor.UwpLayout.ps1 的 Repair-UwpXamlTypeRegistration：MSBuild 不会对
+        @(...->'...') 变换的结果再跑通配展开（实测写成 lib\uap10.0.*\... 会得到
+        字面量路径并 MSB3030 报"找不到该文件"），所以 per-dll 的通配查找只能放到脚本里。
+      -->
+      <Content Include="@(ReferenceCopyLocalPaths->'%(RootDir)%(Directory)%(Filename)\%(Filename).xr.xml')"
+               Condition="Exists('%(RootDir)%(Directory)%(Filename)\%(Filename).xr.xml')">
+        <Link>%(Filename)\%(Filename).xr.xml</Link>
+        <TargetPath>%(Filename)\%(Filename).xr.xml</TargetPath>
+        <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+        <Visible>false</Visible>
+      </Content>
+    </ItemGroup>
+  </Target>
+
+  <PropertyGroup>
+    <!--
+      增量判据在脚本里做（比较布局内文件的最大 mtime 与 resources.pri），不放 MSBuild
+      Inputs/Outputs：那边一旦把 $(IntermediateAssembly) 列进 Inputs 就永远判脏——
+      每次构建都会重写 dll，target 就变成"每次必跑"，看起来像增量、实际不是。
+      脚本的判据只认"参与索引的候选文件"，改图、改 resw、换包才重扫。
+    -->
+    <_ReactorUwpLayoutIncremental Condition="'$(_ReactorUwpLayoutIncremental)' == ''">1</_ReactorUwpLayoutIncremental>
+  </PropertyGroup>
+
+  <!--
+    Build 之后：布局根 = $(OutDir)。
+
+    参数走环境变量而不是命令行：脚本文件也被部署脚本 dot-source，命令行参数要求文件里
+    有 param 块，而 param 块会把 $Layout/$ProjectDir 注入调用方作用域（PS 变量名不区分
+    大小写，脚本里的 $layout 会被覆盖成空串）。
+
+    $(OutDir) 结尾自带反斜杠，值补一个 "."，让 Resolve-Path 解析成目录本身而不是父级。
+  -->
+  <Target Name="_ReactorGenerateUwpLayout"
+          AfterTargets="Build"
+          Condition="'$(_ReactorUwpLayoutEnabled)' == 'true' and '$(DesignTimeBuild)' != 'true'">
+    <Exec Command="&quot;$(_ReactorPowerShell)&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;$(_ReactorUwpLayoutScript)&quot;"
+          EnvironmentVariables="REACTOR_UWP_LAYOUT_PROJECT=$(MSBuildProjectDirectory);REACTOR_UWP_LAYOUT_DIR=$(OutDir).;REACTOR_UWP_LAYOUT_PLATFORM=$(Platform);REACTOR_UWP_LAYOUT_ASSEMBLY=$(AssemblyName);REACTOR_UWP_LAYOUT_LANGUAGE=$(DefaultLanguage);REACTOR_UWP_LAYOUT_INCREMENTAL=$(_ReactorUwpLayoutIncremental)"
+          StandardOutputImportance="normal" />
+  </Target>
+
+  <!--
+    publish 布局补齐 XAML 桥产出的页面 XBF。
+
+    为什么不能只靠 CopyToPublishDirectory：XamlBridge 的页面 XBF 是 Pass2 跑完才知道
+    文件名，所以那些 <Content> 项是在 target 里加的，晚于 AssignTargetPaths —— 拿不到
+    TargetPath 就进不了 ContentWithTargetPath，publish 的待拷清单里根本没有它们。
+    build 能对是因为 Pass2 末尾自己 Copy 到 $(TargetDir)（XamlBridge.targets 末尾那段）。
+    实测（2026-11-29）：publish 布局 PRI 48 条 / build 51 条，缺的正是
+    ReactorXaml\ShellSkeleton_BuildHome.xbf、ShellSkeleton_BuildShellNav.xbf 与 xr.xml。
+
+    从 build 布局（$(TargetDir)）补拷，而不是从 obj 里找：Pass2 一定已经把成品放在
+    那儿，名字也不用猜。放在布局生成之前，否则补进去的文件赶不上这次的索引。
+  -->
+  <Target Name="_ReactorPublishXamlBridgePayload"
+          BeforeTargets="_ReactorGenerateUwpLayoutOnPublish"
+          Condition="'$(_ReactorUwpLayoutEnabled)' == 'true'
+                     and '$(_ReactorPublishIsLayout)' == 'true'">
+    <ItemGroup>
+      <_ReactorPublishXbf Include="$(TargetDir)$(ReactorXamlResourcePath)*.xbf" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_ReactorPublishXbf)"
+          DestinationFolder="$(PublishDir)$(ReactorXamlResourcePath)"
+          SkipUnchangedFiles="true"
+          Condition="'@(_ReactorPublishXbf)' != ''" />
+    <Message Importance="normal"
+             Text="[Reactor] publish 补 XBF：@(_ReactorPublishXbf->Count()) 个 → $(PublishDir)$(ReactorXamlResourcePath)" />
+  </Target>
+
+  <!--
+    Publish 之后：布局根 = $(PublishDir)。publish 是另一份拷贝，Build 那份的 PRI 不会跟过去。
+
+    **只在 publish 真的产出了一个可注册布局时才做**：判据是 publish 目录里有
+    <AssemblyName>.deps.json。本仓 `dotnet publish` 默认产单文件自包含（实测 2026-11-29：
+    UwpTemplateReactor.exe 39.8 MB，托管 dll 一个都不在盘上，没有 deps.json），这种产物
+    不是 UWP 布局 —— 往里塞 PRI + AppxManifest 只会让人拿去注册然后撞 0xc000027b。
+    想要真正的发布布局，用 `-p:PublishSingleFile=false`，判据自然通过。
+  -->
+  <PropertyGroup>
+    <_ReactorPublishIsLayout>false</_ReactorPublishIsLayout>
+    <_ReactorPublishIsLayout Condition="'$(PublishDir)' != ''
+                                        and '$(PublishAot)' != 'true'
+                                        and Exists('$(PublishDir)$(AssemblyName).deps.json')">true</_ReactorPublishIsLayout>
+  </PropertyGroup>
+
+  <Target Name="_ReactorWarnPublishNotLayout"
+          AfterTargets="Publish"
+          Condition="'$(_ReactorUwpLayoutEnabled)' == 'true'
+                     and '$(PublishDir)' != ''
+                     and '$(_ReactorPublishIsLayout)' != 'true'">
+    <Message Importance="high"
+             Text="[Reactor] publish 目录没有 $(AssemblyName).deps.json（单文件 / 原生 AOT 形态：托管程序集全在 exe 里，盘上只剩几个 native dll），这不是可注册的 UWP 布局，跳过布局与 PRI 生成。往里塞 AppxManifest + resources.pri 只会让人拿去注册然后撞 0xc000027b。要发布布局请先让 publish 落出普通布局（保留 deps.json）。" />
+  </Target>
+
+  <!--
+    Publish 之后：布局根 = $(PublishDir)。publish 是另一份拷贝，Build 那份的 PRI 不会跟过去。
+    用条件而不是复用同一个 target：两者的布局路径不同，且 Exec 是字符串，无法参数化。
+  -->
+  <Target Name="_ReactorGenerateUwpLayoutOnPublish"
+          AfterTargets="Publish"
+          Condition="'$(_ReactorUwpLayoutEnabled)' == 'true'
+                     and '$(_ReactorPublishIsLayout)' == 'true'
+                     and '$(DesignTimeBuild)' != 'true'
+                     and '$(PublishDir)' != ''
+                     and Exists('$(PublishDir)')">
+    <Exec Command="&quot;$(_ReactorPowerShell)&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;$(_ReactorUwpLayoutScript)&quot;"
+          EnvironmentVariables="REACTOR_UWP_LAYOUT_PROJECT=$(MSBuildProjectDirectory);REACTOR_UWP_LAYOUT_DIR=$(PublishDir).;REACTOR_UWP_LAYOUT_PLATFORM=$(Platform);REACTOR_UWP_LAYOUT_ASSEMBLY=$(AssemblyName);REACTOR_UWP_LAYOUT_LANGUAGE=$(DefaultLanguage);REACTOR_UWP_LAYOUT_INCREMENTAL=$(_ReactorUwpLayoutIncremental)"
+          StandardOutputImportance="normal" />
+  </Target>
+</Project>

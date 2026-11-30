@@ -1608,6 +1608,17 @@ public static partial class ReactorApp
     /// </summary>
     private static bool TryRunDevtools(string title, double? width, double? height, bool fullScreen, Action<ReactorHost>? configure, Type? hostRoot = null, Func<Component>? hostRootFactory = null, Func<RenderContext, Element>? rootRenderFunc = null, Core.SourceLocation? rootMountSite = null)
     {
+        // 记下"这次 Run 的参数形状"，再按命令行立刻试一次。
+        //
+        // 两次尝试是平台差异逼出来的。官方宿主是桌面进程：devtools 启动器
+        // Process.Start(exe, args) 把参数放进命令行，Main 里读一次就够了，本方法
+        // 就是那次读取。UWP 没有这条路径 —— 应用先要包身份才能初始化 XAML，带身份
+        // 的启动只能走 IApplicationActivationManager，而它的 arguments 不进命令行、
+        // 只进 LaunchActivatedEventArgs.Arguments，且到达时刻是 OnLaunched，晚于 Main。
+        // 于是这里先无条件记一份，等 StartPrimaryUi 拿到激活参数后再分发一次。
+        // 所以：命令行这次对 UWP 永远不命中（无参数可读），真正生效的是那一次延迟分发。
+        _pendingDevtoolsDispatch = args => TryRunDevtoolsCore(args, title, width, height, fullScreen, configure, hostRoot, hostRootFactory, rootRenderFunc, exitOnUnavailable: true, rootMountSite: rootMountSite);
+
         return TryRunDevtoolsCore(CommandLineArgsForTest ?? Environment.GetCommandLineArgs(), title, width, height, fullScreen, configure, hostRoot, hostRootFactory, rootRenderFunc, exitOnUnavailable: true, rootMountSite: rootMountSite);
     }
 
@@ -1615,6 +1626,90 @@ public static partial class ReactorApp
 #pragma warning disable CS0649 // assigned only by tests through InternalsVisibleTo
     internal static string[]? CommandLineArgsForTest;
 #pragma warning restore CS0649
+
+    /// <summary>
+    /// <c>Run</c> 记下的 devtools 分发入口（已绑定当次 Run 的全部窗口参数）。
+    /// 只供"激活参数里的 devtools 调用"这一次延迟分发使用，用完即清。
+    /// </summary>
+    private static Func<string[], bool>? _pendingDevtoolsDispatch;
+
+    /// <summary>
+    /// 用激活参数字符串再试一次 devtools 分发。返回 <c>true</c> 表示调用已被 devtools
+    /// 接管（<c>list</c> / <c>tree</c> 这类一次性动作，以及被显式拒绝的
+    /// <c>run</c> / <c>screenshot</c>），调用方不应再建常规窗口。
+    /// </summary>
+    /// <remarks>
+    /// <para>为什么需要它：devtools 的第一次分发发生在 <c>Run</c>（即 <c>Main</c>），
+    /// 而 UWP 的应用参数要到 <c>OnLaunched</c> 才随 <see cref="Windows.ApplicationModel.Activation.LaunchActivatedEventArgs"/>
+    /// 到达，那时已经晚了。这里补的就是这一段时差。</para>
+    /// <para>判据是"解析出子命令了吗"而不是"命令行是不是空"：UWP 被打包激活器拉起时
+    /// 命令行常带 <c>-ServerName:</c> 之类的激活协议开关，非空但不含应用参数。
+    /// 如果命令行里本来就有 <c>--devtools</c>，<c>Run</c> 已经处理过，这里必须放手，
+    /// 否则同一次调用会被分发两遍。</para>
+    /// <para>只分发一次：清空挂在最前面。否则后续激活（跳转列表、协议）会被同一个
+    /// 闭包再判一次，虽然参数不同不会命中，但没必要留着这份引用。</para>
+    /// </remarks>
+    internal static bool TryDispatchPendingDevtoolsFromActivation(string? arguments)
+    {
+        var dispatch = _pendingDevtoolsDispatch;
+        _pendingDevtoolsDispatch = null;
+        if (dispatch is null || string.IsNullOrEmpty(arguments)) return false;
+
+        var cli = Environment.GetCommandLineArgs();
+        if (DevtoolsCliParser.Parse(cli).Subverb is not null) return false;
+
+        var extra = TokenizeActivationArguments(arguments);
+        if (extra.Count == 0) return false;
+
+        var merged = new string[cli.Length + extra.Count];
+        cli.CopyTo(merged, 0);
+        extra.CopyTo(merged, cli.Length);
+
+        var parsed = DevtoolsCliParser.Parse(merged);
+        if (parsed.Subverb is null) return false;
+
+        // run / screenshot 的实现会自己再 Application.Start 一次（在 Main 里跑的时候
+        // 那是本进程的第一次启动）。延迟分发点在运行中的应用内部，同一个进程里
+        // Application.Start 第二次会以 stowed exception 0xc000027b 崩在 Windows.UI.Xaml.dll
+        // ——实测如此，且崩的是应用而不是调用方，看不出原因。所以这里显式拒绝并说明，
+        // 宁可给一条可读的诊断，也不要把"没反应"换成"莫名崩溃"。
+        if (parsed.Subverb is DevtoolsSubverb.Run or DevtoolsSubverb.Screenshot)
+        {
+            Console.Error.WriteLine(
+                $"[devtools] '--devtools {parsed.Subverb.ToString().ToLowerInvariant()}' cannot run through a UWP activation: " +
+                "the subverb starts its own XAML application, but activation arguments only arrive after this app has already started, " +
+                "and a process cannot call Application.Start twice. Use '--devtools app' to enable devtools inside the running app.");
+            Environment.ExitCode = 2;
+            return true;
+        }
+
+        return dispatch(merged);
+    }
+
+    /// <summary>
+    /// 把激活参数字符串切成 argv 形状。只认空白分隔与双引号分组 ——
+    /// 这个字符串本身就是命令行语法，没有更复杂的转义规则需要复刻。
+    /// </summary>
+    private static List<string> TokenizeActivationArguments(string? arguments)
+    {
+        var tokens = new List<string>();
+        if (string.IsNullOrEmpty(arguments)) return tokens;
+
+        var current = new global::System.Text.StringBuilder();
+        bool inQuotes = false;
+        foreach (var ch in arguments)
+        {
+            if (ch == '"') { inQuotes = !inQuotes; continue; }
+            if (!inQuotes && char.IsWhiteSpace(ch))
+            {
+                if (current.Length > 0) { tokens.Add(current.ToString()); current.Clear(); }
+                continue;
+            }
+            current.Append(ch);
+        }
+        if (current.Length > 0) tokens.Add(current.ToString());
+        return tokens;
+    }
 
     internal static bool TryRunDevtoolsForTest(string[] args, string title, double? width, double? height, Action<ReactorHost>? configure = null, Type? hostRoot = null)
     {
@@ -1823,11 +1918,19 @@ public partial class ReactorApplication : Application, IXamlMetadataProvider
 
     public ReactorApplication()
     {
-        // UWP 根加载器从共享库物理 App.xaml ApplicationDefinition 加载 App.xbf；
-        // 隔离 probe 证明它在 ctor 返回后、首个 DispatcherQueue 回调前物化。
-        // Application.Resources 在构造期仍不可读（0x8000FFFF），所以 Reactor 自有主题
-        // 字典仍排队初始化。不要调用 Hosting/ReactorApplication.xaml 旧 Page/Nested
-        // 形态生成的 InitializeComponent：该路径在构造期触碰 Resources 曾失败。
+        // 与官方入口封装对齐：构造函数第一步调用 XAML 编译器为 App.xaml 生成的
+        // InitializeComponent（UWP 生成文件 obj/.../App.g.i.cs：只置 _contentLoaded
+        // 守卫 + DEBUG 钩子，不做 LoadComponent、不读 Resources）。这一步恢复官方
+        // ReactorApplication() 构造的同形调用，本身不物化 XBF。
+        // 官方库 ReactorApplication.xaml 是 Page/Nested 形状，其 InitializeComponent 带
+        // LoadComponent；UWP 构造期调它会抛 0x8000FFFF，故真正的根 XBF 显式装载放在
+        // 下方排队的 BootstrapWinUi2Resources 回调里（TryLoadRootApplicationXbf）。
+        // Hosting/ReactorApplication.xaml 旧 Page/Nested 生成物已由 csproj 的 Page Remove
+        // 排除，避免重复定义。
+        InitializeComponent();
+
+        // Application.Resources 在构造期仍不可读（0x8000FFFF），根 XBF 的显式
+        // LoadComponent 与 Reactor 自有主题字典都排到 UI 队列，在 OnLaunched 之前完成。
         // 2026-11-08 实测两处都太早：
         //   • 构造期末尾（已先调 XamlControlsXamlMetaDataProvider.Initialize）：
         //     Application.Resources 的 getter 本身抛
@@ -1836,8 +1939,8 @@ public partial class ReactorApplication : Application, IXamlMetadataProvider
         //     exception 0xc000027b，进程在 OnLaunched 之前退出。
         //   • Application.Start 回调里 new ReactorApplication() 返回之后、回调
         //     返回之前：同一个 getter、同一个 HRESULT，同样 0xc000027b。
-        // 构造期 Resources 属性不可用是 UWP 投影的约束；平台根 App.xbf 加载不经过
-        // 应用代码读取该属性。
+        // 构造期 Resources 属性不可用是 UWP 运行时实测约束（返回层未证实）；平台根
+        // App.xbf 加载不经过应用代码读取该属性。
         //
         // 额外 C# 资源引导的可用时机是"构造期只排队、回调返回后由 UI 队列执行"：
         //   DispatcherQueue.TryEnqueue → 实测排在 Application.Start 回调之后、
@@ -1999,10 +2102,66 @@ public partial class ReactorApplication : Application, IXamlMetadataProvider
         }
     }
 
+    /// <summary>
+    /// 平台级根 XAML 物化：把库 `App.xaml` 的 ApplicationDefinition 编译产物（布局里的
+    /// `Reactor/App.xbf`，由 `Reactor.pri` 以 ms-appx:///Reactor/App.xaml 索引）装载进
+    /// <see cref="Application.Resources"/>。可观察结果与官方 ReactorApplication 构造函数里
+    /// `InitializeComponent()` → `LoadComponent` 相近：XBF 反序列化后
+    /// `<Application.Resources><XamlControlsResources/></Application.Resources>` 会把
+    /// XamlControlsResources 实例**直接设为 Resources 本身**（merged 为空），而不是
+    /// 走 C# fallback 在普通 ResourceDictionary 里合并一份。尚未证明两者的初始化
+    /// 顺序、资源作用域与生命周期等价。
+    /// </summary>
+    /// <remarks>
+    /// <para><b>时机</b>：构造期与 Application.Start 回调内调 LoadComponent 会抛
+    /// 0x8000FFFF（§18.3 实测）；本方法只在构造函数排队的 DispatcherQueue 回调里
+    /// 调用（ctor 返回之后、OnLaunched 之前），此时 HRESULT=0 且 Resources 才是
+    /// XamlControlsResources。</para>
+    /// <para><b>URI</b>：必须是 `ms-appx:///Reactor/App.xaml`（按 x:Class 的库程序集
+    /// basename）。`ms-appx://Reactor/Files/Reactor/App.xbf` 与官方 basename
+    /// `Reactor/Hosting/ReactorApplication.xaml` 在本仓布局里都实测 0x802B000A。</para>
+    /// <para><b>失败即回落</b>：布局缺 XBF、PRI 未索引、类型表不全，或 x:Class 与实例
+    /// 不一致，都返回 false 让 <see cref="BootstrapWinUi2Resources"/> 继续走 C# 路径；
+    /// 装载只作用在 Application 本身，失败不留半初始化残骸。</para>
+    /// </remarks>
+    private bool TryLoadRootApplicationXbf()
+    {
+        const string rootXamlUri = "ms-appx:///Reactor/App.xaml";
+        try
+        {
+            if (!ReactorApp.XamlTypeInfoPrewarmed)
+                global::Microsoft.UI.Xaml.XamlTypeInfo.XamlControlsXamlMetaDataProvider.Initialize();
+
+            global::Windows.UI.Xaml.Application.LoadComponent(
+                this,
+                new global::System.Uri(rootXamlUri),
+                global::Windows.UI.Xaml.Controls.Primitives.ComponentResourceLocation.Application);
+
+            var res = Resources;
+            if (res is global::Microsoft.UI.Xaml.Controls.XamlControlsResources)
+            {
+                global::System.Diagnostics.Debug.WriteLine("[Reactor] Root App.xbf materialized via LoadComponent (Application.Resources=XamlControlsResources, merged=0).");
+                return true;
+            }
+            // LoadComponent 成功但资源形态不对（例如 XBF 与源码不同版）：不信任它，回 C#。
+            return false;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
+        {
+            global::System.Diagnostics.Debug.WriteLine($"[Reactor] Root App.xbf LoadComponent failed ({ex.HResult:X8}): {ex.Message}; falling back to C# bootstrap.");
+            return false;
+        }
+    }
+
     private void BootstrapWinUi2Resources()
     {
         if (_winUi2Bootstrapped) return;
         _winUi2Bootstrapped = true;
+
+        // 先试平台级根 XBF 物化（官方 InitializeComponent→LoadComponent 语义）。
+        // 成功后 Resources 已是 XamlControlsResources；后续主题 XBF 装载会复用它，
+        // 不会再合并第二份控件样式（见 TryBootstrapCompiledResources 的 hasXamlControlsResources）。
+        TryLoadRootApplicationXbf();
 
         if (TryBootstrapCompiledResources())
             return;
@@ -2117,6 +2276,17 @@ public partial class ReactorApplication : Application, IXamlMetadataProvider
     /// </summary>
     private void StartPrimaryUi(Microsoft.UI.Reactor.LaunchActivation activation)
     {
+        // devtools 的第一次分发在 Run（即 Main）里，那时 UWP 还看不到应用参数 ——
+        // 参数随本次激活才到。在这里补上那一次，位置必须在建窗之前。
+        if (ReactorApp.TryDispatchPendingDevtoolsFromActivation(activation.Arguments))
+        {
+            // 已被 devtools 接管（list / tree 这类一次性动作）。官方宿主此时
+            // 直接从 Run 返回、进程随之结束；UWP 里 Application.Start 已经在跑，
+            // 对应的收尾就是不再建窗并退出。
+            Exit();
+            return;
+        }
+
         // 兜底：正常路径下资源引导已由构造函数排入 UI 队列、在 OnLaunched 之前完成；
         // 若某条激活形状没有经过该队列，至少在这里同步补做，保证任何控件创建前资源就绪。
         if (!_winUi2Bootstrapped) BootstrapWinUi2Resources();
@@ -2358,8 +2528,11 @@ public partial class ReactorApplication : Application, IXamlMetadataProvider
 
     public virtual XmlnsDefinition[] GetXmlnsDefinitions()
     {
-        var reactor = ReactorProvider.GetXmlnsDefinitions();
-        var host = HostAppProvider.GetXmlnsDefinitions();
+        // UWP/WinUI2 的 XamlControlsXamlMetaDataProvider.GetXmlnsDefinitions() 实测返回
+        // null（官方 WinUI3 生成的 provider 返回数组），直接透传会让调用方在 .Length 上
+        // NullReference；IXamlMetadataProvider 契约要求返回数组，这里按空数组归一化。
+        var reactor = ReactorProvider.GetXmlnsDefinitions() ?? [];
+        var host = HostAppProvider.GetXmlnsDefinitions() ?? [];
         var registered = ReactorApp.RegisteredControlAssemblyProviders;
         var registeredCount = 0;
         var registeredDefs = new XmlnsDefinition[registered.Length][];

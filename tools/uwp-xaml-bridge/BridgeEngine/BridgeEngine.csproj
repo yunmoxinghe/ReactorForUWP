@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <AssemblyName>BridgeEngine</AssemblyName>
+    <RootNamespace>BridgeEngine</RootNamespace>
+    <EnableDefaultCompileItems>true</EnableDefaultCompileItems>
+    <!-- 纯构建工具：不要让仓库的 UWP 类型别名/Reactor targets 注入 WinRT using。 -->
+    <_MicrosoftUIReactorTypeAliasesLoaded>true</_MicrosoftUIReactorTypeAliasesLoaded>
+    <_ReactorUwpEntryTargetsLoaded>true</_ReactorUwpEntryTargetsLoaded>
+    <_ReactorThemeXbfTargetsLoaded>true</_ReactorThemeXbfTargetsLoaded>
+    <_ReactorXamlPipelineTargetsLoaded>true</_ReactorXamlPipelineTargetsLoaded>
+    <_ReactorXamlGenTargetsLoaded>true</_ReactorXamlGenTargetsLoaded>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- 与 Kits 的 Microsoft.Windows.UI.Xaml.Build.Tasks.dll 同源（VS MSBuild 的 Framework）。 -->
+    <Reference Include="Microsoft.Build.Framework"
+             Condition="Exists('$(VsInstallRoot)\MSBuild\Current\Bin\Microsoft.Build.Framework.dll')">
+      <HintPath>$(VsInstallRoot)\MSBuild\Current\Bin\Microsoft.Build.Framework.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Microsoft.Build.Framework"
+             Condition="!Exists('$(VsInstallRoot)\MSBuild\Current\Bin\Microsoft.Build.Framework.dll') and Exists('C:\Program Files\Microsoft Visual Studio\18\Community\MSBuild\Current\Bin\Microsoft.Build.Framework.dll')">
+      <HintPath>C:\Program Files\Microsoft Visual Studio\18\Community\MSBuild\Current\Bin\Microsoft.Build.Framework.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+</Project>

@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -7,6 +7,8 @@
     <AppendPlatformToOutputPath>false</AppendPlatformToOutputPath>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
+    <!-- Match the official Reactor.Cli: Roslyn satellite resources localize only a fraction of tool output. -->
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <RootNamespace>Microsoft.UI.Reactor.Xaml.Cli</RootNamespace>
     <AssemblyName>Reactor.Xaml.Cli</AssemblyName>
     <PackageId>Reactor.Xaml.Cli</PackageId>

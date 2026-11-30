@@ -46,6 +46,9 @@ class AppShell : Component
 
     public override Element Render()
     {
+        // 默认关闭的 AOT 资源自检（LocalState/resource-probe.on 控制），只读。
+        ResourceProbe.TryRun();
+
         // 官方导航模型：路由栈就是状态，页面是 render 的输出
         // （docs/guide/navigation.md「Basic Navigation」）。不用 Frame/Page，
         // 也不用 previousTag 手搓单层返回栈——返回栈、CanGoBack 都由 handle 维护。

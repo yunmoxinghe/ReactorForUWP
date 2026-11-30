@@ -48,7 +48,10 @@
   </Dependencies>
 
   <Resources>
-    <Resource Language="ZH-CN" />
+    <!-- BCP-47 大小写必须规范（zh-CN，不是 ZH-CN）：MRT 按语言标签匹配资源，
+         大写形态不在规范写法里，容易在 PRI 语言索引与 ApplicationLanguages
+         返回值的比较上产生歧义。-->
+    <Resource Language="zh-CN" />
     <Resource Language="en-US" />
   </Resources>
 

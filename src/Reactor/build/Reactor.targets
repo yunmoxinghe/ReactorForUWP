@@ -173,13 +173,20 @@
 
   <ItemGroup>
     <!--
-      The UWP ApplicationDefinition root is emitted as Reactor/App.xbf. ProjectReference
-      consumers receive it from the library output; PackageReference consumers need this
-      explicit copy to both output and publish layouts so the app-root loader can discover it.
+      Match the official ReactorApplication sidecar distribution: PackageReference consumers
+      receive the framework PRI, source XAML, and compiled XBF in output/publish layouts.
+      UWP adapts the official Reactor/Hosting/ReactorApplication.* paths to Reactor/App.*
+      because the platform root ApplicationDefinition has the App basename.
     -->
     <None Include="$(MSBuildThisFileDirectory)..\lib\**\Reactor.pri"
           Link="Reactor.pri"
           TargetPath="Reactor.pri"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest"
+          Visible="false" />
+    <None Include="$(MSBuildThisFileDirectory)..\lib\**\Reactor\App.xaml"
+          Link="Reactor\App.xaml"
+          TargetPath="Reactor\App.xaml"
           CopyToOutputDirectory="PreserveNewest"
           CopyToPublishDirectory="PreserveNewest"
           Visible="false" />
@@ -190,70 +197,15 @@
           CopyToPublishDirectory="PreserveNewest"
           Visible="false" />
 
-    <!-- Default: devtools subsystem is trimmed out of AOT publishes.
-         Apps that need devtools override by adding their own
-         <RuntimeHostConfigurationOption Include="Reactor.DevtoolsSupport"
-                                          Value="true" Trim="true" />.
-         SDK uses last-write-wins for duplicate Include keys on
-         RuntimeHostConfigurationOption. -->
-    <!-- $(ReactorDiagnostics) (see the property group above) turns the switch on. An explicit
-         true always does. The Debug DEFAULT (property left empty) does only when the project
-         has not declared the switch itself; tagged so _NormalizeReactorDevtoolsSupportSwitch can
-         still tell it from a project-declared item when this file is imported first. -->
-    <RuntimeHostConfigurationOption Include="Reactor.DevtoolsSupport"
-                                    Value="true"
-                                    Trim="true"
-                                    Condition="'$(ReactorDiagnostics)' == 'true'" />
-    <RuntimeHostConfigurationOption Include="Reactor.DevtoolsSupport"
-                                    Value="true"
-                                    Trim="true"
-                                    ReactorDiagnosticsDefault="true"
-                                    Condition="'$(ReactorDiagnostics)' == '' and '$(_ReactorDiagnosticsDebugDefault)' == 'true' and '@(RuntimeHostConfigurationOption->WithMetadataValue('Identity', 'Reactor.DevtoolsSupport'))' == ''" />
-    <RuntimeHostConfigurationOption Include="Reactor.DevtoolsSupport"
-                                    Value="false"
-                                    Trim="true"
-                                    ReactorDiagnosticsDefault="true"
-                                    Condition="'@(RuntimeHostConfigurationOption->WithMetadataValue('Identity', 'Reactor.DevtoolsSupport'))' == ''" />
+    <!-- Reactor.DevtoolsSupport 运行时开关已抽到 Reactor.Devtools.targets。
+         原因见那边的文件头：这段逻辑必须同时被包消费方（本文件所在分发路径）与
+         仓库内 ProjectReference 消费方（根 Directory.Build.targets）拿到，放两份会漂。
+         Import 位置在这个 ItemGroup 之后，求值顺序与原先内联时一致。 -->
   </ItemGroup>
 
-  <Target Name="_NormalizeReactorDevtoolsSupportSwitch"
-          BeforeTargets="_GenerateRuntimeConfigurationFilesInputCache;GenerateBuildRuntimeConfigurationFiles;PrepareForILLink">
-    <!-- An explicit $(ReactorDiagnostics)=false (the final value, wherever it was set, including
-         a project-body property after this file's import) turns the switch off, even over a
-         Reactor.DevtoolsSupport item the project declared itself: the same "explicit wins" rule
-         that lets -p:ReactorDiagnostics=true beat a project-declared false. -->
-    <ItemGroup Condition="'$(ReactorDiagnostics)' == 'false'">
-      <RuntimeHostConfigurationOption Remove="Reactor.DevtoolsSupport" />
-      <RuntimeHostConfigurationOption Include="Reactor.DevtoolsSupport"
-                                      Value="false"
-                                      Trim="true" />
-    </ItemGroup>
-    <!-- A project-declared Value="false" beats the Debug DEFAULT of $(ReactorDiagnostics)
-         (an explicit -p:ReactorDiagnostics=true is not tagged and still wins). -->
-    <PropertyGroup Condition="'$(ReactorDiagnostics)' != 'false'">
-      <_ReactorProjectDevtoolsOff Condition="'%(RuntimeHostConfigurationOption.Identity)' == 'Reactor.DevtoolsSupport' and '%(RuntimeHostConfigurationOption.Value)' == 'false' and '%(RuntimeHostConfigurationOption.ReactorDiagnosticsDefault)' != 'true'">true</_ReactorProjectDevtoolsOff>
-    </PropertyGroup>
-    <ItemGroup Condition="'$(_ReactorProjectDevtoolsOff)' == 'true'">
-      <RuntimeHostConfigurationOption Remove="@(RuntimeHostConfigurationOption)"
-                                      Condition="'%(RuntimeHostConfigurationOption.Identity)' == 'Reactor.DevtoolsSupport' and '%(RuntimeHostConfigurationOption.ReactorDiagnosticsDefault)' == 'true' and '%(RuntimeHostConfigurationOption.Value)' == 'true'" />
-    </ItemGroup>
-  <ItemGroup Condition="'$(ReactorDiagnostics)' != 'false' and '@(RuntimeHostConfigurationOption->WithMetadataValue('Identity', 'Reactor.DevtoolsSupport')->WithMetadataValue('Value', 'true'))' != ''">
-      <RuntimeHostConfigurationOption Remove="Reactor.DevtoolsSupport" />
-      <RuntimeHostConfigurationOption Include="Reactor.DevtoolsSupport"
-                                      Value="true"
-                                      Trim="true" />
-    </ItemGroup>
-  </Target>
+  <Import Project="$(MSBuildThisFileDirectory)Reactor.Devtools.targets"
+          Condition="'$(_ReactorDevtoolsTargetsLoaded)' != 'true' and Exists('$(MSBuildThisFileDirectory)Reactor.Devtools.targets')" />
 
-  <Target Name="_RestoreReactorDevtoolsSupportRuntimeKnob"
-          AfterTargets="PrepareForILLink"
-          BeforeTargets="WriteIlcRspFileForCompilation"
-          Condition="'@(_TrimmerFeatureSettings->WithMetadataValue('Identity', 'Reactor.DevtoolsSupport')->WithMetadataValue('Value', 'true'))' != ''">
-  <ItemGroup>
-      <RuntimeHostConfigurationOption Include="Reactor.DevtoolsSupport"
-                                      Value="true" />
-    </ItemGroup>
-  </Target>
   <!-- 2026-11-08：以下两段从旧包 build\Reactor.uwp.targets 原样搬回，保持
        Reactor.Uwp 的消费面语义（包名不变，消费者不能被这次迁移打断）。
 
@@ -327,4 +279,23 @@
   <Import Project="$(MSBuildThisFileDirectory)Reactor.XamlGen.targets"
           Condition="'$(_ReactorXamlGenTargetsLoaded)' != 'true'
                      and Exists('$(MSBuildThisFileDirectory)Reactor.XamlGen.targets')" />
+
+  <!--
+    官方三段式 XAML 编译桥（Core MSBuild 下 InputSerializer → net472 编译器 →
+    OutputDeserializer）。让 dotnet build 直接产 XBF，不再依赖 VS MSBuild 子进程。
+    与 XamlGen 共用导出的 .xaml，故必须排在它之后导入。
+  -->
+  <Import Project="$(MSBuildThisFileDirectory)Reactor.XamlBridge.targets"
+          Condition="'$(_ReactorXamlBridgeTargetsLoaded)' != 'true'
+                     and Exists('$(MSBuildThisFileDirectory)Reactor.XamlBridge.targets')" />
+
+  <!--
+    UWP 应用布局成型（清单 / 资源 / resources.pri），Build 与 Publish 之后各跑一次。
+    没有它，dotnet build 只出 exe/dll，松散注册前必须由部署脚本手工补，PRI 的生成
+    责任就落在脚本里、两个样例各写一份。启用条件是 UseUwp + UseUwpTools + 工程目录
+    有 Package.appxmanifest，库项目不受影响。
+  -->
+  <Import Project="$(MSBuildThisFileDirectory)Reactor.UwpLayout.targets"
+          Condition="'$(_ReactorUwpLayoutTargetsLoaded)' != 'true'
+                     and Exists('$(MSBuildThisFileDirectory)Reactor.UwpLayout.targets')" />
 </Project>

@@ -27,10 +27,17 @@ public static class ReactorXamlScanner
     /// 异常（被 Load_X 的 catch 吞掉 → 永远回落 XamlReader）。文本回退臂不用包裹
     /// （XamlReader.Load 直接把根当控件返回，包一层 Page 反而多一层 ContentControl）。
     /// </param>
-    public static int ScanAndEmit(IEnumerable<string> sourceFiles, string outputDir, Action<string>? log = null, bool wrapInPage = false)
+    /// <param name="pruneStale">
+    /// true 时删掉输出目录里本次没有重新生成的 *.xaml。取代调用方（MSBuild 目标）原先的
+    /// "先删空目录再导出"：删空重建会保证没有陈旧页，但也让每个文件的 mtime 每次构建都变，
+    /// 下游的 XAML 编译与 PRI 增量判据全部失效。pruneStale 在导出之后按名册删，语义等价。
+    /// </param>
+    public static int ScanAndEmit(IEnumerable<string> sourceFiles, string outputDir, Action<string>? log = null, bool wrapInPage = false, bool pruneStale = false)
     {
         Directory.CreateDirectory(outputDir);
-        int written = 0;
+        int emitted = 0;
+        int changed = 0;
+        var produced = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var file in sourceFiles)
         {
@@ -58,15 +65,45 @@ public static class ReactorXamlScanner
                 try
                 {
                     var content = wrapInPage ? WrapInPage(xaml) : xaml;
+                    emitted++;
+                    produced.Add(fileName);
+
+                    // 内容没变就不落盘 —— 与官方代码生成器的 WriteOnlyWhenDifferent 同口径。
+                    // 每次无条件重写的代价不是写盘本身，而是 mtime：<Page> 一直"看起来变过"，
+                    // XAML 编译与 PRI 增量判据就永远判脏（实测 dotnet build 无改动一次
+                    // 仍要 62s，其中 56s 花在四趟 XAML 桥上）。
+                    if (File.Exists(outPath) &&
+                        string.Equals(File.ReadAllText(outPath), content, StringComparison.Ordinal))
+                    {
+                        log?.Invoke($"unchanged {fileName}");
+                        continue;
+                    }
+
                     File.WriteAllText(outPath, content, new System.Text.UTF8Encoding(false));
-                    written++;
+                    changed++;
                     log?.Invoke($"emit {fileName}");
                 }
                 catch (Exception ex) { log?.Invoke($"skip (write error) {fileName}: {ex.Message}"); }
             }
         }
 
-        return written;
+        if (pruneStale)
+        {
+            foreach (var existing in Directory.GetFiles(outputDir, "*.xaml"))
+            {
+                var name = Path.GetFileName(existing);
+                if (produced.Contains(name)) continue;
+                try
+                {
+                    File.Delete(existing);
+                    log?.Invoke($"remove {name}（本次未生成）");
+                }
+                catch (Exception ex) { log?.Invoke($"skip (delete error) {name}: {ex.Message}"); }
+            }
+        }
+
+        log?.Invoke($"emitted {emitted} page(s), {changed} changed");
+        return emitted;
     }
 
     /// <summary>

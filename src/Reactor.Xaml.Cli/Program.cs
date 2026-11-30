@@ -80,8 +80,11 @@ internal static class Program
                 // XBF 载体：LoadComponent(Page, uri, Nested) 要求 XAML 根与 component 兼容，
                 // 所以磁盘上的 .xaml 必须是 <Page> 包住控件树（生成器里的 const 文本仍是裸根，
                 // 供 XamlReader.Load 回退）。
-                wrapInPage: true);
-            Console.WriteLine($"[reactor-xaml] wrote {written} .xaml file(s) to {outputDir}");
+                wrapInPage: true,
+                // 陈旧页由这里按名册删（导出之后再删）。放在调用方"先删空再导出"会让每个
+                // 文件的 mtime 每次都变，下游增量判据全部失效——见 ScanAndEmit 的注释。
+                pruneStale: true);
+            Console.WriteLine($"[reactor-xaml] {written} .xaml page(s) in {outputDir}");
             return 0;
         }
         catch (Exception ex)

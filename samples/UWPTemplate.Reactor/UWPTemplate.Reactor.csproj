@@ -77,6 +77,10 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Reactor\Reactor.csproj" />
     <ProjectReference Include="..\..\src\Reactor.Advanced\Reactor.Advanced.csproj" />
+    <!-- 官方 devtools 是可选包：不引用时框架静默降级为空元素（Factories.DevtoolsMenu）。
+         本模板引用它，使 devtools 子命令（app / list）能真正接管启动；运行期还要求
+         Reactor.DevtoolsSupport 开关（Debug 默认开，见 Reactor.Devtools.targets）。 -->
+    <ProjectReference Include="..\..\src\Reactor.Devtools\Reactor.Devtools.csproj" />
 
     <!-- 让本消费工程能自行声明 [GenerateReactorWrapper]（把 CommunityToolkit 的
          SettingsCard / SettingsExpander 变成一等 Reactor 元素）。生成器是
@@ -94,6 +98,35 @@
     <!-- Phase C：把 [ReactorXaml] 静态骨架翻成 WinUI 2 XAML（Load_X → XBF / XamlReader）。 -->
     <ProjectReference Include="..\..\src\Reactor.Xaml.Generator\Reactor.Xaml.Generator.csproj"
                       OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <!-- 本地化：把 Strings/<locale>/Resources.resw 编成 Loc.* 常量（MessageKey），
+         并做跨语言缺键诊断（REACTOR_LOC001）。与 Wrappers 生成器同理，per-consumer，
+         框架自己挂的那份只覆盖 Reactor 库内编译，消费方必须显式再挂一次。 -->
+    <ProjectReference Include="..\..\src\Reactor.Localization.Generator\Reactor.Localization.Generator.csproj"
+                      OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <!--
+    文案资源（对齐官方 XAML 版 UWPTemplate.Package/Strings 的双语 resw）：
+      AdditionalFiles → 生成器产 Loc.*（编译期键校验 + IntelliSense）
+      Content         → 随输出/发布拷进布局，ReswResourceProvider 运行时按 XML 读
+    两条链都指向同一批 .resw，所以键只有一处真源。
+  -->
+  <PropertyGroup>
+    <!-- 默认语言与官方一致（官方 UWPTemplate.csproj 也是 zh-CN），决定缺键诊断的基准。
+         必须显式 CompilerVisibleProperty，否则生成器读不到 build_property.*（只在
+         csproj 里声明的属性不会自动出现在 AnalyzerConfigOptions.GlobalOptions）。 -->
+    <ReactorLocDefaultLocale>zh-CN</ReactorLocDefaultLocale>
+    <ReactorLocMissingKeySeverity>Warning</ReactorLocMissingKeySeverity>
+  </PropertyGroup>
+  <ItemGroup>
+    <AdditionalFiles Include="Strings\**\*.resw" />
+    <Content Include="Strings\**\*.resw">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <Visible>false</Visible>
+    </Content>
+    <CompilerVisibleProperty Include="ReactorLocDefaultLocale" />
+    <CompilerVisibleProperty Include="ReactorLocMissingKeySeverity" />
   </ItemGroup>
 
   <ItemGroup>

@@ -23,6 +23,7 @@ Microsoft.UI.Reactor.ReactorApp.RegisterControlAssembly(
 // 松散注册（run-*.ps1 / measure-app-startup.ps1）不会触发，测速脚本测不到它。
 Windows.ApplicationModel.Core.CoreApplication.EnablePrelaunch(true);
 
+
 // 官方模板从不设置 ApplicationView.Title：UWP 的 ApplicationFrameHost 会自动用清单里的
 // uap:VisualElements DisplayName（原模板为 ms-resource:AppDisplayName）作为窗口标题。
 // 这里传显示名只为表达「用应用名做标题」的意图，ReactorWindow 会把它规范化掉，

@@ -8,6 +8,10 @@
        Reactor.Template）已删除，详见 docs/Migration/ADAPTATION-LOG.md。 -->
   <Project Path="src/Reactor/Reactor.csproj" />
   <Project Path="src/Reactor.Advanced/Reactor.Advanced.csproj" />
+  <!-- 官方 Reactor.Devtools 的 UWP 移植：应用内检查器 + MCP server。
+       官方声明为可选包（应用不引用时框架静默降级为空元素），本仓同样不强制任何
+       sample 引用；需要调试闭环时由样例自己挂 ProjectReference。 -->
+  <Project Path="src/Reactor.Devtools/Reactor.Devtools.csproj" />
   <!-- 官方 WinUI Gallery 的 UWP 移植（samples/ReactorGallery）：x64 / arm64，
        与 csproj 的 Platforms 对应。UWP 应用需要包身份，故保留 <Deploy />。 -->
   <Project Path="samples/ReactorGallery/ReactorGallery.csproj">

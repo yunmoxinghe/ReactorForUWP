@@ -12,5 +12,8 @@ public sealed partial class App : ReactorApplication
 {
     public App()
     {
+        // 语言覆盖诊断臂（默认关闭，见 LocaleProbe）。必须在任何资源读取之前，
+        // 因此放在构造函数最前面；基类的资源引导只是排进 UI 队列，尚未执行。
+        LocaleProbe.ApplyIfRequested();
     }
 }

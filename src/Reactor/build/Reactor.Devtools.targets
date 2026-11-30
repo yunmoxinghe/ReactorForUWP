@@ -1,0 +1,97 @@
+<Project>
+  <!--
+    Reactor.DevtoolsSupport 运行时开关。
+
+    为什么要单独成文件：这段逻辑原本只存在于 Reactor.targets 本体里，而本体的
+    分发路径是 NuGet 的 buildTransitive\ —— 只有 PackageReference 消费方才拿得到。
+    仓库内的样例（samples/UWPTemplate.Reactor、samples/ReactorGallery）走的是
+    ProjectReference，不会导入包资产；根 Directory.Build.targets 又刻意只 Import 了
+    TypeAliases 那一个小文件（见那里的注释）。结果就是：官方样例 Debug 构建自带
+    devtools 支持，本仓样例的 runtimeconfig.json 里连这个键都没有，devtools 子命令
+    永远走 EmitDevtoolsNotAvailableMessage 分支。
+
+    实测证据（修前）：samples/UWPTemplate.Reactor Debug 构建的
+    UwpTemplateReactor.runtimeconfig.json 中不存在 Reactor.DevtoolsSupport。
+
+    抽成独立文件后两条路径共用同一份定义，不再各写一遍：
+      · Reactor.targets（包消费方，buildTransitive）
+      · 仓库根 Directory.Build.targets（ProjectReference 消费方）
+  -->
+
+  <PropertyGroup>
+    <_ReactorDevtoolsTargetsLoaded>true</_ReactorDevtoolsTargetsLoaded>
+  </PropertyGroup>
+
+  <!-- Debug 默认打开 diagnostics。Reactor.targets 里也有一份同样的定义；这里用
+       == '' 幂等，谁先生效就用谁，值相同，不产生覆盖问题。 -->
+  <PropertyGroup Condition="'$(_ReactorDiagnosticsDebugDefault)' == '' and ('$(Configuration)' == 'Debug' or '$(Configuration)' == '')">
+    <_ReactorDiagnosticsDebugDefault>true</_ReactorDiagnosticsDebugDefault>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Default: devtools subsystem is trimmed out of AOT publishes.
+         Apps that need devtools override by adding their own
+         <RuntimeHostConfigurationOption Include="Reactor.DevtoolsSupport"
+                                          Value="true" Trim="true" />.
+         SDK uses last-write-wins for duplicate Include keys on
+         RuntimeHostConfigurationOption. -->
+    <!-- $(ReactorDiagnostics) (see the property group above) turns the switch on. An explicit
+         true always does. The Debug DEFAULT (property left empty) does only when the project
+         has not declared the switch itself; tagged so _NormalizeReactorDevtoolsSupportSwitch can
+         still tell it from a project-declared item when this file is imported first. -->
+    <RuntimeHostConfigurationOption Include="Reactor.DevtoolsSupport"
+                                    Value="true"
+                                    Trim="true"
+                                    Condition="'$(ReactorDiagnostics)' == 'true'" />
+    <RuntimeHostConfigurationOption Include="Reactor.DevtoolsSupport"
+                                    Value="true"
+                                    Trim="true"
+                                    ReactorDiagnosticsDefault="true"
+                                    Condition="'$(ReactorDiagnostics)' == '' and '$(_ReactorDiagnosticsDebugDefault)' == 'true' and '@(RuntimeHostConfigurationOption->WithMetadataValue('Identity', 'Reactor.DevtoolsSupport'))' == ''" />
+    <RuntimeHostConfigurationOption Include="Reactor.DevtoolsSupport"
+                                    Value="false"
+                                    Trim="true"
+                                    ReactorDiagnosticsDefault="true"
+                                    Condition="'@(RuntimeHostConfigurationOption->WithMetadataValue('Identity', 'Reactor.DevtoolsSupport'))' == ''" />
+  </ItemGroup>
+
+  <Target Name="_NormalizeReactorDevtoolsSupportSwitch"
+          BeforeTargets="_GenerateRuntimeConfigurationFilesInputCache;GenerateBuildRuntimeConfigurationFiles;PrepareForILLink">
+    <!-- An explicit $(ReactorDiagnostics)=false (the final value, wherever it was set, including
+         a project-body property after this file's import) turns the switch off, even over a
+         Reactor.DevtoolsSupport item the project declared itself: the same "explicit wins" rule
+         that lets -p:ReactorDiagnostics=true beat a project-declared false. -->
+    <ItemGroup Condition="'$(ReactorDiagnostics)' == 'false'">
+      <RuntimeHostConfigurationOption Remove="Reactor.DevtoolsSupport" />
+      <RuntimeHostConfigurationOption Include="Reactor.DevtoolsSupport"
+                                      Value="false"
+                                      Trim="true" />
+    </ItemGroup>
+    <!-- A project-declared Value="false" beats the Debug DEFAULT of $(ReactorDiagnostics)
+         (an explicit -p:ReactorDiagnostics=true is not tagged and still wins). -->
+    <PropertyGroup Condition="'$(ReactorDiagnostics)' != 'false'">
+      <_ReactorProjectDevtoolsOff Condition="'%(RuntimeHostConfigurationOption.Identity)' == 'Reactor.DevtoolsSupport' and '%(RuntimeHostConfigurationOption.Value)' == 'false' and '%(RuntimeHostConfigurationOption.ReactorDiagnosticsDefault)' != 'true'">true</_ReactorProjectDevtoolsOff>
+    </PropertyGroup>
+    <ItemGroup Condition="'$(_ReactorProjectDevtoolsOff)' == 'true'">
+      <RuntimeHostConfigurationOption Remove="@(RuntimeHostConfigurationOption)"
+                                      Condition="'%(RuntimeHostConfigurationOption.Identity)' == 'Reactor.DevtoolsSupport' and '%(RuntimeHostConfigurationOption.ReactorDiagnosticsDefault)' == 'true' and '%(RuntimeHostConfigurationOption.Value)' == 'true'" />
+    </ItemGroup>
+    <ItemGroup Condition="'$(ReactorDiagnostics)' != 'false' and '@(RuntimeHostConfigurationOption->WithMetadataValue('Identity', 'Reactor.DevtoolsSupport')->WithMetadataValue('Value', 'true'))' != ''">
+      <RuntimeHostConfigurationOption Remove="Reactor.DevtoolsSupport" />
+      <RuntimeHostConfigurationOption Include="Reactor.DevtoolsSupport"
+                                      Value="true"
+                                      Trim="true" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="_RestoreReactorDevtoolsSupportRuntimeKnob"
+          AfterTargets="PrepareForILLink"
+          BeforeTargets="WriteIlcRspFileForCompilation"
+          Condition="'@(_TrimmerFeatureSettings->WithMetadataValue('Identity', 'Reactor.DevtoolsSupport')->WithMetadataValue('Value', 'true'))' != ''">
+    <ItemGroup>
+      <RuntimeHostConfigurationOption Include="Reactor.DevtoolsSupport"
+                                      Value="true" />
+    </ItemGroup>
+  </Target>
+
+</Project>

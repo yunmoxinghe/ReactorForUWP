@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <!--
+    迁自 UWPTemplate.Package/Strings/zh-CN/Resources.resw（官方 XAML 版原文），键名逐字保留。
+    属性标识符（X.Text / X.Content / X.Header）对应原模板的 x:Uid；简单标识符（AppDisplayName /
+    Settings_Breadcrumb / Copyright）由代码直接查。本工程无 XAML 编译器，所以不依赖 x:Uid 展开，
+    而是由 Strings 门面 + ReswResourceProvider 按同一套键查询。
+  -->
+  <data name="AppDisplayName" xml:space="preserve">
+    <value>UWP 模板</value>
+  </data>
+  <data name="HomeItem.Content" xml:space="preserve">
+    <value>主页</value>
+  </data>
+  <data name="HomePageWelcomeText.Text" xml:space="preserve">
+    <value>欢迎来到主页，这是一个 UWP 模板应用</value>
+  </data>
+  <data name="AppearanceGroup.Text" xml:space="preserve">
+    <value>外观</value>
+  </data>
+  <data name="ThemeTitle.Text" xml:space="preserve">
+    <value>应用主题</value>
+  </data>
+  <data name="ThemeSubtitle.Text" xml:space="preserve">
+    <value>选择要显示的应用主题</value>
+  </data>
+  <data name="ThemeExpander.Header" xml:space="preserve">
+    <value>应用主题</value>
+  </data>
+  <data name="ThemeExpander.Description" xml:space="preserve">
+    <value>选择要显示的应用主题</value>
+  </data>
+  <data name="ThemeSystem.Content" xml:space="preserve">
+    <value>跟随系统</value>
+  </data>
+  <data name="ThemeLight.Content" xml:space="preserve">
+    <value>浅色</value>
+  </data>
+  <data name="ThemeDark.Content" xml:space="preserve">
+    <value>深色</value>
+  </data>
+  <data name="MaterialTitle.Text" xml:space="preserve">
+    <value>背景材质</value>
+  </data>
+  <data name="MaterialSubtitle.Text" xml:space="preserve">
+    <value>选择要显示的应用材质</value>
+  </data>
+  <data name="MaterialExpander.Header" xml:space="preserve">
+    <value>背景材质</value>
+  </data>
+  <data name="MaterialExpander.Description" xml:space="preserve">
+    <value>选择要显示的应用材质</value>
+  </data>
+  <data name="PanePositionLeft.Content" xml:space="preserve">
+    <value>左侧</value>
+  </data>
+  <data name="PanePositionTop.Content" xml:space="preserve">
+    <value>顶部</value>
+  </data>
+  <data name="SoundGroup.Text" xml:space="preserve">
+    <value>声音</value>
+  </data>
+  <data name="SoundToggle.Header" xml:space="preserve">
+    <value>启用控件声音</value>
+  </data>
+  <data name="AboutGroup.Text" xml:space="preserve">
+    <value>关于</value>
+  </data>
+  <data name="QQGroup.Text" xml:space="preserve">
+    <value>QQ 群</value>
+  </data>
+  <data name="DiscordGroup.Text" xml:space="preserve">
+    <value>Discord 频道</value>
+  </data>
+  <data name="Feedback.Text" xml:space="preserve">
+    <value>发送反馈</value>
+  </data>
+  <data name="ExternalOpenDialog.Title" xml:space="preserve">
+    <value>此应用尝试打开外部应用</value>
+  </data>
+  <data name="ExternalOpenDialog.PrimaryButtonText" xml:space="preserve">
+    <value>是</value>
+  </data>
+  <data name="ExternalOpenDialog.SecondaryButtonText" xml:space="preserve">
+    <value>否</value>
+  </data>
+  <data name="DialogMessage.Text" xml:space="preserve">
+    <value>是否允许？</value>
+  </data>
+  <data name="HomePageJoinButton.Content" xml:space="preserve">
+    <value>查看Github仓库</value>
+  </data>
+  <data name="Settings_SoundCard.Description" xml:space="preserve">
+    <value>控制应用中的交互提示音</value>
+  </data>
+  <data name="Settings_NavCard.Description" xml:space="preserve">
+    <value>选择要显示的导航栏位置</value>
+  </data>
+  <data name="Settings_SoundCard.Header" xml:space="preserve">
+    <value>控件声音</value>
+  </data>
+  <data name="Settings_NavCard.Header" xml:space="preserve">
+    <value>导航栏位置</value>
+  </data>
+  <data name="Settings_Breadcrumb" xml:space="preserve">
+    <value>设置</value>
+  </data>
+  <data name="Copyright" xml:space="preserve">
+    <value>©{0} {1}。保留所有权利。</value>
+  </data>
+</root>

@@ -1,7 +1,7 @@
-# 跑纯 Reactor 版 UWPTemplate（samples/UWPTemplate.Reactor）。
+﻿# 跑纯 Reactor 版 UWPTemplate（samples/UWPTemplate.Reactor）。
 #
-# 与 samples/run-ReactorGallery.ps1 同形：CLI 构建只出 exe/dll，不出 AppxManifest.xml /
-# resources.pri，所以松散注册前先补清单、拷资源、makepri 生成 PRI，再 Add-AppxPackage -Register。
+# 与 samples/run-ReactorGallery.ps1 同形：清单 / 资源 / resources.pri 由构建产出
+# （src/Reactor/build/Reactor.UwpLayout.targets），脚本只负责松散注册与验收。
 # 测速不在这里做——用 tools/measure-app-startup.ps1 单独跑（同口径对照原模板/画廊）。
 #
 # 用法：
@@ -14,6 +14,7 @@ param(
     [ValidateSet('Debug', 'Release')]
     [string]$Configuration = 'Debug',
     [switch]$Aot,
+    [switch]$RebuildLayout,
     [switch]$SkipPri,
     [switch]$SkipThemeXbf,
     [switch]$SkipAppResourcesXbf,
@@ -46,12 +47,26 @@ if (-not $Aot) {
 # 对齐官方 csproj 后启用了 PublishProfile（win-$Platform.pubxml），其 PublishDir 为
 # bin\$(Configuration)\$(TargetFramework)\$(RuntimeIdentifier)\publish\ —— **不含
 # $(Platform) 层级**，与 build 输出不同。AOT publish 产物落在这里（实测 2026-11-15）。
-$publishDir = Join-Path $tfmBaseDir "win-$Platform/publish"
-# 兼容对齐前已部署的旧布局（带 $(Platform) 层级）：新目录没有 exe 时回退，
-# 让历史包在不重新 publish 的情况下仍能做 A/B 切换。
-if ($Aot -and -not (Test-Path (Join-Path $publishDir 'UwpTemplateReactor.exe'))) {
-    $legacy = Join-Path $tfmDir 'publish'
-    if (Test-Path (Join-Path $legacy 'UwpTemplateReactor.exe')) { $publishDir = $legacy }
+#
+# 历史坑（2026-11-29 实测）：这里原先只算带 $(Platform) 的 $tfmBaseDir，而 dotnet publish
+# 实际写到不带 Platform 的目录。当旧布局里恰有上一次的 exe 时，Test-Path 判断成立，
+# 脚本便一直注册**旧 exe**——publish 明明成功、界面却毫无变化，极难发现。
+# 现在两个候选都看，按 exe 时间取较新的那个。
+$pubCandidates = @(
+    (Join-Path $projDir "bin/$Configuration/$targetFramework/win-$Platform/publish"),
+    (Join-Path $tfmDir 'publish')
+) | ForEach-Object {
+    $candidateExe = Join-Path $_ 'UwpTemplateReactor.exe'
+    if (Test-Path $candidateExe) { Get-Item $candidateExe }
+} | Sort-Object LastWriteTime -Descending
+
+if ($Aot) {
+    if ($pubCandidates) {
+        $publishDir = $pubCandidates[0].DirectoryName
+    } else {
+        # 没有现成布局就落到规范路径，由下面的 exe 检查给出可执行提示。
+        $publishDir = Join-Path $projDir "bin/$Configuration/$targetFramework/win-$Platform/publish"
+    }
 }
 $layout   = if ($Aot) { $publishDir } else { $tfmDir }
 $manifest = Join-Path $layout "AppxManifest.xml"
@@ -70,86 +85,23 @@ if (-not (Test-Path $exe)) {
 $flavor = if ($Aot) { "$Configuration / Native AOT" } else { $Configuration }
 Write-Host "==> 布局 $layout（$flavor）"
 
-# ---- 1. 清单：CLI 构建只出 exe/dll，没有 AppxManifest.xml，从源清单补一份可注册的 ----
-if (-not (Test-Path $srcManifest)) { throw "找不到源清单 $srcManifest" }
-Write-Host "==> 生成清单 $manifest"
-[xml]$x = Get-Content $srcManifest
-$ns = $x.Package.NamespaceURI
-
-$x.Package.Identity.SetAttribute('ProcessorArchitecture', $Platform)
-$x.Package.Applications.Application.SetAttribute('Executable', 'UwpTemplateReactor.exe')
-
-$muxPublisher = 'CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US'
-$vclibs = if ($env:REACTOR_VCLIBS_DEBUG -eq '0') {
-    @{ Name = 'Microsoft.VCLibs.140.00';       Min = '14.0.33519.0' }
-} else {
-    @{ Name = 'Microsoft.VCLibs.140.00.Debug'; Min = '14.0.33519.0' }
-}
-foreach ($d in @(
-    @{ Name = 'Microsoft.UI.Xaml.2.8'; Min = '8.2501.31001.0' },
-    $vclibs
-)) {
-    $el = $x.CreateElement('PackageDependency', $ns)
-    $el.SetAttribute('Name', $d.Name)
-    $el.SetAttribute('MinVersion', $d.Min)
-    $el.SetAttribute('Publisher', $muxPublisher)
-    [void]$x.Package.Dependencies.AppendChild($el)
-}
-$x.Save($manifest)
-
-# ---- 2. 资源：CLI 构建不把 Content 拷进 win-x64 布局，清单 Logo 必须在布局里 ----
-foreach ($seg in @('Assets')) {
-    $s = Join-Path $projDir $seg
-    if (Test-Path $s) {
-        $t = Join-Path $layout $seg
-        New-Item -ItemType Directory -Force -Path $t | Out-Null
-        Copy-Item (Join-Path $s '*') -Destination $t -Recurse -Force
-        Write-Host "==> 拷 $seg -> $t"
-    }
+# ---- 1. 布局成型由构建负责，这里只校验 ----
+# 这一段原来是四步手工补偿：生成 AppxManifest.xml、把 Assets/Strings 拷进 win-<platform>
+# 布局、补第三方控件库的 .pri/.xr.xml、最后 makepri。现在全部搬进构建：
+# src/Reactor/build/Reactor.UwpLayout.targets 在 dotnet build 收尾时调同一份实现
+# （Reactor.UwpLayout.ps1），语义照官方打包链 _GenerateAppxManifest /
+# _CopyFilesToLayout / _GenerateProjectPriFileCore 的形状。
+#
+# 脚本不再自己补，避免两个样例各维护一套形状，也避免「补完才 makepri」的顺序耦合
+# ——那正是 PRI175/PRI277 的来源。布局没成型就只有一种可能：这次没重新构建。
+$manifest = Join-Path $layout 'AppxManifest.xml'
+if (-not (Test-Path $manifest)) {
+    $priHint = "dotnet build samples/UWPTemplate.Reactor/UWPTemplate.Reactor.csproj -c $Configuration -p:Platform=$Platform -p:RuntimeIdentifier=win-$Platform"
+    Write-Host '布局里没有 AppxManifest.xml，先构建：'
+    Write-Host "  $priHint"
+    throw "布局未成型（构建时若加了 -p:ReactorGenerateUwpLayout=false，改用 -RebuildLayout 兜底）"
 }
 
-# MSBuild 可能只把按比例限定的资源放进 AppX 布局，而松散注册会按清单中的
-# 未限定路径逐字查找。用同一应用生成的 scale-100 版本补出清单引用的基础文件名。
-$assetRoot = Join-Path $layout 'Assets'
-foreach ($image in @('SplashScreen', 'Square150x150Logo', 'Square44x44Logo')) {
-    $baseImage = Join-Path $assetRoot "$image.png"
-    if (-not (Test-Path $baseImage)) {
-        $scale100 = Join-Path $assetRoot "$image.scale-100.png"
-        if (Test-Path $scale100) {
-            Copy-Item $scale100 $baseImage -Force
-            Write-Host "==> 松散注册清单资源回退：$image.scale-100.png -> $image.png"
-        } else {
-            throw "清单所需图像不存在，且没有 scale-100 回退：$baseImage"
-        }
-    }
-}
-
-# ---- 2a. 第三方控件库（CommunityToolkit SettingsCard / SettingsExpander）的资源 ----
-# NuGet 包的 .pri 里含 SettingsCard.xbf / SettingsExpander.xbf / Themes/Generic.xbf 模板，
-# 以及 .xr.xml（XAML 类型注册）。CLI 构建只把 DLL 拷进布局，不拷这两个资源文件；
-# 而 makepri new 会**自动合并布局根下的类库 .pri**（已实测：主 resources.pri 里出现
-# Files/CommunityToolkit.WinUI.Controls.SettingsControls/... 条目，与原模板 MSIX 一致）。
-# 缺了它，控件能实例化但无默认模板 → 空白/0xc000027b。
-$ctPkgRoot = Join-Path $env:USERPROFILE '.nuget\packages\communitytoolkit.uwp.controls.settingscontrols'
-$ctVer = '8.2.251219'
-$ctLib = Join-Path $ctPkgRoot "$ctVer\lib\uap10.0.17763"
-$ctAsm = 'CommunityToolkit.WinUI.Controls.SettingsControls'
-if (Test-Path $ctLib) {
-    $ctPriSrc = Join-Path $ctLib "$ctAsm.pri"
-    $ctXrSrc  = Join-Path (Join-Path $ctLib $ctAsm) "$ctAsm.xr.xml"
-    if (Test-Path $ctPriSrc) {
-        Copy-Item $ctPriSrc -Destination (Join-Path $layout "$ctAsm.pri") -Force
-        Write-Host "==> 类库 pri -> 布局根（makepri 将合并控件模板）"
-    }
-    if (Test-Path $ctXrSrc) {
-        $xrDir = Join-Path $layout $ctAsm
-        New-Item -ItemType Directory -Force -Path $xrDir | Out-Null
-        Copy-Item $ctXrSrc -Destination (Join-Path $xrDir "$ctAsm.xr.xml") -Force
-        Write-Host "==> 类库 xr.xml -> $xrDir"
-    }
-} else {
-    Write-Host "==> 警告：未找到 $ctLib，SettingsCard/SettingsExpander 模板可能缺失"
-}
 
 # 预编译主题字典（XBF）由库侧注入（build/Reactor.ThemeXbf.targets 拷到输出根）。
 $layoutXbf = Join-Path $layout "ReactorThemeOverrides.xbf"
@@ -183,41 +135,24 @@ if ($SkipAppResourcesXbf) {
     }
 }
 
-# ---- 2b. resources.pri：缺它必 0xc000027b（同 run-ReactorGallery.ps1） ----
+# ---- 2. resources.pri：缺它必 0xc000027b（同 run-ReactorGallery.ps1） ----
+# 构建已经产出（同一份实现，见 src/Reactor/build/Reactor.UwpLayout.ps1：三份显式清单
+# 各开一个 index，不做 folder 目录遍历）。脚本只在「布局被自己改过」或显式要求时重扫：
+#   · -SkipThemeXbf / -SkipAppResourcesXbf 删掉了布局根的 XBF，PRI 里会留下悬空条目；
+#   · -PriOnly 本来就是「只重扫 PRI」的测速口径；
+#   · -RebuildLayout 手工兜底（布局是旧构建留下的）。
 $priPath = Join-Path $layout 'resources.pri'
+$layoutTouched = $SkipThemeXbf -or $SkipAppResourcesXbf
 if ($SkipPri) {
     if (-not (Test-Path $priPath)) { throw "-SkipPri 指定了但布局里没有 $priPath" }
     Write-Host "==> 沿用已有 resources.pri（-SkipPri）"
+} elseif ($layoutTouched -or $PriOnly -or $RebuildLayout -or -not (Test-Path $priPath)) {
+    . (Join-Path $repoRoot 'tools/Build-AppPri.ps1')
+    $priInfo = Update-UwpAppLayout -ProjectDir $projDir -Layout $layout -Platform $Platform `
+        -AssemblyName 'UwpTemplateReactor' -DefaultLanguage 'zh-CN'
+    Write-Host "==> resources.pri 已重建（layout $($priInfo.Pri.Layout) / resw $($priInfo.Pri.Resw) / 类库 pri $($priInfo.Pri.LibPri)）"
 } else {
-    $makepri = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin\10.0.26100.0\x64\makepri.exe'
-    if (-not (Test-Path $makepri)) {
-        $makepri = Get-ChildItem (Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin') `
-            -Recurse -Filter 'makepri.exe' -ErrorAction SilentlyContinue |
-            Where-Object FullName -Match '\\x64\\' | Select-Object -First 1 -ExpandProperty FullName
-    }
-    if (-not $makepri) {
-        $makepri = Get-ChildItem (Join-Path $env:USERPROFILE '.nuget\packages\microsoft.windows.sdk.buildtools') `
-            -Recurse -Filter 'makepri.exe' -ErrorAction SilentlyContinue |
-            Where-Object FullName -Match '\\x64\\' | Select-Object -First 1 -ExpandProperty FullName
-    }
-    if (-not $makepri) { throw '找不到 makepri.exe（Windows SDK 或 Microsoft.Windows.SDK.BuildTools 包）' }
-
-    $priName = $x.Package.Identity.Name
-    $configPath = Join-Path $layout 'priconfig.xml'
-    $prevEap = $ErrorActionPreference
-    $ErrorActionPreference = 'Continue'
-    try {
-        # /dq 与 csproj 的 DefaultLanguage 对齐（官方为 zh-CN）。样例无 .resw 语言资源，
-        # 字符串全在 C# 里，故只影响 PRI 默认限定符标记，不改变实际资源解析。
-        & $makepri createconfig /cf $configPath /dq zh-CN /o 2>&1 | Out-Null
-        & $makepri new /pr $layout /cf $configPath /of $priPath /in $priName /o 2>&1 | Out-Null
-    } finally {
-        $ErrorActionPreference = $prevEap
-    }
-    if (-not (Test-Path $priPath)) {
-        throw "makepri 未生成 $priPath（WinUI 2 资源解析会失败并 0xc000027b 闪退）"
-    }
-    Write-Host "==> resources.pri 已生成（makepri, in=$priName）"
+    Write-Host "==> 沿用构建产出的 resources.pri（$((Get-Item $priPath).LastWriteTime.ToString('HH:mm:ss'))）"
 }
 
 # A/B 测速用：布局已经松散注册过，切模式只需要重扫一次 PRI，不必每轮

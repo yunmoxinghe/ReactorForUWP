@@ -1,0 +1,421 @@
+﻿<Project>
+  <!--
+    ══════════════════════════════════════════════════════════════════════════
+    Reactor.XamlBridge — 官方形状的三段式 XAML 编译（Core MSBuild 可用）
+    ══════════════════════════════════════════════════════════════════════════
+
+    官方 Microsoft.WindowsAppSDK.WinUI 在 dotnet build 下的做法：
+      InputSerializer(Core task) → XamlCompiler.exe(net472) → OutputDeserializer(Core task)
+    本文件照搬这个三段式，但 exe 换成 tools/uwp-xaml-bridge/UwpXamlBridge.exe，
+    内核是 Windows Kits 自带的 UWP CompileXaml（IXamlType=Windows.UI.Xaml.Markup.IXamlType）。
+
+    两遍编译与 VS 的 MarkupCompilePass1/Pass2 同构：
+      Pass1 (BeforeCompile)：.xaml → *.g.cs + saved state，g.cs 进 @(Compile)
+      Pass2 (After CoreCompile)：编译好的程序集作 LocalAssembly → *.xbf
+
+    默认只在 dotnet build（MSBuildRuntimeType=Core）且工具齐全时启用。
+    -p:ReactorXamlBridge=false 可显式关闭；ReactorXamlXbfHost=true 时本目标让位给 VS 子进程。
+    resources.pri 仍由部署脚本生成（makepri），与仓库现有 XBF 分发保持一致。
+  -->
+
+  <PropertyGroup>
+    <_ReactorXamlBridgeTargetsLoaded>true</_ReactorXamlBridgeTargetsLoaded>
+
+    <!-- 仓库内：prebuilt（随仓库携带，避免任务 DLL 自锁）；源码调试：bin；
+         NuGet 消费方：包内 tools\。 -->
+    <_ReactorXamlBridgeExe Condition="'$(_ReactorXamlBridgeExe)' == '' and Exists('$(MSBuildThisFileDirectory)..\..\..\tools\uwp-xaml-bridge\prebuilt\UwpXamlBridge.exe')">$(MSBuildThisFileDirectory)..\..\..\tools\uwp-xaml-bridge\prebuilt\UwpXamlBridge.exe</_ReactorXamlBridgeExe>
+    <_ReactorXamlBridgeExe Condition="'$(_ReactorXamlBridgeExe)' == '' and Exists('$(MSBuildThisFileDirectory)..\..\..\tools\uwp-xaml-bridge\bin\$(Configuration)\net472\UwpXamlBridge.exe')">$(MSBuildThisFileDirectory)..\..\..\tools\uwp-xaml-bridge\bin\$(Configuration)\net472\UwpXamlBridge.exe</_ReactorXamlBridgeExe>
+    <_ReactorXamlBridgeExe Condition="'$(_ReactorXamlBridgeExe)' == '' and Exists('$(MSBuildThisFileDirectory)..\tools\uwp-xaml-bridge\UwpXamlBridge.exe')">$(MSBuildThisFileDirectory)..\tools\uwp-xaml-bridge\UwpXamlBridge.exe</_ReactorXamlBridgeExe>
+    <_ReactorXamlBridgeTaskDll Condition="'$(_ReactorXamlBridgeTaskDll)' == '' and Exists('$(MSBuildThisFileDirectory)..\..\..\src\Reactor.Xaml.Interop\prebuilt\Reactor.Xaml.Interop.dll')">$(MSBuildThisFileDirectory)..\..\..\src\Reactor.Xaml.Interop\prebuilt\Reactor.Xaml.Interop.dll</_ReactorXamlBridgeTaskDll>
+    <_ReactorXamlBridgeTaskDll Condition="'$(_ReactorXamlBridgeTaskDll)' == '' and Exists('$(MSBuildThisFileDirectory)..\..\..\src\Reactor.Xaml.Interop\bin\$(Configuration)\net11.0\Reactor.Xaml.Interop.dll')">$(MSBuildThisFileDirectory)..\..\..\src\Reactor.Xaml.Interop\bin\$(Configuration)\net11.0\Reactor.Xaml.Interop.dll</_ReactorXamlBridgeTaskDll>
+    <_ReactorXamlBridgeTaskDll Condition="'$(_ReactorXamlBridgeTaskDll)' == '' and Exists('$(MSBuildThisFileDirectory)..\tools\net11.0\Reactor.Xaml.Interop.dll')">$(MSBuildThisFileDirectory)..\tools\net11.0\Reactor.Xaml.Interop.dll</_ReactorXamlBridgeTaskDll>
+
+    <!-- 消费方从 Directory.Build.targets（SDK targets 之后）导入，IntermediateOutputPath 已解析；
+         Reactor 自身在 csproj 末尾导入、SDK targets 尚未执行，这里要有等价回退，
+         否则生成的 App.g.i.cs 会掉到项目根并被默认 Compile glob 收进去。 -->
+    <_ReactorXamlBridgeIntermediate Condition="'$(_ReactorXamlBridgeIntermediate)' == '' and '$(IntermediateOutputPath)' != ''">$(IntermediateOutputPath)ReactorXamlBridge\</_ReactorXamlBridgeIntermediate>
+    <_ReactorXamlBridgeIntermediate Condition="'$(_ReactorXamlBridgeIntermediate)' == ''">$(MSBuildProjectDirectory)\obj\$(Configuration)\$(Platform)\$(TargetFramework)\ReactorXamlBridge\</_ReactorXamlBridgeIntermediate>
+    <_ReactorXamlBridgeInput>$(_ReactorXamlBridgeIntermediate)input.json</_ReactorXamlBridgeInput>
+    <_ReactorXamlBridgePass1Output>$(_ReactorXamlBridgeIntermediate)output-pass1.json</_ReactorXamlBridgePass1Output>
+    <_ReactorXamlBridgePass2Output>$(_ReactorXamlBridgeIntermediate)output-pass2.json</_ReactorXamlBridgePass2Output>
+    <_ReactorXamlBridgeSavedState>$(_ReactorXamlBridgeIntermediate)XamlSaveStateFile.xml</_ReactorXamlBridgeSavedState>
+
+    <!-- Windows SDK / Platform.xml 目录：UWP 编译器靠它推导 x86/x64/arm64 genxbf.dll。 -->
+    <_ReactorXamlBridgeProgramFiles32>$([System.Environment]::GetEnvironmentVariable('ProgramFiles(x86)'))</_ReactorXamlBridgeProgramFiles32>
+    <_ReactorXamlBridgeNuGetRoot Condition="'$(NuGetPackageRoot)' != ''">$(NuGetPackageRoot)</_ReactorXamlBridgeNuGetRoot>
+    <_ReactorXamlBridgeNuGetRoot Condition="'$(_ReactorXamlBridgeNuGetRoot)' == ''">$([System.Environment]::GetEnvironmentVariable('NUGET_PACKAGES'))</_ReactorXamlBridgeNuGetRoot>
+    <_ReactorXamlBridgeNuGetRoot Condition="'$(_ReactorXamlBridgeNuGetRoot)' == ''">$(USERPROFILE)\.nuget\packages\</_ReactorXamlBridgeNuGetRoot>
+    <_ReactorXamlBridgeWinDir>$([System.Environment]::GetEnvironmentVariable('windir'))</_ReactorXamlBridgeWinDir>
+    <_ReactorXamlBridgeWindowsSdk Condition="'$(WindowsSdkPath)' != ''">$(WindowsSdkPath)</_ReactorXamlBridgeWindowsSdk>
+    <_ReactorXamlBridgeWindowsSdk Condition="'$(_ReactorXamlBridgeWindowsSdk)' == '' and Exists('$(_ReactorXamlBridgeProgramFiles32)\Windows Kits\10')">$(_ReactorXamlBridgeProgramFiles32)\Windows Kits\10\</_ReactorXamlBridgeWindowsSdk>
+    <_ReactorXamlBridgeWindowsSdk Condition="'$(_ReactorXamlBridgeWindowsSdk)' == '' and Exists('C:\Program Files (x86)\Windows Kits\10')">C:\Program Files (x86)\Windows Kits\10\</_ReactorXamlBridgeWindowsSdk>
+    <_ReactorXamlBridgePlatformVersion Condition="'$(TargetPlatformVersion)' != ''">$(TargetPlatformVersion)</_ReactorXamlBridgePlatformVersion>
+    <_ReactorXamlBridgePlatformVersion Condition="'$(_ReactorXamlBridgePlatformVersion)' == ''">$(TargetPlatformMinVersion)</_ReactorXamlBridgePlatformVersion>
+    <_ReactorXamlBridgePlatformXmlDir Condition="'$(_ReactorXamlBridgeWindowsSdk)' != '' and Exists('$(_ReactorXamlBridgeWindowsSdk)Platforms\UAP\$(_ReactorXamlBridgePlatformVersion)\Platform.xml')">$(_ReactorXamlBridgeWindowsSdk)Platforms\UAP\$(_ReactorXamlBridgePlatformVersion)</_ReactorXamlBridgePlatformXmlDir>
+    <!-- 项目 TargetPlatformMinVersion 可能低于本机已安装的 UAP SDK；退回最近的已安装版本。 -->
+    <_ReactorXamlBridgePlatformXmlDir Condition="'$(_ReactorXamlBridgePlatformXmlDir)' == '' and Exists('$(_ReactorXamlBridgeWindowsSdk)Platforms\UAP\10.0.26100.0\Platform.xml')">$(_ReactorXamlBridgeWindowsSdk)Platforms\UAP\10.0.26100.0</_ReactorXamlBridgePlatformXmlDir>
+    <_ReactorXamlBridgePlatformXmlDir Condition="'$(_ReactorXamlBridgePlatformXmlDir)' == '' and Exists('$(_ReactorXamlBridgeWindowsSdk)Platforms\UAP\10.0.28000.0\Platform.xml')">$(_ReactorXamlBridgeWindowsSdk)Platforms\UAP\10.0.28000.0</_ReactorXamlBridgePlatformXmlDir>
+    <_ReactorXamlBridgePlatformXmlDir Condition="'$(_ReactorXamlBridgePlatformXmlDir)' == '' and Exists('$(_ReactorXamlBridgeWindowsSdk)Platforms\UAP\10.0.22621.0\Platform.xml')">$(_ReactorXamlBridgeWindowsSdk)Platforms\UAP\10.0.22621.0</_ReactorXamlBridgePlatformXmlDir>
+    <_ReactorXamlBridgePlatformVersion Condition="'$(_ReactorXamlBridgePlatformXmlDir)' != ''">$([System.IO.Path]::GetFileName('$(_ReactorXamlBridgePlatformXmlDir)'))</_ReactorXamlBridgePlatformVersion>
+
+    <!-- 框架根 XAML（src/Reactor）走与消费方页面不同的路径：消费方编译 [ReactorXaml]
+         导出的 Page；框架自身要把 App.xaml 编成 Reactor\App.xbf，并用 makepri 把它
+         内嵌进 Reactor.pri。官方包里真正被运行时消费的是 Reactor.pri 里的
+         EmbeddedData，而不是散落的 sidecar XBF。 -->
+    <_ReactorXamlBridgeRootMode Condition="'$(ReactorXamlBridgeRootApplication)' != ''">true</_ReactorXamlBridgeRootMode>
+    <_ReactorXamlBridgeRootMode Condition="'$(_ReactorXamlBridgeRootMode)' == ''">false</_ReactorXamlBridgeRootMode>
+    <_ReactorXamlBridgeRootPriConfig>$(MSBuildThisFileDirectory)Reactor.RootPriConfig.xml</_ReactorXamlBridgeRootPriConfig>
+    <_ReactorXamlBridgeRootPriIndexName Condition="'$(PriIndexName)' != ''">$(PriIndexName)</_ReactorXamlBridgeRootPriIndexName>
+    <_ReactorXamlBridgeRootPriIndexName Condition="'$(_ReactorXamlBridgeRootPriIndexName)' == ''">$(AssemblyName)</_ReactorXamlBridgeRootPriIndexName>
+    <_ReactorXamlBridgeRootPriStage>$(_ReactorXamlBridgeIntermediate)rootpri</_ReactorXamlBridgeRootPriStage>
+    <_ReactorXamlBridgeMakePri Condition="'$(_ReactorXamlBridgeWindowsSdk)' != '' and Exists('$(_ReactorXamlBridgeWindowsSdk)bin\$(_ReactorXamlBridgePlatformVersion)\x64\makepri.exe')">$(_ReactorXamlBridgeWindowsSdk)bin\$(_ReactorXamlBridgePlatformVersion)\x64\makepri.exe</_ReactorXamlBridgeMakePri>
+    <_ReactorXamlBridgeMakePri Condition="'$(_ReactorXamlBridgeMakePri)' == '' and '$(_ReactorXamlBridgeWindowsSdk)' != '' and Exists('$(_ReactorXamlBridgeWindowsSdk)bin\$(_ReactorXamlBridgePlatformVersion)\x86\makepri.exe')">$(_ReactorXamlBridgeWindowsSdk)bin\$(_ReactorXamlBridgePlatformVersion)\x86\makepri.exe</_ReactorXamlBridgeMakePri>
+
+    <_ReactorXamlBridgeActive Condition="'$(MSBuildRuntimeType)' == 'Core'
+                                         and '$(UseUwp)' == 'true'
+                                         and '$(UseUwpTools)' == 'true'
+                                         and ('$(OutputType)' == 'WinExe' or '$(_ReactorXamlBridgeRootMode)' == 'true')
+                                         and '$(ReactorXamlBridge)' != 'false'
+                                         and '$(ReactorXamlXbfHost)' != 'true'
+                                         and Exists('$(_ReactorXamlBridgeExe)')
+                                         and Exists('$(_ReactorXamlBridgeTaskDll)')
+                                         and Exists('$(_ReactorXamlBridgePlatformXmlDir)')">true</_ReactorXamlBridgeActive>
+    <_ReactorXamlBridgeActive Condition="'$(_ReactorXamlBridgeActive)' == ''">false</_ReactorXamlBridgeActive>
+  </PropertyGroup>
+
+  <UsingTask TaskName="Microsoft.UI.Reactor.Xaml.Interop.InputSerializer"
+             AssemblyFile="$(_ReactorXamlBridgeTaskDll)"
+             Condition="Exists('$(_ReactorXamlBridgeTaskDll)')" />
+  <UsingTask TaskName="Microsoft.UI.Reactor.Xaml.Interop.OutputDeserializer"
+             AssemblyFile="$(_ReactorXamlBridgeTaskDll)"
+             Condition="Exists('$(_ReactorXamlBridgeTaskDll)')" />
+
+  <Target Name="_ReactorXamlBridgeDiagnose" BeforeTargets="BeforeBuild"
+          Condition="'$(UseUwp)' == 'true' and '$(UseUwpTools)' == 'true' and ('$(OutputType)' == 'WinExe' or '$(_ReactorXamlBridgeRootMode)' == 'true')">
+    <Message Importance="high" Condition="'$(_ReactorXamlBridgeActive)' == 'true'"
+             Text="Reactor.XamlBridge: Core MSBuild 下启用官方三段式 XAML 编译（$(_ReactorXamlBridgeExe)）。" />
+    <Message Importance="high" Condition="'$(_ReactorXamlBridgeActive)' != 'true' and '$(ReactorXamlBridge)' != 'false' and '$(ReactorXamlXbfHost)' != 'true'"
+             Text="Reactor.XamlBridge: 未启用（Runtime=$(MSBuildRuntimeType), exe=$(_ReactorXamlBridgeExe), task=$(_ReactorXamlBridgeTaskDll), PlatformXml=$(_ReactorXamlBridgePlatformXmlDir), SDK=$(_ReactorXamlBridgeWindowsSdk), Version=$(_ReactorXamlBridgePlatformVersion), PF32=$(ProgramFiles(x86)), WSDK=$(WindowsSdkPath)）。.xaml 不会在本进程编成 XBF。" />
+  </Target>
+
+  <!-- 框架根 XAML：src/Reactor 是 Library，没有 [ReactorXaml] 页面，但必须产出
+       Reactor\App.xbf + Reactor.pri（官方包靠 PRI 里的 EmbeddedData 装载根资源）。
+       这条路径不把生成的 App.g.cs 塞进 @(Compile)：ReactorApplication.AppXaml.cs 已经
+       是官方 CSharpAppPass1 的手写等价物，再加一份会重复定义 InitializeComponent。 -->
+  <Target Name="_ReactorXamlBridgeRootPass1"
+          AfterTargets="_ReactorRunXamlCli"
+          BeforeTargets="BeforeCompile"
+          Condition="'$(_ReactorXamlBridgeActive)' == 'true' and '$(_ReactorXamlBridgeRootMode)' == 'true'">
+    <ItemGroup>
+      <_ReactorXamlBridgeRootApp Include="@(ApplicationDefinition)" />
+      <_ReactorXamlBridgeRootApp Include="$(ReactorXamlBridgeRootApplication)"
+                                 Condition="'@(ApplicationDefinition)' == '' and Exists('$(MSBuildProjectDirectory)\$(ReactorXamlBridgeRootApplication)')" />
+    </ItemGroup>
+    <MakeDir Directories="$(_ReactorXamlBridgeIntermediate)" />
+    <ItemGroup>
+      <_ReactorXamlBridgeExtraRef Remove="@(_ReactorXamlBridgeExtraRef)" />
+      <_ReactorXamlBridgeRefPath Remove="@(_ReactorXamlBridgeRefPath)" />
+      <_ReactorXamlBridgeRefPath Include="$(_ReactorXamlBridgeWindowsSdk)UnionMetadata\$(_ReactorXamlBridgePlatformVersion)" Condition="Exists('$(_ReactorXamlBridgeWindowsSdk)UnionMetadata\$(_ReactorXamlBridgePlatformVersion)')" />
+      <_ReactorXamlBridgeRefPath Include="$(_ReactorXamlBridgeWindowsSdk)References\$(_ReactorXamlBridgePlatformVersion)" Condition="Exists('$(_ReactorXamlBridgeWindowsSdk)References\$(_ReactorXamlBridgePlatformVersion)')" />
+      <_ReactorXamlBridgeRefPath Include="@(ReferencePath->'%(RootDir)%(Directory)')" />
+      <_ReactorXamlBridgeExtraRef Include="$(_ReactorXamlBridgeNuGetRoot)\microsoft.ui.xaml\2.8.7\lib\uap10.0\Microsoft.UI.Xaml.winmd" />
+      <_ReactorXamlBridgeExtraRef Include="$(_ReactorXamlBridgeWindowsSdk)References\$(_ReactorXamlBridgePlatformVersion)\Windows.Foundation.UniversalApiContract\**\*.winmd" />
+      <_ReactorXamlBridgeExtraRef Include="$(_ReactorXamlBridgeWindowsSdk)References\$(_ReactorXamlBridgePlatformVersion)\Windows.Foundation.FoundationContract\**\*.winmd" />
+      <_ReactorXamlBridgeExtraRef Include="$(_ReactorXamlBridgeWinDir)\Microsoft.NET\assembly\GAC_MSIL\System.Runtime.WindowsRuntime.UI.Xaml\v4.0_4.0.0.0__b77a5c561934e089\System.Runtime.WindowsRuntime.UI.Xaml.dll" Condition="Exists('$(_ReactorXamlBridgeWinDir)\Microsoft.NET\assembly\GAC_MSIL\System.Runtime.WindowsRuntime.UI.Xaml\v4.0_4.0.0.0__b77a5c561934e089\System.Runtime.WindowsRuntime.UI.Xaml.dll')" />
+      <_ReactorXamlBridgeExtraRef Include="$(_ReactorXamlBridgeWinDir)\Microsoft.NET\assembly\GAC_MSIL\System.Runtime.WindowsRuntime\v4.0_4.0.0.0__b77a5c561934e089\System.Runtime.WindowsRuntime.dll" Condition="Exists('$(_ReactorXamlBridgeWinDir)\Microsoft.NET\assembly\GAC_MSIL\System.Runtime.WindowsRuntime\v4.0_4.0.0.0__b77a5c561934e089\System.Runtime.WindowsRuntime.dll')" />
+      <_ReactorXamlBridgeExtraRef Include="$(_ReactorXamlBridgeNuGetRoot)\microsoft.windowsdesktop.app.runtime.win-x64\11.0.0\runtimes\win-x64\lib\net11.0\System.Security.Permissions.dll" Condition="Exists('$(_ReactorXamlBridgeNuGetRoot)\microsoft.windowsdesktop.app.runtime.win-x64\11.0.0\runtimes\win-x64\lib\net11.0\System.Security.Permissions.dll')" />
+    </ItemGroup>
+
+    <Microsoft.UI.Reactor.Xaml.Interop.InputSerializer
+        JsonFilePath="$(_ReactorXamlBridgeIntermediate)input-root-pass1.json"
+        ProjectPath="$(MSBuildProjectFullPath)"
+        OutputPath="$(_ReactorXamlBridgeIntermediate)"
+        Language="C#"
+        LanguageSourceExtension=".cs"
+        RootNamespace="$(RootNamespace)"
+        ProjectName="$(MSBuildProjectName)"
+        OutputType="$(OutputType)"
+        PriIndexName="$(_ReactorXamlBridgeRootPriIndexName)"
+        TargetPlatformMinVersion="$(TargetPlatformMinVersion)"
+        WindowsSdkPath="$(_ReactorXamlBridgeWindowsSdk)"
+        PlatformXmlDir="$(_ReactorXamlBridgePlatformXmlDir)"
+        VCInstallDir="$(VCInstallDir)"
+        SavedStateFile="$(_ReactorXamlBridgeSavedState)"
+        CompileMode="DesignTimeBuild"
+        IsPass1="true"
+        XamlApplications="@(_ReactorXamlBridgeRootApp)"
+        ReferenceAssemblies="@(ReferencePath);@(_ReactorXamlBridgeExtraRef)"
+        ReferenceAssemblyPaths="@(_ReactorXamlBridgeRefPath)" />
+
+    <Exec IgnoreExitCode="true"
+          Command="&quot;$(_ReactorXamlBridgeExe)&quot; &quot;$(_ReactorXamlBridgeIntermediate)input-root-pass1.json&quot; &quot;$(_ReactorXamlBridgeIntermediate)output-root-pass1.json&quot;" />
+
+    <Microsoft.UI.Reactor.Xaml.Interop.OutputDeserializer
+        JsonFilePath="$(_ReactorXamlBridgeIntermediate)output-root-pass1.json">
+      <Output TaskParameter="GeneratedCodeFiles" ItemName="_ReactorXamlBridgeRootPass1Code" />
+    </Microsoft.UI.Reactor.Xaml.Interop.OutputDeserializer>
+
+    <ItemGroup>
+      <FileWrites Include="@(_ReactorXamlBridgeRootPass1Code);$(_ReactorXamlBridgeIntermediate)input-root-pass1.json;$(_ReactorXamlBridgeIntermediate)output-root-pass1.json;$(_ReactorXamlBridgeSavedState)" />
+    </ItemGroup>
+    <Message Importance="high"
+             Text="Reactor.XamlBridge: 根 App.xaml Pass1 完成（saved state=$(_ReactorXamlBridgeSavedState)）；生成代码不进 Compile 列表，避免与手写 InitializeComponent 重复。" />
+  </Target>
+
+  <Target Name="_ReactorXamlBridgeRootPass2"
+          AfterTargets="Compile"
+          Condition="'$(_ReactorXamlBridgeActive)' == 'true' and '$(_ReactorXamlBridgeRootMode)' == 'true'">
+    <ItemGroup>
+      <_ReactorXamlBridgeRootApp Remove="@(_ReactorXamlBridgeRootApp)" />
+      <_ReactorXamlBridgeRootApp Include="@(ApplicationDefinition)" />
+      <_ReactorXamlBridgeRootApp Include="$(ReactorXamlBridgeRootApplication)"
+                                 Condition="'@(ApplicationDefinition)' == '' and Exists('$(MSBuildProjectDirectory)\$(ReactorXamlBridgeRootApplication)')" />
+    </ItemGroup>
+    <ItemGroup>
+      <_ReactorXamlBridgeExtraRef Remove="@(_ReactorXamlBridgeExtraRef)" />
+      <_ReactorXamlBridgeRefPath Remove="@(_ReactorXamlBridgeRefPath)" />
+      <_ReactorXamlBridgeRefPath Include="$(_ReactorXamlBridgeWindowsSdk)UnionMetadata\$(_ReactorXamlBridgePlatformVersion)" Condition="Exists('$(_ReactorXamlBridgeWindowsSdk)UnionMetadata\$(_ReactorXamlBridgePlatformVersion)')" />
+      <_ReactorXamlBridgeRefPath Include="$(_ReactorXamlBridgeWindowsSdk)References\$(_ReactorXamlBridgePlatformVersion)" Condition="Exists('$(_ReactorXamlBridgeWindowsSdk)References\$(_ReactorXamlBridgePlatformVersion)')" />
+      <_ReactorXamlBridgeRefPath Include="@(ReferencePath->'%(RootDir)%(Directory)')" />
+      <_ReactorXamlBridgeExtraRef Include="$(_ReactorXamlBridgeNuGetRoot)\microsoft.ui.xaml\2.8.7\lib\uap10.0\Microsoft.UI.Xaml.winmd" />
+      <_ReactorXamlBridgeExtraRef Include="$(_ReactorXamlBridgeWindowsSdk)References\$(_ReactorXamlBridgePlatformVersion)\Windows.Foundation.UniversalApiContract\**\*.winmd" />
+      <_ReactorXamlBridgeExtraRef Include="$(_ReactorXamlBridgeWindowsSdk)References\$(_ReactorXamlBridgePlatformVersion)\Windows.Foundation.FoundationContract\**\*.winmd" />
+      <_ReactorXamlBridgeExtraRef Include="$(_ReactorXamlBridgeWinDir)\Microsoft.NET\assembly\GAC_MSIL\System.Runtime.WindowsRuntime.UI.Xaml\v4.0_4.0.0.0__b77a5c561934e089\System.Runtime.WindowsRuntime.UI.Xaml.dll" Condition="Exists('$(_ReactorXamlBridgeWinDir)\Microsoft.NET\assembly\GAC_MSIL\System.Runtime.WindowsRuntime.UI.Xaml\v4.0_4.0.0.0__b77a5c561934e089\System.Runtime.WindowsRuntime.UI.Xaml.dll')" />
+      <_ReactorXamlBridgeExtraRef Include="$(_ReactorXamlBridgeWinDir)\Microsoft.NET\assembly\GAC_MSIL\System.Runtime.WindowsRuntime\v4.0_4.0.0.0__b77a5c561934e089\System.Runtime.WindowsRuntime.dll" Condition="Exists('$(_ReactorXamlBridgeWinDir)\Microsoft.NET\assembly\GAC_MSIL\System.Runtime.WindowsRuntime\v4.0_4.0.0.0__b77a5c561934e089\System.Runtime.WindowsRuntime.dll')" />
+      <_ReactorXamlBridgeExtraRef Include="$(_ReactorXamlBridgeNuGetRoot)\microsoft.windowsdesktop.app.runtime.win-x64\11.0.0\runtimes\win-x64\lib\net11.0\System.Security.Permissions.dll" Condition="Exists('$(_ReactorXamlBridgeNuGetRoot)\microsoft.windowsdesktop.app.runtime.win-x64\11.0.0\runtimes\win-x64\lib\net11.0\System.Security.Permissions.dll')" />
+    </ItemGroup>
+
+    <Microsoft.UI.Reactor.Xaml.Interop.InputSerializer
+        JsonFilePath="$(_ReactorXamlBridgeIntermediate)input-root-pass2.json"
+        ProjectPath="$(MSBuildProjectFullPath)"
+        OutputPath="$(_ReactorXamlBridgeIntermediate)"
+        Language="C#"
+        LanguageSourceExtension=".cs"
+        RootNamespace="$(RootNamespace)"
+        ProjectName="$(MSBuildProjectName)"
+        OutputType="$(OutputType)"
+        PriIndexName="$(_ReactorXamlBridgeRootPriIndexName)"
+        TargetPlatformMinVersion="$(TargetPlatformMinVersion)"
+        WindowsSdkPath="$(_ReactorXamlBridgeWindowsSdk)"
+        PlatformXmlDir="$(_ReactorXamlBridgePlatformXmlDir)"
+        VCInstallDir="$(VCInstallDir)"
+        SavedStateFile="$(_ReactorXamlBridgeSavedState)"
+        CompileMode="RealBuildPass2"
+        CodeGenerationControlFlags="NoTypeInfoCodeGen"
+        IsPass1="false"
+        XamlApplications="@(_ReactorXamlBridgeRootApp)"
+        ReferenceAssemblies="@(ReferencePath);@(_ReactorXamlBridgeExtraRef)"
+        ReferenceAssemblyPaths="@(_ReactorXamlBridgeRefPath)" />
+
+    <Exec IgnoreExitCode="true"
+          Command="&quot;$(_ReactorXamlBridgeExe)&quot; &quot;$(_ReactorXamlBridgeIntermediate)input-root-pass2.json&quot; &quot;$(_ReactorXamlBridgeIntermediate)output-root-pass2.json&quot;" />
+
+    <Microsoft.UI.Reactor.Xaml.Interop.OutputDeserializer
+        JsonFilePath="$(_ReactorXamlBridgeIntermediate)output-root-pass2.json">
+      <Output TaskParameter="GeneratedXbfFiles" ItemName="_ReactorXamlBridgeRootXbf" />
+    </Microsoft.UI.Reactor.Xaml.Interop.OutputDeserializer>
+
+    <Error Condition="'@(_ReactorXamlBridgeRootXbf)' == ''"
+           Text="Reactor.XamlBridge: App.xaml 根 XBF 未生成；无法产出 Reactor.pri。" />
+
+    <ItemGroup>
+      <_ReactorXamlBridgeRootXbfOut Include="@(_ReactorXamlBridgeRootXbf->'$(TargetDir)Reactor\%(Filename)%(Extension)')" />
+      <Content Include="@(_ReactorXamlBridgeRootXbf)"
+               Link="Reactor\%(Filename)%(Extension)"
+               CopyToOutputDirectory="PreserveNewest"
+               CopyToPublishDirectory="PreserveNewest"
+               Pack="false"
+               Visible="false" />
+      <FileWrites Include="@(_ReactorXamlBridgeRootXbf);$(_ReactorXamlBridgeIntermediate)input-root-pass2.json;$(_ReactorXamlBridgeIntermediate)output-root-pass2.json" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_ReactorXamlBridgeRootXbf)"
+          DestinationFiles="@(_ReactorXamlBridgeRootXbfOut)"
+          SkipUnchangedFiles="false" />
+    <Copy SourceFiles="$(MSBuildProjectDirectory)\$(ReactorXamlBridgeRootApplication)"
+          DestinationFiles="$(TargetDir)Reactor\App.xaml"
+          SkipUnchangedFiles="false" />
+
+    <!-- makepri 的 EMBEDFILES 索引器要的是项目根 + embed 子目录里的文件清单；
+         这里用中间目录做一个只含 App.xbf 的最小 stage，形状与官方库 PRI 一致。 -->
+    <MakeDir Directories="$(_ReactorXamlBridgeRootPriStage)\embed\Reactor" />
+    <ItemGroup>
+      <_ReactorXamlBridgeRootPriStageXbf Include="@(_ReactorXamlBridgeRootXbf->'$(_ReactorXamlBridgeRootPriStage)\embed\Reactor\%(Filename)%(Extension)')" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_ReactorXamlBridgeRootXbf)"
+          DestinationFiles="@(_ReactorXamlBridgeRootPriStageXbf)"
+          SkipUnchangedFiles="false" />
+    <WriteLinesToFile File="$(_ReactorXamlBridgeRootPriStage)\embed\embed.resfiles"
+                      Lines="@(_ReactorXamlBridgeRootXbf->'Reactor\%(Filename)%(Extension)')"
+                      Overwrite="true" />
+    <Copy SourceFiles="$(_ReactorXamlBridgeRootPriConfig)"
+          DestinationFiles="$(_ReactorXamlBridgeRootPriStage)\priconfig.xml"
+          SkipUnchangedFiles="false" />
+    <Error Condition="!Exists('$(_ReactorXamlBridgeMakePri)')"
+           Text="Reactor.XamlBridge: 找不到 makepri.exe，无法生成 Reactor.pri。" />
+    <Exec Command="&quot;$(_ReactorXamlBridgeMakePri)&quot; new -pr &quot;$(_ReactorXamlBridgeRootPriStage)&quot; -cf &quot;$(_ReactorXamlBridgeRootPriStage)\priconfig.xml&quot; -of &quot;$(TargetDir)Reactor.pri&quot; -in $(_ReactorXamlBridgeRootPriIndexName) -o" />
+    <ItemGroup>
+      <FileWrites Include="$(TargetDir)Reactor.pri;$(TargetDir)Reactor\App.xaml;$(_ReactorXamlBridgeRootPriStage)\embed\embed.resfiles;$(_ReactorXamlBridgeRootPriStage)\priconfig.xml" />
+    </ItemGroup>
+    <Message Importance="high"
+             Text="Reactor.XamlBridge: 根资源完成 → $(TargetDir)Reactor\App.xbf + $(TargetDir)Reactor.pri（EmbeddedData，PRI map=$(_ReactorXamlBridgeRootPriIndexName)）。" />
+  </Target>
+
+  <!-- Pass1：.xaml → *.g.cs + saved state（不产 XBF，与 VS MarkupCompilePass1 同形）。 -->
+  <Target Name="_ReactorXamlBridgePass1"
+          AfterTargets="_ReactorRunXamlCli"
+          BeforeTargets="BeforeCompile"
+          Condition="'$(_ReactorXamlBridgeActive)' == 'true'">
+    <ItemGroup>
+      <_ReactorXamlBridgePage Include="@(_ReactorXamlPage)" />
+    </ItemGroup>
+    <!-- 没有 [ReactorXaml] 页面的消费者（例如 Gallery）无需桥接；静默跳过而不是失败。 -->
+    <Message Importance="normal" Condition="'@(_ReactorXamlBridgePage)' == ''"
+             Text="Reactor.XamlBridge: 没有可编译的 .xaml，Pass1/Pass2 跳过。" />
+
+    <MakeDir Directories="$(_ReactorXamlBridgeIntermediate)" />
+
+    <!-- Kits 内核解析 winmd/引用时会遍历 ReferenceAssemblyPaths；Core 构建里它为空，
+         内核会直接 NullReference（WMC9999）。把 SDK 元数据目录和引用所在目录补上。 -->
+    <ItemGroup>
+      <_ReactorXamlBridgeExtraRef Remove="@(_ReactorXamlBridgeExtraRef)" />
+      <_ReactorXamlBridgeRefPath Include="$(_ReactorXamlBridgeWindowsSdk)UnionMetadata\$(_ReactorXamlBridgePlatformVersion)" Condition="Exists('$(_ReactorXamlBridgeWindowsSdk)UnionMetadata\$(_ReactorXamlBridgePlatformVersion)')" />
+      <_ReactorXamlBridgeRefPath Include="$(_ReactorXamlBridgeWindowsSdk)References\$(_ReactorXamlBridgePlatformVersion)" Condition="Exists('$(_ReactorXamlBridgeWindowsSdk)References\$(_ReactorXamlBridgePlatformVersion)')" />
+      <_ReactorXamlBridgeRefPath Include="@(ReferencePath->'%(RootDir)%(Directory)')" />
+      <!-- WinUI2 控件（NavigationView 等）在 UAP winmd 里，dotnet 的 ReferencePath 只给投影 dll。 -->
+      <_ReactorXamlBridgeExtraRef Include="$(_ReactorXamlBridgeNuGetRoot)\microsoft.ui.xaml\2.8.7\lib\uap10.0\Microsoft.UI.Xaml.winmd" />
+      <!-- WinUI2 winmd 又引用 Windows.Foundation.UniversalApiContract（及其 FoundationContract）。 -->
+      <_ReactorXamlBridgeExtraRef Include="$(_ReactorXamlBridgeWindowsSdk)References\$(_ReactorXamlBridgePlatformVersion)\Windows.Foundation.UniversalApiContract\**\*.winmd" />
+      <_ReactorXamlBridgeExtraRef Include="$(_ReactorXamlBridgeWindowsSdk)References\$(_ReactorXamlBridgePlatformVersion)\Windows.Foundation.FoundationContract\**\*.winmd" />
+      <!-- .NET 11 引用程序集把 Windows.UI.Xaml.* 转发到这个 GAC facade；UWP 编译器需要它解析类型。 -->
+      <_ReactorXamlBridgeExtraRef Include="$(_ReactorXamlBridgeWinDir)\Microsoft.NET\assembly\GAC_MSIL\System.Runtime.WindowsRuntime.UI.Xaml\v4.0_4.0.0.0__b77a5c561934e089\System.Runtime.WindowsRuntime.UI.Xaml.dll" Condition="Exists('$(_ReactorXamlBridgeWinDir)\Microsoft.NET\assembly\GAC_MSIL\System.Runtime.WindowsRuntime.UI.Xaml\v4.0_4.0.0.0__b77a5c561934e089\System.Runtime.WindowsRuntime.UI.Xaml.dll')" />
+      <_ReactorXamlBridgeExtraRef Include="$(_ReactorXamlBridgeWinDir)\Microsoft.NET\assembly\GAC_MSIL\System.Runtime.WindowsRuntime\v4.0_4.0.0.0__b77a5c561934e089\System.Runtime.WindowsRuntime.dll" Condition="Exists('$(_ReactorXamlBridgeWinDir)\Microsoft.NET\assembly\GAC_MSIL\System.Runtime.WindowsRuntime\v4.0_4.0.0.0__b77a5c561934e089\System.Runtime.WindowsRuntime.dll')" />
+      <!-- net11 程序集里对 System.Security.Permissions 的转发，Kits 的类型宇宙必须能解析。 -->
+      <_ReactorXamlBridgeExtraRef Include="$(_ReactorXamlBridgeNuGetRoot)\microsoft.windowsdesktop.app.runtime.win-x64\11.0.0\runtimes\win-x64\lib\net11.0\System.Security.Permissions.dll" Condition="Exists('$(_ReactorXamlBridgeNuGetRoot)\microsoft.windowsdesktop.app.runtime.win-x64\11.0.0\runtimes\win-x64\lib\net11.0\System.Security.Permissions.dll')" />
+    </ItemGroup>
+
+    <Microsoft.UI.Reactor.Xaml.Interop.InputSerializer
+        Condition="'@(_ReactorXamlBridgePage)' != ''"
+        JsonFilePath="$(_ReactorXamlBridgeIntermediate)input-pass1.json"
+        ProjectPath="$(MSBuildProjectFullPath)"
+        OutputPath="$(_ReactorXamlBridgeIntermediate)"
+        Language="C#"
+        LanguageSourceExtension=".cs"
+        RootNamespace="$(RootNamespace)"
+        ProjectName="$(MSBuildProjectName)"
+        OutputType="$(OutputType)"
+        PriIndexName="$(PriIndexName)"
+        TargetPlatformMinVersion="$(TargetPlatformMinVersion)"
+        WindowsSdkPath="$(_ReactorXamlBridgeWindowsSdk)"
+        PlatformXmlDir="$(_ReactorXamlBridgePlatformXmlDir)"
+        VCInstallDir="$(VCInstallDir)"
+        SavedStateFile="$(_ReactorXamlBridgeSavedState)"
+        CompileMode="DesignTimeBuild"
+        IsPass1="true"
+        XamlPages="@(_ReactorXamlBridgePage)"
+        XamlApplications="@(ApplicationDefinition)"
+        ReferenceAssemblies="@(ReferencePath);@(_ReactorXamlBridgeExtraRef)"
+        ReferenceAssemblyPaths="@(_ReactorXamlBridgeRefPath)" />
+
+    <Exec Condition="'@(_ReactorXamlBridgePage)' != ''"
+          IgnoreExitCode="true"
+          Command="&quot;$(_ReactorXamlBridgeExe)&quot; &quot;$(_ReactorXamlBridgeIntermediate)input-pass1.json&quot; &quot;$(_ReactorXamlBridgePass1Output)&quot;" />
+
+    <Microsoft.UI.Reactor.Xaml.Interop.OutputDeserializer
+        Condition="'@(_ReactorXamlBridgePage)' != ''"
+        JsonFilePath="$(_ReactorXamlBridgePass1Output)">
+      <Output TaskParameter="GeneratedCodeFiles" ItemName="_ReactorXamlBridgePass1Code" />
+      <Output TaskParameter="GeneratedXamlFiles" ItemName="_ReactorXamlBridgePass1Xaml" />
+    </Microsoft.UI.Reactor.Xaml.Interop.OutputDeserializer>
+
+    <ItemGroup>
+      <Compile Include="@(_ReactorXamlBridgePass1Code)" Exclude="@(Compile)" />
+      <FileWrites Include="@(_ReactorXamlBridgePass1Code);@(_ReactorXamlBridgePass1Xaml);$(_ReactorXamlBridgeInput);$(_ReactorXamlBridgePass1Output);$(_ReactorXamlBridgeSavedState)" />
+    </ItemGroup>
+    <Message Importance="high"
+             Text="Reactor.XamlBridge: Pass1 生成 @(_ReactorXamlBridgePass1Code->Count()) 个 .g.cs，交给 CoreCompile。" />
+  </Target>
+
+  <!-- Pass2：编译好的程序集作 LocalAssembly → XBF，按资源 URI 前缀放进输出/publish。 -->
+  <Target Name="_ReactorXamlBridgePass2"
+          AfterTargets="Compile"
+          Condition="'$(_ReactorXamlBridgeActive)' == 'true'">
+    <ItemGroup>
+      <!-- Pass1 已填过同一 item；先清再填，避免 WMC1013 duplicate project path。 -->
+      <_ReactorXamlBridgePage Remove="@(_ReactorXamlBridgePage)" />
+      <_ReactorXamlBridgePage Include="@(_ReactorXamlPage)" />
+    </ItemGroup>
+    <Message Importance="normal" Condition="'@(_ReactorXamlBridgePage)' == ''"
+             Text="Reactor.XamlBridge: 没有页面 XBF 需要生成，Pass2 跳过。" />
+    <Message Importance="high" Condition="'@(_ReactorXamlBridgePage)' != ''"
+             Text="Reactor.XamlBridge: Pass2 启动（TargetPath=$(TargetPath)）。" />
+    <ItemGroup>
+      <_ReactorXamlBridgeExtraRef Remove="@(_ReactorXamlBridgeExtraRef)" />
+      <_ReactorXamlBridgeRefPath Include="$(_ReactorXamlBridgeWindowsSdk)UnionMetadata\$(_ReactorXamlBridgePlatformVersion)" Condition="Exists('$(_ReactorXamlBridgeWindowsSdk)UnionMetadata\$(_ReactorXamlBridgePlatformVersion)')" />
+      <_ReactorXamlBridgeRefPath Include="$(_ReactorXamlBridgeWindowsSdk)References\$(_ReactorXamlBridgePlatformVersion)" Condition="Exists('$(_ReactorXamlBridgeWindowsSdk)References\$(_ReactorXamlBridgePlatformVersion)')" />
+      <_ReactorXamlBridgeRefPath Include="@(ReferencePath->'%(RootDir)%(Directory)')" />
+      <!-- WinUI2 控件（NavigationView 等）在 UAP winmd 里，dotnet 的 ReferencePath 只给投影 dll。 -->
+      <_ReactorXamlBridgeExtraRef Include="$(_ReactorXamlBridgeNuGetRoot)\microsoft.ui.xaml\2.8.7\lib\uap10.0\Microsoft.UI.Xaml.winmd" />
+      <!-- WinUI2 winmd 又引用 Windows.Foundation.UniversalApiContract（及其 FoundationContract）。 -->
+      <_ReactorXamlBridgeExtraRef Include="$(_ReactorXamlBridgeWindowsSdk)References\$(_ReactorXamlBridgePlatformVersion)\Windows.Foundation.UniversalApiContract\**\*.winmd" />
+      <_ReactorXamlBridgeExtraRef Include="$(_ReactorXamlBridgeWindowsSdk)References\$(_ReactorXamlBridgePlatformVersion)\Windows.Foundation.FoundationContract\**\*.winmd" />
+      <!-- .NET 11 引用程序集把 Windows.UI.Xaml.* 转发到这个 GAC facade；UWP 编译器需要它解析类型。 -->
+      <_ReactorXamlBridgeExtraRef Include="$(_ReactorXamlBridgeWinDir)\Microsoft.NET\assembly\GAC_MSIL\System.Runtime.WindowsRuntime.UI.Xaml\v4.0_4.0.0.0__b77a5c561934e089\System.Runtime.WindowsRuntime.UI.Xaml.dll" Condition="Exists('$(_ReactorXamlBridgeWinDir)\Microsoft.NET\assembly\GAC_MSIL\System.Runtime.WindowsRuntime.UI.Xaml\v4.0_4.0.0.0__b77a5c561934e089\System.Runtime.WindowsRuntime.UI.Xaml.dll')" />
+      <_ReactorXamlBridgeExtraRef Include="$(_ReactorXamlBridgeWinDir)\Microsoft.NET\assembly\GAC_MSIL\System.Runtime.WindowsRuntime\v4.0_4.0.0.0__b77a5c561934e089\System.Runtime.WindowsRuntime.dll" Condition="Exists('$(_ReactorXamlBridgeWinDir)\Microsoft.NET\assembly\GAC_MSIL\System.Runtime.WindowsRuntime\v4.0_4.0.0.0__b77a5c561934e089\System.Runtime.WindowsRuntime.dll')" />
+      <!-- net11 程序集里对 System.Security.Permissions 的转发，Kits 的类型宇宙必须能解析。 -->
+      <_ReactorXamlBridgeExtraRef Include="$(_ReactorXamlBridgeNuGetRoot)\microsoft.windowsdesktop.app.runtime.win-x64\11.0.0\runtimes\win-x64\lib\net11.0\System.Security.Permissions.dll" Condition="Exists('$(_ReactorXamlBridgeNuGetRoot)\microsoft.windowsdesktop.app.runtime.win-x64\11.0.0\runtimes\win-x64\lib\net11.0\System.Security.Permissions.dll')" />
+    </ItemGroup>
+
+    <Microsoft.UI.Reactor.Xaml.Interop.InputSerializer
+        Condition="'@(_ReactorXamlBridgePage)' != ''"
+        JsonFilePath="$(_ReactorXamlBridgeIntermediate)input-pass2.json"
+        ProjectPath="$(MSBuildProjectFullPath)"
+        OutputPath="$(_ReactorXamlBridgeIntermediate)"
+        Language="C#"
+        LanguageSourceExtension=".cs"
+        RootNamespace="$(RootNamespace)"
+        ProjectName="$(MSBuildProjectName)"
+        OutputType="$(OutputType)"
+        PriIndexName="$(PriIndexName)"
+        TargetPlatformMinVersion="$(TargetPlatformMinVersion)"
+        WindowsSdkPath="$(_ReactorXamlBridgeWindowsSdk)"
+        PlatformXmlDir="$(_ReactorXamlBridgePlatformXmlDir)"
+        VCInstallDir="$(VCInstallDir)"
+        SavedStateFile="$(_ReactorXamlBridgeSavedState)"
+        CompileMode="RealBuildPass2"
+        CodeGenerationControlFlags="NoTypeInfoCodeGen"
+        IsPass1="false"
+        XamlPages="@(_ReactorXamlBridgePage)"
+        XamlApplications="@(ApplicationDefinition);$(MSBuildThisFileDirectory)Reactor.XamlBridge.App.xaml"
+        ReferenceAssemblies="@(ReferencePath);@(_ReactorXamlBridgeExtraRef)"
+        ReferenceAssemblyPaths="@(_ReactorXamlBridgeRefPath)" />
+
+    <Exec Condition="'@(_ReactorXamlBridgePage)' != ''"
+          IgnoreExitCode="true"
+          Command="&quot;$(_ReactorXamlBridgeExe)&quot; &quot;$(_ReactorXamlBridgeIntermediate)input-pass2.json&quot; &quot;$(_ReactorXamlBridgePass2Output)&quot;" />
+
+    <Microsoft.UI.Reactor.Xaml.Interop.OutputDeserializer
+        Condition="'@(_ReactorXamlBridgePage)' != ''"
+        JsonFilePath="$(_ReactorXamlBridgePass2Output)">
+      <Output TaskParameter="GeneratedXbfFiles" ItemName="_ReactorXamlBridgeXbf" />
+    </Microsoft.UI.Reactor.Xaml.Interop.OutputDeserializer>
+
+    <ItemGroup>
+      <!-- 合成 ApplicationDefinition 只是为了让 Kits 的 Pass2 类型信息生成器
+           拿到 AppXamlInfo；它的 XBF 不属于消费方资源，不复制。 -->
+      <_ReactorXamlBridgePageXbf Include="@(_ReactorXamlBridgeXbf)"
+                                  Exclude="@(_ReactorXamlBridgeXbf->WithMetadataValue('Filename','Reactor.XamlBridge.App'))" />
+      <_ReactorXamlBridgeXbfOut Include="@(_ReactorXamlBridgePageXbf->'$(TargetDir)$(ReactorXamlResourcePath)%(Filename)%(Extension)')" />
+      <Content Include="@(_ReactorXamlBridgePageXbf)"
+               Link="$(ReactorXamlResourcePath)%(Filename)%(Extension)"
+               CopyToOutputDirectory="PreserveNewest"
+               CopyToPublishDirectory="PreserveNewest"
+               Visible="false" />
+      <FileWrites Include="@(_ReactorXamlBridgePageXbf);$(_ReactorXamlBridgePass2Output)" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_ReactorXamlBridgePageXbf)"
+          DestinationFiles="@(_ReactorXamlBridgeXbfOut)"
+          SkipUnchangedFiles="false" />
+    <Message Importance="high"
+             Text="Reactor.XamlBridge: Pass2 产出 @(_ReactorXamlBridgePageXbf->Count()) 个页面 XBF → $(TargetDir)$(ReactorXamlResourcePath)" />
+  </Target>
+</Project>

@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    UWP XAML 编译桥（对齐官方 XamlCompiler.exe 的 JSON 协议）：
+    Core MSBuild 用 InputSerializer 写 input.json → 本 net472 exe 调 Kits 的
+    UWP CompileXaml 内核 → OutputDeserializer 读 output.json 回放日志/产物。
+    编译器内核仍是微软 Windows Kits 自带的官方 UWP XAML 编译器。
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net472</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <AssemblyName>UwpXamlBridge</AssemblyName>
+    <RootNamespace>UwpXamlBridge</RootNamespace>
+    <!-- 手写 config 带 Microsoft.Build.Framework 15.1→4.0 重定向；
+         自动生成的配置会覆盖它，必须关掉。 -->
+    <AutoGenerateBindingRedirects>false</AutoGenerateBindingRedirects>
+    <AppConfig>$(MSBuildProjectDirectory)\UwpXamlBridge.exe.config</AppConfig>
+    <AppendTargetFrameworkToOutputPath>true</AppendTargetFrameworkToOutputPath>
+    <!-- 纯构建工具：不要让仓库的 UWP 类型别名/Reactor targets 注入 WinRT using。 -->
+    <_MicrosoftUIReactorTypeAliasesLoaded>true</_MicrosoftUIReactorTypeAliasesLoaded>
+    <_ReactorUwpEntryTargetsLoaded>true</_ReactorUwpEntryTargetsLoaded>
+    <_ReactorThemeXbfTargetsLoaded>true</_ReactorThemeXbfTargetsLoaded>
+    <_ReactorXamlPipelineTargetsLoaded>true</_ReactorXamlPipelineTargetsLoaded>
+    <_ReactorXamlGenTargetsLoaded>true</_ReactorXamlGenTargetsLoaded>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Program.cs" />
+    <Compile Include="InputModel.cs" />
+    <ProjectReference Include="BridgeEngine\BridgeEngine.csproj" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+    <!-- Kits 任务基类来自 .NET Framework 的 Microsoft.Build.Utilities.v4.0。
+         本地放一份，避免跨 Framework/Core 程序集身份解析失败。 -->
+    <Reference Include="Microsoft.Build.Utilities.v4.0"
+             Condition="Exists('$(windir)\Microsoft.NET\Framework64\v4.0.30319\Microsoft.Build.Utilities.v4.0.dll')">
+      <HintPath>$(windir)\Microsoft.NET\Framework64\v4.0.30319\Microsoft.Build.Utilities.v4.0.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+</Project>

@@ -950,7 +950,7 @@ L3 activated
 
 **根因**：本机 VS 18 SDK（10.0.26100.9457）把 `ReactorApplication.xaml` 编成 **Page 形态**（`ComponentResourceLocation.Nested`），生成的 `InitializeComponent()` 内含
 `Application.LoadComponent(this, "ms-appx:///Reactor/Hosting/ReactorApplication.xaml", Nested)`（见 `obj/.../Hosting/ReactorApplication.g.i.cs:36-37`）。
-该路径在构造期触碰 `Application.Resources` → UWP 投影抛 `0x8000FFFF`，再由 XAML 包成 stowed exception `0xc000027b`，进程在 `OnLaunched` 之前退出。
+该路径在构造期触碰 `Application.Resources` → 实测 `COMException 0x8000FFFF`（即 `E_UNEXPECTED`；具体由哪一层原生实现返回尚未证实），再由 XAML 包成 stowed exception `0xc000027b`，进程在 `OnLaunched` 之前退出。
 **这恰好命中 `ReactorApp.cs:1840-1846` 历史注释实测结论**——那段注释说的"官方能这么写是因为 InitializeComponent 不经过 Resources 属性"只在 XAML 编成 `ApplicationDefinition` 模板（只有守卫、无 LoadComponent）时成立；本机编成 Page 形态后该前提不成立。P3 提交里的关键事实校正（"以本机产物为准，是真实加载"）方向对，但低估了 Page 形态 LoadComponent 的构造期风险。
 
 **P3 过程中踩到的环境坑（与代码无关，记录下来避免重复）**：
@@ -1024,3 +1024,550 @@ L3 activated
 
 
 **映射哈希核对（2026-11-21 收尾）**：调查发现 FILE-MAPPING 中的 `OriginalHash=2304cafd…` 是只读上游参考工作树的 CRLF 字节哈希；上游 Git blob 与本地 `Hosting/ReactorApplication.xaml`、派生 `App.xaml` 均为 LF，SHA-256 为 `7C852E4317DFC452998F07F26F1297941BE3C1810256B726FA17ACB3A7027FFF`。CRLF 规范化为 LF 后逐字节相同，不是源码差异，因此保留原 `OriginalHash`，只修正文案说明，不改冻结基线。冻结 commit 对象在当前仓库/只读参考克隆中均不可读；这一事实不作为重新定基线的理由。
+
+
+## 2026-11-21 — UWPTemplate.Reactor 多尺度包图标资产恢复（样本级修复）
+**原因与最小修改：** `samples/UWPTemplate.Reactor/UWPTemplate.Reactor.csproj` 已有 `<Content Include="Assets\**\*" />`，`Package.appxmanifest` 也继续引用无后缀的 `Assets\Square44x44Logo.png` 等包图标；但样本源目录 `Assets/` 缺失，MSBuild 实际评估 `Content` 为 0 项。原 UWP 模板的 `UWPTemplate.Package.wapproj` 则明确把 52 个多尺度/targetsize PNG 作为 `Content` 交给 UWP 打包。将这 52 个文件原样复制到 `samples/UWPTemplate.Reactor/Assets/`；逐文件 SHA-256 与原模板资产一致。恢复后 MSBuild `-getItem:Content` 返回 52 项。没有修改项目通配符、包清单、EXE 图标属性、Reactor 框架 targets 或框架源码；未使用 `ApplicationIcon` 替代 UWP 包图标。
+
+**PRI 验证：** 构建生成的已注册包根 `samples/UWPTemplate.Reactor/bin/x64/Debug/net11.0-windows10.0.26100.0/win-x64/resources.pri` 为 299,928 字节；`makepri dump` 读出 14 个命名资源，包括 8 个图标/磁贴资源组和 5 个 XBF 资源，`App.xbf` 仍被索引。`Square44x44Logo.png` 有 20 个候选：Scale 100/125/150/200/400 共 5 项，以及 TargetSize 16/24/32/48/256（含 AlternateForm）共 15 项。当前 `Get-AppxPackage` 状态为 `Ok`，InstallLocation 正是该输出目录。dump 证据保存在 `.work/repair-current-root-pri-final.xml`。
+
+**构建与注册限制（未标记完整构建通过）：** `dotnet build ... --no-restore -p:Platform=x64` 完成 C# 编译与资源索引，但在 `Microsoft.Windows.SDK.BuildTools.MSIX` 的 `WinAppSdkGenerateAppxPackageRecipe` 阶段报 `APPX0002`/`MSB4018`，底层为 `MrmSupportLibrary.GetLocation` 空引用。Visual Studio MSBuild 若编译样本生成的 `ReactorXaml/*.xaml`，另遇已记录的 `WMC9999`；临时移出这两个未跟踪生成页并在结束后恢复后，DLL 构建完成、PRI 合并到注册目录，但 recipe 仍报上述空引用。完整 MSIX 构建因此仍未通过（对应 B-028）；PRI 的索引结果单独验证通过。尝试对现有同版本开发模式包执行 `Add-AppxPackage -Register` 收到 `0x80073CFB`（已注册、禁止同版本重注册），未卸载包，以免影响应用数据；故未声称 shell 图标缓存已刷新或完成 UI 目视验证。
+
+**迁移台账范围：** `samples/` 在 `BASELINE.md` 中明确排除于上游 Reactor 复制映射之外；本次只新增样本资产，不改官方映射文件，故 `FILE-MAPPING.csv` 无对应行且保持不变。未提交、未 push。
+
+
+## 2026-11-21 — UWPTemplate.Reactor 构建重试与松散注册复核
+**基线核查与范围：** 按 `BASELINE.md` 执行只读 `git ls-remote` 核查时，GitHub 连接重置（`curl 56 Recv failure: Connection was reset`），因此本轮无法得到上游分支是否漂移的读数。依据用户此前“先不管”该网络基线问题的指示，仅对已排除于上游复制范围的 `samples/UWPTemplate.Reactor` 重试构建；没有改官方源码、项目配置或清单。
+
+**重试构建：** 运行 `dotnet build samples/UWPTemplate.Reactor/UWPTemplate.Reactor.csproj --no-restore -p:Platform=x64 -v:minimal`，耗时 4:05，退出码 1（4 warnings、2 errors）。Reactor、Reactor.Advanced 和消费样本 DLL 均生成；随后在 `WinAppSdkGenerateAppxPackageRecipe` 报 `APPX0002` / `MSB4018`，异常栈仍指向 `MrmSupportLibrary.GetLocation` 的 `NullReferenceException`，B-028 未解。日志说明该 dotnet 路径没有 UWP XAML 编译器，生成的 ReactorXaml 页面未编译为 XBF，`Load_X()` 使用 `XamlReader.Load` 回退。
+
+**重试后 PRI 状态（以本次新 dump 为准）：** 构建把样本输出根 `resources.pri` 更新为 6,392 字节。对该文件重新执行 MakePri dump 得到 9 个命名资源（8 个 UWP 图标/磁贴资源组及 `Reactor.Uwp.Native.dll`）；`Square44x44Logo.png` 仍有 20 个候选（5 个 Scale、15 个 TargetSize/AlternateForm），但当前 PRI 不含 XBF 资源。这与之前 VS MSBuild 产生 299,928 字节、含 `App.xbf` 的 PRI 是不同构建路径/时点；不把旧 dump 当作本次输出。当前证据为 `.work/retry-current-root-pri.xml`。
+
+**注册复核：** 本轮注册前，当前用户未找到 `Microsoft.UI.Reactor.UwpTemplate` 包；原始 `28AE62C8.FurryXiyi.UWPTemplate` 仍安装于 WindowsApps，身份不同且未动。以用户此前的样本安装授权，对本轮输出的 `AppxManifest.xml` 执行 `Add-AppxPackage -Register` 成功；Reactor 包 `Status=Ok`、版本 `1.0.0.0`，InstallLocation 指向样本 `win-x64` 输出目录。Start 菜单查询返回两个同名入口；Reactor 入口 AppID 为 `Microsoft.UI.Reactor.UwpTemplate_y0tg80em3rma2!App`。未启动应用或目视确认图标锐度；本轮成功的是松散注册，不是完整 MSIX recipe/打包链。
+
+**记录文件：** 构建日志 `.work/uwptemplate-reactor-retry-dotnet-build.log`；当前资源 dump `.work/retry-current-root-pri.xml`。`FILE-MAPPING.csv` 无变更（样本目录被基线排除）；未提交、未 push。
+
+
+## 2026-11-22 — 官方 Reactor 构建、XBF 与资源分发流程核对
+**官方证据（冻结基线 `68892293142959bb51a36cdd497ed6d28f08c08d` 与当前远端 `28a87225540879d357f274c10e29af25cb0aa3bc`）：** 两版本 `src/Reactor/Reactor.csproj` 的核心路径一致：框架项目启用 `UseWinUI`；`Hosting/ReactorApplication.xaml` 由 WinUI 构建；pack target `_PackReactorApplicationXbf` 在 `$(TargetDir)Reactor/Hosting/ReactorApplication.xbf` 不存在时失败，并将该文件以相对路径 `Reactor/Hosting/ReactorApplication.xbf` 加入 `BuildOutputInPackage`，与 `Reactor.dll` 同属 NuGet 的一个 `lib/<tfm>/`。冻结版和当前版 `src/Reactor/build/Reactor.targets` 均通过 buildTransitive 正文承接直接/传递 PackageReference，并把包内 `Reactor.pri`、`Reactor/Hosting/ReactorApplication.xaml`、`Reactor/Hosting/ReactorApplication.xbf` 标为 CopyToOutput/Publish；注释说明 ProjectReference 消费者则由库输出自然取得这些 sidecar。官方 `.github/workflows/release.yml` 的顺序是先 `dotnet build src/Reactor/Reactor.csproj -c Release`，再 `dotnet pack --no-build`，并校验 nupkg 只有一个 lib 目录且框架 XBF 与 DLL 同目录。这是 Reactor 框架自身的 build→XBF→NuGet 分发流程，不是某个消费者的 `.wapproj` 流程。
+
+**图标职责边界：** 官方 Gallery 的图标/磁贴文件仍由消费应用自己的 `ReactorGallery.csproj`、`Package.appxmanifest` 和 `Images/` 内容项声明；框架 `Reactor.csproj` 的 `PackageIcon`/NuGet 图标属于 NuGet 包元数据，不能替代 UWP/MSIX 应用 manifest 的 Logos，也没有证据显示 Reactor.targets 负责生成/覆盖应用图标。来源：冻结/当前项目与 targets（https://raw.githubusercontent.com/microsoft/microsoft-ui-reactor/68892293142959bb51a36cdd497ed6d28f08c08d/src/Reactor/Reactor.csproj、https://raw.githubusercontent.com/microsoft/microsoft-ui-reactor/68892293142959bb51a36cdd497ed6d28f08c08d/src/Reactor/build/Reactor.targets、https://raw.githubusercontent.com/microsoft/microsoft-ui-reactor/28a87225540879d357f274c10e29af25cb0aa3bc/src/Reactor/Reactor.csproj、https://raw.githubusercontent.com/microsoft/microsoft-ui-reactor/28a87225540879d357f274c10e29af25cb0aa3bc/src/Reactor/build/Reactor.targets）；发布检查（https://raw.githubusercontent.com/microsoft/microsoft-ui-reactor/28a87225540879d357f274c10e29af25cb0aa3bc/.github/workflows/release.yml）；官方消费应用（https://raw.githubusercontent.com/microsoft/microsoft-ui-reactor/28a87225540879d357f274c10e29af25cb0aa3bc/samples/ReactorGallery/ReactorGallery.csproj、https://raw.githubusercontent.com/microsoft/microsoft-ui-reactor/28a87225540879d357f274c10e29af25cb0aa3bc/samples/ReactorGallery/Package.appxmanifest）。远端 `main` 当前为 `28a87225540879d357f274c10e29af25cb0aa3bc`，冻结基线仍为 `68892293142959bb51a36cdd497ed6d28f08c08d`；本次只用不可变来源对照流程，没有改 BASELINE 或重新定基线。
+
+**本地对照与处置：** 本地 UWP 适配因 UWP 根 `ApplicationDefinition` 的物理 basename 要求，将官方内容逐字节相同的 `Hosting/ReactorApplication.xaml` 复制为 `src/Reactor/App.xaml`（两文件 SHA-256 均为 `7C852E4317DFC452998F07F26F1297941BE3C1810256B726FA17ACB3A7027FFF`），并将框架 XBF 的 NuGet 路径适配为 `Reactor/App.xbf`；`Reactor.targets` 将本地 `Reactor.pri` 与该根 XBF 复制至消费项目输出/publish。该路径变化是 UWP 适配，不是官方 Reactor 的默认 WinUI 3 路径。样本侧修复后 `Assets/` 为 52 个原模板 PNG，consumer `.csproj` 已通过 `<Content Include="Assets\\**\\*" />` 收集；最新 `dotnet build` 对应的根 PRI dump 有 20 个 `Square44x44Logo` 候选（5 个 Scale、15 个 TargetSize/AlternateForm），但因该次 `dotnet build` 未加载 UWP XAML 编译器，dump 不含 XBF。较早的 Framework MSBuild 产物含 `App.xbf`，是不同构建路径/时点，不能混为一次读数。
+
+**修改与验证结论：** 本次官方流程核对没有改框架源码、targets、consumer 项目或图标清单；没有找到把 Reactor XBF/PRI targets 与 `MrmSupportLibrary.GetLocation` 空引用关联起来的直接证据。最新 `dotnet build` 仍在 `WinAppSdkGenerateAppxPackageRecipe` 以 `APPX0002` 失败（4:05，C# DLL 已生成；日志 `.work/uwptemplate-reactor-retry-dotnet-build.log`）；松散注册为 `Status=Ok` 只证明当前布局可注册，不替代完整 MSIX。B-028 保持开放。未在本轮重跑构建/测试；本条复用上述已有日志和 PRI dump，未在 `main` 操作 Git，未 push，也未提交既有工作区改动。
+
+
+**官方构建纪律补证（2026-11-22）**：当前官方 `src/Reactor/Reactor.csproj` 同样显式引用 `Microsoft.Extensions.Logging.Abstractions`，因此本地 NU1510 不是与官方流程的依赖差异；当前官方根 `Directory.Build.props` 亦在 Release 启用 `TreatWarningsAsErrors`，并明确 release pipeline 的顺序是先无 `-c Release` 执行 `dotnet restore`，再以 `--no-restore` 做 Release build/pack，避免 NU 前缀 restore warning 被 Release restore 提升为 error。不可变来源：`https://raw.githubusercontent.com/microsoft/microsoft-ui-reactor/28a87225540879d357f274c10e29af25cb0aa3bc/src/Reactor/Reactor.csproj`、`https://raw.githubusercontent.com/microsoft/microsoft-ui-reactor/28a87225540879d357f274c10e29af25cb0aa3bc/Directory.Build.props`。本地前两次 Release Rebuild 均未到 XAML 编译：第一次 `/restore` 在 Release restore 将 NU1510 写入 assets 为 Error；第二次复用该 assets 因 `project.assets.json` 中已记录的 NU1510 Error 立即失败。接下来按官方分离 restore/build 顺序重做；不删除官方共有依赖、不放宽 warning-as-error，也不据此改 XBF targets。
+
+
+| 2026-11-22 | 无源码修改（仅 framework build/XBF/pack 验证） | 按官方分离 Restore → Release build → pack 流程重试 UWP Reactor Framework | `dotnet restore src/Reactor/Reactor.csproj`（SDK 11.0.100）在 NuGet.targets(784) 对多个项目报 `Value cannot be null (Parameter 'path1')`；使用 VS Framework MSBuild `/t:Restore /p:Configuration=Debug /p:Platform=x64` 成功，NU1510 如预期保留为 warning。随后 VS MSBuild `/t:Rebuild /p:Configuration=Release /p:Platform=x64`（不加 `/restore`）确认 NU1510 仍是 warning；UWP XAML compiler 成功生成 `obj/x64/Release/net11.0-windows10.0.26100.0/App.xbf`（641 bytes）与 `App.g.i.cs`，即 XAML/XBF 编译阶段通过。构建随后在 `CoreCompile` 因 WrapperGenerator 生成的 DatePicker / TimePicker descriptor 分别报 `CS8600`（nullable 可能值转换错误）而失败 | XBF 仅在 intermediate `obj`；没有进入 `TargetDir\Reactor\App.xbf` staging，Reactor Release net11 assembly/完整 framework output 未完成，故**没有执行 `dotnet pack --no-build --no-restore`，没有新 nupkg，也未验证 lib/<tfm> 归档与 PackageReference `.pri`/XBF 分发**。不把 intermediate XBF 冒充已分发。未关闭 warnings、未删除官方共有 PackageReference、未手工复制/伪造 XBF、未改消费者 `.wapproj` 或源码。后续先查明生成器/WinUI 2 projection nullability 对这两条 descriptor 的影响；修复前保留 Release build 为验证阻塞，按 B-029 追踪。
+
+
+**官方/本地 CS8600 差异调查（2026-11-22，结论待精确委托签名复核）**：冻结基线为 `68892293142959bb51a36cdd497ed6d28f08c08d`，只读 `git ls-remote` 当前 main 为 `28a87225540879d357f274c10e29af25cb0aa3bc`；用户已授权漂移时继续，本轮未改基线。冻结版官方 `src/Reactor/Reactor.csproj` 用 `net10.0-windows10.0.22621.0` + `UseWinUI=true`，`Nullable=enable`；本地用 `net11.0-windows10.0.26100.0` + `UseUwp=true` 并引用 WinUI 2 `Microsoft.UI.Xaml`，同样 `Nullable=enable`。两侧官方/本地均接入 `Reactor.Wrappers.Generator`。本地映射记录该 generator 文件已 MODIFIED：命名空间迁移及 CsWinRT sender 显式强转；错误仍落在生成的 DatePicker/TimePicker `.Controlled(... subscribe: (s,e) => h(s,e))` 事件桥接处，暂不能据此称缺失框架文件。外部证据 URL：冻结版官方 generator `https://raw.githubusercontent.com/microsoft/microsoft-ui-reactor/68892293142959bb51a36cdd497ed6d28f08c08d/src/Reactor.Wrappers.Generator/WrapperGenerator.cs`；当前 main 同文件 `https://raw.githubusercontent.com/microsoft/microsoft-ui-reactor/28a87225540879d357f274c10e29af25cb0aa3bc/src/Reactor.Wrappers.Generator/WrapperGenerator.cs`；冻结版官方项目 `https://raw.githubusercontent.com/microsoft/microsoft-ui-reactor/68892293142959bb51a36cdd497ed6d28f08c08d/src/Reactor/Reactor.csproj`；Microsoft Learn DatePicker 页 `https://learn.microsoft.com/en-us/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.controls.datepicker?view=windows-app-sdk-2.0`。这些仅作初步对照，是否是 projection nullable 元数据/生成模板边界，待核实实际 `ControlDescriptor.Controlled` 签名与两平台 metadata。
+
+
+### 2026-11-22 — B-029 精确根因：本地 generator 多出的 sender 强转
+- 用 `dotnet build src/Reactor/Reactor.csproj -c Release -p:Platform=x64 -p:EmitCompilerGeneratedFiles=true --no-restore` 做只读诊断性重编译（退出码 1）；生成文件保存在 `.work/generated-net11-release-diagnostic/`。实际源行分别是 `DatePickerElement.Descriptor.g.cs:18,121` 与 `TimePickerElement.Descriptor.g.cs:20,121`，两处都生成了 `h((global::Windows.UI.Xaml.Controls.<DatePicker|TimePicker>)s, e)`；第 121 列正落在该显式强制转换的开头。编译器两处均报 `CS8600`。
+- 本地 `WrapperGenerator.cs:1640-1644` 为这两个 descriptor 多发出 control cast，并以“EventHandler 的 sender 是 TControl/TypedEventHandler”为理由；但本地与冻结版官方 `ControlDescriptor.Controlled<TValue,TArgs>` 的签名均是 `Action<FrameworkElement, EventHandler<TArgs>>`，这里是 `System.EventHandler<TArgs>`，并非 `TypedEventHandler<TControl,TArgs>`。Microsoft Learn 的冻结版对应 API 页面也将 WinUI 3 与 UWP 的 DatePicker `DateChanged`、TimePicker `TimeChanged` 都列为 `System.EventHandler<T>`：UWP DatePicker `https://learn.microsoft.com/en-us/uwp/api/windows.ui.xaml.controls.datepicker.datechanged?view=winrt-26100`；UWP TimePicker `https://learn.microsoft.com/en-us/uwp/api/windows.ui.xaml.controls.timepicker.timechanged?view=winrt-26100`；WinAppSDK DatePicker `https://learn.microsoft.com/en-us/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.controls.datepicker.datechanged?view=windows-app-sdk-2.0`；WinAppSDK TimePicker `https://learn.microsoft.com/en-us/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.controls.timepicker.timechanged?view=windows-app-sdk-2.0`。
+- 官方冻结基线 generator (`68892293142959bb51a36cdd497ed6d28f08c08d`) 的桥是 `(s, e) => h(s, e)`；本轮只读检查的当前 upstream main (`28a87225540879d357f274c10e29af25cb0aa3bc`) 已换为 `EmitOwnerSubscription` 的 owner bridge，并明确传订阅的 owner、而非转发 event sender。两者均没有本地这一处 nullable sender → 非 nullable 控件的强转。来源：冻结版 `https://raw.githubusercontent.com/microsoft/microsoft-ui-reactor/68892293142959bb51a36cdd497ed6d28f08c08d/src/Reactor.Wrappers.Generator/WrapperGenerator.cs`；当前 main `https://raw.githubusercontent.com/microsoft/microsoft-ui-reactor/28a87225540879d357f274c10e29af25cb0aa3bc/src/Reactor.Wrappers.Generator/WrapperGenerator.cs`。
+- **结论：不是 Reactor 缺少 DatePicker/TimePicker 功能、descriptor 或官方源文件；失败由本地 UWP 适配 generator 插入的强转引起。** 生成位置和诊断列号直接支持 `CS8600` 来自把可能为空的事件 sender 转为非 nullable 控件类型。文档也不支持“这两个平台事件委托类型不同”的解释。恢复官方 sender bridge 是下一步最小适配方向，但本轮仅定位、未编辑 `WrapperGenerator.cs`，未据此宣称 Release 已修好或运行语义已验证。
+- 本轮无框架源文件修改、无 `FILE-MAPPING.csv` 状态变化；只更新迁移记录。当前 Release 仍失败，XBF 未 stage 到 `TargetDir`，未执行 pack、没有新的 NuGet 包。
+
+
+## 2026-11-22 — Controlled event bridge 修复与 Release pack 复核
+
+**最小修改（`src/Reactor.Wrappers.Generator/WrapperGenerator.cs`）：** 单事件和多事件的 `.Controlled` 订阅模板均从 `h((control)s, e)` 恢复为冻结版官方形状 `h(s, e)`；删除把 `EventHandler<TArgs>` 说成 `TypedEventHandler<TControl,TArgs>` 的本地注释及显式 sender 强转。`FILE-MAPPING.csv` 对应项仍为 `MODIFIED`，原始 `OriginalHash` 保持 `cb55b81bc3c112e5757aba7e401db9c97177c0fa28645a953348b3e7f871b92f`，适配理由已记录本次更正。
+
+**行为语义：** 新旧差异仅在事件 sender 的类型强转。现在与冻结版一致，将平台事件实际传来的 `s`、`e` 原样交给 `EventHandler<TArgs>`；没有改为传订阅 owner，没有改事件顺序、订阅/取消订阅策略或 descriptor 算法。正常事件仍由平台控件作为 sender。此修改移除会触发 nullable `CS8600` 的非必要转换，不改变预期事件行为语义。
+
+**Release build：** 使用 VS Framework MSBuild 执行 `MSBuild.exe src\Reactor\Reactor.csproj /t:Rebuild /p:Configuration=Release /p:Platform=x64 /v:m /nologo`，退出码 0。Release `Reactor.dll` 成功生成，`bin\x64\Release\net11.0-windows10.0.26100.0\Reactor\App.xbf` 存在且为 641 bytes；本次日志未见 `CS8600`。保留警告 `NU1510`（`Microsoft.Extensions.Logging.Abstractions` 可移除提示）和 `APPX1901`（未设置 `DefaultLanguage`，回退到 `zh-CN`）。日志：`.work/reactor-release-after-controlled-bridge.log`。
+
+**NuGet pack：** 首次 `dotnet pack -c Release --no-build --no-restore` 未指定平台，pack target 按 AnyCPU 路径查找 `bin\Release\net11.0-windows10.0.26100.0\Reactor\App.xbf`，而已验证的 VS 构建产物位于 `bin\x64\Release\...`，因此报 `App.xbf was not found`；未生成包。随后显式加 `-p:Platform=x64` 重试，XBF 路径检查通过，但 pack 以 24 条 `NU5118` 失败：`src/Reactor/Reactor.csproj:394-397` 将 `Reactor.Xaml.Cli/bin/Release/net11.0/**/*.*` 的所有文件展平到 `tools/net11.0/%(Filename)%(Extension)`，使 `de/es/fr/it/zh-Hans/zh-Hant` 等目录中的 `Microsoft.CodeAnalysis*.resources.dll` 与已打入根目录的同名资源碰撞。当前任务未修改这段独立 pack 配置；两个 `.work/pack-after-controlled-bridge*` 输出目录均未产生 nupkg/snupkg。日志分别为 `.work/reactor-pack-after-controlled-bridge.log`、`.work/reactor-pack-after-controlled-bridge-x64.log`。
+
+**状态与未决项：** DatePicker/TimePicker Release `CS8600` 编译阻塞已解除；NuGet 包仍未成功生成，故尚未验证包内 `Reactor.dll` 与 `Reactor/App.xbf` 是否同处 `lib/<tfm>`，也未验证 buildTransitive 资源复制。需先查清 CLI 运行所需 satellite resource 的包内相对目录，再以最小打包路径修复重跑 x64 pack 并检查包内容。该 pack 阻塞不是 B-028 的消费者 MSIX recipe 问题。未提交、未 push。
+
+
+## 2026-11-22 — 按冻结版官方 Roslyn satellite 策略解除 Release pack 重复项
+
+**官方依据与最小修改：** 冻结 commit `68892293142959bb51a36cdd497ed6d28f08c08d` 的 `src/Reactor.Cli/Reactor.Cli.csproj` 明确设置 `<SatelliteResourceLanguages>en</SatelliteResourceLanguages>`；注释说明 Roslyn 携带约 13 种本地化 satellite，增加约 1.9 MB，而 CLI 只输出部分 Roslyn 文本，不值得随工具包分发。不可变来源：[冻结版官方 Reactor.Cli.csproj](https://raw.githubusercontent.com/microsoft/microsoft-ui-reactor/68892293142959bb51a36cdd497ed6d28f08c08d/src/Reactor.Cli/Reactor.Cli.csproj)。冻结版没有本地的 `Reactor.Xaml.Cli` 项目或相同的扁平 glob；本次不伪称文件逐行同源，而是将官方对 Roslyn satellite 的精确项目属性复制到本地 build-time helper。
+
+本地仅修改 `src/Reactor.Xaml.Cli/Reactor.Xaml.Cli.csproj`：新增同值 `SatelliteResourceLanguages=en` 和对应说明。`Reactor.csproj` 的打包 glob 与 `PackagePath=tools/net11.0/%(Filename)%(Extension)` 均未改；其先前错误地把多文化 satellite 展平的根因由官方同一属性直接消除。该 helper 是 UWP XAML 导出工具，不在 BASELINE 的 9 个官方复制项目或 FILE-MAPPING.csv 中，因此不增造官方映射行；冻结版 `Reactor.Cli` 是该设置的来源。
+
+**行为语义：** 改前工具输出保留 Roslyn 的多语言 satellite；改后只允许英语资源（本次 clean build 未生成 Roslyn satellite 文件，英文中性资源由主程序集提供）。变化限于 Roslyn 诊断消息的本地化覆盖，不改生成 XAML、语法解析、程序集引用或调用流程；与冻结版官方 CLI 的取舍一致。没有删除工具依赖、压制 NU5118、关闭 warning 或改为扁平丢弃重复包项。
+
+**构建与打包：** `dotnet clean` 曾因误带其不支持的 `--no-restore` 返回 MSB1001，未执行清理；改用普通 `dotnet clean ... -c Release` 后退出码 0。随后 `dotnet build src/Reactor.Xaml.Cli/Reactor.Xaml.Cli.csproj -c Release --no-restore` 退出码 0，0 warnings/0 errors；清理后的输出不含 `Microsoft.CodeAnalysis*.resources.dll` 文化目录。已通过 VS Framework MSBuild Release x64 Rebuild 的 Reactor 主项目未变，再执行 `dotnet pack src/Reactor/Reactor.csproj -c Release -p:Platform=x64 --no-build --no-restore --output .work/pack-after-official-satellite-setting`，退出码 0；生成 `.nupkg` 与 `.snupkg`，仅保留 NU1510 提示。日志：`.work/reactor-xaml-cli-release-clean.log`、`.work/reactor-xaml-cli-release-build.log`、`.work/reactor-pack-after-official-satellite-setting.log`。
+
+**nupkg 检查：** `Reactor.Uwp.0.1.0-alpha.15.nupkg` 共 39 项；只有一个 `lib` TFM（`net11.0-windows10.0.26100`），其中 `Reactor.dll` 与 `Reactor/App.xbf` 同处该 TFM；`tools/net11.0/Reactor.Xaml.Cli.dll` 存在，Roslyn localized satellite 数为 0。包内 `buildTransitive/Reactor.Uwp.targets` 存在，并声明从 `lib/**/Reactor.pri` 和 `lib/**/Reactor/App.xbf` 复制到 output/publish，元数据为 `PreserveNewest`。因此 Release NuGet pack 与 XBF 同 TFM 布局验证通过；实际 PackageReference 消费项目运行期复制仍须由独立 consumer probe 验证，不在本次声称通过范围内。
+
+**台账：** 本次新改文件只有 `src/Reactor.Xaml.Cli/Reactor.Xaml.Cli.csproj` 和迁移文档；未改 `Reactor.csproj`、官方基线、XBF targets 或 FILE-MAPPING.csv。此前的 WrapperGenerator `h(s,e)` 修复仍保留，OriginalHash 未变。Release build/pack 阻塞 B-029 可就包结构验证范围关闭；consumer copy 与根 XAML 实际加载仍按 B-027 等条目跟踪。未提交、未 push。
+
+
+## 2026-11-23 — Reactor.Uwp alpha.15 PackageReference 消费者端到端验证（B-021 / B-027）
+
+**范围与基线：** 对已打包的 `.work/pack-after-official-satellite-setting/Reactor.Uwp.0.1.0-alpha.15.nupkg`（SHA-256 `B47413BCDB408DDC2C679CE229BAEF76908D1003FD91C76963269026498B7E8E`）执行独立消费者测试。消费者只有 `PackageReference Include="Reactor.Uwp" Version="0.1.0-alpha.15"`，独立包身份 `ReactorForUwp.NugetConsumerProbe`；未修改模板/Gallery、框架源码或待测包。只读 `git ls-remote` 得到远端 `main=14172dce0af5887c13493a0e345d76e09241cd33`，与冻结值 `68892293142959bb51a36cdd497ed6d28f08c08d` 不同；依据用户此前“继续”授权仅继续本次不改官方入口/源码/基线的消费者验证，不把远端版本当冻结基线。
+
+**构建探针修正：** 首轮 VS Framework MSBuild 因 NuGet 全局包缓存位于消费者项目目录内，UWP 默认 `**/*.xaml` Page glob 把缓存中的 `Microsoft.Windows.SDK.BuildTools.MSIX` 属性页 XAML 当作应用页面，报 `WMC0001`。MSBuild `-getItem:Page` 显示这些项的 `DefiningProject` 是 VS 的 ModernNET 默认项 props，证实是探针目录布局污染，不是 Reactor XBF 编译错误。仅将探针缓存移至项目目录外的 `.work/nuget-package-consumer-e2e-packages` 并更新该探针的 `NuGet.Config`；重新评估后 `Page` 项数为 0，未用项目侧 `Page Remove` 遮蔽错误，也未改产品文件。
+
+**消费者构建与文件复制：** 使用 VS Framework MSBuild x64 Debug Rebuild；Restore 退出码 0，Rebuild 退出码 1。XAML generator 执行并报告 0 个应用 Page，C# 编译生成消费者 DLL；随后 MSIX `WinAppSdkGenerateAppxPackageRecipe` 报 `APPX0002` / `MSB4018`，栈落在 `MrmSupportLibrary.GetLocation` 的 `NullReferenceException`（与 B-028 同类），所以完整 MSIX recipe 未通过。失败前布局已生成 `AppxManifest.xml`、`resources.pri`、消费者 EXE/DLL、`Reactor.dll`，且 PackageReference buildTransitive target 将包内 `Reactor/App.xbf` 复制到输出根下的 `Reactor/App.xbf`。消费者 XBF 为 641 bytes，SHA-256 `252F06450EF855270B8C1DF26088B3DD8E437C8389D2AF7D2A267BC28D6DE4A7`，与恢复包目录中的包内 XBF 完全一致；这证明文件复制，不等于 XAML 加载。
+
+**PRI 与运行时：** 分别用 Windows SDK MakePri 10.0.28000.0 及构建所用 SDK 10.0.26100.0 对消费者 `resources.pri` 执行 dump，均只有 4 个应用 Assets 命名资源（Square150、Square44、StoreLogo、Wide310），没有 `Reactor/App.xbf`/`.xbf` 条目。随后以唯一身份 `Add-AppxPackage -Register` 成功（`Status=Ok`、InstallLocation 指向隔离布局），通过 `shell:AppsFolder` 激活；约 5 秒后 LocalState 探针记录 `ROOT_RENDERED=1`、`APP_XBF_EXISTS=True`、长度与 SHA-256 与包内相同。实际资源形态为 `APPLICATION_RESOURCES_TYPE=Windows.UI.Xaml.ResourceDictionary`、`APPLICATION_RESOURCES_IS_XAML_CONTROLS_RESOURCES=False`、`MERGED_XAML_CONTROLS_RESOURCES_COUNT=1`。对照本地 `ReactorApp.cs` 的根加载判据注释（§18，约 2015–2020 行）：ApplicationDefinition XBF 物化时 XamlControlsResources 应是 `Application.Resources` 本身且 merged 数为 0；本次是普通字典 + 一份 merged 控件资源，属于 C# fallback 形态。故应用首帧能画出只证明回退启动，不证明根 `App.xbf` 被平台加载。检查未见匹配该测试 EXE 的 Application Error / WER 崩溃事件。
+
+**判定：** PackageReference 包身份、输出复制、独立松散注册、激活和 fallback 首帧渲染均通过；`resources.pri` 未索引根 XBF，且运行时对象树呈 fallback 形态，因此“消费者找到并加载 `Reactor/App.xbf`”端到端验证 **未通过**（更精确地说：物理文件可找到，根 XBF 自动物化未发生/未证实）。完整 MSIX recipe 仍失败，B-028 未解除。没有人工重建/模拟 XBF，也没有修改包或 Reactor 源码。
+
+**清理与证据：** 测试包在证据落盘后已从当前用户移除，复查无该 PackageFamilyName 注册残留。CloseMainWindow 请求后测试进程仍在，故只对路径严格匹配隔离 EXE 的 PID 做了测试清理强停；这不是把它记作应用崩溃或正常退出。主要证据位于 `.work/nuget-package-consumer-e2e/evidence/consumer-build-after-cache-move.log`、`consumer-resources-pri-dump-sdk26100.xml`、`consumer-runtime-probe.log`、`consumer-loose-registration-activation.log`。无官方源码变更，`FILE-MAPPING.csv` 无本次状态变化；未提交、未 push。
+
+
+## 2026-11-26 — 应用入口封装对齐官方 InitializeComponent 调用
+
+**范围与官方证据**：只处理入口链 `ReactorApp.Run → StartApplication → Application.Start → new ReactorApplication()` 中本地缺失的一步。冻结基线 `6889229` 与当前 main `8ed5346` 两版 `ReactorApp.cs` 的 `ReactorApplication()` 构造第一行均为 `InitializeComponent()`（frozen:1507 / current:1514），随后才挂 `UnhandledException`；两版 `Run<TRoot>` / `StartApplication` 与本地同形（STA→InitProcess→Options→Application.Start→DispatcherQueueSynchronizationContext→new App()）。官方 `ReactorApplication.xaml` 在框架项目里是普通 Page（非 ApplicationDefinition），`Reactor.targets` 注释明确 `ReactorApplication.InitializeComponent loads XAML resources from these sidecar assets`。来源：https://raw.githubusercontent.com/microsoft/microsoft-ui-reactor/68892293142959bb51a36cdd497ed6d28f08c08d/src/Reactor/Hosting/ReactorApp.cs 、https://raw.githubusercontent.com/microsoft/microsoft-ui-reactor/8ed5346f9c234136535e7ffd2babf9d82ca908da/src/Reactor/Hosting/ReactorApp.cs 。只读取证副本落在 `.work/official-behavior-20261126/`。
+
+**本地差异根因**：本地 `ReactorApplication()` 构造没有 `InitializeComponent()`；仓库里虽有一份 UWP XAML 编译器生成物的手写等价实现 `Hosting/ReactorApplication.AppXaml.cs`（只置 `_contentLoaded` + DEBUG 钩子、不做 LoadComponent），但 `Reactor.csproj` 无条件 `Compile Remove` 把它排除。结果：VS MSBuild 路径生成 `App.g.i.cs`（含 InitializeComponent）但没人调用；dotnet build 路径连定义都没有。入口形状与官方不一致，且 DEBUG 绑定失败诊断钩子缺失——这是「功能无法加载时缺少诊断信号」的入口侧成因。
+
+**最小修改**：
+- `src/Reactor/Hosting/ReactorApp.cs`：`ReactorApplication()` 构造最前面调用 `InitializeComponent()`，位置与官方一致（在 `UnhandledException` 挂载之前）。这是 App.xaml ApplicationDefinition 对应的 UWP 生成形态：`obj/x64/Release/.../App.g.i.cs` 实测只置 `_contentLoaded` + DEBUG 钩子，不调 LoadComponent、不读 `Resources`，因此不会触发 UWP 构造期 `Application.Resources` getter 的 `0x8000FFFF`。旧 `Hosting/ReactorApplication.xaml` 的 Page/Nested 形态生成物带 `LoadComponent(...Nested)`，仍不调用且已由 `Page Remove` 排除；原注释中相关实测结论保留。
+- `src/Reactor/Reactor.csproj`：`Compile Remove="Hosting\ReactorApplication.AppXaml.cs"` 改为带条件——仅当 `$(MSBuildExtensionsPath)\Microsoft\WindowsXaml` 存在（VS MSBuild）时排除手写版、用编译生成的 `App.g.i.cs`；dotnet build 路径保留手写版，避免 `InitializeComponent()` 的 CS0103。条件与仓库已有的 `Reactor.XamlGen.targets:_ReactorHasWindowsXamlTargets` 同源；VS 侧该目录实测存在。
+
+**行为语义**：官方在构造期通过 InitializeComponent 使 `Application.Resources` 就是 `XamlControlsResources`；UWP 生成形态不做 LoadComponent、XBF 由平台在构造返回后物化，因此本次只对齐调用形状与 DEBUG 钩子，不声称 Resources 在构造期就绪。控件资源仍由既有排队 C# bootstrap + `StartPrimaryUi` 兜底负责，时机与 2026-11-08 实测一致；未改 bootstrap、未改主题路径。旧 Page/Nested 路径的崩溃约束未被推翻。
+
+**验证**：`dotnet build src/Reactor/Reactor.csproj --no-restore -p:Platform=x64` 退出码 0（1 warning NU1510、0 error），Reactor.dll 生成。VS Framework MSBuild 直接调用被本机安全策略拒绝，本轮未跑 Release 构建；条件排重的 VS 分支依据目录存在性与生成文件实测确认，尚待下次可用 VS MSBuild 时复验。未运行消费者 E2E，未改打包/PRI/targets，未提交、未 push。
+
+**台账**：两条映射项原状态均为 `MODIFIED`，OriginalHash 不变，仅在本条记录修改理由；未新增/删除官方文件。
+
+## 2026-11-27 — 官方三段式 XAML 编译桥接落地（net 下直接产 UWP XBF）
+
+**官方形状**：`microsoft.windowsappsdk.winui/2.2.1` 在 `MSBuildRuntimeType=Core` 时用 `tools/net6.0` 的 `InputSerializer` 把 MSBuild 输入写成 JSON，`Exec` 调 `tools/net472/XamlCompiler.exe`，`OutputDeserializer` 读回生成文件与日志；exe 只是 `CompileXamlInternal` 的薄跳板，错误信息通过 JSON 回传而非退出码。反编译确认官方内核硬编码 `Microsoft.UI.Xaml.Markup.IXamlType`，不能直接编 UWP；Kits UWP 内核硬编码 `Windows.UI.Xaml.Markup.IXamlType`，因此桥接的是 Kits 内核而非官方 exe 本身。
+
+**新增产品文件**：
+- `tools/uwp-xaml-bridge/`：`InputModel.cs`、`BridgeEngine/Engine.cs`（反射调用 Kits `CompileXaml` 并提供 `IBuildEngine`）、`Program.cs`、`UwpXamlBridge.csproj`、`UwpXamlBridge.exe.config`，以及 `prebuilt/` 下随仓库携带的 exe/依赖。exe 只做 JSON → Kits task → JSON 的跳板，与官方 exe 角色一致。
+- `src/Reactor.Xaml.Interop/`：`InputSerializer` / `OutputDeserializer` 两个 Core MSBuild task + 数据模型/源生成 JSON context，以及 `prebuilt/Reactor.Xaml.Interop.dll`。
+- `src/Reactor/build/Reactor.XamlBridge.targets`、`Reactor.XamlBridge.App.xaml`：`_ReactorXamlBridgePass1`（BeforeCompile，产 `.g.cs` 与 saved state）与 `_ReactorXamlBridgePass2`（After Compile，产 XBF 并复制到 `$(TargetDir)$(ReactorXamlResourcePath)`）。默认只在 Core MSBuild + UWP WinExe + 工具齐全时启用；`-p:ReactorXamlBridge=false` 或 `ReactorXamlXbfHost=true` 可让位给 VS 路径。
+- 导入点：`src/Reactor/build/Reactor.targets` 与根 `Directory.Build.targets`。`Reactor.csproj` 增加 targets/合成 App XAML/prebuilt 工具的 pack 项。
+
+**关键根因与修正（PoC → 产品）**：
+1. `WMC9999: path1` 空参数：Kits 内核只看 `GenXbf32Path/GenXbf64Path`，从 `PlatformXmlDir\Platform.xml` 推 SDK 版本；只设 `GenXbfPath` 或把 `PlatformXmlDir` 指向文件本身都不够。修正为传 SDK 根目录 + UAP 平台版本目录。
+2. `XamlDomValidator.ProcessClassName` 空引用：`ReferenceAssemblyPaths` 在 Core 构建为空，补 SDK `UnionMetadata`/`References` 目录与 `@(ReferencePath)` 目录。
+3. `WMC1006`/`WMC0901`：WinUI2 `Microsoft.UI.Xaml.Projection.dll` 必须保留，WinUI3 `Microsoft.Windows.UI.Xaml.dll` 必须排除；WinUI2 `Microsoft.UI.Xaml.winmd` 与 SDK `Windows.winmd` 同类型，二选一（保留 WinUI2 winmd）。补 GAC `System.Runtime.WindowsRuntime.UI.Xaml`、`System.Runtime.WindowsRuntime` 与 net11 `System.Security.Permissions.dll` 转发。
+4. Pass2 `CSharpTypeInfoPass2.TransformText` 空引用：Kits 无条件调用类型信息生成，`NoTypeInfoCodeGen` 只抑制写文件；示例工程没有 `ApplicationDefinition`，`AppXamlInfo` 为 null。用只喂给编译器的合成 `Reactor.XamlBridge.App.xaml`（不进消费方 `Compile`）补齐，并把它的 XBF 从复制清单中排除。
+5. 工具 DLL 自锁（MSB3027）：Core MSBuild 加载 task DLL 的同时经 ProjectReference 重建它会失败；改为随仓库携带 `prebuilt/`（与 `Reactor.Uwp.Native/prebuilt` 同策略），干净检出无需先手工构建工具。
+
+**验证**：`dotnet build samples/UWPTemplate.Reactor/UWPTemplate.Reactor.csproj -c Debug --no-restore -p:Platform=x64 -t:Rebuild -m:1` 退出码 0，`0 error`；Pass1 生成 1 个 `.g.cs`，Pass2 生成并复制 2 个页面 XBF（`ReactorXaml/ShellSkeleton_BuildHome.xbf`、`ReactorXaml/ShellSkeleton_BuildShellNav.xbf`），合成 App 的 XBF 不再复制。诊断信息显示使用的是 `prebuilt/UwpXamlBridge.exe`。`dotnet pack` 仍因框架自身 `Reactor/App.xbf` + `Reactor.pri` 未由 dotnet 生成而失败（见 BLOCKERS 新条目），本轮未生成 nupkg。`samples/ReactorGallery` 无 `[ReactorXaml]` 页面，桥接在 Pass1/Pass2 静默跳过，同为 0 error；期间修正了 Pass2 重复填充页面项导致的 `WMC1013 duplicate project path`。未提交、未 push。
+
+## 2026-11-27 — 全套测试回归（未改源码）
+
+**测试入口盘点**：仓库没有 `.sln`；`tests/Reactor.Migration` 是官方语料编译探针，不是 xunit/MSTest/NUnit 测试项目；`BASELINE.md` 明确排除上游 `tests/`。因此本轮没有可执行的 `dotnet test` 单元测试，改跑仓库实际存在的构建、样例、工具、探针、打包和发布守门。
+
+**通过项**：
+- `src/Reactor` Debug x64 `Rebuild`：0 error / 2 warning（NU1510）。
+- `src/Reactor.Advanced` Debug x64 `Rebuild`：0 error / 13 warning（NU1510 + NU1900 + WindowsBase MSB3277）。
+- `src/Reactor`、`src/Reactor.Advanced` Release：在显式降级 NuGet 警告（`-p:TreatWarningsAsErrors=false -p:NuGetAudit=false`）后 0 error；严格 CI 口径失败见下。
+- `samples/UWPTemplate.Reactor` Debug x64 `Rebuild`：0 error；Pass1 生成 1 个 `.g.cs`，Pass2 生成并复制 `ShellSkeleton_BuildHome.xbf` / `ShellSkeleton_BuildShellNav.xbf`；剩余非致命 `WMC1004`。
+- `samples/ReactorGallery` Debug x64 `Rebuild`：0 error；无 `[ReactorXaml]` 页面，桥接 Pass1/Pass2 静默跳过。
+- `UwpXamlBridge`、`BridgeEngine`、`Reactor.Xaml.Interop` 及其余 5 个工具工程 Release 构建全部 0 error / 0 warning。
+- `tools/Reactor.Xaml.Generator.Verify` 运行退出 0。
+- `dotnet publish samples/UWPTemplate.Reactor -c Release -p:Platform=x64 -p:RuntimeIdentifier=win-x64`：0 error；AOT 产物生成，残留一条非致命 `IL2036`。
+- `tools/verify-release-clean.ps1 -SkipLaunch` 对新 AOT exe：8 个诊断锚点全部不存在。
+- 完整迁移探针（`--full`，34 组 / 357 文件）跑完：零错误 251，含形状码可搬动 266，去重错误 375，独立卡点 346；分桶 real=3（2 名）。本轮 evidence 存入 `.work/test-run-20261127/`，`probe.manifest.txt` 与 `migration-blockers.md` 已恢复原状，未留下台账漂移。
+
+**失败/阻塞**：
+- 严格 CI 口径 Release build/pack 失败：`NU1510`（显式 `Microsoft.Extensions.Logging.Abstractions` 在 SDK 11 自动可用）在 `TreatWarningsAsErrors=true` 下成为 error；本机离线又叠加 `NU1900`（无法访问 nuget.org service index）。降级这两类 NuGet 警告后，Release 编译和 AOT publish 均成功。
+- `dotnet pack` 即使降级警告仍因 B-030 失败：`Reactor.csproj:286` 找不到 `$(TargetDir)Reactor\App.xbf`，本轮未生成 nupkg，CI 工作流里的双架构原生桥包内容校验未执行。
+- `tools/verify-gallery-untouched.py` 失败：本地官方克隆仍停在 `74791562`，而冻结基线为 `68892293`；`git ls-remote` 因 TLS handshake 失败无法更新/核对远端，故 8 个未登记差异不能据此判定为本地回归。
+- 测试结束后 `git status` 与测试前一致；本轮没有新增源码改动。
+
+## 2026-11-27 — 根 XAML/PRI 与 CI 警告门对齐（B-030 解除）
+
+**取证结论**：官方 `microsoft.ui.reactor 0.1.0-preview.16` 的 `Reactor.pri` 只有一条资源：`EmbeddedData` 形式的 `ms-resource://Reactor/Files/Reactor/Hosting/ReactorApplication.xbf`；散落的 `ReactorApplication.xbf` 只是 sidecar。真正被原生 XAML 装载链消费的是 PRI 内嵌数据。Windows Kits 的 `makepri` 默认只把 `.xbf` 编成 Path 候选，必须走 `EMBEDFILES` indexer（`embed\embed.resfiles` + `priconfig.xml`）才能得到与官方同形的 `EmbeddedData`；本机最小探针已实测验证。
+
+**本轮改动**：
+- `src/Reactor/build/Reactor.XamlBridge.targets`：新增 `_ReactorXamlBridgeRootPass1` / `_ReactorXamlBridgeRootPass2`，让 Library 形态的 `src/Reactor` 也能走同一套三段式桥。根 App 的 Pass1 只产 saved state，不把生成的 `App.g.i.cs` 塞进 `Compile`，保留手写 `ReactorApplication.AppXaml.cs` 的官方等价实现；Pass2 产出 `$(TargetDir)Reactor\App.xbf`、复制 `Reactor\App.xaml`，并用 Kits `makepri` 把它们打成 `$(TargetDir)Reactor.pri`（PRI map=`Reactor`，资源 URI=`ms-resource://Reactor/Files/Reactor/App.xbf`，Candidate=`EmbeddedData`）。生成中间目录补了 `$(IntermediateOutputPath)` 尚未解析时的回退，避免 `App.g.i.cs` 掉到项目根并被默认 Compile glob 收进去。
+- `src/Reactor/build/Reactor.RootPriConfig.xml`：只索引 `embed\Reactor\App.xbf` 的最小 priconfig，形状对齐官方包内 PRI。
+- `src/Reactor/Reactor.csproj`：Core MSBuild 下把物理 `App.xaml` 注册为 `ApplicationDefinition` 并打开 root 模式；显式导入桥接 targets（Reactor 自身命中的是 `src/Directory.Build.targets`，不会导入仓库根那份）；排除历史遗留项目根生成目录；移除 `Microsoft.Extensions.Logging.Abstractions` 显式 PackageReference（SDK 11 自动可用，消除 NU1510）；pack 错误文案改为指向 dotnet 构建产物。
+- `src/Directory.Build.props`：root 模式属性提前到 targets 导入前求值；Release 下把 `NU1900` 加进 `WarningsNotAsErrors`（离线审计告警，与官方文档守门先例一致；真实 NU1901-NU1904 仍会阻断）。
+- 清理了早期桥接误写到 `src/Reactor/ReactorXamlBridge/` 的生成文件。
+
+**验证**：
+- `src/Reactor` Debug x64 `Rebuild`：0 error；根 Pass1/Pass2 均运行，产出 `Reactor\App.xbf` + `Reactor.pri`；`makepri dump -dt detailed` 确认只有一条 `EmbeddedData` 资源，URI 为 `ms-resource://Reactor/Files/Reactor/App.xbf`。
+- `src/Reactor` Release x64 `Rebuild`（严格警告门，未降级 NU1900）：0 error；剩余 13 warning（NU1900 离线审计 + WMC1004 + 既有 MSB3277）。
+- `dotnet pack src/Reactor/Reactor.csproj -c Release -p:Version=0.1.0-test`（CI 默认 AnyCPU 口径）：退出码 0，产出 `.nupkg` + `.snupkg`；包内含 `lib/net11.0-windows10.0.26100/Reactor.pri`、`Reactor/App.xaml`、`Reactor/App.xbf`、`tools/uwp-xaml-bridge/*`，以及 `runtimes/win-x64|win-arm64/native/Reactor.Uwp.Native.dll`；`content/obj/...` 误打包已通过 `Pack="false"` 消除。
+- `samples/UWPTemplate.Reactor` Debug x64 `Rebuild`：0 error；消费方桥仍生成 1 个 `.g.cs` + 2 个页面 XBF；`samples/ReactorGallery` Debug x64 `Rebuild`：0 error。
+- 证据日志在 `.work/root-xaml-align/`。
+
+**仍未闭环**：我们的根资源 URI 是 `Reactor/App.xbf`（沿用本仓 UWP `App.xaml` basename 与历史 VS 产物），官方是 `Reactor/Hosting/ReactorApplication.xbf`；两者都通过各自 PRI 的 `EmbeddedData` 提供根 XBF。构建与打包闭环已对齐，但 PackageReference 消费方运行时是否按该 URI 自动物化根资源（B-021/B-027）仍未做实机复测，MSIX recipe（B-028）也未复测。未提交、未 push。
+
+### 2026-11-27 网络节点切换：离线阻塞解除，严格 CI 口径全绿
+
+**网络诊断（clashuwp-cli，AppService 通道而非 TCP loopback）**：`doctor --target https://github.com` 数据面 FAIL；`groups` 显示生效订阅 iKuuu_V2 的 7 个日本节点 `delay` 全为 HTTP 504。`--force subuse starlink.aliyundeepsearch.sbs-...` 切到「星链机场」（32 节点）后 github 200/898ms，`git ls-remote origin refs/heads/main` 返回 `73a694d`。`curl -I https://api.nuget.org/v3/index.json` 仍失败（rule 模式下 nuget.org 走 DIRECT）；临时 `mode global` 后 nuget 302 正常、`dotnet restore -p:NuGetAudit=true` 的 NU1900 归零，验证完成即 `mode rule` 恢复。**这是运行时网络配置变更，不改仓库代码**：订阅由 iKuuu_V2 切到星链机场（保持当前可用节点），分流模式已还原 rule。
+
+**联网复测结果**：
+- `dotnet restore src/Reactor -p:NuGetAudit=true --force`（global 模式）：NU1900 计数 0；确认此前的 NU1900 是纯离线环境告警，不是代码缺陷。
+- `dotnet build src/Reactor -c Release -p:Platform=x64 -t:Rebuild`（严格警告门，无降级）：0 error / 1 warning（仅 WMC1004）。
+- `dotnet pack src/Reactor -c Release -p:Version=0.1.0-online`（CI 默认 AnyCPU，无 `-p:Platform`）：退出码 0，产出 nupkg + snupkg；CI 双架构原生桥校验（`runtimes/win-x64|win-arm64/native/Reactor.Uwp.Native.dll`）与根资源（`Reactor.pri` / `Reactor/App.xaml` / `Reactor/App.xbf` / 桥接工具）全部命中。证据日志在 `.work/root-xaml-align/12..15-*`。
+
+**官方语料守门判定（基线不可判 → 可判）**：`git fetch origin --prune` 成功，本地官方克隆从 `74791562` 追到 origin/main `73a694d`；冻结基线 `68892293` 对象存在。用三份语料分别跑 `verify-gallery-untouched.py`：冻结基线 10 个未登记差异、当前 main 21 个、本仓移植所参照的本地克隆 `74791562` **8 个**。对照 `git log --diff-filter=A` 与 ADAPTATION-LOG 第 79/96/300/344 行判定：这 8 个是 2026-11-08/09 有正式提交与台账登记的 UWP 平台适配（`GalleryTheme`/`GalleryShell`/`PageRouter`/`SettingsPage`/`GalleryControls` 的主题机制，入口外壳 `App.cs`，诊断 `GalleryEntryDiagnostics`/`HangWatchdog`），不是本轮偷改官方示例；本仓 `samples/ReactorGallery` git status 干净。守门脚本的 `KNOWN_REWRITES` 只登记了 3 个文件，未跟上这批历史适配——属守门白名单台账欠账，而非 Gallery 回归。日志在 `.work/test-run-20261127/20..22-gate-*`。未提交、未 push。
+
+### 2026-11-27 — winapp CLI 实机验证：B-021/B-027 启动链与 B-028 MSIX
+
+用 `winapp run`（folder 模式，debug-sign + 注册 + 启动）实机跑 `samples/UWPTemplate.Reactor` Debug x64 布局：先用 `run-...ps1 -PriOnly` 备齐 `AppxManifest.xml` / `Assets` / `resources.pri` / 主题与 App XBF（不注册），再 `winapp run <layout> --manifest ... --detach --json`，返回 `AUMID=Microsoft.UI.Reactor.UwpTemplate_y0tg80em3rma2!App`、`ProcessId=25300`。窗口挂在 `ApplicationFrameHost`（PID 9544）下，`ui screenshot` 截到标题「UWP 模板」、`ui inspect --window <hwnd>` 得到 20 个元素：标题、返回/关闭导航、主页文本「欢迎来到主页，这是一个 UWP 模板应用」、「查看Github仓库」按钮，控件样式正常渲染。进程与开发注册均已清理（`winapp unregister` 返回 `Unregistered: ..._x64__y0tg80em3rma2`）。**结论：启动链与 XAML 资源加载在实机正常，未见根 XBF 加载失败症状。**
+
+`winapp package <layout> --no-sign` 对同一布局打 MSIX：退出 0，产出 147 MB / 596 文件包，`09-package.log` 无 `APPX0002` / `MrmSupportLibrary` 错误；`makeappx unpack` 直接解包成功，包内 `AppxManifest.xml` / `resources.pri` / `Reactor.pri` / `UwpTemplateReactor.exe` 齐全。**结论：MSIX 打包在 winapp 路径下可通过**，B-028 原配方（`WinAppSdkGenerateAppxPackageRecipe` 的 NullReference）不是全局不可打包，仅那条 MSBuild recipe 路径仍未修。证据日志/截图在 `.work/winapp-run-20261127/`。未提交、未 push。
+
+### 2026-11-28 — GetXmlnsDefinitions 空数组归一（XAML 能力验证发现）
+
+干净 PackageReference 消费方的能力探针（`CAP_MD XMLNS raw=NULL`）实测：`IXamlMetadataProvider.GetXmlnsDefinitions()` 返回 null，调用方 `.Length` 直接 NullReference。根因是本仓 `ReactorProvider` 在消费方没有生成 provider 时回退到 WinUI2 `XamlControlsXamlMetaDataProvider`，其 `GetXmlnsDefinitions()` 返回 null；官方 WinUI3 生成的 provider 返回数组，因此官方同形实现（`ReactorApp.cs:1741-1764`）在 UWP 上不成立。按接口契约最小修复：`ReactorApp.cs:2425-2426` 对 reactor / host 两侧各加 `?? []`（registered 侧官方本来就有此保护）。未改变 provider 链顺序、类型解析或资源语义。修复后需重新验证 XMLNS 返回空数组且 85 个控件仍全量实例化。未提交、未 push。
+
+### 2026-11-27 — 根 XBF 运行时物化闭环：B-021 / B-027 关闭
+
+此前 P0 开放项「PackageReference 消费方是否真正物化 `Reactor/App.xbf`」以干净消费方 + 实机探针闭环，结论是**已物化**，但物化路径与本仓先前假设不同，纠正如下：
+
+**机制纠正（对齐官方的真实形状）**：官方 `ReactorApplication` 构造函数第一行 `InitializeComponent()`，注释原文 "letting the XAML runtime activate it through **LoadComponent** during Application construction"；库里的 `ReactorApplication.xaml` 走的是 Page/Nested 形状（生成物带 `Application.LoadComponent(this, uri, Nested)`），不是「应用项目 App.xaml 由框架隐式物化」。本仓 §18 早先判断「删掉 LoadComponent、等框架隐式物化」只对**应用自己**的 App.xaml 成立，对**库提供**的 Application 派生类不成立——实测消费方 `Application.Resources` 一直是普通 ResourceDictionary + merged XamlControlsResources（C# fallback），即根 XBF 从未被物化。
+
+**探针实测（决定证据）**：干净 PackageReference 消费方（`0.1.0-online` 包，清单补 `Microsoft.UI.Xaml.2.8` + `Microsoft.VCLibs.140.00.Debug` 框架依赖——缺它会 `0x80040154` 类未注册崩溃），在引导回调里对三个 URI 试 `Application.LoadComponent(this, uri, Application)`：
+- `ms-appx:///Reactor/App.xaml` → **HR=0**，`Application.Resources` 变 `Microsoft.UI.Xaml.Controls.XamlControlsResources`、`merged=0`；
+- `ms-appx:///Reactor/Hosting/ReactorApplication.xaml`（官方 basename）→ `0x802B000A`；
+- `ms-appx://Reactor/Files/Reactor/App.xbf`（PRI 内 XBF 名）→ `0x802B000A`。
+构造期同样调用全部 `0x8000FFFF`（§18.3 复现），时机窗口必须在 ctor 返回之后。
+
+**产品改动**：`src/Reactor/Hosting/ReactorApp.cs` 新增 `TryLoadRootApplicationXbf()`，在构造函数排队的 `BootstrapWinUi2Resources` DispatcherQueue 回调最前面用 `ms-appx:///Reactor/App.xaml` 显式 LoadComponent；成功后 `Resources` 即 XamlControlsResources，`TryBootstrapCompiledResources` 的 `hasXamlControlsResources` 守卫复用该实例、不重复叠加控件样式；任何失败（缺 XBF / 类型表不全 / x:Class 不一致）静默回落 C# 路径。Debug x64 Reactor 构建 0 error（仅 WMC1004）。
+
+**实机复验**（同一干净消费方，替换新 Reactor.dll/XBF/PRI 后 winapp folder 模式启动）：`APPLICATION_RESOURCES_TYPE=Microsoft.UI.Xaml.Controls.XamlControlsResources`、`IS_XAML_CONTROLS_RESOURCES=True`、`MERGED_XAML_CONTROLS_RESOURCES_COUNT=0`、`ROOT_RENDERED=1`——官方 App.xbf 物化形态达成，不再是 fallback。证据在 `.work/xbf-final-consumer/21-run-final.json` 与对应 LocalState 探针日志。
+
+**已知边界**：手工 `makepri new`（带 `<indexer-config type="PRI"/>` 的 priconfig）在消费方布局同时存在物理 `Reactor/App.xbf` 与 `Reactor.pri` EmbeddedData 时报 `PRI175/PRI277 Conflicting values for resource 'Files/Reactor/App.xbf'`；winapp 默认索引不合并库 PRI，不触发。该冲突只出现在手工脚本路径，标准 dotnet build / winapp 路径不受影响，未改 targets 的官方对齐分发形态。未提交、未 push。
+
+### 2026-11-29 — AOT 重测 + AOT 包内 XAML 资源复验（含一处样例改动）
+
+**发现测错对象（上一轮的错）**：`tools/clean-pair-startup.ps1` 文件头写的是「生产 AOT vs 官方模板」，但 2026-11-28 C 节实际注册的是 `dotnet build` 输出（0.07 MB apphost + 219 个 DLL + `runtimeconfig.json`），不是 `PublishAot=True` 的原生产物。`samples/UWPTemplate.Reactor/UWPTemplate.Reactor.csproj:32` 与官方参考 `UWPTemplate/UWPTemplate.csproj:11` 都显式开了 AOT，所以上一轮不是同编译形态对照。
+
+**AOT 重测**：`dotnet publish -c Release -p:Platform=x64 -p:RuntimeIdentifier=win-x64`（exit=0，237 s），产物 16.27 MB 原生 exe + 4 DLL；`samples/run-UWPTemplate.Reactor.ps1 -Aot` 重新松散注册（`Executable=UwpTemplateReactor.exe`，`Status=Ok`）。交错 8 槽带预热：本仓 317.1/310.8 ms vs 官方 326.0/322.5 ms（-8.9/-11.7 ms），c2v 273.2 vs 278.2 ms，工作集 87.7 vs 85.6 MB。上一轮 +589.9 ms 的差距收敛到 ±10 ms 量级，主因是部署了 JIT 输出。详见审计文档 D 节。
+
+**XAML 资源复验（用户质疑"之前的好像不能"）**：不在独立探针壳里做（该壳在 AOT 下始终 `Application.Start` 阶段 `0xc000027b`，只写出 `PROCESS_START`，已放弃），改为真实样例内挂只读自检。新增 `samples/UWPTemplate.Reactor/ResourceProbe.cs`（默认关闭，`LocalState/resource-probe.on` 触发，日志写 `resource-probe.log`），并在 `samples/UWPTemplate.Reactor/AppShell.cs` 的 `Render()` 首行加一行 `ResourceProbe.TryRun()`。自检只读：`TryGetValue` / `GetXamlType` / `XamlReader.Load`，不改 `RequestedTheme`、不写字典。
+
+实机读数（`.work/57-aot-resource-probe.log`，三轮逐字一致）：`RES type=XamlControlsResources isXcr=True merged=1`、`CONTROLS_VERSION=Version2`、`THEME KEYS=Default|Light|HighContrast` 条目 `2228/2228/2209`、`Dark MISSING`（WinUI2 不发独立 Dark，回退 Default）、样例用到的 9 个命名样式 top 全命中、4 个画刷/度量三套字典均命中、`GetXamlType` 对 NavigationView/InfoBar/XamlControlsResources 全 resolved、`META XMLNS raw=len=0`。设置页截图（`.work/58-aot-settings.png`，用 `clean-pair-startup.ps1 -Probe -NoNormalize -NavCaptureMs 4000` 取得）显示 `SettingsCard`/`SettingsExpander`/`ComboBox`/`ToggleSwitch` 正常渲染。
+
+**遗留边界**：`XAMLREADER[MUX_BUTTON_DEFAULT] FAIL hr=0x802B000A "The type 'Button' was not found"`——运行时字符串 XAML 用 `using:Microsoft.UI.Xaml.Controls` 解析不到 WinUI2 类型。机制：WinRT XAML 无反射查找，`XamlReader.Load` 靠 `IXamlMetadataProvider`，`using:` 前缀需先经 `GetXmlnsDefinitions()` 建映射，而 WinUI2 provider 返回 null/空（已由 `?? []` 归一化）。编译期 XBF 路径不受影响（设置页就是证据）。未在官方模板上复跑同一片段，故不判定为对官方实现的偏离。详见审计文档 E 节。
+
+**现场清理（已逐项验证）**：杀进程、日志归档、删除 `resource-probe.on` 开关、卸载 `ReactorForUwp.AotResourceProbe` 探针包；样例内自检保持默认关闭。
+
+**台账口径**：`samples/UWPTemplate.Reactor` 整体在 FILE-MAPPING.csv 中无既有登记行（历史欠账，非本轮造成），本轮只登记新增的 `ResourceProbe.cs`。审计文档同步改动：B 节加口径提醒、C 节结论标注「已由 D 节更新」、新增 D/E 节、新增对等盘点（一）（官方 Reactor 的 XAML 样例，原称 F 节）、新增对等盘点（二）（对照 `../UWP-Blank-Template/UWPTemplate` 即 XAML 版 UWP 模板的能力面，G 节）、结论摘要加指向最新口径的说明。未提交、未 push。
+
+## 2026-11-29 本地化落地：硬编码双语 → 官方 resw + 生成器 + PRI
+
+**起因**：`Strings.cs` 开头自述「resw 不进 makepri 索引，故把键值内建为双语字典」。这是能力欠账，不是设计选择——现在改成资源文件驱动。
+
+**新增/改动**：
+
+- 新增 `samples/UWPTemplate.Reactor/Strings/{en-US,zh-CN}/Resources.resw`：从 `../UWP-Blank-Template/UWPTemplate.Package/Strings` 逐字迁移 33 条（键名保留官方属性标识符形态 `HomeItem.Content` / `Settings_NavCard.Header`），并新增 1 条 `Copyright`（原模板是 `SettingsPage.xaml.cs` 里硬编码的中文格式串）。
+- 改 `samples/UWPTemplate.Reactor/Strings.cs`：门面属性名与全部 40 处调用点保持不变，内部改为「PRI 优先 → 物理 resw 回退」。语言解析顺序：`ApplicationLanguages.PrimaryLanguageOverride` → `Languages[0]` → `CurrentUICulture`。
+- 改 `samples/UWPTemplate.Reactor/UWPTemplate.Reactor.csproj`：显式挂 `Reactor.Localization.Generator`（Analyzer）、`AdditionalFiles` 收 resw、`Content` 随输出/发布拷贝、`CompilerVisibleProperty` expose `ReactorLocDefaultLocale`/`ReactorLocMissingKeySeverity`。
+- 新增 `samples/UWPTemplate.Reactor/LocaleProbe.cs` + `App.cs` 构造函数调用：语言覆盖诊断臂（默认关闭，`LocalState/strings-locale.on` 的内容即语言标签，空内容 = 复位）。用于验证双语，不参与产品路径。
+- 改 `samples/UWPTemplate.Reactor/Program.cs`：调低诊断块位置（只在 `App` 构造函数里生效，见坑 5）；`Package.appxmanifest` 的语言标签 `ZH-CN` → `zh-CN`（BCP-47 规范大小写）。
+- 改 `samples/run-UWPTemplate.Reactor.ps1`：① 资源补偿循环加入 `Strings`；② `createconfig` 后删除 priconfig 的 `autoResourcePackage qualifier="Language"` 并清理遗留 `resources.language-*.pri`；③ publish 布局候选改为「按 exe 时间取较新」（原先固定选带 `$(Platform)` 的路径，会注册到旧 exe）。
+- 改 `src/Reactor/Reactor.csproj`：补 `CompilerVisibleProperty` 两项，让 `ReactorLocDefaultLocale` 真正传到生成器（此前一直退化为 en-US）。
+
+**实测读数**（AOT 包，松散注册）：PRI 内 64 个 `NamedResource`（30 Files + 34 字符串），`ms-resource://Microsoft.UI.Reactor.UwpTemplate/Resources/HomeItem/Content` 形态；`HomeItem/Content` 两个候选 `Language=en-US → "Home"` / `Language=zh-CN → "主页"`；主 PRI `<Language>` 为 `zh-CN,en-US`；中文系统界面全中文、`PrimaryLanguageOverride=en-US` 后全英文（`Home / Settings / View GitHub repository`）、复位回中文。生成的 `Loc.g.cs` 注释为中文值，证明 `ReactorLocDefaultLocale=zh-CN` 已生效。
+
+**坑（全部是部署/配置层，不是资源没加载）**：① 缺 `CompilerVisibleProperty`，生成器属性等于没写；② `makepri` 默认按 Language 拆语言资源包，松散注册不装语言包 → 非默认语言取不到；③ `ResourceContext.QualifierValues["Language"]` + `GetValue(name, ctx)` 实测不生效（仍返回 zh-CN 候选），改为遍历 `NamedResource.Candidates` 按 Language 限定符自选；④ `Add-AppxPackage -Register` / `Remove-AppxPackage` 会清掉布局里的 `Strings` 目录，运行时必须读 PRI，且 makepri 前要重新补 resw；⑤ `ApplicationData.Current` 在 `Main` 最早期会抛，语言覆盖必须挪到 `App` 构造函数。
+
+**证据**：`.work/69-pri-resw-indexed.xml`、`.work/70-pri-dual-language.xml`、`.work/71-publish.log`、`.work/72-l10n-zh.png`、`.work/73-l10n-en.png`。
+
+**现场状态**：`strings-locale.on` 与 `reactor-strings.log` 已删除，`PrimaryLanguageOverride` 已复位为空；应用当前注册形态为 AOT / `bin/Release/.../win-x64/publish`。未提交、未 push。
+
+## 2026-11-29 工程与生态面全量核对：代码层 0 缺口，缺的是项目/测试/文档
+
+**口径**：以官方仓库 HEAD `74791562c`（2026-10-30）为基线，按「项目 → 文件 → 公开符号」三层做全量差集，不抽样。
+
+**读数**：
+
+- 项目：官方 14 项 / 本仓 14 项（本仓多 5 个 XAML 工具链工程，少 5 个外围工程）。
+- 文件：官方 784 / 本仓 679；**核心 9 个项目的文件集 607 对 607，文件名完全一致**；内容相同 369、不同 238（差异集中在 `Hosting/` 的 UWP 适配）。
+- 公开符号：以官方 `skills/reactor.api.txt`（6580 行，官方声明为 `Reactor.dll` public surface 的真源）为基线，1085 个符号**实质缺失 0**；仅有 3 条未命中，2 条是 XAML 编译器生成的 `IComponentConnector`（`Connect`/`GetBindingConnector`），1 条是脚本词元边界误报（`Position` 在本仓有 92 处）。
+- 官方近期特性逐项验证全部存在：`JumpList.GetRemovedArgumentsAsync`、`ImperativeBridged` 三回调、五个 picker、`GridSize.MinSize/MaxSize`、`DescribeComponent`/`TrySetState`/`Rerender`/`GetAppliedProperties`/`GetReferenceEdges`、`REACTOR_DYM_006`、`Theme.NotifyResourcesChanged`、`.NoIcon()`、`ErrorBoundary`、导航自有 ConnectedAnimation、`ItemsHost.SetCollection`。
+- AOT 约束两边一致：`IsAotCompatible=true` + 15 个 IL2*/IL3* 提升为错误 + `ReactorSkipAotAnalysis` 逃生开关；本仓额外加 `net11.0` TFM 条件。
+- `Reactor.Advanced` 的 Charting/Docking 未被排除（`#if` 只在 Win2D 两个文件）；托盘宿主 677 行是真实 Win32 移植，不是空壳。
+- `ReactorGallery` 页面：官方 121 个 `.cs` 对 121 个，一页没少；本仓另有 4 个 UWP 支撑文件。
+
+**整块缺失**（177 文件）：`Reactor.Devtools`（26）、`Reactor.Cli`（66）、`vs-reactor`（62）、`vscode-reactor`（9）、`Reactor.Interop.WinForms`（4，UWP 无 WinForms，合理缺）。
+
+其中 `Devtools` 是**契约在、实现缺**：`Hosting/Devtools/Contract/IReactorDevtoolsHost.cs` 存在，但 `ReactorDevtoolsBootstrap.Current` 永远 null → `Factories.DevtoolsMenu()` 静默返回 `Empty()`（`Elements/DevtoolsMenuShim.cs:17`），调用成功且无诊断。
+
+**最大缺口**：`tests/` 官方 29 个目录，本仓 `tests/Reactor.Migration` **零 `.cs` 测试源码**（只有 csproj + probe.manifest.txt）。后果是本仓所有结论只能靠 publish + 注册 + 截图人工取证，无法回归——前几节反复出现的"测错部署形态""探针假象""脚本选错布局"根因都在此。
+
+**顺带记录一条同源问题**：官方用 `Microsoft.Windows.SDK.BuildTools.MSIX >= 1.7.260930100` 修 PRI 展开超 MAX_PATH 与 publish 缺 `.pri`；本仓靠手工 `makepri` 绕过，因而撞上 `PRI175/PRI277`。已写进 BLOCKERS.md B-028 作为参照。
+
+**文档**：`docs/Migration/FRAMEWORK-DIFFERENCE-AUDIT.md` 新增 H 节（H.1 方法 / H.2 零缺口证据 / H.3 五个缺失项目 / H.4 测试 29→0 / H.5 样例与文档 / H.6 同源 PRI 问题 / H.7 优先级建议）。未提交、未 push。
+
+## 2026-11-29 PRI 打包的 UWP 官方最佳实践对照（审计 I 节）
+
+**取证来源**：VS 自带的 `Microsoft.AppxPackage.Targets`（VS 18 Community，行号实测）、MS 官方 MakePri 文档（格式特定索引器 / 配置文件 / 配置新增功能三篇）、本仓 `.work/79-pri-detailed.xml`。
+
+**核心发现（机制级）**：官方 PRI 链是**先合成、后展开**——`_GenerateProjectPriFileCore`（targets:1413）先合成 `resources.pri`，`_ExpandPriFiles`（targets:1417，实现 :1846-1866 用 `ExpandPriContent`）再把 PRI 内容单向导出成布局里的物理文件。物理文件是合成结果的产物，不可能反过来成为合成输入。
+
+本仓手工链把「folder 扫物理文件」与「PRI 合并库 pri」放在同一次 `makepri new` 里，于是同一路径若有两个来源就必然 `PRI175 0x80073b0f Duplicate Entry` + `PRI277 Conflicting values`。**这不是平台限制，也不是 MakePri 缺陷，是顺序抄漏了。** 同型报告见 WindowsAppSDK#6439。
+
+**当前状态安全**：布局里没有 `Reactor/` 物理目录，`App.xbf` 在 `resources.pri` 里只有 `type="EmbeddedData"` 一个候选（`.work/79-pri-detailed.xml:491`），故 B-028 的冲突只在"手工把 xbf 拷进布局"的实验路径出现。
+
+**逐条对照结论**（六项一致 / 三项偏离）：
+
+| 关注点 | 判定 |
+|---|---|
+| 类库 PRI 合并（PRI 索引器）、EmbeddedData、PRI 索引名（Identity Name）、默认限定符、`isDeploymentMergeable` 默认 true、`embed.resfiles` | 与官方一致 |
+| PRI 由谁生成（官方 MSBuild `AppxGeneratePriEnabled` vs 本仓脚本 makepri） | 有理由的偏离：CLI 无 wapproj 时 `AppxPackage != true`，`_GetPriFilesFromPayload` 整段不执行 |
+| 合成与展开的顺序 | **偏离**，见上 |
+| `.xaml` 与 `.xbf` 并存去重（官方 `_LayoutFileXbfXaml`，targets:1596-1598） | 未处理，潜在重复 |
+| Language 分包 | 调试妥协：为松散注册取到 en-US 而删掉，正式 MSIX 应恢复 |
+
+**已落地的改动**：`samples/run-UWPTemplate.Reactor.ps1:148-160` 注释纠正——原文写「makepri new 会**自动合并**布局根下的类库 .pri」，实际是 priconfig 里 `<indexer-config type="PRI"/>` 在起作用；同时补了顺序警告，防止恢复物理 xbf 分发时重踩 PRI175。脚本语法校验 0 错误，行为未变。
+
+**待办（已在 I.3 写明修法，本轮未改行为）**：① 合成前删除与库 PRI 同名的物理资源；② folder indexer 收窄/排除库资源子树；③ 长期把该链搬进 MSBuild target（B-030 已有同类先例）。未提交、未 push。
+
+
+### 2026-11-29 — PRI 生成链改成官方的三份显式清单形状（I.3 第 1、2 条落地）
+
+**做了什么**：新增 `tools/Build-AppPri.ps1`（`New-AppPriResources`），把应用 `resources.pri` 的生成从 `makepri createconfig` 的 **folder 全目录遍历**改成官方 MSBuild 打包链的形状 —— `layout.resfiles` / `resources.resfiles` / `pri.resfiles` 三份显式清单，各开一个 `<index>`（`RESFILES` / `RESW+RESJSON+RESFILES` / `PRI+RESFILES`）。`samples/run-UWPTemplate.Reactor.ps1` 与 `samples/run-ReactorGallery.ps1` 都删掉各自的 40–180 行内联实现，改为调用这一份，避免两条链再分叉。
+
+**读数（同一布局，改前 → 改后）**：
+
+| 项目 | 条目数 | PRI 字节 | 部署耗时 |
+|---|---|---|---|
+| 模板 | 1034 → 51 | 407,024 → 45,216 | 6m48s（卡死）→ 6.4s |
+| 画廊 | 155 → 118 | 14,240 → 11,624 | 17s |
+
+改前 944/1034 条是二进制，其中 `Files/AppX` 500 条 + `Files/AppX.p3old` 242 条来自嵌套旧布局，另外还把树里 18 个 `.pri`（含嵌套那两份）都当输入合并了。**逐 uri 差集核对：字符串条目 0 丢失**，模板丢掉的两条 `Files/Reactor/Hosting/...xbf` 是嵌套 `AppX/Reactor.pri` 带来的重复项（官方只合并布局根那份）。
+
+**两处新坑（实测，已写进实现注释）**：
+
+1. `.resfiles` **自递归**：清单写在布局根，`RESFILES` 索引器把清单本身当 resfiles 再展开 → `makepri` 空转 318s CPU 不结束。**只在第二次运行时复现**（清单已存在），首次运行正常。同时修掉两个假成功：先删旧 `resources.pri`、并同时校验 `$LASTEXITCODE` 与 `ERROR/PRIxxx` 文本。
+2. **嵌套布局双索引**：画廊布局根（TFM 目录）里嵌着完整 `win-x64\`，同批图片被索引两遍（117 → 236）。判据改为「自带 `AppxManifest.xml` 或 `resources.pri` 的子目录整棵跳过」。
+
+**功能复验**：模板 `Files/Reactor/App.xbf` 只剩 `EmbeddedData` 一个候选（不再有双来源 → PRI175 不再可触发）；资源探针 `THEME[Default] count=2228` + 类型元数据全 OK；UIA 读到的界面文本仍为「UWP 模板 / 主页 / 设置 / 欢迎来到主页，这是一个 UWP 模板应用」；`Resources/HomeItem/Content` 的 zh-CN「主页」/ en-US「Home」双候选完好。画廊脚本自检「崩溃事件：0」，`activate->window=2780ms`。
+
+**未做**：审计文档 I.3 第 3 条 —— 把该链搬进 `build/Reactor.targets`，让 `dotnet build` 直出正确 PRI、部署脚本只负责注册。当前语义已与官方逐块对齐，但责任边界仍在脚本。未提交、未 push。
+
+### 2026-11-29 — PRI 生成责任搬进构建（I.3 第 3 条落地）
+
+**做了什么**：新增 `src/Reactor/build/Reactor.UwpLayout.ps1`（唯一实现：清单生成 → 资源增量同步 → 未限定图像回退 → PRI）与 `src/Reactor/build/Reactor.UwpLayout.targets`（`AfterTargets="Build"` 用 `$(OutDir)`、`AfterTargets="Publish"` 用 `$(PublishDir)` 各跑一次）。`src/Reactor/build/Reactor.targets` 与根 `Directory.Build.targets` 各加一条 `Import`，包消费方与仓库内消费方共用同一份。`tools/Build-AppPri.ps1` 退化为三行转发；两个样例的 `run-*.ps1` 删掉「生成清单 / 拷资源 / 拷第三方库 / makepri」四段，只保留布局校验与 `Add-AppxPackage -Register`，新增 `-RebuildLayout` 作为兜底。
+
+**为什么放 `src/Reactor/build/`**：那里在 NuGet 包内也存在，消费方零配置拿到同一条链；`tools/` 不随包分发，留在那儿等于逼每个消费方自己抄一份。
+
+**启用条件**：`UseUwp` + `UseUwpTools` + 工程目录有 `Package.appxmanifest`。`src/Reactor` 虽设 `UseUwp` 但无清单，自动不参与。`-p:ReactorGenerateUwpLayout=false` 可整体关掉（实测 PRI mtime 不变）。
+
+**读数（实机）**：
+
+| 项 | 改前（脚本负责） | 改后（构建负责） |
+|---|---|---|
+| 模板 `resources.pri` | 脚本生成 51 条 / 45,216 B | 构建自动产出 51 条 / 45,320 B |
+| 画廊 `resources.pri` | 脚本生成 118 条 / 11,624 B | 构建自动产出 118 条 |
+| 部署脚本 | 清单+资源+库资源+PRI+注册 | 校验 + 注册 |
+| 第三方库 `.pri` / `.xr.xml` | 硬编码 CommunityToolkit 8.2.251219 一条 | 从 `@(ReferenceCopyLocalPaths)` 派生，实测带入 4 个 CommunityToolkit `.pri` |
+
+**增量判据（第一版是错的，实测后改的）**：先用 MSBuild `Inputs/Outputs`，Inputs 里列了 `$(IntermediateAssembly)` —— 但 dll 每次构建都会重写，于是每轮都判脏、PRI 无条件重扫，`Inputs/Outputs` 只是看起来像增量。改为脚本内判：清单内容不变不落盘；资源用 `Sync-Tree` 只拷 `(Length, LastWriteTimeUtc)` 不一致的文件；PRI 比较「参与索引的候选文件」最大 mtime 与 `resources.pri` mtime（二进制、`AppX*/`、三份清单自身、`resources*.pri` 均排除）。四连实测：不改→skipped，再跑→skipped，`touch` 布局里一个 `.xbf`→重扫，`touch` 一张 `Assets/*.png`→重扫，仅重写 dll→不触发。
+
+**一个会静默毁变量的 PowerShell 坑**：实现文件被部署脚本 dot-source，同时被 MSBuild 以进程方式调用。若用文件顶部 `param(...)` 接参数，dot-source 时 `param` 会把 `$Layout` / `$ProjectDir` 写进调用方作用域，而 PowerShell 变量名不区分大小写 —— 样例脚本里的 `$layout` 会被覆盖成空串，后续路径全错且不报错。改法：文件不带 `param`，进程模式走 `EnvironmentVariables`（`REACTOR_UWP_LAYOUT_*`），用 `$MyInvocation.InvocationName -ne '.'` 区分执行与 dot-source。
+
+**复验**：模板清单 `ProcessorArchitecture=x64` / `Executable=UwpTemplateReactor.exe` / 两条 `PackageDependency` 均由构建写入；`Files/Reactor/App.xbf` 仍只有 `EmbeddedData` 一个候选；资源探针 `THEME[Default] count=2228`、`NAMED[BodyTextBlockStyle] top=True`、`META TYPE[NavigationView] resolved=True`；UIA 读到「UWP 模板 / 主页 / 设置 / 关闭导航」。画廊崩溃事件 0，`activate->window=6711ms`（首帧口径波动，非本轮改动）。
+
+**仍与官方不同**：官方是「合成到 `obj` → `_ExpandPriFiles` 展开进布局」两段，我们在布局上直接合成一段。松散注册下无可观测差异（`Resources/` 与 `Files/` 条目逐条比对过）；做正式 MSIX 打包时应改回两段。未提交、未 push。
+
+## 2026-11-29 构建接管布局后的两个时序缺陷（审计 I.7）
+
+**背景**：I.6 把「清单 + 资源 + PRI」从部署脚本搬进 `dotnet build`。单次干净构建通过，但做「清空重建 / 换参数重建」的复现时挖出两个只在**特定构建序列**下才出现的缺陷——都不在首次构建里出现，因此容易被当成已完工。
+
+**缺陷一：关掉布局开关的构建会静默删掉类库 PRI**
+
+`_ReactorStageLibraryXamlResources` 原本用 `Condition="'$(_ReactorUwpLayoutEnabled)' == 'true'"`。于是 `dotnet build -p:ReactorGenerateUwpLayout=false`（快速编译验证的常用写法）时该 target 不执行 → 4 个 CommunityToolkit `.pri` 进不了 `FileListAbsolute.txt` → 同一次构建的 `IncrementalClean` 判定它们"上次产过、这次不该产"，把布局里已有的删掉 → 下一次正常构建只剩 `Reactor.pri`，PRI 合并静默少三个控件模板 XBF。
+
+| | 类库 PRI | PRI 条目 | 大小 | `Files/CommunityToolkit.*` |
+|---|---|---|---|---|
+| 中招后 | 1 | 48 | 9,880 B | 1（只剩物理 `.xr.xml`） |
+| 修好后 | 5 | 51 | 45,320 B | 4（`SettingsCard.xbf` / `SettingsExpander.xbf` / `Themes/Generic.xbf` / `.xr.xml`） |
+
+**修法**：条件改成只认 `_ReactorUwpAppDetected`，与布局开关解耦。「带不带 XAML 资源」由程序集引用关系决定，与「这次要不要重算 PRI」无关。
+
+**回归验证**（不是"再构建一次看看"）：① 关闭开关构建后布局根 5 个 `.pri` 全部存活；② 删 `resources.pri` 直接跑脚本 → `libpri=5`，3 个模板条目均为 `EmbeddedData`；③ 模板 `layout=63 resw=2 libpri=5`、画廊 `layout=117 resw=0 libpri=1`。
+
+**缺陷二：清单被写成双 BOM，`[xml]` 直接报错**
+
+`Update-UwpAppxManifest` 为满足「内容不变不落盘」走内存序列化：`XmlDocument.Save(Stream)` 写出 UTF-8 前导码 → `Encoding.UTF8.GetString` 把它还原成 **U+FEFF 字符** → 再以「带 BOM」`WriteAllText` 落盘，文件头就是 `EF BB BF EF BB BF 3C 3F`，不是合法 XML。
+
+**触发条件很隐蔽**：只有源 `Package.appxmanifest` 自带 BOM 时才复现——画廊的带、模板的不带，所以模板一直正常。症状也不是"清单坏了"：`[xml]$m = ReadAllText` 失败，报出来的却是下一行 `$m.SelectNodes('//*')` 的空引用，外层表现为 `MSB3077`（"命令已退出，返回值为 0，但执行过程中检测到错误"）。
+
+**修法**：① 新增 `Read-XmlFile`（`ReadAllText` 后 `TrimStart([char]0xFEFF)`），所有 XML 读取点统一走它；② 序列化后同样 trim，落盘仍是单 BOM；③ **自愈**——内容比对相等不足以判定不用重写（旧版写出的双 BOM 文件内容与期望一致，不额外判就永远修不掉），再读前 6 字节发现双 BOM 就强制重写。
+
+**验证**：画廊清空清单与 PRI 后 `dotnet build` → 0 错误，首字节 `EF BB BF 3C 3F`，`ProcessorArchitecture=x64` / `Executable=ReactorGallery.exe` / PRI 118 条，部署后崩溃事件 0；模板清空重建同样单 BOM、`libpri=5`，资源探针 `THEME[Default] count=2228`。
+
+**对 I.6 结论的修正**：I.6 写的「实测布局里自动出现 4 个 CommunityToolkit `.pri`」只对不关布局开关的构建成立；解耦后在任何构建序列下都成立。
+
+未提交、未 push。
+
+### 2026-11-29 晚 · 从零可重现性核查：`.xr.xml` 补交付、publish 守卫（审计 I.8）
+
+- **纠正上一轮结论**：官方 PRI 直接落 bin 布局（AppxPackage.Targets:294），
+  `_ExpandPriFiles` 展开的是类库 PRI（:1849），`_ExpandProjectPriFile` 只在
+  `AppxUseResourceIndexerApi == false` 时跑（:1764）。「先合成到 obj 再展开」不成立，
+  单段直出与官方同形，这条待办作废。
+- **修 `.xr.xml` 交付**：旧规则只在「dll 同目录同名子目录」命中，而这些包把它放在
+  `lib/uap10.0.17763/<包名>/`，我们解析到的是 `lib/net9.0-windows10.0.26100/`（只有 .pri）。
+  该规则一直空转，此前布局里那份是 VS 打包时代的陈旧文件。新增
+  `Repair-UwpXamlTypeRegistration`（布局脚本），按 NuGet 缓存建索引补齐。
+  两个实测坑：索引键不能用 `BaseName`（`X.xr.xml` → `X.xr`）；per-dll 通配查找放进
+  MSBuild 会 MSB3030（变换结果不展开通配）。
+- **publish 守卫**：样例 `PublishAot=True`（官方同款）→ publish 出 39.8 MB 原生单 exe、
+  无 `deps.json`，不是可注册布局。新增 `_ReactorPublishIsLayout`，不满足就跳过并提示。
+  另修 `_ReactorPublishXamlBridgePayload`：页面 XBF 的 Content 项晚于 AssignTargetPaths，
+  publish 不拷（实测 PRI 48 vs 51），从 `$(TargetDir)` 回拷。
+- **读数**（删掉 `win-x64` 从零重建）：模板 0 错误，PRI **51 条 / 45,120 B**，含
+  `Files/CommunityToolkit.WinUI.Controls.SettingsControls/…xr.xml`；探针
+  `THEME[Default] count=2228` / `NAMED[BodyTextBlockStyle] top=True` /
+  `META TYPE[NavigationView] resolved=True`。画廊 0 错误，PRI 11,624 B（无 toolkit，
+  故无 xr.xml），部署后崩溃事件 0、`activate->window=4033ms`。
+- **遗留**：每次 build 都重写 `resources.pri`（XAML 桥 `Copy` 用
+  `SkipUnchangedFiles="false"`，xbf mtime 每次变 → 增量判据永远判脏），约 1 s，纯性能。
+
+### 2026-11-29 晚 · 增量判据改成内容指纹（I.8 遗留第 1 条）
+
+**先量再改**。无改动的 `dotnet build` 连跑三次：62.8s / 64.4s / 158s（首次含 CLI 与
+wrapper-generator 编译）。`-clp:PerformanceSummary` 给出分布：
+
+| 项 | 耗时 |
+|---|---|
+| `Exec` 合计（7 次） | 59.1s |
+| `_ReactorXamlBridgePass2`（2 次） | 19.3s |
+| `_ReactorXamlBridgeRootPass2` | 14.8s |
+| `_ReactorXamlBridgeRootPass1` | 11.9s |
+| `_ReactorXamlBridgePass1`（2 次） | 10.1s |
+| `_ReactorGenerateUwpLayout` | 2.34s |
+| `_ReactorRunXamlCli` | 0.78s |
+
+即 62s 里有 56s 是**四趟 XAML 桥无条件重跑**；布局那段 2.34s 里有一半是"本可跳过却重扫"。
+本轮只动后者（前者是下一轮的事，见文末遗留）。
+
+**布局脚本的判据换成内容指纹**（`Reactor.UwpLayout.ps1`）：
+
+- 枚举规则抽成 `Get-UwpLayoutPriInput`，**判据与生成同源**。此前判据直接拿 `SkipExt`
+  筛"哪些算输入"，而 `.resw` 正好在 `SkipExt` 里 → 判据侧看不到它。当时没出事，是因为
+  `Update-UwpAppLayout` 还要求 `$copied.Count -eq 0`，项目侧 resw 一改必然触发拷贝、
+  整体跳过判据，属于间接兜住；现在这条间接依赖也去掉了 —— 拷贝、图像补齐、xr.xml 修补
+  的效果全部落在布局文件上，由输入集合与指纹统一裁决。
+- 判据 = 输入集合（新增/消失）+ 索引名 + 默认语言 + `len:sha256`。mtime 只当"嫌疑人"：
+  只有比 `resources.pri` 新的文件才算候选，再按指纹裁决，所以 mtime 抖动不再判脏，
+  而内容变化仍然让判据失效。
+- 指纹清单落布局根 `pri-inputs.json`（`.json` 不在索引范围）。缺失/版本不符/无法解析
+  一律重扫，旧布局自愈。
+- 重扫时打一行 `[Reactor] pri-rescan <reason>`（ASCII：经 MSBuild `Exec` 回显，控制台
+  代码页不保证 UTF-8）。reason 取值 `manifest-missing` / `content-changed (rel)` /
+  `input-added (rel)` / `input-removed (rel)` / `index-changed` / `language-changed`。
+
+**CLI 导出改成"内容不变不落盘"**（`ReactorXamlScanner.ScanAndEmit`）：新增
+`pruneStale`，导出完按名册删陈旧页，取代 MSBuild 侧"先删空目录再导出"。删空重建确实
+消灭了陈旧页，代价是每个 `.xaml` 的 mtime 每轮都变 —— 与官方代码生成器的
+`WriteOnlyWhenDifferent` 相反，下游（XAML 编译、PRI 判据）全部失效。语义等价
+（方法删/改名后的残留照样被删，已实测），mtime 稳定。
+
+**读数**：
+
+- 布局脚本：全量生成 2.9s（含 PowerShell 启动 + 70 个输入文件的哈希）；内容无变化时
+  1.0s 走 `(up to date, skipped)`（改造前这一档是 2.34s 全量重扫）。
+- 连续两次 `dotnet build` 后：`resources.pri` mtime 停在 09:08:29 不动；`ReactorXaml/*.xbf`、
+  `resources.pri`、`Reactor.pri`、导出的 `.xaml` 四个哈希与改动前**逐字节相同**；
+  `.xaml` mtime 停在 09:09:09（CLI 不再重写）。
+- 刻意制造 mtime 抖动（`touch` 一个 xbf、`touch` 项目里的 png）→ 判据仍 skip；
+  真改 `Strings/en-US/Resources.resw` → `pri-rescan content-changed (Strings\en-US\Resources.resw)`，
+  还原后又回到 skip。
+
+**一个被 `ErrorActionPreference='Continue'` 吞掉的错误**：`@($listA) + @($listB)`
+（泛型 `List[object]`）在 PowerShell 5.1 抛 `Argument types do not match`，而 makepri
+需要 `Continue` 才能把 stderr 进度当正常输出，于是异常只打印、不中断 —— 现象是 PRI
+"生成成功"但指纹没写出来，下一轮又判脏。已改成显式循环（`Get-UwpPriInputEntry`）。
+
+**遗留（下一轮）**：四趟 XAML 桥仍每轮全跑（56s / 62s）。官方 `MarkupCompilePass1/Pass2`
+有 `Inputs/Outputs`，不动就不跑。我们这边要补两件事才能照做：① `_ReactorXamlBridgePass1`
+产出的 `.g.cs` 是 `@(Compile)` 的输入，target 被跳过时 ItemGroup 不执行，需把"声明"
+挪到独立 target（按中间目录 glob）；② 根模式 Pass2 顺带跑 makepri 出 `Reactor.pri`，
+跳过时要求该文件仍在。`.xaml` 的 mtime 本轮已稳定，是这件事的前置条件。
+
+## 2026-11-29 开发工具对齐：移植 `Reactor.Devtools`（审计 J 节）
+
+**对象**：新增 `src/Reactor.Devtools/`（26 个官方文件 + `UwpWindowCompat.cs` + `Reactor.Devtools.csproj`）；
+新增 `src/Reactor/build/Reactor.Devtools.targets`；改 `src/Reactor/build/Reactor.targets`、
+根 `Directory.Build.targets`、`ReacrorForUWP.slnx`、`samples/UWPTemplate.Reactor/UWPTemplate.Reactor.csproj`。
+
+**原因**：H/J 节记的"契约在、实现缺，且失败是静默的"。官方 `src/Reactor.Devtools` 26 文件全部缺失，
+`ReactorDevtoolsBootstrap.Current` 永远 null，`Factories.DevtoolsMenu()` 静默返回 `Empty()`。
+
+| 改动点 | 原 → 新 | 语义变化 |
+|---|---|---|
+| 26 个源文件的命名空间 | `Microsoft.UI.Xaml.*` → `Windows.UI.Xaml.*`；`Microsoft.UI.Dispatching` → `Windows.System`；`Microsoft.UI.Colors` → `Windows.UI.Colors` | 无（与本仓 Reactor / Advanced 的投影一致） |
+| `Window.DispatcherQueue`（13 处） | → `UwpWindowCompat.DispatcherQueueOf(host.Window)`，走 `ReactorApp.UIDispatcher`，退回当前线程队列 | 无（UWP 的 `Window` 无此属性；语义等价于"拿到该窗口所在 UI 线程队列"） |
+| `Window.Title` get/set（3 处） | → `UwpWindowCompat.GetTitle/SetTitle`，读写 `ApplicationView.Title` | 无（单窗口语义；UWP 标题就在 `ApplicationView` 上） |
+| `Reactor.DevtoolsSupport` 开关的定义位置 | `Reactor.targets` 内联 → 抽到 `Reactor.Devtools.targets`，两处 Import | 无（逻辑逐字搬移，加 `_ReactorDevtoolsTargetsLoaded` 幂等） |
+
+**逻辑零改动**：除上述三类机械替换外，未改任何判断、未删任何功能、未新增分支。
+
+**顺带修复的本仓独有缺口**：`Reactor.DevtoolsSupport` 原本只经 NuGet `buildTransitive\` 分发，
+只有 PackageReference 消费方拿得到。根 `Directory.Build.targets` 只 Import 了 `TypeAliases` 一个小文件，
+所以本仓样例（ProjectReference）Debug 构建的 `runtimeconfig.json` 里**根本没有这个键**，
+`--devtools app` 一律落到 `EmitDevtoolsNotAvailableMessage`；官方样例同配置下是有的。
+
+**实测（从零重建模板，删 bin+obj+ReactorXaml）**：
+- 构建 **0 错误 / 82.3 s**；`resources.pri` 45,320 B（与上轮逐字节同值，未受 devtools 影响）；
+  resfiles 63/2/5；`.xr.xml` 1。
+- `runtimeconfig.json`：`"Reactor.DevtoolsSupport": true`（修前无此键）。
+- `Microsoft.UI.Reactor.Devtools.dll` 909,824 B，已进布局。
+- `UwpTemplateReactor.exe --devtools list` → `AppShell` / `HandbuiltRoot` / `HomeComponent` /
+  `SettingsComponent` / `TextOnlyRoot`（5 个组件名）。
+- 版本一致性门生效：版本不匹配时打印 `Microsoft.UI.Reactor: 0.1.0-alpha.15+…` 与
+  `Microsoft.UI.Reactor.Devtools: 1.0.0+…` 并拒绝启动；把 Devtools 的 `Version` 对齐后正常放行。
+- 编译迭代：85 错误 → 28（命名空间映射后）→ 1（`Window.Title` setter）→ 0。
+
+**未验证（原因不是实现，是入口缺失）**：`--devtools app` / `run` / `screenshot` 的 UI 端到端。
+官方入口 `mur devtools`（`Reactor.Cli`，66 文件）未移植；纯 UWP 应用不能直接跑 exe
+（`Windows.UI.Xaml.dll` 里 `0xC0000409`，事件日志 `Faulting package full name` 为空），
+`Invoke-CommandInDesktopPackage` 崩在 `twinapi.appcore.dll`，`shell:AppsFolder` 能启动但不传参。
+连带未验：`System.Drawing.Common`（GDI+）在 AppContainer 下是否可用、MCP HTTP 收发、`EmbedNative`。
+
+**踩坑**：XML 注释不能含 `--`，`--devtools` 写进 `.targets` / `.csproj` 注释会报 MSB4024/MSB4025
+（连踩三次）。另：`Add-Type` 与 `Invoke-CommandInDesktopPackage` 在本环境的 PowerShell 工具里
+分别被执行策略与平台限制挡住，UIA/COM 激活的自证路径走不通。
+
+### 2026-11-30 · devtools 的 UWP 入口：把分发推迟到激活之后（审计 J.5/J.6 → K）
+
+**先推翻上一条结论再动手。** 上一轮写的是"下一步只要移植 `Reactor.Cli` 里那 8 个文件里的
+`ActivateApplication` 调用"。实测不成立：那是 COM 接口，一个 40 行的外部调用方就能带参拉起
+应用。真正的问题是**分发时机**。
+
+**证据链**（每步都是实测，不是推断）：
+
+1. `ReactorApp.Run<TRoot>` 第一行就调 `TryRunDevtools`，而 `Run` 在 `Application.Start` 之前执行。
+2. 用外部夹具 `ActivateApplication(aumid, "--devtools list <out>")` 激活：`hr=0x00000000`、
+   进程存活，`<out>` **不存在**。参数进了进程，但在分发点之后。
+3. 先按"换个地方读参数"去改（加一份激活参数字符串、在 `TryRunDevtools` 里合并）——无效，
+   因为那一刻激活还没发生。**这个中间版本已回退**。
+
+**改法**：`TryRunDevtools` 把当次 `Run` 的窗口参数绑成闭包存进 `_pendingDevtoolsDispatch`，
+`StartPrimaryUi` 拿到 `activation.Arguments` 后再分发一次。命令行那次保留（测试座与桌面式直启
+还用得上），对 UWP 永远不命中。判据用"解析出子命令了吗"，不用"命令行是否为空"——UWP 被打包
+激活器拉起时常带 `-ServerName:` 之类协议开关。
+
+**改的过程中撞出一个自己引入的崩溃**：`--devtools screenshot` 让应用以
+`0xc000027b` / `Windows.UI.Xaml.dll` 崩掉，`ActivateApplication` 只回一个 `0x80040904`。
+成因是 `run` / `screenshot` 的实现各自 `RunOnSta(() => … Application.Start(…))`，而
+`RunOnSta` 在 UWP 上就是直接内联执行（`ReactorApp.cs:1802`）——同一进程里第二次
+`Application.Start`。已改为显式拒绝：写一条能看懂的错误到 stderr、`ExitCode=2`、不崩。
+
+**实测**（从零重建：删 `bin` + `obj` + `ReactorXaml`，0 错误 / 73.8 s，PRI 45,320 B、
+resfiles 63/2/5、`xr.xml` 1、devtools dll 在布局里）：
+
+| 激活参数 | 结果 |
+|---|---|
+| `--devtools list <out>` | 进程退出，`out` 得 5 个组件名 |
+| `--devtools tree` | 进程退出（返回值分支通用，非 `list` 特例） |
+| `--devtools app` | 进程继续存活（置开关后建常规界面） |
+| （空） | 进程继续存活（普通启动未受影响） |
+| `reactor://home` | 进程继续存活（深链未被误判成 devtools） |
+| `--devtools screenshot --out …` | 退出码 2，事件日志无 `0xc000027b` |
+
+**遗留**：① `run` / `screenshot` 的 UWP 语义需要给框架加公开钩子（`ReactorApp.Options` 是
+`internal`，`Reactor.Devtools` 是另一个程序集），`run` 等价于换 `RootFactory`、`screenshot`
+等价于对已有窗口 `ScreenshotCapture`；② MCP 往返、`EmbedNative`、GDI+ 可用性都卡在 ① 后面；
+③ 单实例吸附——应用已在运行时再 `--devtools list` 不会重跑 `OnLaunched`，分发不发生
+（实测第二次激活拿到同一个 pid），与官方"每次 `Process.Start` 都是新进程"不同。

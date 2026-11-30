@@ -1,75 +1,234 @@
 using System.Globalization;
+using System.IO;
+using Microsoft.UI.Reactor.Localization;
 
 namespace UwpTemplateReactor;
 
 /// <summary>
-/// 原模板全部文案由 x:Uid 指向 UWPTemplate.Package/Strings/{en-US,zh-CN}/Resources.resw，
-/// 由 MRT 按系统语言选择（中文系统显示中文）。本工程是纯 Reactor + 松散注册 + AOT，
-/// resw 不进 makepri 索引，故把同一套键值内建为双语字典，按当前 UI 语言选择，
-/// 行为与官方 ResourceLoader 对齐。键名与原 resw 的 data name 一一对应。
+/// 文案门面。真源是 <c>Strings/&lt;locale&gt;/Resources.resw</c>（迁自官方 XAML 版
+/// UWPTemplate.Package，键名逐字保留），这里只负责「按当前语言查键 + 缺键回退」。
+///
+/// 为什么不是 x:Uid：本工程没有 XAML 编译器，<c>x:Uid</c> 的展开（
+/// <c>ResourceLoader.GetString("Uid/Property")</c>）没人替我们做。所以键名照抄官方的
+/// 属性标识符形态（<c>HomeItem.Content</c>），由代码显式查同一个键 —— 资源文件与官方
+/// 一一对应，改翻译不用动 C#。
+///
+/// 为什么保留属性门面而不是把调用点全改成 <c>Loc.*</c>：<c>Program.cs</c> 在
+/// <c>ReactorApp.Run</c> 之前就要用 <c>AppDisplayName</c>，那时还没有任何 Reactor
+/// 上下文（LocaleProvider / UseIntl 都不可用），静态门面是唯一能覆盖「启动前 + 组件内」
+/// 两种调用时机的形状。
 /// </summary>
 internal static class Strings
 {
-    private static bool Zh => CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "zh";
+    /// <summary>与应用清单、官方 csproj 的 DefaultLanguage 一致。</summary>
+    private const string DefaultLocale = "zh-CN";
 
-    // AppDisplayName
-    public static string AppDisplayName => Zh ? "UWP 模板" : "UWP Template";
+    /// <summary>缺省语言的最后一级回退。</summary>
+    private const string FallbackLocale = "en-US";
 
-    // HomeItem.Content
-    public static string HomeItem => Zh ? "主页" : "Home";
+    /// <summary>
+    /// 直接读部署目录下的 resw（<c>ReswResourceProvider</c> 按 XML 解析，不走 PRI/MRT）。
+    /// 只在 PRI 取不到时兜底：unpackaged 场景、或 PRI 里确实缺这个键。
+    /// 注意 <c>AppContext.BaseDirectory</c> 在 UWP 容器里未必等于包布局目录，所以这条
+    /// 路径不能当作主通道——主通道是上面的 PRI。
+    /// </summary>
+    private static readonly ReswResourceProvider Provider = new(
+        defaultLocale: DefaultLocale,
+        stringsBasePath: Path.Combine(AppContext.BaseDirectory, "Strings"));
 
-    // HomePageWelcomeText.Text / HomePageJoinButton.Content
-    public static string HomeWelcome => Zh
-        ? "欢迎来到主页，这是一个 UWP 模板应用"
-        : "Welcome to the homepage, this is a UWP template app";
-    public static string HomeJoinButton => Zh ? "查看Github仓库" : "View GitHub repository";
+    // ── 门面：属性名与调用点保持不变，值来自 resw ──────────────────────────
 
-    // Group headers
-    public static string AppearanceGroup => Zh ? "外观" : "Appearance";
-    public static string SoundGroup => Zh ? "声音" : "Sound";
-    public static string AboutGroup => Zh ? "关于" : "About";
+    public static string AppDisplayName => Get(global::Loc.AppDisplayName);
 
-    // ThemeExpander
-    public static string ThemeHeader => Zh ? "应用主题" : "App Theme";
-    public static string ThemeDescription => Zh ? "选择要显示的应用主题" : "Select the app theme to display";
-    public static string ThemeSystem => Zh ? "跟随系统" : "System Default";
-    public static string ThemeLight => Zh ? "浅色" : "Light";
-    public static string ThemeDark => Zh ? "深色" : "Dark";
+    public static string HomeItem => Get(global::Loc.HomeItem_Content);
 
-    // MaterialExpander
-    public static string MaterialHeader => Zh ? "背景材质" : "Background Material";
-    public static string MaterialDescription => Zh ? "选择要显示的应用材质" : "Select the app material to display";
+    public static string HomeWelcome => Get(global::Loc.HomePageWelcomeText_Text);
+    public static string HomeJoinButton => Get(global::Loc.HomePageJoinButton_Content);
+
+    public static string AppearanceGroup => Get(global::Loc.AppearanceGroup_Text);
+    public static string SoundGroup => Get(global::Loc.SoundGroup_Text);
+    public static string AboutGroup => Get(global::Loc.AboutGroup_Text);
+
+    public static string ThemeHeader => Get(global::Loc.ThemeExpander_Header);
+    public static string ThemeDescription => Get(global::Loc.ThemeExpander_Description);
+    public static string ThemeSystem => Get(global::Loc.ThemeSystem_Content);
+    public static string ThemeLight => Get(global::Loc.ThemeLight_Content);
+    public static string ThemeDark => Get(global::Loc.ThemeDark_Content);
+
+    public static string MaterialHeader => Get(global::Loc.MaterialExpander_Header);
+    public static string MaterialDescription => Get(global::Loc.MaterialExpander_Description);
+
+    // 材质名是产品标识（WinUI 词汇），官方 resw 里也不翻译，保持字面量。
     public static string MaterialMica => "Mica";
     public static string MaterialAcrylic => "Acrylic";
 
-    // Settings_NavCard
-    public static string NavCardHeader => Zh ? "导航栏位置" : "Navigation Pane Position";
-    public static string NavCardDescription => Zh ? "选择要显示的导航栏位置" : "Select the navigation bar position to display";
-    public static string PanePositionLeft => Zh ? "左侧" : "Left";
-    public static string PanePositionTop => Zh ? "顶部" : "Top";
+    public static string NavCardHeader => Get(global::Loc.Settings_NavCard_Header);
+    public static string NavCardDescription => Get(global::Loc.Settings_NavCard_Description);
+    public static string PanePositionLeft => Get(global::Loc.PanePositionLeft_Content);
+    public static string PanePositionTop => Get(global::Loc.PanePositionTop_Content);
 
-    // Settings_SoundCard
-    public static string SoundCardHeader => Zh ? "控件声音" : "Control sound";
-    public static string SoundCardDescription => Zh ? "控制应用中的交互提示音" : "Control interaction sounds in the app";
+    public static string SoundCardHeader => Get(global::Loc.Settings_SoundCard_Header);
+    public static string SoundCardDescription => Get(global::Loc.Settings_SoundCard_Description);
 
-    // About links
-    public static string QQGroup => Zh ? "QQ 群" : "QQ Group";
-    public static string DiscordGroup => Zh ? "Discord 频道" : "Discord Channel";
-    public static string Feedback => Zh ? "发送反馈" : "Send Feedback";
+    public static string QQGroup => Get(global::Loc.QQGroup_Text);
+    public static string DiscordGroup => Get(global::Loc.DiscordGroup_Text);
+    public static string Feedback => Get(global::Loc.Feedback_Text);
 
-    // Settings_Breadcrumb（原 en-US resw 里就是 "Settngs" 这个拼写，照抄）
-    public static string SettingsBreadcrumb => Zh ? "设置" : "Settngs";
+    // 原 en-US resw 里就是 "Settngs" 这个拼写，照抄。
+    public static string SettingsBreadcrumb => Get(global::Loc.Settings_Breadcrumb);
 
-    // ExternalOpenDialog
-    public static string DialogTitle => Zh
-        ? "此应用尝试打开外部应用"
-        : "This app is trying to open an external application";
-    public static string DialogPrimary => Zh ? "是" : "Yes";     // 确认打开
-    public static string DialogSecondary => Zh ? "否" : "No";   // 取消
-    public static string DialogMessage => Zh ? "是否允许？" : "Do you allow it?";
+    public static string DialogTitle => Get(global::Loc.ExternalOpenDialog_Title);
+    public static string DialogPrimary => Get(global::Loc.ExternalOpenDialog_PrimaryButtonText);
+    public static string DialogSecondary => Get(global::Loc.ExternalOpenDialog_SecondaryButtonText);
+    public static string DialogMessage => Get(global::Loc.DialogMessage_Text);
 
-    /// <summary>版权行：原模板 SettingsPage.xaml.cs 里硬编码的中文格式。</summary>
+    /// <summary>版权行：原模板 SettingsPage.xaml.cs 里是硬编码中文格式串，这里收进 resw。</summary>
     public static string Copyright(int year, string publisher) =>
-        Zh ? $"©{year} {publisher}。保留所有权利。"
-           : $"©{year} {publisher}. All rights reserved.";
+        string.Format(CultureInfo.CurrentCulture, Get(global::Loc.Copyright), year, publisher);
+
+    // ── 查询与回退 ──────────────────────────────────────────────────────
+
+    /// <summary>
+    /// 按 应用级覆盖 → 系统首选语言 → .NET 当前 UI 文化 的顺序取第一个有值的语言。
+    /// 前两级走 WinRT，AOT/受限环境下失败就静默落到第三级（不能因为取语言失败崩启动）。
+    /// </summary>
+    private static string? ResolveLocale()
+    {
+        var overrideLocale = TryGetPrimaryLanguageOverride();
+        if (!string.IsNullOrWhiteSpace(overrideLocale)) return overrideLocale;
+
+        var appLanguage = TryGetFirstAppLanguage();
+        if (!string.IsNullOrWhiteSpace(appLanguage)) return appLanguage;
+
+        var uiCulture = CultureInfo.CurrentUICulture.Name;
+        return string.IsNullOrWhiteSpace(uiCulture) ? null : uiCulture;
+    }
+
+    private static string Get(MessageKey key)
+    {
+        var locale = ResolveLocale();
+        var value = Find(locale, key) ?? Find(DefaultLocale, key) ?? Find(FallbackLocale, key);
+        // 查不到就退化成键名而不是空串：界面上出现键名能立刻暴露缺资源，
+        // 空串只会表现为「控件不见了」。与 XAML 编译器「只为存在的键赋值」的
+        // 语义不同，这是纯代码场景下的取舍（没有编译器替我们筛键）。
+        return value ?? key.Key;
+    }
+
+    /// <summary>
+    /// 资源读取两级：
+    /// <list type="number">
+    /// <item>PRI / MRT（<c>ResourceManager.MainResourceMap</c>）——打包与松散注册的正式通道，
+    /// 也是官方 XAML 版走的那条。<c>makepri</c> 把 <c>Strings/&lt;locale&gt;/Resources.resw</c>
+    /// 编成 <c>ms-resource://&lt;identity&gt;/Resources/Uid/Property</c>，运行时不依赖物理文件。</item>
+    /// <item>物理 resw（<c>ReswResourceProvider</c>）——unpackaged / PRI 缺失时的回退。</item>
+    /// </list>
+    /// 实测教训：松散注册（<c>Add-AppxPackage -Register</c>）之后布局里的 <c>Strings</c>
+    /// 目录会消失，只留 PRI。所以顺序不能反过来——只读物理文件会在重新注册后变成一片键名。
+    /// </summary>
+    private static string? Find(string? locale, MessageKey key)
+    {
+        var mrt = FindInPri(locale, key);
+        if (mrt is not null) return mrt;
+
+        if (string.IsNullOrWhiteSpace(locale)) return null;
+        return Provider.GetString(locale, key.Namespace, key.Key);
+    }
+
+    /// <summary>
+    /// 按 MRT 的资源名规则查 PRI：resw 的 <c>Uid.Property</c> 在 PRI 里是
+    /// <c>Uid/Property</c>（点转分层），简单标识符保持不变。
+    ///
+    /// 不用 <c>ResourceContext.QualifierValues["Language"]</c> + <c>GetValue(name, ctx)</c>：
+    /// 实测（2026-11-29）该写法在 PrimaryLanguageOverride=en-US 时仍返回默认语言（zh-CN）的
+    /// 候选，语言限定符没有落到选取上。这里直接遍历 <c>NamedResource.Candidates</c>
+    /// 的候选，按候选自身的 Language 限定符匹配，选取过程完全可见、可控。
+    /// </summary>
+    private static string? FindInPri(string? locale, MessageKey key)
+    {
+        try
+        {
+            var subtree = global::Windows.ApplicationModel.Resources.Core.ResourceManager.Current
+                .MainResourceMap.GetSubtree("Resources");
+            if (subtree is null) return null;
+
+            var resourceName = key.Key.Replace('.', '/');
+            if (!subtree.TryGetValue(resourceName, out var named) || named is null) return null;
+
+            if (!string.IsNullOrWhiteSpace(locale))
+            {
+                foreach (var candidate in named.Candidates)
+                {
+                    var language = GetCandidateLanguage(candidate);
+                    if (language is null || !LanguageMatches(language, locale)) continue;
+
+                    var value = candidate.ValueAsString;
+                    if (!string.IsNullOrEmpty(value)) return value;
+                }
+            }
+
+            // 指定语言没有 → 用第一个非空候选（PRI 里默认语言排在最前）。
+            foreach (var candidate in named.Candidates)
+            {
+                var value = candidate.ValueAsString;
+                if (!string.IsNullOrEmpty(value)) return value;
+            }
+
+            return null;
+        }
+        catch
+        {
+            // 无 package identity / PRI 未就绪 / 键不存在 / AOT 裁剪：交给下一级。
+            return null;
+        }
+    }
+
+    private static string? GetCandidateLanguage(
+        global::Windows.ApplicationModel.Resources.Core.ResourceCandidate candidate)
+    {
+        foreach (var qualifier in candidate.Qualifiers)
+        {
+            if (string.Equals(qualifier.QualifierName, "Language", StringComparison.OrdinalIgnoreCase))
+            {
+                return qualifier.QualifierValue;
+            }
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// 语言标签匹配：完全相等，或主语言子标签相同（zh-CN ↔ zh-Hans-CN、en-US ↔ en-GB）。
+    /// </summary>
+    private static bool LanguageMatches(string candidate, string wanted)
+    {
+        if (candidate.Equals(wanted, StringComparison.OrdinalIgnoreCase)) return true;
+
+        var candidatePrimary = candidate.Split('-')[0];
+        var wantedPrimary = wanted.Split('-')[0];
+        return candidatePrimary.Equals(wantedPrimary, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string? TryGetPrimaryLanguageOverride()
+    {
+        try
+        {
+            return global::Windows.Globalization.ApplicationLanguages.PrimaryLanguageOverride;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static string? TryGetFirstAppLanguage()
+    {
+        try
+        {
+            var languages = global::Windows.Globalization.ApplicationLanguages.Languages;
+            return languages is { Count: > 0 } ? languages[0] : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
 }

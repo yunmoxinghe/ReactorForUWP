@@ -1,0 +1,49 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- [UWP-ADAPT] 官方 Reactor.Devtools.csproj 为 net10.0-windows10.0.22621.0 + UseWinUI(WinUI3)。
+         本仓框架走 net11.0-windows10.0.26100.0 + UseUwp(WinUI 2 投影)，Devtools 必须同形，
+         否则 Reactor.dll / Reactor.Advanced.dll 的程序集引用无法绑定（见 ADAPTATION-LOG 阶段2②）。 -->
+    <TargetFramework>net11.0-windows10.0.26100.0</TargetFramework>
+    <LangVersion>15</LangVersion>
+    <RootNamespace>Microsoft.UI.Reactor.Devtools</RootNamespace>
+    <AssemblyName>Microsoft.UI.Reactor.Devtools</AssemblyName>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <UseUwp>true</UseUwp>
+    <UseUwpTools>true</UseUwpTools>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <DisableEmbeddedXbf>false</DisableEmbeddedXbf>
+    <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
+    <Platforms>AnyCPU;x64;ARM64</Platforms>
+
+    <!-- 官方：IsPackable=true，独立 NuGet 包 Microsoft.UI.Reactor.Devtools。
+         本仓当前只做框架内开发工具，暂不打包（与 Reactor.Cli 未移植的现状一致）。 -->
+    <IsPackable>false</IsPackable>
+
+    <!-- 版本必须与 Reactor.csproj 一致：DevtoolsHost.TryReportPackageMismatch 比对两个程序集的
+         AssemblyInformationalVersion，不等就拒绝启动（防止 NuGet 还原到陈旧包内容）。
+         发布时由 -p:Version=... 统一覆盖，这里的默认值只服务本地构建，改 Reactor 的包版本时
+         要同步这一行。 -->
+    <Version Condition="'$(Version)' == ''">0.1.0-alpha.15</Version>
+
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591;CA2255;REACTOR_DOC_001</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Reactor.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+    <PackageReference Include="System.Drawing.Common" />
+    <PackageReference Include="MessageFormat" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Reactor\Reactor.csproj" />
+    <ProjectReference Include="..\Reactor.Advanced\Reactor.Advanced.csproj" />
+  </ItemGroup>
+
+</Project>

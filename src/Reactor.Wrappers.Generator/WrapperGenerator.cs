@@ -1637,11 +1637,7 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
                 sb.AppendLine($"            set:         static (c, v) => c.{p.ControlProp} = v,");
                 if (p.ChangedEvents.Length == 1)
                 {
-                    // UWP/WinUI 2 (CsWinRT) — the native event's sender is `object`,
-                    // but EventHandler<T>'s delegate here is TypedEventHandler<TControl,TArgs>,
-                    // whose first parameter is TControl. Cast the sender explicitly.
-                    // Under WinUI 3 the sender already matched; CsWinRT is stricter.
-                    sb.AppendLine($"            subscribe:   static (fe, h) => (({controlFqn})fe).{p.ChangedEvents[0]} += (s, e) => h(({controlFqn})s, e),");
+                    sb.AppendLine($"            subscribe:   static (fe, h) => (({controlFqn})fe).{p.ChangedEvents[0]} += (s, e) => h(s, e),");
                 }
                 else
                 {
@@ -1652,7 +1648,7 @@ public sealed partial class WrapperGenerator : IIncrementalGenerator
                     sb.AppendLine("            {");
                     sb.AppendLine($"                var __c = ({controlFqn})fe;");
                     foreach (var ev in p.ChangedEvents)
-                        sb.AppendLine($"                __c.{ev} += (s, e) => h(({controlFqn})s, e);");
+                        sb.AppendLine($"                __c.{ev} += (s, e) => h(s, e);");
                     sb.AppendLine("            },");
                 }
                 sb.AppendLine($"            unsubscribe: static (fe, h) => {{ }},");

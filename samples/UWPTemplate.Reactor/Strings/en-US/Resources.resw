@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <!--
+    迁自 UWPTemplate.Package/Strings/en-US/Resources.resw（官方 XAML 版原文），键名逐字保留。
+    属性标识符（X.Text / X.Content / X.Header）对应原模板的 x:Uid；简单标识符（AppDisplayName /
+    Settings_Breadcrumb / Copyright）由代码直接查。本工程无 XAML 编译器，所以不依赖 x:Uid 展开，
+    而是由 Strings 门面 + ReswResourceProvider 按同一套键查询。
+  -->
+  <data name="AppDisplayName" xml:space="preserve">
+    <value>UWP Template</value>
+  </data>
+  <data name="HomeItem.Content" xml:space="preserve">
+    <value>Home</value>
+  </data>
+  <data name="HomePageWelcomeText.Text" xml:space="preserve">
+    <value>Welcome to the homepage, this is a UWP template app</value>
+  </data>
+  <data name="AppearanceGroup.Text" xml:space="preserve">
+    <value>Appearance</value>
+  </data>
+  <data name="ThemeTitle.Text" xml:space="preserve">
+    <value>App Theme</value>
+  </data>
+  <data name="ThemeSubtitle.Text" xml:space="preserve">
+    <value>Select the app theme to display</value>
+  </data>
+  <data name="ThemeExpander.Header" xml:space="preserve">
+    <value>App Theme</value>
+  </data>
+  <data name="ThemeExpander.Description" xml:space="preserve">
+    <value>Select the app theme to display</value>
+  </data>
+  <data name="ThemeSystem.Content" xml:space="preserve">
+    <value>System Default</value>
+  </data>
+  <data name="ThemeLight.Content" xml:space="preserve">
+    <value>Light</value>
+  </data>
+  <data name="ThemeDark.Content" xml:space="preserve">
+    <value>Dark</value>
+  </data>
+  <data name="MaterialTitle.Text" xml:space="preserve">
+    <value>Background Material</value>
+  </data>
+  <data name="MaterialSubtitle.Text" xml:space="preserve">
+    <value>Select the app material to display</value>
+  </data>
+  <data name="MaterialExpander.Header" xml:space="preserve">
+    <value>Background Material</value>
+  </data>
+  <data name="MaterialExpander.Description" xml:space="preserve">
+    <value>Select the app material to display</value>
+  </data>
+  <data name="PanePositionLeft.Content" xml:space="preserve">
+    <value>Left</value>
+  </data>
+  <data name="PanePositionTop.Content" xml:space="preserve">
+    <value>Top</value>
+  </data>
+  <data name="SoundGroup.Text" xml:space="preserve">
+    <value>Sound</value>
+  </data>
+  <data name="SoundToggle.Header" xml:space="preserve">
+    <value>Enable Control Sounds</value>
+  </data>
+  <data name="AboutGroup.Text" xml:space="preserve">
+    <value>About</value>
+  </data>
+  <data name="QQGroup.Text" xml:space="preserve">
+    <value>QQ Group</value>
+  </data>
+  <data name="DiscordGroup.Text" xml:space="preserve">
+    <value>Discord Channel</value>
+  </data>
+  <data name="Feedback.Text" xml:space="preserve">
+    <value>Send Feedback</value>
+  </data>
+  <data name="ExternalOpenDialog.Title" xml:space="preserve">
+    <value>This app is trying to open an external application</value>
+  </data>
+  <data name="ExternalOpenDialog.PrimaryButtonText" xml:space="preserve">
+    <value>Yes</value>
+  </data>
+  <data name="ExternalOpenDialog.SecondaryButtonText" xml:space="preserve">
+    <value>No</value>
+  </data>
+  <data name="DialogMessage.Text" xml:space="preserve">
+    <value>Do you allow it?</value>
+  </data>
+  <data name="HomePageJoinButton.Content" xml:space="preserve">
+    <value>View GitHub repository</value>
+  </data>
+  <data name="Settings_SoundCard.Description" xml:space="preserve">
+    <value>Control interaction sounds in the app</value>
+  </data>
+  <data name="Settings_NavCard.Description" xml:space="preserve">
+    <value>Select the navigation bar position to display</value>
+  </data>
+  <data name="Settings_SoundCard.Header" xml:space="preserve">
+    <value>Control sound</value>
+  </data>
+  <data name="Settings_NavCard.Header" xml:space="preserve">
+    <value>Navigation Pane Position</value>
+  </data>
+  <data name="Settings_Breadcrumb" xml:space="preserve">
+    <value>Settngs</value>
+  </data>
+  <data name="Copyright" xml:space="preserve">
+    <value>©{0} {1}. All rights reserved.</value>
+  </data>
+</root>

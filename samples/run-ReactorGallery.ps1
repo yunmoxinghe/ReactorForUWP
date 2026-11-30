@@ -1,4 +1,4 @@
-# 跑 ReactorGallery（官方 WinUI Gallery 的 Reactor+UWP 移植版）。
+﻿# 跑 ReactorGallery（官方 WinUI Gallery 的 Reactor+UWP 移植版）。
 #
 # 为什么不用 samples/run.ps1：那个脚本按 `samples/Reactor.$Project`（Reactor.Gallery / Reactor.Template）
 # 命名，而本工程目录是 `samples/ReactorGallery`（无点）、exe 是 `ReactorGallery.exe`，命名对不上。
@@ -17,6 +17,7 @@ param(
     [string]$Configuration = 'Debug',
     [switch]$Aot,
     # 诊断用：跳过 makepri 重生成，沿用布局里已有的 resources.pri。
+    [switch]$RebuildLayout,
     [switch]$SkipPri,
     # 诊断用：不把预编译主题 XBF 注入布局（对照编译期生成字典那条路径）。
     [switch]$SkipThemeXbf
@@ -63,49 +64,21 @@ if (-not (Test-Path $exe)) {
 $flavor = if ($Aot) { "$Configuration / Native AOT" } else { $Configuration }
 Write-Host "==> 布局 $layout（$flavor）"
 
-# ---- 1. 清单：CLI 构建只出 exe/dll，没有 AppxManifest.xml，从源清单补一份可注册的 ----
-# 始终从源清单重新生成（覆盖旧布局清单），确保 Package.appxmanifest 的改动
-# （例如 EntryPoint 指向自包含的 WinUIGalleryReactor.Program）每次部署都生效。
-if (-not (Test-Path $srcManifest)) { throw "找不到源清单 $srcManifest" }
-    Write-Host "==> 生成清单 $manifest"
-    [xml]$x = Get-Content $srcManifest
-    $ns = $x.Package.NamespaceURI
-
-    # ProcessorArchitecture 必须写死；Executable 的 $targetnametoken$ 令牌要换成真名。
-    $x.Package.Identity.SetAttribute('ProcessorArchitecture', $Platform)
-    $x.Package.Applications.Application.SetAttribute('Executable', 'ReactorGallery.exe')
-
-    # 框架依赖：WinUI 2 / VCLibs（UWP 上由框架包提供运行时类型，清单必须声明依赖）。
-    # 本机装的是 Microsoft.UI.Xaml.2.8.8.2511.x（≥ 8.2501.31001）与 VCLibs.140.00.Debug 14.0.33519.0。
-    $muxPublisher = 'CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US'
-    $vclibs = if ($env:REACTOR_VCLIBS_DEBUG -eq '0') {
-        @{ Name = 'Microsoft.VCLibs.140.00';       Min = '14.0.33519.0' }
-    } else {
-        @{ Name = 'Microsoft.VCLibs.140.00.Debug'; Min = '14.0.33519.0' }
-    }
-    foreach ($d in @(
-        @{ Name = 'Microsoft.UI.Xaml.2.8'; Min = '8.2501.31001.0' },
-        $vclibs
-    )) {
-        $el = $x.CreateElement('PackageDependency', $ns)
-        $el.SetAttribute('Name', $d.Name)
-        $el.SetAttribute('MinVersion', $d.Min)
-        $el.SetAttribute('Publisher', $muxPublisher)
-        [void]$x.Package.Dependencies.AppendChild($el)
-    }
-    $x.Save($manifest)
-
-# ---- 2. 资源：CLI 构建不把 Content 拷进 win-x64 布局，清单 Logo 与运行时图标/图片都要补 ----
-# 清单引用的 Images\*.png（StoreLogo / Square* / SplashScreen）和代码引用的 Assets\*
-# （GalleryIcon.ico、ControlImages、SampleImages）都必须在布局里，否则注册报 0x80070002。
-foreach ($seg in @('Images', 'Assets')) {
-    $s = Join-Path $projDir $seg
-    if (Test-Path $s) {
-        $t = Join-Path $layout $seg
-        New-Item -ItemType Directory -Force -Path $t | Out-Null
-        Copy-Item (Join-Path $s '*') -Destination $t -Recurse -Force
-        Write-Host "==> 拷 $seg -> $t"
-    }
+# ---- 1. 布局成型由构建负责，这里只校验 ----
+# 原来这里是手工补偿：从 Package.appxmanifest 生成 AppxManifest.xml、把 Images/Assets
+# 拷进 win-<platform> 布局、然后 makepri。现在全在构建里：
+# src/Reactor/build/Reactor.UwpLayout.targets 在 dotnet build 收尾时调同一份实现
+# （Reactor.UwpLayout.ps1），语义照官方打包链 _GenerateAppxManifest /
+# _CopyFilesToLayout / _GenerateProjectPriFileCore ——先合成、后展开，不再"扫目录 +
+# 合并库 PRI"同一步做（那是 PRI175/277 的来源）。
+#
+# 脚本只校验布局是否成型；没成型只有一种可能：这次没重新构建。
+$manifest = Join-Path $layout 'AppxManifest.xml'
+if (-not (Test-Path $manifest)) {
+    $priHint = "dotnet build samples/ReactorGallery/ReactorGallery.csproj -c $Configuration -p:Platform=$Platform -p:RuntimeIdentifier=win-$Platform"
+    Write-Host '布局里没有 AppxManifest.xml，先构建：'
+    Write-Host "  $priHint"
+    throw "布局未成型（构建时若加了 -p:ReactorGenerateUwpLayout=false，改用 -RebuildLayout 兜底）"
 }
 
 # 预编译主题字典（XBF）由**库侧**注入：Reactor 库自带这份预编译产物，
@@ -125,48 +98,27 @@ if ($SkipThemeXbf) {
     Write-Host "==> 注意：布局根没有主题 XBF，将走编译期生成路径"
 }
 
-# ---- 2b. resources.pri：缺它必闪退（0xc000027b），这是本脚本以前漏掉的关键一步 ----
-# dotnet build 不生成 resources.pri，松散注册的布局里也不会自动有。
-# WinUI 2 的 XamlControlsResources 是懒加载字典：构造阶段能过，直到首帧 mount
-# 第一次真正解析 ms-appx:///... （Style / ThemeResource / 控件默认样式）才去读
-# resources.pri；找不到就抛 stowed exception → Windows.UI.Xaml.dll 0xc000027b
-# fail-fast，托管侧连一个异常都捕获不到（证据日志停在 HomePage 首帧、无 FIRST_CHANCE）。
-# 实测 WER minidump 里留有 `0,80070002,<layout>\resources.pri`（ERROR_FILE_NOT_FOUND）。
-# 同仓 UwpLifecycleProbe/run-probe.ps1:133-154 已验证这套 makepri 做法是必需且可行的。
+# ---- 2. resources.pri：缺它必闪退（0xc000027b），这是本脚本以前漏掉的关键一步 ----
+# dotnet build 产出的布局里，WinUI 2 的 XamlControlsResources 懒加载字典要靠它：
+# 构造阶段能过，直到首帧 mount 第一次解析 ms-appx:///...（Style / ThemeResource /
+# 控件默认样式）才去读 resources.pri；找不到就抛 stowed exception →
+# Windows.UI.Xaml.dll 0xc000027b fail-fast，托管侧连异常都捕获不到（证据日志停在
+# HomePage 首帧、无 FIRST_CHANCE）。实测 WER minidump 留 `0,80070002,<layout>\resources.pri`。
+#
+# 现在它由构建产出（同一份实现，见 src/Reactor/build/Reactor.UwpLayout.ps1）。
+# 脚本只在布局被自己改过（-SkipThemeXbf 删了主题 XBF）或显式要求时重扫。
 $priPath = Join-Path $layout 'resources.pri'
+$layoutTouched = $SkipThemeXbf
 if ($SkipPri) {
     if (-not (Test-Path $priPath)) { throw "-SkipPri 指定了但布局里没有 $priPath" }
     Write-Host "==> 沿用已有 resources.pri（-SkipPri）"
+} elseif ($layoutTouched -or $PriOnly -or $RebuildLayout -or -not (Test-Path $priPath)) {
+    . (Join-Path $repoRoot 'tools/Build-AppPri.ps1')
+    $priInfo = Update-UwpAppLayout -ProjectDir $projDir -Layout $layout -Platform $Platform `
+        -AssemblyName 'ReactorGallery' -DefaultLanguage 'en-US'
+    Write-Host "==> resources.pri 已重建（layout $($priInfo.Pri.Layout) / resw $($priInfo.Pri.Resw) / 类库 pri $($priInfo.Pri.LibPri)）"
 } else {
-    $makepri = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin\10.0.26100.0\x64\makepri.exe'
-    if (-not (Test-Path $makepri)) {
-        $makepri = Get-ChildItem (Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin') `
-            -Recurse -Filter 'makepri.exe' -ErrorAction SilentlyContinue |
-            Where-Object FullName -Match '\\x64\\' | Select-Object -First 1 -ExpandProperty FullName
-    }
-    if (-not $makepri) {
-        $makepri = Get-ChildItem (Join-Path $env:USERPROFILE '.nuget\packages\microsoft.windows.sdk.buildtools') `
-            -Recurse -Filter 'makepri.exe' -ErrorAction SilentlyContinue |
-            Where-Object FullName -Match '\\x64\\' | Select-Object -First 1 -ExpandProperty FullName
-    }
-    if (-not $makepri) { throw '找不到 makepri.exe（Windows SDK 或 Microsoft.Windows.SDK.BuildTools 包）' }
-
-    # 每次部署都重生成：Assets/ControlImages 变动后资源索引必须跟着更新。
-    # makepri 会往 stderr 写进度，配合 $ErrorActionPreference='Stop' 会误判为失败，临时降级。
-    $priName = $x.Package.Identity.Name
-    $configPath = Join-Path $layout 'priconfig.xml'
-    $prevEap = $ErrorActionPreference
-    $ErrorActionPreference = 'Continue'
-    try {
-        & $makepri createconfig /cf $configPath /dq en-US /o 2>&1 | Out-Null
-        & $makepri new /pr $layout /cf $configPath /of $priPath /in $priName /o 2>&1 | Out-Null
-    } finally {
-        $ErrorActionPreference = $prevEap
-    }
-    if (-not (Test-Path $priPath)) {
-        throw "makepri 未生成 $priPath（WinUI 2 资源解析会失败并 0xc000027b 闪退）"
-    }
-    Write-Host "==> resources.pri 已生成（makepri, in=$priName）"
+    Write-Host "==> 沿用构建产出的 resources.pri（$((Get-Item $priPath).LastWriteTime.ToString('HH:mm:ss'))）"
 }
 
 # ---- 3. 先卸掉同 Identity 的旧注册（换目录或重构建后避免冲突） ----

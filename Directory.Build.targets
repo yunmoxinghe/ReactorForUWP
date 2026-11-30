@@ -48,6 +48,21 @@
                      and Exists('$(MSBuildThisFileDirectory)src\Reactor\build\Reactor.UwpEntry.targets')" />
 
   <!--
+    Reactor.DevtoolsSupport 运行时开关（devtools 子命令 / 应用内检查器的构建期门）。
+
+    Package consumers get this through Reactor.targets, which imports it. In-repo
+    consumers (samples, probes) use ProjectReference and never import a package's
+    assets, so the file has to be pulled in here as well.
+
+    修前实测：本仓样例 Debug 构建的 runtimeconfig.json 里没有这个键，于是
+    devtools 子命令一律落到 EmitDevtoolsNotAvailableMessage；官方样例（PackageReference）
+    同配置下是有的。逻辑本体只有一份，见该文件头部。
+  -->
+  <Import Project="$(MSBuildThisFileDirectory)src\Reactor\build\Reactor.Devtools.targets"
+          Condition="'$(_ReactorDevtoolsTargetsLoaded)' != 'true'
+                     and Exists('$(MSBuildThisFileDirectory)src\Reactor\build\Reactor.Devtools.targets')" />
+
+  <!--
     预编译主题覆盖字典（XBF）的分发。Package consumers get this through
     buildTransitive\Reactor.Uwp.targets, which imports it. In-repo consumers
     (samples/ReactorGallery) use ProjectReference and never import a package's
@@ -75,6 +90,20 @@
   <Import Project="$(MSBuildThisFileDirectory)src\Reactor\build\Reactor.XamlGen.targets"
           Condition="'$(_ReactorXamlGenTargetsLoaded)' != 'true'
                      and Exists('$(MSBuildThisFileDirectory)src\Reactor\build\Reactor.XamlGen.targets')" />
+
+  <!-- 官方三段式 XAML 编译桥；仓库内 ProjectReference 消费方同样需要导入。 -->
+  <Import Project="$(MSBuildThisFileDirectory)src\Reactor\build\Reactor.XamlBridge.targets"
+          Condition="'$(_ReactorXamlBridgeTargetsLoaded)' != 'true'
+                     and Exists('$(MSBuildThisFileDirectory)src\Reactor\build\Reactor.XamlBridge.targets')" />
+
+  <!--
+    UWP 应用布局成型（清单 / 资源 / resources.pri）。包消费方经 Reactor.targets 导入同一份；
+    仓库内消费方（samples/ 的两个样例）走这里。启用条件带 Package.appxmanifest，
+    库与测试项目自动不参与。
+  -->
+  <Import Project="$(MSBuildThisFileDirectory)src\Reactor\build\Reactor.UwpLayout.targets"
+          Condition="'$(_ReactorUwpLayoutTargetsLoaded)' != 'true'
+                     and Exists('$(MSBuildThisFileDirectory)src\Reactor\build\Reactor.UwpLayout.targets')" />
 
   <!-- BeforeTargets 而不是 AfterTargets：MSB3277 是 ResolveAssemblyReferences
        任务自己打出来的，等它跑完再摘就晚了。

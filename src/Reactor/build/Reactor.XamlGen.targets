@@ -21,10 +21,10 @@
 
     时序：
       _ReactorRunXamlCli  (BeforeTargets=MarkupCompilePass1;BeforeCompile)
-        1. 清空导出目录（零缓存，杜绝上一轮残留的 .xaml 被编进 XBF）
-        2. 把 @(Compile) 写成响应文件
-        3. 调 dotnet Reactor.Xaml.Cli.dll <outDir> @<rsp>  → 导出 <Type>_<Method>.xaml
-        4. 把导出的 .xaml 收进 @(Page)  → 被 MarkupCompilePass1 编成 XBF
+        1. 把 @(Compile) 写成响应文件
+        2. 调 dotnet Reactor.Xaml.Cli.dll <outDir> @<rsp>  → 导出 <Type>_<Method>.xaml
+           （CLI 只在内容变化时落盘；导出完按名册删掉本次没生成的陈旧页）
+        3. 把导出的 .xaml 收进 @(Page)  → 被 MarkupCompilePass1 编成 XBF
       → 运行时 Reactor.Xaml.Generator 生成的 Load_X() 用 LoadComponent(uri, Nested)
         吃这份 XBF；没有 XBF 时回落到 XamlReader.Load(const XAML)。
 
@@ -143,12 +143,10 @@
     <Message Importance="low"
              Text="Reactor.XamlGen: 导出 [ReactorXaml] 静态骨架到 $(_ReactorXamlOutDir)（CLI=$(ReactorXamlCliPath)）" />
 
-    <!-- 零缓存：先删掉上一轮导出的 .xaml。方法被删/改名的残留文件否则会一直留在
-         @(Page) 里被编进 PRI，形成看不见的陈旧 XBF。 -->
-    <ItemGroup>
-      <_ReactorXamlStale Include="$(_ReactorXamlOutDir)\*.xaml" />
-    </ItemGroup>
-    <Delete Files="@(_ReactorXamlStale)" />
+    <!-- 零缓存的"陈页清理"已经搬进 CLI（ScanAndEmit 的 pruneStale）：导出完之后按名册删。
+         这里不能再先删空 —— 删空重建保证没有陈旧页，但会让每个 .xaml 的 mtime 每次构建
+         都变，XAML 编译与 PRI 增量判据就永远判脏（实测：无改动 dotnet build 一次 62s，
+         其中 56s 花在四趟 XAML 桥上）。CLI 的按名册删语义等价，且内容没变就不落盘。 -->
 
     <!-- 把 Compile 项写成响应文件（跳过不存在的文件，CLI 也会再过滤一次）。
          不设 WriteOnlyWhenDifferent：每次都重写，响应文件永远反映当前 Compile 集合。 -->

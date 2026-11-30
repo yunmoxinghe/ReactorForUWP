@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Core MSBuild 侧的 JSON 桥接任务，形状对齐官方
+    Microsoft.UI.Xaml.Markup.Compiler.IO 的 InputSerializer / OutputDeserializer。
+    编译器本体在 tools/uwp-xaml-bridge 的 net472 进程里跑（Kits UWP 内核）。
+  -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <EnableDefaultCompileItems>true</EnableDefaultCompileItems>
+    <AssemblyName>Reactor.Xaml.Interop</AssemblyName>
+    <RootNamespace>Microsoft.UI.Reactor.Xaml.Interop</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <_MicrosoftUIReactorTypeAliasesLoaded>true</_MicrosoftUIReactorTypeAliasesLoaded>
+    <_ReactorUwpEntryTargetsLoaded>true</_ReactorUwpEntryTargetsLoaded>
+    <_ReactorThemeXbfTargetsLoaded>true</_ReactorThemeXbfTargetsLoaded>
+    <_ReactorXamlPipelineTargetsLoaded>true</_ReactorXamlPipelineTargetsLoaded>
+    <_ReactorXamlGenTargetsLoaded>true</_ReactorXamlGenTargetsLoaded>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Microsoft.Build.Framework">
+      <HintPath>$(MSBuildToolsPath)/Microsoft.Build.Framework.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Microsoft.Build.Utilities.Core">
+      <HintPath>$(MSBuildToolsPath)/Microsoft.Build.Utilities.Core.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+</Project>

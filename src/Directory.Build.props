@@ -70,6 +70,10 @@
   -->
   <PropertyGroup Condition="'$(Configuration)' == 'Release'">
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- NU1900 只是本机/离线环境拿不到 NuGet vulnerability data 的审计告警，
+         不是源码或包内容缺陷；官方 docs 构建守门也用同样的豁免。在线 CI 仍会
+         报告真实 NU1901-NU1904，因为它们不是 NU1900，不会被这里吞掉。 -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1900</WarningsNotAsErrors>
   </PropertyGroup>
 
   <!--
@@ -163,6 +167,15 @@
   -->
   <PropertyGroup Condition="'$(CopilotSkipCliDownload)' == '' and '$(CI)' == 'true'">
     <CopilotSkipCliDownload>true</CopilotSkipCliDownload>
+  </PropertyGroup>
+
+  <!-- Reactor 自身是 Library，不走消费方 WinExe 的 [ReactorXaml] 页面桥；
+       但它仍需在 dotnet build 下把根 App.xaml 编成 App.xbf + Reactor.pri，
+       所以必须在 Reactor.targets / Reactor.XamlBridge.targets 被导入之前
+       打开 root 模式——后者的启用条件是在求值期算出来的。 -->
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'Reactor' and '$(MSBuildRuntimeType)' == 'Core'">
+    <ReactorXamlBridgeRootApplication>App.xaml</ReactorXamlBridgeRootApplication>
+    <PriIndexName Condition="'$(PriIndexName)' == ''">Reactor</PriIndexName>
   </PropertyGroup>
 
   <Import Project="$(MSBuildThisFileDirectory)src\Reactor\build\Reactor.targets"
